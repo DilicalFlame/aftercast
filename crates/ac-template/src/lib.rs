@@ -159,6 +159,8 @@ pub struct ContextInput<'a> {
     pub meta: &'a SessionMeta,
     pub state: &'a SessionState,
     pub now: Timestamp,
+    /// The session's series name and short name; none: the channel's own.
+    pub series: Option<(&'a str, &'a str)>,
 }
 
 /// Builds the chapters and the template context (specs/08, "Template context").
@@ -168,6 +170,7 @@ pub fn context(input: &ContextInput<'_>) -> (Value, Vec<Chapter>) {
         meta,
         state,
         now,
+        series,
     } = *input;
     let anchors = &meta.anchors;
     let to_vod = |t: Timestamp| {
@@ -198,7 +201,7 @@ pub fn context(input: &ContextInput<'_>) -> (Value, Vec<Chapter>) {
         .collect();
 
     let mut ctx = json!({
-        "channel": { "series": config.channel.series, "short": config.channel.short },
+        "channel": { "series": series.map_or(config.channel.series.as_str(), |s| s.0), "short": series.map_or(config.channel.short.as_str(), |s| s.1) },
         "stream": {
             "title": meta.title_at_start.clone().unwrap_or_default(),
             "url": format!("https://www.youtube.com/watch?v={}", meta.video_id),
@@ -352,6 +355,7 @@ mod tests {
             meta: &meta,
             state: &state,
             now: clock.now_ts(),
+            series: None,
         });
         // VOD is 1 h long, so long timestamps; the quest change at 1:00:00 is a chapter too.
         let lines: Vec<_> = chapters

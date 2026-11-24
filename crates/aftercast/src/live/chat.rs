@@ -235,6 +235,7 @@ impl Controller {
             meta: &self.session.meta,
             state: &self.state,
             now: self.clock.now_ts(),
+            series: Some((&self.series.name, &self.series.short)),
         });
         self.renderer
             .render_str(&format!("bot.commands.{name}"), src, &ctx)

@@ -94,6 +94,19 @@ pub struct View {
     pub keys: KeysStatus,
     /// Stored keys per minute, last minutes, oldest first.
     pub keys_per_min: Vec<u32>,
+    /// The series this session belongs to.
+    pub series: SeriesInfo,
+}
+
+/// What Home shows about the session's series.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SeriesInfo {
+    pub name: String,
+    pub short: String,
+    /// Episodes in the series, this one included.
+    pub episodes: usize,
+    /// Total length of the recorded episodes, in seconds.
+    pub aired_s: f64,
 }
 
 /// Key capture as shown in the status bar (privacy is shown from the session state).
@@ -3457,6 +3470,12 @@ mod tests {
             latency_s: 4.2,
             keys: KeysStatus::On,
             keys_per_min: vec![0, 10, 40],
+            series: SeriesInfo {
+                name: "Insomnia Driven Development".into(),
+                short: "IDD".into(),
+                episodes: 42,
+                aired_s: 90_000.0,
+            },
             preflight: vec![
                 Check {
                     label: "OBS connected".into(),

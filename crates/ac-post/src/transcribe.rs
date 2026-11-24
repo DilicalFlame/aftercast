@@ -291,7 +291,7 @@ pub fn context(ctx: &Ctx) -> String {
     }
     let terms = crate::vocab::all(ctx);
     build_prompt(
-        &ctx.config.channel.series,
+        &ac_core::series::names(&ctx.home, &ctx.config, &ctx.session.meta.series).0,
         ctx.session.meta.title_at_start.as_deref().unwrap_or(""),
         &topics,
         &terms,

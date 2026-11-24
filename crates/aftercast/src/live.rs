@@ -429,6 +429,26 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
     }
     let captions = captions::spawn(home, &config, clock.clone(), msg_tx.clone());
     let pushed_text = fs::read_to_string(session_render_pushed(&session)).ok();
+    let series = {
+        let state = State::load(&home.state_file()).unwrap_or_default();
+        let of = state.series_of(&config, &session.meta.series);
+        let mut eps = Session::of_series(home, &config, &state, &of.slug);
+        if !eps.iter().any(|s| s.dir == session.dir) {
+            eps.push(Session::open(&session.dir)?); // a draft counts too
+        }
+        let aired_s = eps
+            .iter()
+            .filter_map(|s| fs::read_to_string(s.dir.join("media/master.json")).ok())
+            .filter_map(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .filter_map(|m| m["duration_s"].as_f64())
+            .sum();
+        ac_tui::SeriesInfo {
+            name: of.name,
+            short: of.short,
+            episodes: eps.len(),
+            aired_s,
+        }
+    };
     let mut controller = Controller {
         home: home.clone(),
         config_path: config_path.to_path_buf(),
@@ -499,6 +519,7 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         record_dir: None,
         resumed,
         rehearse: opts.rehearse,
+        series,
         discard: false,
     };
     let (view_tx, view_rx) = watch::channel(controller.snapshot());
@@ -1060,6 +1081,7 @@ struct Controller {
     /// The session existed before this run.
     resumed: bool,
     rehearse: bool,
+    series: ac_tui::SeriesInfo,
     /// Quit before a new session started: its folder is deleted.
     discard: bool,
 }
@@ -1538,6 +1560,7 @@ impl Controller {
             meta: &self.session.meta,
             state: &self.state,
             now: self.clock.now_ts(),
+            series: Some((&self.series.name, &self.series.short)),
         });
         let published = if ac_template::chapters::block(&chapters).is_empty() {
             0
@@ -1809,6 +1832,7 @@ impl Controller {
                 (Some(Err(_)), true) => KeysStatus::Error,
             },
             keys_per_min: self.keys_per_min(),
+            series: self.series.clone(),
         }
     }
 

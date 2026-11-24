@@ -55,7 +55,7 @@ pub fn run(ctx: &mut Ctx) -> Result<()> {
     let _ = writeln!(
         md,
         "# {} #{:03} · {date} · {}\n",
-        ctx.config.channel.short,
+        ac_core::series::names(&ctx.home, &ctx.config, &meta.series).1,
         meta.episode,
         span(duration)
     );

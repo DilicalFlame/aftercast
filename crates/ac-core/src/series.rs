@@ -63,6 +63,13 @@ pub fn default_slug(config: &Config) -> String {
         .unwrap_or_else(|| "main".into())
 }
 
+/// A session's series name and short name.
+pub fn names(home: &crate::Home, config: &Config, session_series: &str) -> (String, String) {
+    let state = State::load(&home.state_file()).unwrap_or_default();
+    let s = state.series_of(config, session_series);
+    (s.name, s.short)
+}
+
 impl State {
     fn default_series(&self, config: &Config) -> Series {
         Series {

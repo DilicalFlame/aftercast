@@ -245,11 +245,13 @@ async fn desc(
     let events = ac_core::event::read_events(&session.events_file())?;
     let state = ac_core::session_state::SessionState::from_events(&events);
     let clock = std::sync::Arc::new(Clock::new());
+    let names = ac_core::series::names(home, &config, &session.meta.series);
     let (ctx, _) = ac_template::context(&ac_template::ContextInput {
         config: &config,
         meta: &session.meta,
         state: &state,
         now: clock.now_ts(),
+        series: Some((&names.0, &names.1)),
     });
     let readme = std::fs::read_to_string(session.readme())?;
     let desc = ac_template::Renderer::new(&home.path(&config.paths.templates))

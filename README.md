@@ -128,6 +128,22 @@ aftercast plugin search goal
 
 Plugins run in sandboxed pages with a small SDK. Each one shows up in the editor with a settings form, skins, movable parts and sample data, and can replace a built-in overlay by sharing its id. The [developer guide](docs/plugins/README.md) covers the manifest, SDK, security model, streams and distribution.
 
+## Series
+
+An episode belongs to a series, like a playlist. Your channel's own series (`[channel]` in `aftercast.toml`) is the default; commands use the series you used last.
+
+```powershell
+aftercast series                       # list them; the current one is starred
+aftercast series new "Rust Deep Dives" # make one and switch to it (folders: <date>_rust-deep-dives-ep001)
+aftercast series use idd               # switch back
+aftercast --series rdd                 # start a stream in a given series
+aftercast find parser --since 2w       # fuzzy name search; --until, --series, --text for transcripts
+aftercast rm 3                         # delete one episode's folder (asks first)
+aftercast series prune rehearse        # delete every episode of a series (warns, asks you to type its name)
+```
+
+`aftercast rehearse` makes its episodes in the `rehearse` series, so they never touch your real numbering. Deleting is local only: videos on YouTube stay.
+
 ## After the stream
 
 ```powershell

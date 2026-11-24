@@ -478,7 +478,18 @@ impl Ctx<'_> {
                     format!("youtu.be/{}", view.meta.video_id),
                     Style::new().fg(INFO),
                 ),
-                Line::styled(view.session.clone(), Style::new().fg(FAINT)),
+                Line::from(vec![
+                    Span::styled(view.series.name.clone(), Style::new().fg(MUTED).bold()),
+                    Span::styled(
+                        format!(
+                            "  ·  {} episodes  ·  {} on air  ·  {}",
+                            view.series.episodes,
+                            ac_core::time::hms(view.series.aired_s),
+                            view.session
+                        ),
+                        Style::new().fg(FAINT),
+                    ),
+                ]),
                 Line::from(tag),
             ]),
             who,
