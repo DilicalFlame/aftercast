@@ -341,7 +341,7 @@ pub fn find(home: &Home, config_path: &Path, o: FindOptions) -> Result<u8> {
         lib.sync(home, &config).map_err(AppError::Usage)?;
         if lib.vector_count() == 0 {
             return Err(usage(
-                "no vectors yet: run `aftercast library embed` (and `aftercast setup` once)",
+                "no vectors yet: sessions need a transcript (`aftercast post`), then `aftercast library embed`",
             ));
         }
         let allowed: std::collections::HashSet<String> = Session::list(home, &config)

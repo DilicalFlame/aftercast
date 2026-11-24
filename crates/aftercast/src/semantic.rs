@@ -89,7 +89,7 @@ pub fn embed_sessions(
         Some(d) => vec![d],
         None => ac_library::session_dirs(home, config),
     };
-    let (mut done, mut passages) = (0, 0);
+    let (mut done, mut passages, mut no_transcript) = (0, 0, 0);
     for dir in dirs {
         let name = dir
             .file_name()
@@ -97,7 +97,11 @@ pub fn embed_sessions(
             .to_string_lossy()
             .into_owned();
         let chunks: Vec<Chunk> = ac_library::chunks(&dir);
-        if chunks.is_empty() || !(force || lib.vectors_stale(&dir)) {
+        if chunks.is_empty() {
+            no_transcript += 1;
+            continue;
+        }
+        if !(force || lib.vectors_stale(&dir)) {
             continue;
         }
         println!("{name}: {} passages", chunks.len());
@@ -107,9 +111,14 @@ pub fn embed_sessions(
         done += 1;
         passages += chunks.len();
     }
-    if done == 0 {
+    if no_transcript > 0 {
+        println!(
+            "{no_transcript} sessions have no transcript yet: run `aftercast post <session>` first"
+        );
+    }
+    if done == 0 && no_transcript == 0 {
         println!("nothing to do: every transcript has its vectors (--force redoes them)");
-    } else {
+    } else if done > 0 {
         println!("embedded {passages} passages of {done} sessions");
     }
     Ok(ac_core::exit::OK)
