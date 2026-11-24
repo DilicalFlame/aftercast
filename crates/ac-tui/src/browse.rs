@@ -8,17 +8,25 @@
 //!
 //! The data and the doing are the caller's (a [`Backend`]).
 
+use std::cell::RefCell;
 use std::io::{self, BufRead, Write};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ratatui::DefaultTerminal;
-use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::event::{
+    self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyEventKind,
+    KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph, Wrap};
 
 use crate::pager;
+use crate::theme::{
+    ACCENT, ACCENT_DIM, BORDER, FAINT, INFO, MUTED, OK, RAISED, SELECTED, TEXT, UserColors, WARN,
+    hint, mix, pulse,
+};
 
 /// One line of the hit list.
 #[derive(Debug, Clone, PartialEq)]
@@ -103,7 +111,9 @@ pub trait Backend {
 /// Runs the browser until Esc. `initial` is searched at once.
 pub fn browse(backend: &mut dyn Backend, initial: &str) -> io::Result<()> {
     let mut terminal = ratatui::init();
+    let _ = ratatui::crossterm::execute!(io::stdout(), EnableMouseCapture);
     let result = run(&mut terminal, backend, initial);
+    let _ = ratatui::crossterm::execute!(io::stdout(), DisableMouseCapture);
     ratatui::restore();
     result
 }
@@ -119,16 +129,15 @@ fn run(terminal: &mut DefaultTerminal, backend: &mut dyn Backend, initial: &str)
         }
         b.update_preview(backend);
         terminal.draw(|f| b.draw(f))?;
-        if !event::poll(Duration::from_millis(250))? {
+        if !event::poll(Duration::from_millis(100))? {
             continue;
         }
-        let Event::Key(k) = event::read()? else {
-            continue;
+        let act = match event::read()? {
+            Event::Key(k) if k.kind != KeyEventKind::Release => b.key(k),
+            Event::Mouse(m) => b.mouse(m),
+            _ => continue,
         };
-        if k.kind == KeyEventKind::Release {
-            continue;
-        }
-        match b.key(k) {
+        match act {
             Act::None => {}
             Act::Quit => return Ok(()),
             Act::Page(title, what) => {
@@ -160,9 +169,11 @@ fn run(terminal: &mut DefaultTerminal, backend: &mut dyn Backend, initial: &str)
                 b.refresh(backend);
             }
             Act::External(args) => {
+                let _ = ratatui::crossterm::execute!(io::stdout(), DisableMouseCapture);
                 ratatui::restore();
                 run_external(&backend.cli(&args));
                 *terminal = ratatui::init();
+                let _ = ratatui::crossterm::execute!(io::stdout(), EnableMouseCapture);
                 b.refresh(backend);
             }
             Act::OpenFolder(path) => open_folder(&path),
@@ -253,6 +264,12 @@ struct Browser {
     series: Vec<SeriesRow>,
     series_sel: usize,
     modal: Option<Modal>,
+    started: Instant,
+    colors: RefCell<UserColors>,
+    /// Where the tabs and the list rows were drawn, for the mouse.
+    tab_rects: RefCell<Vec<(Rect, Tab)>>,
+    list_rect: RefCell<(Rect, usize)>,
+    clicked: Option<Instant>,
 }
 
 impl Browser {
@@ -277,6 +294,11 @@ impl Browser {
             series: Vec::new(),
             series_sel: 0,
             modal: None,
+            started: Instant::now(),
+            colors: RefCell::default(),
+            tab_rects: RefCell::default(),
+            list_rect: RefCell::default(),
+            clicked: None,
         }
     }
 
@@ -394,6 +416,7 @@ impl Browser {
 
     fn tab_to(&mut self, tab: Tab) -> Act {
         self.tab = tab;
+        self.status.clear();
         self.preview_for = None;
         Act::None
     }
@@ -553,257 +576,721 @@ impl Browser {
     }
 
     fn draw(&self, frame: &mut ratatui::Frame) {
-        let [tabs, body, bottom] = Layout::vertical([
+        let t = self.started.elapsed();
+        let [head, tabs, body, bottom] = Layout::vertical([
+            Constraint::Length(4),
             Constraint::Length(1),
             Constraint::Min(3),
             Constraint::Length(1),
         ])
         .areas(frame.area());
-        let tab = |label: &str, key: &str, on: bool| {
-            let style = if on {
-                Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD)
-            } else {
-                Style::new()
-            };
-            Span::styled(format!(" {key} {label} "), style)
-        };
-        frame.render_widget(
-            Paragraph::new(Line::from(vec![
-                tab("Search", "F1", self.tab == Tab::Search),
-                tab("Sessions", "F2", self.tab == Tab::Sessions),
-                tab("Series", "F3", self.tab == Tab::Series),
-            ])),
-            tabs,
-        );
-        let hint = match self.tab {
-            Tab::Search => {
-                "Enter search/open  Tab mode  Esc quit  filters: series: kind: since: until:"
-            }
-            Tab::Sessions => {
-                "Enter description  t transcript  i digest  p post  R render  e embed  d delete  x folder  s series  r rehearse"
-            }
-            Tab::Series => "Enter use  n new  P prune episodes  X prune and forget  Esc quit",
-        };
+        self.draw_header(frame, head);
+        self.draw_tabs(frame, tabs);
         match self.tab {
-            Tab::Search => self.draw_search(frame, body),
-            Tab::Sessions => self.draw_sessions(frame, body),
-            Tab::Series => self.draw_series(frame, body),
+            Tab::Search => self.draw_search(frame, body, t),
+            Tab::Sessions => self.draw_sessions(frame, body, t),
+            Tab::Series => self.draw_series(frame, body, t),
         }
-        let note = self.notes.first().filter(|_| self.tab == Tab::Search);
-        let say = if self.status.is_empty() {
-            note.cloned().unwrap_or_default()
+        // The line at the bottom: what just happened, and the way out.
+        let say = if !self.status.is_empty() {
+            Span::styled(
+                format!(" {} ", self.status),
+                Style::new().fg(Color::Black).bg(OK).bold(),
+            )
+        } else if let Some(n) = self.notes.first().filter(|_| self.tab == Tab::Search) {
+            Span::styled(
+                format!(" {n} "),
+                Style::new().fg(Color::Black).bg(WARN).bold(),
+            )
+        } else if self.searching {
+            Span::styled(
+                format!(" {} searching ", spinner(t)),
+                Style::new().fg(ACCENT).bold(),
+            )
         } else {
-            self.status.clone()
+            Span::raw("")
         };
-        frame.render_widget(
-            Paragraph::new(format!("{say}  | {hint}"))
-                .style(Style::new().add_modifier(Modifier::REVERSED)),
-            bottom,
-        );
+        let mut spans = vec![say, Span::raw("  ")];
+        spans.extend(hint("F1 F2 F3", "tabs"));
+        spans.extend(hint("click", "pick"));
+        spans.extend(hint("Esc", "quit"));
+        frame.render_widget(Paragraph::new(Line::from(spans)), bottom);
         if let Some(m) = &self.modal {
             self.draw_modal(frame, m);
         }
     }
 
+    /// The play button, what this is, and the library in numbers.
+    fn draw_header(&self, frame: &mut ratatui::Frame, area: Rect) {
+        let [logo, who] =
+            Layout::horizontal([Constraint::Length(14), Constraint::Min(10)]).areas(area);
+        let fill = Style::new().bg(ACCENT);
+        let white = Style::new().fg(Color::White).bg(ACCENT);
+        let under = Style::new().fg(ACCENT).bg(Color::White);
+        let red = || Span::styled("           ", fill);
+        let row = |cells: Vec<Span<'static>>| {
+            let mut spans = vec![Span::styled("    ", fill)];
+            spans.extend(cells);
+            spans.push(Span::styled("   ", fill));
+            Line::from(spans)
+        };
+        frame.render_widget(
+            Paragraph::new(vec![
+                Line::from(red()),
+                row(vec![Span::styled("█▅▃▁", white)]),
+                row(vec![Span::styled("█", white), Span::styled("▃▅▇", under)]),
+                Line::from(red()),
+            ]),
+            logo,
+        );
+        let episodes: usize = self.series.iter().map(|s| s.episodes).sum();
+        let current = self.series.iter().find(|s| s.current);
+        let breathe = mix(
+            ACCENT_DIM,
+            ACCENT,
+            pulse(self.started.elapsed(), Duration::from_secs(3)),
+        );
+        frame.render_widget(
+            Paragraph::new(vec![
+                Line::from(vec![
+                    Span::styled("browse", Style::new().fg(TEXT).bold()),
+                    Span::styled("  your library", Style::new().fg(MUTED)),
+                ]),
+                Line::from(vec![
+                    Span::styled(format!("{episodes}"), Style::new().fg(TEXT).bold()),
+                    Span::styled(" episodes in ", Style::new().fg(MUTED)),
+                    Span::styled(
+                        format!("{}", self.series.len()),
+                        Style::new().fg(TEXT).bold(),
+                    ),
+                    Span::styled(" series", Style::new().fg(MUTED)),
+                ]),
+                Line::from(match current {
+                    Some(s) => vec![
+                        Span::styled("▶ ", Style::new().fg(breathe)),
+                        Span::styled("next stream: ", Style::new().fg(MUTED)),
+                        Span::styled(s.name.clone(), Style::new().fg(INFO).bold()),
+                        Span::styled(format!("  #{}", s.next), Style::new().fg(ACCENT).bold()),
+                    ],
+                    None => vec![],
+                }),
+                Line::raw(""),
+            ]),
+            who,
+        );
+    }
+
+    /// Tabs as chips, like Home's; each remembers where it is for the mouse.
+    fn draw_tabs(&self, frame: &mut ratatui::Frame, area: Rect) {
+        let marks = [
+            self.rows.len().to_string(),
+            self.sessions.len().to_string(),
+            self.series.len().to_string(),
+        ];
+        let mut spans = Vec::new();
+        let mut x = area.x;
+        let mut hits = Vec::new();
+        for (i, (name, tab)) in [
+            ("Search", Tab::Search),
+            ("Sessions", Tab::Sessions),
+            ("Series", Tab::Series),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let on = self.tab == tab;
+            let style = if on {
+                Style::new().fg(Color::Black).bg(ACCENT).bold()
+            } else {
+                Style::new().fg(MUTED).bg(RAISED)
+            };
+            let text = format!(" F{} {name} {} ", i + 1, marks[i]);
+            let w = text.chars().count() as u16;
+            hits.push((
+                Rect {
+                    x,
+                    y: area.y,
+                    width: w,
+                    height: 1,
+                },
+                tab,
+            ));
+            x += w + 1;
+            spans.push(Span::styled(text, style));
+            spans.push(Span::raw(" "));
+        }
+        *self.tab_rects.borrow_mut() = hits;
+        frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    }
+
     fn split(body: Rect) -> [Rect; 2] {
         if body.width >= 110 {
-            Layout::horizontal([Constraint::Percentage(55), Constraint::Percentage(45)]).areas(body)
+            Layout::horizontal([Constraint::Percentage(58), Constraint::Percentage(42)]).areas(body)
         } else {
             Layout::vertical([Constraint::Percentage(60), Constraint::Percentage(40)]).areas(body)
         }
     }
 
-    fn draw_search(&self, frame: &mut ratatui::Frame, body: Rect) {
+    /// A card like Home's: rounded, lit (and breathing) when it has the focus.
+    fn card(&self, title: Vec<Span<'static>>, focus: bool, t: Duration) -> Block<'static> {
+        let border = if focus {
+            mix(
+                ACCENT_DIM,
+                ACCENT,
+                0.55 + 0.45 * pulse(t, Duration::from_secs(2)),
+            )
+        } else {
+            BORDER
+        };
+        Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(Style::new().fg(border))
+            .title(Line::from(title))
+            .padding(Padding::horizontal(1))
+    }
+
+    fn draw_search(&self, frame: &mut ratatui::Frame, body: Rect, t: Duration) {
         let [input, rest] =
             Layout::vertical([Constraint::Length(3), Constraint::Min(1)]).areas(body);
         let mode = self.modes.get(self.mode).map_or("", String::as_str);
-        let working = if self.searching { "  searching..." } else { "" };
+        let mut chips = vec![Span::styled(" search ", Style::new().fg(TEXT).bold())];
+        for (i, m) in self.modes.iter().enumerate() {
+            let on = i == self.mode;
+            chips.push(Span::styled(
+                format!(" {m} "),
+                if on {
+                    Style::new().fg(Color::Black).bg(INFO).bold()
+                } else {
+                    Style::new().fg(FAINT)
+                },
+            ));
+        }
+        chips.push(Span::styled(" Tab ", Style::new().fg(MUTED)));
+        let caret = if (t.as_millis() / 500).is_multiple_of(2) {
+            "▏"
+        } else {
+            " "
+        };
+        let mut line = vec![Span::styled("❯ ", Style::new().fg(ACCENT).bold())];
+        line.extend(filter_spans(&self.input));
+        line.push(Span::styled(caret, Style::new().fg(ACCENT)));
+        if self.searching {
+            line.push(Span::styled(
+                format!("   {} looking by {mode}", spinner(t)),
+                Style::new().fg(WARN),
+            ));
+        }
         frame.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::raw(self.input.clone()),
-                Span::styled("_", Style::new().add_modifier(Modifier::SLOW_BLINK)),
-                Span::styled(working, Style::new().add_modifier(Modifier::DIM)),
-            ]))
-            .block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .title(format!(" search by {mode} (Tab) ")),
-            ),
+            Paragraph::new(Line::from(line)).block(self.card(chips, true, t)),
             input,
         );
         let [list, preview] = Self::split(rest);
-        let lines: Vec<String> = self
+        let words = query_words(&self.input);
+        let mut colors = self.colors.borrow_mut();
+        let lines: Vec<Line> = self
             .rows
             .iter()
             .map(|r| {
-                let who = if r.who.is_empty() {
-                    String::new()
-                } else {
-                    format!(" {}", r.who)
-                };
-                format!(
-                    "{:<8} {} {}{who}  {}",
-                    r.kind,
-                    short(&r.session),
-                    r.when,
-                    flat(&r.text)
-                )
+                let mut spans = vec![kind_chip(&r.kind), Span::raw(" ")];
+                spans.push(Span::styled(short(&r.session), Style::new().fg(FAINT)));
+                spans.push(Span::styled(
+                    format!(" {:>8} ", r.when),
+                    Style::new().fg(MUTED),
+                ));
+                if !r.who.is_empty() {
+                    spans.push(Span::styled(
+                        format!("{} ", r.who),
+                        Style::new().fg(colors.get(&r.who)).bold(),
+                    ));
+                }
+                spans.extend(highlight(&flat(&r.text), &words));
+                match r.how.as_str() {
+                    "words+meaning" => spans.push(Span::styled(" ◆", Style::new().fg(OK))),
+                    "meaning" => spans.push(Span::styled(" ◇", Style::new().fg(INFO))),
+                    _ => {}
+                }
+                Line::from(spans)
             })
             .collect();
-        draw_list(
-            frame,
-            list,
-            &lines,
-            self.selected,
-            &format!(" {} ", self.rows.len()),
+        drop(colors);
+        let title = vec![
+            Span::styled(" Hits ", Style::new().fg(TEXT).bold()),
+            Span::styled(format!("{} ", self.rows.len()), Style::new().fg(MUTED)),
+        ];
+        self.list(frame, list, lines, self.selected, title, true, t);
+        let block = self
+            .card(
+                vec![Span::styled(
+                    " Around the hit ",
+                    Style::new().fg(MUTED).bold(),
+                )],
+                false,
+                t,
+            )
+            .title_bottom(Line::from(hint("Enter", "read it")[..].to_vec()));
+        frame.render_widget(
+            Paragraph::new(style_preview(&self.preview))
+                .wrap(Wrap { trim: false })
+                .block(block),
+            preview,
         );
-        draw_text(frame, preview, " around the hit (Enter) ", &self.preview);
     }
 
-    fn draw_sessions(&self, frame: &mut ratatui::Frame, body: Rect) {
+    fn draw_sessions(&self, frame: &mut ratatui::Frame, body: Rect, t: Duration) {
         let [list, detail] = Self::split(body);
-        let lines: Vec<String> = self
+        let mut colors = self.colors.borrow_mut();
+        let lines: Vec<Line> = self
             .sessions
             .iter()
             .map(|s| {
-                format!(
-                    "{} {:<14} {:<9} {:>8}  {:<18} {}",
-                    short(&s.name),
-                    s.series,
-                    s.status,
-                    s.length,
-                    s.steps,
-                    s.title
-                )
+                let mut spans = vec![
+                    Span::styled(
+                        format!("{} ", short(&s.name)),
+                        Style::new().fg(if s.rehearse { FAINT } else { TEXT }),
+                    ),
+                    Span::styled(
+                        format!("{:<12} ", s.series),
+                        Style::new().fg(colors.get(&s.series)),
+                    ),
+                    status_chip(&s.status),
+                    Span::styled(format!(" {:>8} ", s.length), Style::new().fg(MUTED)),
+                ];
+                spans.extend(step_chips(&s.steps));
+                spans.push(Span::styled(
+                    format!(" {}", s.title),
+                    Style::new().fg(MUTED),
+                ));
+                Line::from(spans)
             })
             .collect();
-        let title = format!(
-            " {} sessions{}{} ",
-            self.sessions.len(),
-            self.series_filter
-                .as_ref()
-                .map_or(String::new(), |f| format!(", series {f}")),
-            if self.show_rehearse {
-                ", with rehearse"
-            } else {
-                ""
-            }
+        drop(colors);
+        let mut title = vec![
+            Span::styled(" Sessions ", Style::new().fg(TEXT).bold()),
+            Span::styled(format!("{} ", self.sessions.len()), Style::new().fg(MUTED)),
+        ];
+        if let Some(f) = &self.series_filter {
+            title.push(Span::styled(
+                format!(" series {f} "),
+                Style::new().fg(Color::Black).bg(INFO).bold(),
+            ));
+        }
+        if self.show_rehearse {
+            title.push(Span::styled(
+                " + rehearse ",
+                Style::new().fg(Color::Black).bg(WARN).bold(),
+            ));
+        }
+        self.list(frame, list, lines, self.session_sel, title, true, t);
+        let mut keys: Vec<Span> = Vec::new();
+        for (k, l) in [
+            ("Enter", "read"),
+            ("p", "post"),
+            ("d", "delete"),
+            ("s", "series"),
+        ] {
+            keys.extend(hint(k, l));
+        }
+        let block = self
+            .card(
+                vec![Span::styled(" Session ", Style::new().fg(MUTED).bold())],
+                false,
+                t,
+            )
+            .title_bottom(Line::from(keys));
+        frame.render_widget(
+            Paragraph::new(style_preview(&self.preview))
+                .wrap(Wrap { trim: false })
+                .block(block),
+            detail,
         );
-        draw_list(frame, list, &lines, self.session_sel, &title);
-        draw_text(frame, detail, " session ", &self.preview);
     }
 
-    fn draw_series(&self, frame: &mut ratatui::Frame, body: Rect) {
-        let lines: Vec<String> = self
+    fn draw_series(&self, frame: &mut ratatui::Frame, body: Rect, t: Duration) {
+        let longest = self
+            .series
+            .iter()
+            .map(|s| s.episodes)
+            .max()
+            .unwrap_or(1)
+            .max(1);
+        let mut colors = self.colors.borrow_mut();
+        let lines: Vec<Line> = self
             .series
             .iter()
             .map(|s| {
-                format!(
-                    "{} {:<18} {:>3} episodes  next #{:<3} {:>9}  {}",
-                    if s.current { "*" } else { " " },
-                    s.slug,
-                    s.episodes,
-                    s.next,
-                    s.length,
-                    s.name
-                )
+                let width = 20;
+                let full = (s.episodes * width / longest).min(width);
+                let color = colors.get(&s.slug);
+                Line::from(vec![
+                    Span::styled(
+                        if s.current { "★ " } else { "  " },
+                        Style::new().fg(ACCENT).bold(),
+                    ),
+                    Span::styled(format!("{:<18}", s.slug), Style::new().fg(color).bold()),
+                    Span::styled("█".repeat(full), Style::new().fg(color)),
+                    Span::styled("░".repeat(width - full), Style::new().fg(FAINT)),
+                    Span::styled(format!(" {:>3} ep ", s.episodes), Style::new().fg(TEXT)),
+                    Span::styled(format!("{:>9}  ", s.length), Style::new().fg(MUTED)),
+                    Span::styled(format!("next #{:<3} ", s.next), Style::new().fg(INFO)),
+                    Span::styled(s.name.clone(), Style::new().fg(MUTED)),
+                ])
             })
             .collect();
-        draw_list(
-            frame,
-            body,
-            &lines,
-            self.series_sel,
-            " series (* is used for the next stream) ",
-        );
+        drop(colors);
+        let title = vec![
+            Span::styled(" Series ", Style::new().fg(TEXT).bold()),
+            Span::styled("★ gets the next stream ", Style::new().fg(MUTED)),
+        ];
+        self.list(frame, body, lines, self.series_sel, title, true, t);
+    }
+
+    /// A card holding a list: the selected row lit, the hints under it, a mark when there
+    /// is more below. Records where the rows are for the mouse.
+    #[allow(clippy::too_many_arguments)]
+    fn list(
+        &self,
+        frame: &mut ratatui::Frame,
+        area: Rect,
+        lines: Vec<Line<'static>>,
+        selected: usize,
+        title: Vec<Span<'static>>,
+        focus: bool,
+        t: Duration,
+    ) {
+        let mut block = self.card(title, focus, t);
+        if self.tab == Tab::Series {
+            let mut keys: Vec<Span> = Vec::new();
+            for (k, l) in [
+                ("Enter", "use"),
+                ("n", "new"),
+                ("P", "prune"),
+                ("X", "prune + forget"),
+            ] {
+                keys.extend(hint(k, l));
+            }
+            block = block.title_bottom(Line::from(keys));
+        }
+        let inner = block.inner(area);
+        let height = usize::from(inner.height);
+        let first = selected.saturating_sub(height.saturating_sub(1));
+        if lines.len() > first + height {
+            block = block
+                .title_bottom(Span::styled(" ↓ ", Style::new().fg(WARN)).into_right_aligned_line());
+        }
+        *self.list_rect.borrow_mut() = (inner, first);
+        let width = usize::from(inner.width);
+        let shown: Vec<Line> = lines
+            .into_iter()
+            .enumerate()
+            .skip(first)
+            .take(height)
+            .map(|(i, line)| {
+                let mut line = truncate_line(line, width.saturating_sub(2));
+                if i == selected {
+                    let used: usize = line.spans.iter().map(|s| s.content.chars().count()).sum();
+                    line.spans
+                        .insert(0, Span::styled("▌", Style::new().fg(ACCENT)));
+                    line.spans
+                        .push(Span::raw(" ".repeat(width.saturating_sub(used + 1))));
+                    line.style = Style::new().bg(SELECTED);
+                } else {
+                    line.spans.insert(0, Span::raw(" "));
+                }
+                line
+            })
+            .collect();
+        frame.render_widget(block, area);
+        frame.render_widget(Paragraph::new(shown), inner);
     }
 
     fn draw_modal(&self, frame: &mut ratatui::Frame, m: &Modal) {
         let area = frame.area();
         let w = area.width.saturating_sub(8).min(90);
-        let (title, text) = match m {
+        let (title, mut lines): (&str, Vec<Line>) = match m {
             Modal::Confirm {
                 text, need, typed, ..
-            } => (
-                " Are you sure? ",
+            } => {
+                let mut l: Vec<Line> = text
+                    .lines()
+                    .map(|x| {
+                        if x.starts_with("WARNING") {
+                            Line::styled(x.to_owned(), Style::new().fg(ACCENT).bold())
+                        } else {
+                            Line::styled(x.to_owned(), Style::new().fg(TEXT))
+                        }
+                    })
+                    .collect();
+                l.push(Line::raw(""));
                 match need {
-                    Some(word) => format!(
-                        "{text}\n\nType {word} and press Enter to do it (Esc cancels):\n> {typed}_"
-                    ),
-                    None => format!("{text}\n\ny to do it, any other key cancels."),
-                },
-            ),
+                    Some(word) => {
+                        l.push(Line::from(vec![
+                            Span::styled("Type ", Style::new().fg(MUTED)),
+                            Span::styled(word.clone(), Style::new().fg(WARN).bold()),
+                            Span::styled(" and press Enter to do it:", Style::new().fg(MUTED)),
+                        ]));
+                        l.push(Line::from(vec![
+                            Span::styled("❯ ", Style::new().fg(ACCENT)),
+                            Span::styled(typed.clone(), Style::new().fg(TEXT)),
+                            Span::styled("▏", Style::new().fg(ACCENT)),
+                        ]));
+                    }
+                    None => l.push(Line::from(
+                        [hint("y", "do it"), hint("any other key", "cancel")].concat(),
+                    )),
+                }
+                (" Are you sure? ", l)
+            }
             Modal::Name { label, input } => (
                 " New ",
-                format!("{label}:\n> {input}_\n\nEnter makes it, Esc cancels."),
+                vec![
+                    Line::styled(format!("{label}:"), Style::new().fg(MUTED)),
+                    Line::from(vec![
+                        Span::styled("❯ ", Style::new().fg(ACCENT)),
+                        Span::styled(input.clone(), Style::new().fg(TEXT)),
+                        Span::styled("▏", Style::new().fg(ACCENT)),
+                    ]),
+                    Line::raw(""),
+                    Line::from([hint("Enter", "make it"), hint("Esc", "cancel")].concat()),
+                ],
             ),
         };
-        let h = (text.lines().count() as u16 + 2 + (text.len() as u16 / w.max(1)))
-            .min(area.height.saturating_sub(2));
+        let rows: usize = lines
+            .iter()
+            .map(|l| l.width().div_ceil(usize::from(w.max(3) - 4)).max(1))
+            .sum();
+        let h = (rows as u16 + 2).min(area.height.saturating_sub(2));
         let rect = Rect {
-            x: area.x + (area.width.saturating_sub(w)) / 2,
-            y: area.y + (area.height.saturating_sub(h)) / 2,
+            x: area.x + area.width.saturating_sub(w) / 2,
+            y: area.y + area.height.saturating_sub(h) / 2,
             width: w,
             height: h,
         };
         frame.render_widget(Clear, rect);
+        lines.truncate(usize::from(h));
         frame.render_widget(
-            Paragraph::new(text).wrap(Wrap { trim: false }).block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .border_style(Style::new().fg(Color::Red))
-                    .title(title),
+            Paragraph::new(lines).wrap(Wrap { trim: false }).block(
+                Block::bordered()
+                    .border_type(BorderType::Rounded)
+                    .border_style(Style::new().fg(ACCENT))
+                    .padding(Padding::horizontal(1))
+                    .title(Span::styled(title, Style::new().fg(ACCENT).bold())),
             ),
             rect,
         );
     }
+
+    /// A click: tabs switch, a row is picked, a second click on it opens it.
+    fn mouse(&mut self, m: MouseEvent) -> Act {
+        if self.modal.is_some() {
+            return Act::None;
+        }
+        let at = Rect {
+            x: m.column,
+            y: m.row,
+            width: 1,
+            height: 1,
+        };
+        match m.kind {
+            MouseEventKind::ScrollDown => self.moved(3),
+            MouseEventKind::ScrollUp => self.moved(-3),
+            MouseEventKind::Down(MouseButton::Left) => {
+                let hit = self
+                    .tab_rects
+                    .borrow()
+                    .iter()
+                    .find(|(r, _)| r.intersects(at))
+                    .map(|(_, t)| *t);
+                if let Some(tab) = hit {
+                    return self.tab_to(tab);
+                }
+                let (rect, first) = *self.list_rect.borrow();
+                if rect.intersects(at) {
+                    let row = first + usize::from(m.row - rect.y);
+                    if row < self.len() {
+                        let again = *self.sel() == row
+                            && self
+                                .clicked
+                                .is_some_and(|c| c.elapsed() < Duration::from_millis(500));
+                        *self.sel() = row;
+                        self.clicked = Some(Instant::now());
+                        if again {
+                            return self.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+                        }
+                    }
+                }
+                Act::None
+            }
+            _ => Act::None,
+        }
+    }
 }
 
-fn draw_list(
-    frame: &mut ratatui::Frame,
-    area: Rect,
-    lines: &[String],
-    selected: usize,
-    title: &str,
-) {
-    let inner = area.height.saturating_sub(2) as usize;
-    let first = selected.saturating_sub(inner.saturating_sub(1));
-    let width = area.width.saturating_sub(2) as usize;
-    let shown: Vec<Line> = lines
-        .iter()
-        .enumerate()
-        .skip(first)
-        .take(inner)
-        .map(|(i, l)| {
-            let text: String = l.chars().take(width).collect();
-            if i == selected {
-                Line::styled(text, Style::new().add_modifier(Modifier::REVERSED))
+/// A braille spinner frame.
+fn spinner(t: Duration) -> &'static str {
+    crate::theme::spinner(t)
+}
+
+/// A colored chip for what a passage is.
+fn kind_chip(kind: &str) -> Span<'static> {
+    let color = match kind {
+        "spoken" => INFO,
+        "chat" => OK,
+        "question" => WARN,
+        "typed" => Color::Rgb(0xC3, 0x9B, 0xFF),
+        "shell" => ACCENT,
+        "screen" => Color::Rgb(0x5E, 0xE0, 0xD0),
+        "commit" => Color::Rgb(0xFF, 0x9E, 0x5E),
+        "chapter" => Color::Rgb(0xF0, 0xE0, 0x6A),
+        "session" => TEXT,
+        _ => MUTED,
+    };
+    Span::styled(
+        format!(" {kind:<8}"),
+        Style::new().fg(Color::Black).bg(color).bold(),
+    )
+}
+
+fn status_chip(status: &str) -> Span<'static> {
+    let color = match status {
+        "posted" => OK,
+        "finalized" => INFO,
+        "live" => ACCENT,
+        "ended" => WARN,
+        _ => MUTED,
+    };
+    Span::styled(
+        format!(" {status:<9}"),
+        Style::new().fg(Color::Black).bg(color).bold(),
+    )
+}
+
+/// `post clips render` as ticks: done ones lit, the rest dim; FAILED in red.
+fn step_chips(steps: &str) -> Vec<Span<'static>> {
+    let mut out = Vec::new();
+    for s in ["post", "clips", "render"] {
+        let done = steps.split_whitespace().any(|x| x == s);
+        out.push(Span::styled(
+            format!("{}{s} ", if done { "✔" } else { "·" }),
+            Style::new().fg(if done { OK } else { FAINT }),
+        ));
+    }
+    if steps.contains("FAILED") {
+        out.push(Span::styled("✖FAILED ", Style::new().fg(ACCENT).bold()));
+    }
+    out
+}
+
+/// The search line with its filters (`kind:chat`) lit.
+fn filter_spans(input: &str) -> Vec<Span<'static>> {
+    let mut out = Vec::new();
+    for (i, tok) in input.split(' ').enumerate() {
+        if i > 0 {
+            out.push(Span::raw(" "));
+        }
+        let filter = tok.split_once(':').is_some_and(|(k, v)| {
+            matches!(k, "series" | "kind" | "in" | "since" | "until") && !v.is_empty()
+        });
+        out.push(if filter {
+            Span::styled(tok.to_owned(), Style::new().fg(Color::Black).bg(INFO))
+        } else {
+            Span::styled(tok.to_owned(), Style::new().fg(TEXT))
+        });
+    }
+    out
+}
+
+/// The words of a search (no filters), lowercase.
+fn query_words(input: &str) -> Vec<String> {
+    input
+        .split_whitespace()
+        .filter(|w| {
+            w.split_once(':')
+                .is_none_or(|(k, _)| !matches!(k, "series" | "kind" | "in" | "since" | "until"))
+        })
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// `text` with every word of the search lit.
+fn highlight(text: &str, words: &[String]) -> Vec<Span<'static>> {
+    let lower = text.to_ascii_lowercase();
+    let mut spans = Vec::new();
+    let mut at = 0;
+    while at < text.len() {
+        let next = words
+            .iter()
+            .filter(|w| !w.is_empty())
+            .filter_map(|w| lower[at..].find(w.as_str()).map(|i| (at + i, w.len())))
+            .min();
+        let Some((start, len)) = next else { break };
+        let end = start + len;
+        if !text.is_char_boundary(start) || !text.is_char_boundary(end) {
+            break;
+        }
+        if start > at {
+            spans.push(Span::styled(
+                text[at..start].to_owned(),
+                Style::new().fg(TEXT),
+            ));
+        }
+        spans.push(Span::styled(
+            text[start..end].to_owned(),
+            Style::new()
+                .fg(WARN)
+                .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+        ));
+        at = end;
+    }
+    spans.push(Span::styled(text[at..].to_owned(), Style::new().fg(TEXT)));
+    spans
+}
+
+/// A preview with its structure shown: the hit marked, `label   value` lines dimmed.
+fn style_preview(text: &str) -> Vec<Line<'static>> {
+    text.lines()
+        .map(|l| {
+            if let Some(rest) = l.strip_prefix('>') {
+                Line::from(vec![
+                    Span::styled("▌", Style::new().fg(ACCENT)),
+                    Span::styled(rest.to_owned(), Style::new().fg(WARN).bold()),
+                ])
+            } else if let Some((label, value)) = l.split_once("   ").filter(|(a, _)| {
+                !a.is_empty() && a.len() <= 9 && a.chars().all(|c| c.is_ascii_lowercase())
+            }) {
+                Line::from(vec![
+                    Span::styled(format!("{label:<9}"), Style::new().fg(MUTED)),
+                    Span::styled(value.trim_start().to_owned(), Style::new().fg(TEXT)),
+                ])
+            } else if l.starts_with("    ") {
+                Line::styled(l.to_owned(), Style::new().fg(TEXT))
             } else {
-                Line::raw(text)
+                Line::styled(l.to_owned(), Style::new().fg(MUTED))
             }
         })
-        .collect();
-    frame.render_widget(
-        Paragraph::new(shown).block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title(title.to_owned()),
-        ),
-        area,
-    );
+        .collect()
 }
 
-fn draw_text(frame: &mut ratatui::Frame, area: Rect, title: &str, text: &str) {
-    frame.render_widget(
-        Paragraph::new(text.to_owned())
-            .wrap(Wrap { trim: false })
-            .block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .title(title.to_owned()),
-            ),
-        area,
-    );
+/// `line` cut to `width` characters.
+fn truncate_line(line: Line<'static>, width: usize) -> Line<'static> {
+    let mut left = width;
+    let mut spans = Vec::new();
+    for s in line.spans {
+        if left == 0 {
+            break;
+        }
+        let n = s.content.chars().count();
+        if n <= left {
+            left -= n;
+            spans.push(s);
+        } else {
+            spans.push(Span::styled(
+                s.content.chars().take(left).collect::<String>(),
+                s.style,
+            ));
+            left = 0;
+        }
+    }
+    Line::from(spans)
 }
 
 fn flat(text: &str) -> String {
@@ -991,5 +1478,53 @@ mod tests {
             press(&mut b, KeyCode::Enter),
             Act::Do(Action::PruneSeries { drop: false, .. })
         ));
+    }
+
+    /// Draws each tab on a fake screen and reads it back as text.
+    fn screen(b: &Browser) -> String {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        let mut terminal = Terminal::new(TestBackend::new(130, 28)).unwrap();
+        terminal.draw(|f| b.draw(f)).unwrap();
+        let buf = terminal.backend().buffer().clone();
+        (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join(
+                "
+",
+            )
+    }
+
+    #[test]
+    fn every_tab_draws() {
+        let mut b = Browser::new(Fake.modes(), "kind:chat hello");
+        b.refresh(&mut Fake);
+        b.search(&mut Fake);
+        b.update_preview(&mut Fake);
+        let search = screen(&b);
+        assert!(search.contains("Hits") && search.contains("chat") && search.contains("browse"));
+        press(&mut b, KeyCode::F(2));
+        b.update_preview(&mut Fake);
+        let sessions = screen(&b);
+        assert!(
+            sessions.contains("Sessions")
+                && sessions.contains("posted")
+                && sessions.contains("detail")
+        );
+        press(&mut b, KeyCode::F(3));
+        let series = screen(&b);
+        assert!(series.contains("★") && series.contains("2 ep"));
+        if std::env::var_os("BROWSE_DUMP").is_some() {
+            println!(
+                "{search}
+{sessions}
+{series}"
+            );
+        }
     }
 }

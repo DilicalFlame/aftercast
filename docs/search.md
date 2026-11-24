@@ -87,6 +87,11 @@ characters in one app, split at a 3 second pause or Enter).
 Left and Right also switch on the last two). Up, Down, PageUp and PageDown move in every
 list, Esc quits.
 
+It looks and moves like the live TUI: the play button header, tab chips, rounded cards that
+breathe when focused, a colored chip for every kind of passage and every status, your search
+words lit in the hits, a spinner while it works. The mouse works too: click a tab or a row,
+click a row twice to open it, scroll the wheel to move.
+
 **Search (F1).** A search box over a list of hits, and a preview of the passages around the
 selected one. Type to edit (filters work inside), Enter searches, Tab changes what it searches
 by (all, names, words, meaning), and Enter on an unchanged search opens the hit in the pager
