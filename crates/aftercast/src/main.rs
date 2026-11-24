@@ -280,6 +280,7 @@ async fn live_session(
             link: cli.link.as_deref(),
             mock: cli.mock.as_deref(),
             allow_ended: cli.allow_ended,
+            series: cli.series.as_deref(),
             rehearse,
             // Headless runs start at once; the TUI starts the session from Home.
             begin: cli.no_tui && !cli.draft,

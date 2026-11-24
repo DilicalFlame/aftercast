@@ -10,6 +10,7 @@ use crate::Home;
 use crate::config::Config;
 use crate::error::{Error, Result, parse_toml};
 use crate::event::{EventLog, read_events};
+use crate::series::Series;
 use crate::session_state::SessionState;
 use crate::state::State;
 use crate::time::{Recording, Timestamp};
@@ -20,6 +21,9 @@ pub struct SessionMeta {
     pub schema_version: u32,
     pub id: String,
     pub episode: u32,
+    /// Slug of the series (empty: the channel's own, from before there were series).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub series: String,
     pub platform: String,
     pub video_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,6 +73,8 @@ pub struct NewSession {
     pub video_id: String,
     pub live_chat_id: Option<String>,
     pub title: Option<String>,
+    /// Slug or name of the series; none: the one used last.
+    pub series: Option<String>,
 }
 
 /// An open session folder.
@@ -87,9 +93,12 @@ impl Session {
     pub fn create(home: &Home, config: &Config, new: NewSession, now: Timestamp) -> Result<Self> {
         let state_path = home.state_file();
         let mut state = State::load(&state_path)?;
-        let (session, rel) = Self::create_at(home, config, new, now, state.next_episode)?;
-        state.next_episode = session.meta.episode + 1;
-        state.last_session = Some(config.paths.sessions.join(rel));
+        let mut series = pick_series(&state, config, new.series.as_deref())?;
+        let (session, rel) = Self::create_at(home, config, new, now, series.next_episode, &series)?;
+        series.next_episode = session.meta.episode + 1;
+        series.last_session = Some(config.paths.sessions.join(rel));
+        state.series_put(config, &series);
+        state.current_series = Some(series.slug);
         state.save(&state_path)?;
         Ok(session)
     }
@@ -105,24 +114,24 @@ impl Session {
         now: Timestamp,
     ) -> Result<Self> {
         let state = State::load(&home.state_file())?;
-        let mut episode = state.next_episode;
-        while Self::name_taken(home, config, now, episode) {
+        let series = pick_series(&state, config, new.series.as_deref())?;
+        let mut episode = series.next_episode;
+        while Self::name_taken(home, config, now, &series, episode) {
             episode += 1;
         }
-        Self::create_at(home, config, new, now, episode).map(|(s, _)| s)
+        Self::create_at(home, config, new, now, episode, &series).map(|(s, _)| s)
     }
 
-    fn name_taken(home: &Home, config: &Config, now: Timestamp, episode: u32) -> bool {
-        let local = now.datetime().with_timezone(&chrono::Local);
-        let name = format!(
-            "{}_{}{:0pad$}",
-            local.format("%Y-%m-%d"),
-            config.channel.episode_prefix,
-            episode,
-            pad = config.channel.episode_pad
-        );
+    fn name_taken(
+        home: &Home,
+        config: &Config,
+        now: Timestamp,
+        series: &Series,
+        episode: u32,
+    ) -> bool {
+        let (year, name) = folder_name(config, now, series, episode);
         sessions_dir(home, config)
-            .join(local.format("%Y").to_string())
+            .join(year)
             .join(name)
             .join("session.toml")
             .exists()
@@ -133,11 +142,13 @@ impl Session {
     pub fn commit(&self, home: &Home, config: &Config) -> Result<()> {
         let state_path = home.state_file();
         let mut state = State::load(&state_path)?;
-        state.next_episode = state.next_episode.max(self.meta.episode + 1);
-        let root = sessions_dir(home, config);
-        if let Ok(rel) = self.dir.strip_prefix(&root) {
-            state.last_session = Some(config.paths.sessions.join(rel));
+        let mut series = state.series_of(config, &self.meta.series);
+        series.next_episode = series.next_episode.max(self.meta.episode + 1);
+        if let Ok(rel) = self.dir.strip_prefix(sessions_dir(home, config)) {
+            series.last_session = Some(config.paths.sessions.join(rel));
         }
+        state.series_put(config, &series);
+        state.current_series = Some(series.slug);
         state.save(&state_path)
     }
 
@@ -149,7 +160,9 @@ impl Session {
         new: NewSession,
         now: Timestamp,
     ) -> Result<Self> {
-        Self::create_at(home, config, new, now, REHEARSE_EPISODE).map(|(s, _)| s)
+        let state = State::load(&home.state_file())?;
+        let series = pick_series(&state, config, new.series.as_deref())?;
+        Self::create_at(home, config, new, now, REHEARSE_EPISODE, &series).map(|(s, _)| s)
     }
 
     /// Deletes every earlier rehearse session (episode 0); returns how many.
@@ -177,16 +190,10 @@ impl Session {
         new: NewSession,
         now: Timestamp,
         episode: u32,
+        series: &Series,
     ) -> Result<(Self, PathBuf)> {
-        let local = now.datetime().with_timezone(&chrono::Local);
-        let name = format!(
-            "{}_{}{:0pad$}",
-            local.format("%Y-%m-%d"),
-            config.channel.episode_prefix,
-            episode,
-            pad = config.channel.episode_pad
-        );
-        let rel = PathBuf::from(local.format("%Y").to_string()).join(&name);
+        let (year, name) = folder_name(config, now, series, episode);
+        let rel = PathBuf::from(year).join(&name);
         let dir = sessions_dir(home, config).join(&rel);
         fs::create_dir_all(dir.join(".render")).map_err(Error::io(&dir))?;
 
@@ -204,6 +211,7 @@ impl Session {
                 schema_version: 1,
                 id: ulid::Ulid::generate().to_string(),
                 episode,
+                series: series.slug.clone(),
                 platform: "youtube".into(),
                 video_id: new.video_id,
                 live_chat_id: new.live_chat_id,
@@ -248,6 +256,42 @@ impl Session {
         Ok(None)
     }
 
+    /// Every session, oldest first.
+    pub fn list(home: &Home, config: &Config) -> Vec<Self> {
+        let years = read_dirs(&sessions_dir(home, config)).unwrap_or_default();
+        years
+            .iter()
+            .flat_map(|y| read_dirs(y).unwrap_or_default())
+            .filter(|d| d.join("session.toml").is_file())
+            .filter_map(|d| Self::open(&d).ok())
+            .collect()
+    }
+
+    /// Deletes the session folder, then sets its series straight: the next episode is the
+    /// one after the highest left (1 when none), and the last session the newest left.
+    pub fn remove(self, home: &Home, config: &Config) -> Result<()> {
+        fs::remove_dir_all(&self.dir).map_err(Error::io(&self.dir))?;
+        let state_path = home.state_file();
+        let mut state = State::load(&state_path)?;
+        let mut series = state.series_of(config, &self.meta.series);
+        let left: Vec<Self> = Self::list(home, config)
+            .into_iter()
+            .filter(|s| {
+                s.meta.episode != REHEARSE_EPISODE
+                    && state.series_of(config, &s.meta.series).slug == series.slug
+            })
+            .collect();
+        series.next_episode = left.iter().map(|s| s.meta.episode).max().unwrap_or(0) + 1;
+        series.last_session = left.last().and_then(|s| {
+            s.dir
+                .strip_prefix(sessions_dir(home, config))
+                .ok()
+                .map(|rel| config.paths.sessions.join(rel))
+        });
+        state.series_put(config, &series);
+        state.save(&state_path)
+    }
+
     /// Rewrites `session.toml` atomically.
     pub fn save(&self) -> Result<()> {
         let text = toml::to_string(&self.meta).expect("session serializes to TOML");
@@ -286,6 +330,29 @@ impl Session {
     }
 }
 
+/// The series `arg` names, else the one used last.
+fn pick_series(state: &State, config: &Config, arg: Option<&str>) -> Result<Series> {
+    match arg {
+        None => Ok(state.series_current(config)),
+        Some(a) => state
+            .series_find(config, a)
+            .ok_or_else(|| Error::NoSeries(a.into())),
+    }
+}
+
+/// A session folder's year and name: `2026`, `2026-11-19_ep042` (the series' prefix).
+fn folder_name(config: &Config, now: Timestamp, series: &Series, episode: u32) -> (String, String) {
+    let local = now.datetime().with_timezone(&chrono::Local);
+    let name = format!(
+        "{}_{}{:0pad$}",
+        local.format("%Y-%m-%d"),
+        series.prefix,
+        episode,
+        pad = config.channel.episode_pad
+    );
+    (local.format("%Y").to_string(), name)
+}
+
 pub fn sessions_dir(home: &Home, config: &Config) -> PathBuf {
     home.path(&config.paths.sessions)
 }
@@ -321,6 +388,7 @@ mod tests {
             video_id: id.into(),
             live_chat_id: Some("chat".into()),
             title: Some("IDD #001".into()),
+            series: None,
         }
     }
 
@@ -348,6 +416,55 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn series_count_apart_and_removing_resets_the_counter() {
+        let (_tmp, home, config) = setup();
+        let now: Timestamp = "2026-11-19T09:30:02.114Z".parse().unwrap();
+        let state_path = home.state_file();
+        let mut state = State::load(&state_path).unwrap();
+        state
+            .series_add(&config, "Rust Deep Dives", None, None)
+            .unwrap();
+        state.save(&state_path).unwrap();
+
+        let a = Session::create(&home, &config, new("aaaaaaaaaaa"), now).unwrap();
+        let mut other = new("bbbbbbbbbbb");
+        other.series = Some("rdd".into());
+        let b = Session::create(&home, &config, other, now).unwrap();
+        let c = Session::create(&home, &config, new("ccccccccccc"), now).unwrap();
+        assert_eq!((a.meta.episode, b.meta.episode, c.meta.episode), (1, 1, 2));
+        assert_eq!(b.name(), "2026-11-19_rust-deep-dives-ep001");
+        // The series used last is the default for the next one.
+        assert_eq!(c.meta.series, "rust-deep-dives");
+        assert!(
+            Session::create(
+                &home,
+                &config,
+                NewSession {
+                    series: Some("nope".into()),
+                    ..new("d")
+                },
+                now
+            )
+            .is_err()
+        );
+
+        let d = Session::create(&home, &config, new("ddddddddddd"), now).unwrap();
+        assert_eq!(d.meta.episode, 3);
+        d.remove(&home, &config).unwrap();
+        c.remove(&home, &config).unwrap();
+        let state = State::load(&state_path).unwrap();
+        let rdd = state.series_find(&config, "rdd").unwrap();
+        assert_eq!(rdd.next_episode, 2);
+        assert!(rdd.last_session.unwrap().ends_with(b.name()));
+        assert_eq!(state.next_episode, 2); // the channel's series is untouched
+        b.remove(&home, &config).unwrap();
+        let state = State::load(&state_path).unwrap();
+        let rdd = state.series_find(&config, "rdd").unwrap();
+        assert_eq!((rdd.next_episode, rdd.last_session), (1, None));
+        assert_eq!(Session::list(&home, &config).len(), 1);
     }
 
     #[test]

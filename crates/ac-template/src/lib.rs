@@ -315,6 +315,7 @@ mod tests {
             schema_version: 1,
             id: "x".into(),
             episode: 42,
+            series: String::new(),
             platform: "youtube".into(),
             video_id: "abcdefghijk".into(),
             live_chat_id: None,

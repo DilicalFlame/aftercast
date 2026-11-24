@@ -1502,7 +1502,9 @@ impl App {
         if banner && self.mode == Mode::Normal {
             let main = &view.config.obs.scenes.main;
             // The clock is the overlay's: 0 until OBS shows the scene, then the same count.
-            let up = view.starting_since.map_or(0.0, |t| self.clock.now_ts().secs_since(t));
+            let up = view
+                .starting_since
+                .map_or(0.0, |t| self.clock.now_ts().secs_since(t));
             let up = Duration::from_secs_f64(up.max(0.0));
             starting::draw(frame, body, up, self.tick(), self.motion, main);
         } else if let Some(at) = view.ending_at
@@ -3414,6 +3416,7 @@ mod tests {
                 schema_version: 1,
                 id: "x".into(),
                 episode: 42,
+                series: String::new(),
                 platform: "youtube".into(),
                 video_id: "abcdefghijk".into(),
                 live_chat_id: None,

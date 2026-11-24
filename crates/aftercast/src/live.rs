@@ -97,6 +97,8 @@ pub struct Options<'a> {
     pub link: Option<&'a str>,
     pub mock: Option<&'a Path>,
     pub allow_ended: bool,
+    /// The series for a new session (none: the one used last).
+    pub series: Option<&'a str>,
     /// `aftercast rehearse`: real OBS and overlays; simulated YouTube and chat; a throwaway
     /// session under `<home>/rehearse/`; overlay files reload in OBS when saved.
     pub rehearse: bool,
@@ -247,6 +249,7 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
                 video_id: video_id.clone(),
                 live_chat_id: broadcast.chat_id.clone(),
                 title: Some(broadcast.title.clone()),
+                series: opts.series.map(str::to_owned),
             };
             // A draft until the session starts: no episode number used, not the last session.
             let session = if opts.rehearse {

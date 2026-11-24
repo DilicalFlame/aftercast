@@ -29,6 +29,8 @@ pub enum Error {
         #[source]
         source: io::Error,
     },
+    #[error("no series {0:?} (see `aftercast series`)")]
+    NoSeries(String),
     #[error("cannot determine the home folder; set AFTERCAST_HOME or pass --home")]
     NoHome,
 }
@@ -37,7 +39,7 @@ impl Error {
     pub fn exit_code(&self) -> u8 {
         match self {
             Self::Toml(_) | Self::ConfigMissing(_) => exit::CONFIG,
-            Self::Io { .. } | Self::NoHome => exit::GENERIC,
+            Self::Io { .. } | Self::NoHome | Self::NoSeries(_) => exit::GENERIC,
         }
     }
 

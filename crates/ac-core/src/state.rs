@@ -1,5 +1,6 @@
 //! `state/state.toml`: machine state owned by aftercast (specs/03-config.md).
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -7,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result, parse_toml};
+use crate::series::SeriesEntry;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -15,6 +17,13 @@ pub struct State {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_session: Option<PathBuf>,
     pub schema_version: u32,
+    /// Slug of the series used last; commands pick it when none is named.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_series: Option<String>,
+    /// The series besides the channel's own, whose counters are `next_episode` and
+    /// `last_session` above (see `series.rs`). Last, since TOML wants tables after values.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub series: BTreeMap<String, SeriesEntry>,
 }
 
 impl Default for State {
@@ -23,6 +32,8 @@ impl Default for State {
             next_episode: 1,
             last_session: None,
             schema_version: 1,
+            current_series: None,
+            series: BTreeMap::new(),
         }
     }
 }
@@ -60,7 +71,7 @@ mod tests {
         let state = State {
             next_episode: 43,
             last_session: Some("sessions/2026/2026-11-19_ep042".into()),
-            schema_version: 1,
+            ..State::default()
         };
         state.save(&path).unwrap();
         state.save(&path).unwrap(); // overwriting an existing file works too

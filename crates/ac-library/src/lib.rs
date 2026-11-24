@@ -53,9 +53,20 @@ pub fn find_session(home: &Home, config: &Config, arg: &str) -> Option<PathBuf> 
             .parse()
             .ok()?
     };
-    dirs.into_iter()
+    // Episode numbers repeat across series: the series used last wins, then any.
+    let state = ac_core::state::State::load(&home.state_file()).unwrap_or_default();
+    let current = state.series_current(config).slug;
+    let matching: Vec<Session> = dirs
+        .iter()
         .rev()
-        .find(|d| Session::open(d).is_ok_and(|s| s.meta.episode == episode))
+        .filter_map(|d| Session::open(d).ok())
+        .filter(|s| s.meta.episode == episode)
+        .collect();
+    matching
+        .iter()
+        .find(|s| state.series_of(config, &s.meta.series).slug == current)
+        .or(matching.first())
+        .map(|s| s.dir.clone())
 }
 
 /// The newest real (not rehearse) session, else the rehearse.

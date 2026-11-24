@@ -192,7 +192,11 @@ pub fn draw_ending(frame: &mut Frame, area: Rect, left: Duration, t: Duration, m
         Span::styled("The stream ends in  ", Style::new().fg(MUTED)),
         Span::styled(clock, Style::new().fg(PINK).bold()),
     ]));
-    lines.push(Line::from(hint(":end cancel", "stay live").into_iter().collect::<Vec<_>>()));
+    lines.push(Line::from(
+        hint(":end cancel", "stay live")
+            .into_iter()
+            .collect::<Vec<_>>(),
+    ));
     let width = (art_width + 8).max(34).min(area.width);
     let height = (lines.len() as u16 + 2).min(area.height);
     let rect = Rect {

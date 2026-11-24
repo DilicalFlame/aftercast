@@ -9,6 +9,7 @@ pub mod home;
 pub mod logging;
 pub mod obs;
 pub mod recordings;
+pub mod series;
 pub mod session;
 pub mod session_state;
 pub mod state;

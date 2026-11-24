@@ -38,6 +38,10 @@ pub struct Cli {
     #[arg(long, value_name = "FILE", requires = "no_tui")]
     pub script: Option<PathBuf>,
 
+    /// Series for a new session (slug, short or full name); default: the one used last
+    #[arg(long)]
+    pub series: Option<String>,
+
     /// Accept a broadcast that already ended (to finalize after the fact)
     #[arg(long)]
     pub allow_ended: bool,

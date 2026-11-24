@@ -24,6 +24,9 @@
       "type": "integer",
       "minimum": 1
     },
+    "series": {
+      "type": "string"
+    },
     "platform": {
       "const": "youtube"
     },
