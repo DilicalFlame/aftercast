@@ -1038,13 +1038,22 @@ fn menu_preview(scope: Scope) -> String {
 impl Browser {
     fn draw(&self, frame: &mut ratatui::Frame) {
         let t = self.started.elapsed();
-        let [head, input, body, bottom] = Layout::vertical([
+        // A margin like Home's (two columns, one row), the footer below it.
+        let area = frame.area();
+        let page = Rect {
+            x: area.x + 2,
+            y: area.y + 1,
+            width: area.width.saturating_sub(4),
+            height: area.height.saturating_sub(2),
+        };
+        let [head, _, input, body, bottom] = Layout::vertical([
             Constraint::Length(4),
+            Constraint::Length(1),
             Constraint::Length(3),
             Constraint::Min(3),
             Constraint::Length(1),
         ])
-        .areas(frame.area());
+        .areas(page);
         self.draw_header(frame, head);
         self.draw_input(frame, input, t);
         let [list, preview] = Self::split(body);

@@ -303,6 +303,12 @@ pub fn draw(frame: &mut Frame, view: &View, now: Timestamp, spin: &'static str, 
                 Constraint::Min(3),
             ])
             .areas(body);
+            // Under the text of the header, not under the red play button.
+            let bar = Rect {
+                x: bar.x + 14,
+                width: bar.width.saturating_sub(14),
+                ..bar
+            };
             frame.render_widget(tab_bar(view, focus.tab), bar);
             let [left, right] = split(rest);
             match focus.tab {
