@@ -9,7 +9,10 @@ mod home;
 mod pager;
 mod palette;
 
-pub use browse::{Backend as BrowseBackend, Outcome as BrowseOutcome, Row as BrowseRow, browse};
+pub use browse::{
+    Action as BrowseAction, Backend as BrowseBackend, Outcome as BrowseOutcome, Row as BrowseRow,
+    SeriesRow as BrowseSeries, SessionRow as BrowseSession, browse,
+};
 pub use pager::run as page;
 mod settings;
 mod starting;

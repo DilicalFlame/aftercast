@@ -83,19 +83,42 @@ characters in one app, split at a 3 second pause or Enter).
 
 ## The browser
 
-`aftercast browse [words]` opens a search box over a list of hits and a preview of the
-passages around the selected one.
+`aftercast browse [words]` is the whole library on one screen, in three tabs (F1, F2, F3;
+Left and Right also switch on the last two). Up, Down, PageUp and PageDown move in every
+list, Esc quits.
+
+**Search (F1).** A search box over a list of hits, and a preview of the passages around the
+selected one. Type to edit (filters work inside), Enter searches, Tab changes what it searches
+by (all, names, words, meaning), and Enter on an unchanged search opens the hit in the pager
+(scroll, `/` to search).
+
+**Sessions (F2).** Every session, newest first: date, series, status, length, how far the
+after-stream steps got (`post clips render`, or `FAILED`) and title. The pane beside it says
+everything about the selected one: folder, size, link, pipeline state, what is searchable.
 
 | Key | Does |
 |---|---|
-| typing | Edit the search (filters work inside it) |
-| Enter | Search; on an unchanged search, open the hit in the pager (scrollable, `/` to search) |
-| Tab | Change what it searches by: all, names, words, meaning |
-| Up Down, Ctrl-N Ctrl-P, PageUp PageDown | Pick a hit |
-| Esc | Quit |
+| Enter, v | Read the description as YouTube will show it (in the pager) |
+| t, i | Read the transcript, or the digest `index.md` |
+| p | Run `aftercast post` on it (the screen steps aside for the progress, then returns) |
+| R | Run `aftercast render` |
+| e | Make its search vectors (`library embed --session`) |
+| x | Open its folder |
+| d | Delete it: shows what goes and its size, `y` confirms, any other key cancels |
+| s | Show one series at a time (each in turn, then all) |
+| r | Show or hide rehearse sessions |
 
-With nothing typed it lists your newest sessions. Hits from sessions are marked `session`;
-Enter on one shows where it is and how to process it.
+**Series (F3).** The series with episode counts, total length and the next number; `*` marks the
+one the next stream goes to.
+
+| Key | Does |
+|---|---|
+| Enter, u | Use it for the next stream |
+| n | Make a new series (asks for the name) |
+| P | Delete every episode of it and start the numbering over: lists them, and you must type the series name |
+| X | The same, and forget the series too |
+
+Nothing is deleted without a warning that lists what goes; YouTube is never touched.
 
 ## For scripts and Claude
 

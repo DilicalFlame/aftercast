@@ -110,4 +110,15 @@ vod_offset_ms = 0
     assert!(out.contains("2026-11-19_ep001"), "{out}");
     let (_, err, ok) = run(bin, &home, &["find", "x", "--kind", "bogus"]);
     assert!(!ok && err.contains("unknown kind"), "{err}");
+
+    // `sessions` shows the same session with its series and filters.
+    let (out, _, ok) = run(bin, &home, &["sessions", "--json", "--series", "idd"]);
+    assert!(ok);
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v[0]["series"], "idd");
+    assert_eq!(v[0]["status"], "posted");
+    let (out, _, _) = run(bin, &home, &["sessions", "--status", "live"]);
+    assert!(out.contains("no sessions yet"), "{out}");
+    let (out, _, _) = run(bin, &home, &["sessions", "--since", "2027-01-01"]);
+    assert!(out.contains("no sessions yet"), "{out}");
 }

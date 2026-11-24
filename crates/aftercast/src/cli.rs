@@ -71,8 +71,21 @@ pub enum Command {
     Rehearse,
     /// Install the transcriber (Python, faster-whisper, CUDA libraries, model) under <home>/tools with uv
     Setup,
-    /// List sessions
+    /// List sessions: series, status, length and how far the after-stream steps got
     Sessions {
+        #[arg(long)]
+        series: Option<String>,
+        /// From this day on: 2026-11-20, 7d, 2w
+        #[arg(long)]
+        since: Option<String>,
+        #[arg(long)]
+        until: Option<String>,
+        /// created, live, ended, finalized or posted
+        #[arg(long)]
+        status: Option<String>,
+        /// Include rehearse sessions
+        #[arg(long)]
+        all: bool,
         #[arg(long)]
         json: bool,
     },

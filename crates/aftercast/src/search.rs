@@ -303,7 +303,7 @@ pub fn how(f: &Found) -> &'static str {
     }
 }
 
-/// `aftercast browse`: the full-screen search.
+/// `aftercast browse`: the library browser.
 pub fn browse(home: &Home, config_path: &std::path::Path, initial: &str) -> Result<u8> {
     if !std::io::IsTerminal::is_terminal(&std::io::stdout()) {
         return Err(usage(
@@ -313,6 +313,7 @@ pub fn browse(home: &Home, config_path: &std::path::Path, initial: &str) -> Resu
     let config = Config::load(config_path)?;
     let mut app = Browse {
         home: home.clone(),
+        config_path: config_path.to_path_buf(),
         config,
         last: Vec::new(),
     };
@@ -327,11 +328,20 @@ enum Item {
 
 struct Browse {
     home: Home,
+    config_path: PathBuf,
     config: Config,
     last: Vec<Item>,
 }
 
 const MODES: [Mode; 4] = [Mode::All, Mode::Names, Mode::Words, Mode::Meaning];
+
+impl Browse {
+    fn session(&self, name: &str) -> Option<Session> {
+        Session::list(&self.home, &self.config)
+            .into_iter()
+            .find(|s| s.name() == name)
+    }
+}
 
 impl ac_tui::BrowseBackend for Browse {
     fn modes(&self) -> Vec<String> {
@@ -390,17 +400,144 @@ impl ac_tui::BrowseBackend for Browse {
     fn open(&mut self, index: usize, around: usize) -> std::result::Result<String, String> {
         match self.last.get(index) {
             Some(Item::Passage(p)) => context(&self.home, p, around).map_err(|e| e.to_string()),
-            Some(Item::Session(s)) => Ok(format!(
-                "{}\n{}\n\nseries {}  episode {}\n{}\n\n`aftercast post {}` processes it, `aftercast template preview {}` shows its description.",
-                s.name,
-                s.title,
-                s.series,
-                s.episode,
-                s.path.display(),
-                s.name,
-                s.name
+            Some(Item::Session(s)) => Ok(crate::sessions_view::detail(
+                &self.home,
+                &self.config,
+                &s.name,
             )),
             None => Ok(String::new()),
         }
+    }
+
+    fn sessions(&mut self, series: Option<&str>, rehearse: bool) -> Vec<ac_tui::BrowseSession> {
+        let f = crate::sessions_view::Filter {
+            series: series.map(str::to_owned),
+            rehearse,
+            ..Default::default()
+        };
+        crate::sessions_view::list(&self.home, &self.config, &f)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| ac_tui::BrowseSession {
+                length: s.length(),
+                steps: s.steps(),
+                name: s.name.clone(),
+                date: s.date.clone(),
+                series: s.series.clone(),
+                status: s.status.clone(),
+                title: s.title.clone(),
+                rehearse: s.rehearse,
+                path: s.dir.display().to_string(),
+            })
+            .collect()
+    }
+
+    fn session_detail(&mut self, name: &str) -> String {
+        crate::sessions_view::detail(&self.home, &self.config, name)
+    }
+
+    fn session_page(&mut self, name: &str, what: &str) -> std::result::Result<String, String> {
+        let dir = self
+            .session(name)
+            .map(|s| s.dir)
+            .ok_or_else(|| format!("{name}: not found"))?;
+        match what {
+            "description" => crate::template_cmd::description(&self.home, &self.config, name)
+                .map_err(|e| e.to_string()),
+            "transcript" => std::fs::read_to_string(dir.join("derived/transcript.txt"))
+                .map_err(|_| "no transcript yet: p runs post".to_owned()),
+            _ => std::fs::read_to_string(dir.join("derived/index.md"))
+                .map_err(|_| "no digest yet: p runs post".to_owned()),
+        }
+    }
+
+    fn series(&mut self) -> Vec<ac_tui::BrowseSeries> {
+        let state = State::load(&self.home.state_file()).unwrap_or_default();
+        let current = state.series_current(&self.config).slug;
+        state
+            .series_list(&self.config)
+            .into_iter()
+            .map(|s| {
+                let eps = Session::of_series(&self.home, &self.config, &state, &s.slug);
+                let secs: f64 = eps
+                    .iter()
+                    .filter_map(|e| crate::sessions_view::duration(&e.dir))
+                    .sum();
+                ac_tui::BrowseSeries {
+                    current: s.slug == current,
+                    episodes: eps.len(),
+                    length: ac_core::time::hms(secs),
+                    next: s.next_episode,
+                    slug: s.slug,
+                    name: s.name,
+                }
+            })
+            .collect()
+    }
+
+    fn warn(&mut self, action: &ac_tui::BrowseAction) -> String {
+        use ac_tui::BrowseAction as A;
+        let state = State::load(&self.home.state_file()).unwrap_or_default();
+        match action {
+            A::DeleteSession(name) => self.session(name).map_or_else(
+                || format!("{name}: not found"),
+                |s| crate::series_cmd::delete_warning(&s),
+            ),
+            A::PruneSeries { slug, drop } => match state.series_find(&self.config, slug) {
+                Some(s) => {
+                    crate::series_cmd::prune_warning(&self.home, &self.config, &state, &s, *drop)
+                }
+                None => format!("no series {slug}"),
+            },
+            _ => String::new(),
+        }
+    }
+
+    fn act(&mut self, action: &ac_tui::BrowseAction) -> std::result::Result<String, String> {
+        use ac_tui::BrowseAction as A;
+        let state_path = self.home.state_file();
+        let mut state = State::load(&state_path).map_err(|e| e.to_string())?;
+        let reply = match action {
+            A::DeleteSession(name) => {
+                let s = self
+                    .session(name)
+                    .ok_or_else(|| format!("{name}: not found"))?;
+                s.remove(&self.home, &self.config)
+                    .map_err(|e| e.to_string())?;
+                format!("deleted {name}")
+            }
+            A::UseSeries(slug) => {
+                let s = state
+                    .series_find(&self.config, slug)
+                    .ok_or_else(|| format!("no series {slug}"))?;
+                state.current_series = Some(s.slug.clone());
+                state.save(&state_path).map_err(|e| e.to_string())?;
+                format!("the next stream goes to {} ({})", s.slug, s.name)
+            }
+            A::NewSeries(name) => {
+                let s = state.series_add(&self.config, name, None, None)?;
+                state.current_series = Some(s.slug.clone());
+                state.save(&state_path).map_err(|e| e.to_string())?;
+                format!("series {} made and in use", s.slug)
+            }
+            A::PruneSeries { slug, drop } => {
+                let n = Session::prune(&self.home, &self.config, slug, *drop)
+                    .map_err(|e| e.to_string())?;
+                format!("deleted {n} episodes of {slug}")
+            }
+        };
+        crate::series_cmd::sync_library(&self.home, &self.config);
+        Ok(reply)
+    }
+
+    fn cli(&self, args: &[String]) -> Vec<String> {
+        let mut v = vec![
+            "--home".to_owned(),
+            self.home.root().display().to_string(),
+            "--config".to_owned(),
+            self.config_path.display().to_string(),
+        ];
+        v.extend_from_slice(args);
+        v
     }
 }

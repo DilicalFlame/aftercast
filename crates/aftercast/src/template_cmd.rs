@@ -389,3 +389,20 @@ fn preview(
     }
     Ok(if chars > max { exit::GENERIC } else { exit::OK })
 }
+
+/// A session's description as YouTube will show it (for the browser), with its length.
+pub fn description(home: &Home, config: &Config, session: &str) -> Result<String> {
+    let t = target(home, config, Some(session), false, None)?;
+    let renderer = Renderer::for_series(&templates_dir(home, config), Some(&t.series.slug));
+    let src = std::fs::read_to_string(t.readme.as_ref().expect("a session has a README"))?;
+    let md = renderer
+        .render_str("README.md", &src, &t.ctx)
+        .map_err(|e| AppError::Usage(e.to_string()))?;
+    let text = ac_template::plain::to_plain(&md, config.readme.link_style);
+    Ok(format!(
+        "{}\n\n[{} of {} characters]",
+        text,
+        text.chars().count(),
+        config.readme.max_chars
+    ))
+}

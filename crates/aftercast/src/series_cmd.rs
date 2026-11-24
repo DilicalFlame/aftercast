@@ -95,30 +95,7 @@ pub fn series(home: &Home, config_path: &Path, action: Option<SeriesAction>) -> 
             let s = state
                 .series_find(&config, &series)
                 .ok_or(ac_core::Error::NoSeries(series))?;
-            let eps = Session::of_series(home, &config, &state, &s.slug);
-            let bytes: u64 = eps.iter().map(|e| dir_size(&e.dir)).sum();
-            println!(
-                "WARNING: this deletes every episode of the series {:?}:",
-                s.name
-            );
-            for e in &eps {
-                println!(
-                    "  {:<34} {}",
-                    e.name(),
-                    e.meta.title_at_start.as_deref().unwrap_or("")
-                );
-            }
-            println!(
-                "{} episodes, {} in all, deleted from disk (transcripts, keystrokes, renders, \
-                 everything in the folders). This cannot be undone.",
-                eps.len(),
-                size(bytes)
-            );
-            println!("Numbering starts over at #1.");
-            if drop && s.slug != ac_core::series::default_slug(&config) {
-                println!("The series itself is forgotten too.");
-            }
-            println!("Videos on YouTube are NOT touched.");
+            println!("{}", prune_warning(home, &config, &state, &s, drop));
             if !yes && !typed(&s.slug)? {
                 println!("cancelled; nothing deleted");
                 return Ok(exit::GENERIC);
@@ -156,7 +133,56 @@ pub fn rm(home: &Home, config_path: &Path, dir: PathBuf, yes: bool) -> Result<u8
     Ok(exit::OK)
 }
 
-fn sync_library(home: &Home, config: &Config) {
+/// What pruning a series deletes, in plain words.
+pub fn prune_warning(
+    home: &Home,
+    config: &Config,
+    state: &State,
+    s: &ac_core::series::Series,
+    drop: bool,
+) -> String {
+    let eps = Session::of_series(home, config, state, &s.slug);
+    let bytes: u64 = eps.iter().map(|e| dir_size(&e.dir)).sum();
+    let mut t = format!(
+        "WARNING: this deletes every episode of the series {:?}:\n",
+        s.name
+    );
+    for e in &eps {
+        t.push_str(&format!(
+            "  {:<34} {}\n",
+            e.name(),
+            e.meta.title_at_start.as_deref().unwrap_or("")
+        ));
+    }
+    t.push_str(&format!(
+        "{} episodes, {} in all, deleted from disk (transcripts, keystrokes, renders, everything in the folders). This cannot be undone.\nNumbering starts over at #1.\n",
+        eps.len(),
+        size(bytes)
+    ));
+    if drop && s.slug != ac_core::series::default_slug(config) {
+        t.push_str("The series itself is forgotten too.\n");
+    }
+    t.push_str("Videos on YouTube are NOT touched.");
+    t
+}
+
+/// What deleting one session deletes.
+pub fn delete_warning(session: &Session) -> String {
+    format!(
+        "WARNING: this deletes the folder {}\n  {} {}  ({})\nAll of it goes: transcript, keystrokes, renders. The YouTube video is NOT touched.{}",
+        session.dir.display(),
+        session.name(),
+        session.meta.title_at_start.as_deref().unwrap_or(""),
+        size(dir_size(&session.dir)),
+        if session.meta.status == ac_core::session::Status::Live {
+            "\nIts status is `live`: is a stream running right now?"
+        } else {
+            ""
+        }
+    )
+}
+
+pub(crate) fn sync_library(home: &Home, config: &Config) {
     if let Err(e) = ac_library::Library::open(home).and_then(|mut l| l.sync(home, config)) {
         eprintln!("warning: library not updated: {e}");
     }
@@ -190,7 +216,7 @@ fn length(dir: &Path) -> f64 {
         .unwrap_or(0.0)
 }
 
-fn dir_size(dir: &Path) -> u64 {
+pub(crate) fn dir_size(dir: &Path) -> u64 {
     std::fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -203,7 +229,7 @@ fn dir_size(dir: &Path) -> u64 {
         .sum()
 }
 
-fn size(bytes: u64) -> String {
+pub(crate) fn size(bytes: u64) -> String {
     match bytes {
         b if b >= 1 << 30 => format!("{:.1} GB", b as f64 / (1u64 << 30) as f64),
         b if b >= 1 << 20 => format!("{:.1} MB", b as f64 / (1u64 << 20) as f64),

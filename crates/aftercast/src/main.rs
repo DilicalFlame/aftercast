@@ -9,6 +9,7 @@ mod search;
 mod secret;
 mod semantic;
 mod series_cmd;
+mod sessions_view;
 mod setup;
 mod template_cmd;
 
@@ -120,7 +121,25 @@ fn run(cli: Cli) -> Result<u8> {
                 json,
             },
         ),
-        Some(Command::Sessions { json }) => sessions(&home, &config_path, json),
+        Some(Command::Sessions {
+            series,
+            since,
+            until,
+            status,
+            all,
+            json,
+        }) => sessions(
+            &home,
+            &config_path,
+            sessions_view::Filter {
+                series,
+                since,
+                until,
+                status,
+                rehearse: all,
+            },
+            json,
+        ),
         Some(Command::Desc { session, push }) => {
             runtime()?.block_on(desc(&home, &config_path, session.as_deref(), push))
         }
@@ -166,72 +185,46 @@ fn run(cli: Cli) -> Result<u8> {
     }
 }
 
-/// Every session, newest first: episode, folder, status, recording length and how far the
-/// after-stream steps got.
-fn sessions(home: &Home, config_path: &std::path::Path, json: bool) -> Result<u8> {
+/// Every session, newest first, with its series, status, length and how far the after-stream
+/// steps got (the browser's Sessions tab shows the same).
+fn sessions(
+    home: &Home,
+    config_path: &std::path::Path,
+    f: sessions_view::Filter,
+    json: bool,
+) -> Result<u8> {
     let config = Config::load(config_path)?;
-    let mut rows = Vec::new();
-    for dir in ac_library::session_dirs(home, &config).iter().rev() {
-        let Ok(s) = ac_core::session::Session::open(dir) else {
-            continue;
-        };
-        let length = std::fs::read_to_string(dir.join("media/master.json"))
-            .ok()
-            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-            .and_then(|m| m["duration_s"].as_f64());
-        let status = serde_json::to_value(s.meta.status)
-            .ok()
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .unwrap_or_default();
-        let name = dir
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
-        rows.push(serde_json::json!({
-            "name": name,
-            "episode": s.meta.episode,
-            "rehearse": s.meta.is_rehearse(),
-            "status": status,
-            "title": s.meta.title_at_start.clone().unwrap_or_default(),
-            "video_id": s.meta.video_id,
-            "duration_s": length,
-            "processed": dir.join("derived/index.md").exists(),
-            "has_suggestions": dir.join("ai/suggestions.json").exists(),
-            "rendered": dir.join("out").is_dir(),
-            "path": dir,
-        }));
-    }
+    let rows = sessions_view::list(home, &config, &f)?;
     if json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&rows).unwrap_or_default()
-        );
+        let v: Vec<_> = rows
+            .iter()
+            .map(|s| {
+                serde_json::json!({
+                    "name": s.name, "episode": s.episode, "series": s.series,
+                    "rehearse": s.rehearse, "status": s.status, "date": s.date,
+                    "title": s.title, "video_id": s.video_id, "duration_s": s.duration_s,
+                    "processed": s.processed, "has_suggestions": s.has_suggestions,
+                    "rendered": s.rendered, "stages_done": s.stages_done,
+                    "stage_failed": s.stage_failed, "path": s.dir,
+                })
+            })
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
         return Ok(exit::OK);
     }
     if rows.is_empty() {
         println!("no sessions yet");
     }
-    for r in &rows {
-        let done: Vec<&str> = [
-            ("processed", "post"),
-            ("has_suggestions", "clips"),
-            ("rendered", "render"),
-        ]
-        .iter()
-        .filter(|(k, _)| r[k] == true)
-        .map(|(_, l)| *l)
-        .collect();
+    for s in &rows {
         println!(
-            "{:<20} ep{:03}  {:<9} {:>8}  {:<18} {}",
-            r["name"].as_str().unwrap_or_default(),
-            r["episode"].as_u64().unwrap_or(0),
-            r["status"].as_str().unwrap_or_default(),
-            r["duration_s"]
-                .as_f64()
-                .map_or("-".into(), ac_core::time::hms),
-            done.join(" "),
-            r["title"].as_str().unwrap_or_default(),
+            "{}  {:<34} {:<14} {:<9} {:>8}  {:<18} {}",
+            s.date,
+            s.name,
+            s.series,
+            s.status,
+            s.length(),
+            s.steps(),
+            s.title
         );
     }
     Ok(exit::OK)
