@@ -83,47 +83,63 @@ characters in one app, split at a 3 second pause or Enter).
 
 ## The browser
 
-`aftercast browse [words]` is the whole library on one screen, in three tabs (F1, F2, F3;
-Left and Right also switch on the last two). Up, Down, PageUp and PageDown move in every
-list, Esc quits.
+`aftercast browse [words]` is the whole library behind one prompt, like a command palette. No
+tabs: what you type decides what is listed.
 
-It looks and moves like the live TUI: the play button header, tab chips, rounded cards that
-breathe when focused, a colored chip for every kind of passage and every status, your search
-words lit in the hits, a spinner while it works. The mouse works too: click a tab or a row,
-click a row twice to open it, scroll the wheel to move.
+```text
+why rust over go                  names and words, everywhere
+borrow kind:chat since:2w         only chat, in the last two weeks
+@ status:posted steps:none        sessions that still need post
+# rdd                             find a series
+> delete                          what can be done with the selected item
+```
 
-**Search (F1).** A search box over a list of hits, and a preview of the passages around the
-selected one. Type to edit (filters work inside), Enter searches, Tab changes what it searches
-by (all, names, words, meaning), and Enter on an unchanged search opens the hit in the pager
-(scroll, `/` to search).
+**The list** is chosen by the first character:
 
-**Sessions (F2).** Every session, newest first: date, series, status, length, how far the
-after-stream steps got (`post clips render`, or `FAILED`) and title. The pane beside it says
-everything about the selected one: folder, size, link, pipeline state, what is searchable.
+| Start with | Lists |
+|---|---|
+| (nothing) | Everything: session names, and every word said, chatted, typed or shown |
+| `@` | Sessions, newest first, with status, length and how far the steps got |
+| `#` | Series, with episode counts and which one the next stream goes to |
+| `>` | Actions for the item that was selected: read, post, render, embed, open the folder, delete... |
+
+**Filters** go anywhere in the line and work in whichever list they make sense for:
+
+| Filter | In | Values |
+|---|---|---|
+| `series:` | everything, sessions | a series (completes from yours) |
+| `kind:` | everything | `spoken chat question typed shell screen commit chapter note quest`, comma separated |
+| `since:` `until:` | everything, sessions | `today yesterday 7d 2w 1m` or a date |
+| `in:` | everything | one session (completes from yours) |
+| `by:` | everything | `words` (instant), `meaning`, `all` |
+| `status:` | sessions | `created live ended finalized posted` |
+| `steps:` | sessions | `none post clips render failed` |
+| `sort:` | sessions | `date length name` |
+| `rehearse:` | everything, sessions | `yes` |
+
+**Completion shows what exists.** While you type a filter name (`ser`) or its value
+(`series:r`), a box lists the matches with what each does; Tab takes the first (or the one you
+picked with Up and Down), Esc closes it. An empty prompt shows the four lists, the newest
+sessions, and, beside them, which filters work in the highlighted list. F1 is the whole guide
+(every list, filter, value and key).
 
 | Key | Does |
 |---|---|
-| Enter, v | Read the description as YouTube will show it (in the pager) |
-| t, i | Read the transcript, or the digest `index.md` |
-| p | Run `aftercast post` on it (the screen steps aside for the progress, then returns) |
-| R | Run `aftercast render` |
-| e | Make its search vectors (`library embed --session`) |
-| x | Open its folder |
-| d | Delete it: shows what goes and its size, `y` confirms, any other key cancels |
-| s | Show one series at a time (each in turn, then all) |
-| r | Show or hide rehearse sessions |
+| Enter | Open the selected item: a hit or a session in the pager, a series becomes the one for the next stream, an action runs |
+| Ctrl-O | List the actions for the selected item (the same as typing `>`) |
+| Ctrl-S | Search by meaning as well. It starts a model, so it is asked for; typing alone is instant |
+| Tab, Up, Down | Complete; pick |
+| Ctrl-U | Clear the prompt |
+| Esc | Close completions, then clear the prompt, then quit |
+| F1 | The guide |
 
-**Series (F3).** The series with episode counts, total length and the next number; `*` marks the
-one the next stream goes to.
+Actions that change anything warn first and say what goes: a session delete needs `y`, a
+series prune needs you to type the series name. `p`-type steps (post, render, embed) run in the
+terminal so you see their progress, then you come back. YouTube is never touched.
 
-| Key | Does |
-|---|---|
-| Enter, u | Use it for the next stream |
-| n | Make a new series (asks for the name) |
-| P | Delete every episode of it and start the numbering over: lists them, and you must type the series name |
-| X | The same, and forget the series too |
-
-Nothing is deleted without a warning that lists what goes; YouTube is never touched.
+It looks like the live TUI: the play button header, rounded cards, a colored chip for every
+kind of passage, status and list, your words lit in the hits, a spinner while it works. The
+mouse works too: click a row, click it twice to open it, wheel to scroll.
 
 ## For scripts and Claude
 

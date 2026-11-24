@@ -262,6 +262,7 @@ pub fn find(home: &Home, config_path: &Path, o: FindOptions) -> Result<u8> {
             kinds: o.kinds,
             mode: o.mode,
             limit: o.limit,
+            ..Default::default()
         },
     )?;
     if o.json {

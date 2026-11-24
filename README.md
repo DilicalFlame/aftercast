@@ -139,7 +139,7 @@ aftercast series use idd               # switch back (in the TUI on Home: :serie
 aftercast --series rdd                 # start a stream in a given series
 aftercast find "why rust over go"     # names, speech, chat, typing, shell, screen text; by words and meaning
 aftercast find borrow kind:chat since:2w # filters go anywhere: series: kind: since: until:
-aftercast browse                       # search, sessions and series in one screen (in the TUI: :find <words>)
+aftercast browse                       # one prompt: words search, @ sessions, # series, > actions, filters anywhere (F1: guide)
 aftercast sessions --series rdd --since 2w   # the list: series, status, length, post/clips/render
 aftercast rm 3                         # delete one episode's folder (asks first)
 aftercast series prune rehearse        # delete every episode of a series (warns, asks you to type its name)

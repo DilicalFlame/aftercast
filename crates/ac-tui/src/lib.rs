@@ -10,8 +10,10 @@ mod pager;
 mod palette;
 
 pub use browse::{
-    Action as BrowseAction, Backend as BrowseBackend, Outcome as BrowseOutcome, Row as BrowseRow,
-    SeriesRow as BrowseSeries, SessionRow as BrowseSession, browse,
+    Action as BrowseAction, Backend as BrowseBackend, CommandRow as BrowseCommand,
+    Item as BrowseItem, Outcome as BrowseOutcome, Query as BrowseQuery, Row as BrowseRow,
+    Run as BrowseRun, Scope as BrowseScope, SeriesRow as BrowseSeries, SessionRow as BrowseSession,
+    Suggestion as BrowseSuggestion, Totals as BrowseTotals, browse,
 };
 pub use pager::run as page;
 mod settings;

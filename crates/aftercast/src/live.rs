@@ -1418,6 +1418,7 @@ impl Controller {
                 kinds: Vec::new(),
                 mode: crate::search::Mode::Words,
                 limit: 30,
+                ..Default::default()
             },
         );
         self.notice = Some(match hits {
