@@ -3,6 +3,9 @@
 
 pub mod chapters;
 pub mod plain;
+pub mod series;
+
+pub use series::{SeriesCtx, series_ctx};
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,7 +15,7 @@ use ac_core::session::SessionMeta;
 use ac_core::session_state::{QuestionState, SessionState};
 use ac_core::time::{Timestamp, chapter_ts, vod_t};
 use chrono::Local;
-use minijinja::{Environment, UndefinedBehavior, path_loader};
+use minijinja::{Environment, UndefinedBehavior};
 use serde_json::{Value, json};
 
 use chapters::Chapter;
@@ -51,21 +54,50 @@ pub enum RenderError {
 /// Template environment rooted at the templates folder (for `{% include %}`).
 pub struct Renderer {
     env: Environment<'static>,
-    templates: PathBuf,
+    /// Where templates are looked for, first match wins: the series folder, then `templates/`.
+    roots: Vec<PathBuf>,
 }
 
 impl Renderer {
     pub fn new(templates: &Path) -> Self {
+        Self::for_series(templates, None)
+    }
+
+    /// Templates (and `{% include %}`s) are taken from `<templates>/<series>/` when the
+    /// file is there, else from `<templates>/`.
+    pub fn for_series(templates: &Path, series: Option<&str>) -> Self {
+        let roots: Vec<PathBuf> = series
+            .map(|s| templates.join(s))
+            .into_iter()
+            .chain([templates.to_path_buf()])
+            .collect();
         let mut env = Environment::new();
-        env.set_loader(path_loader(templates));
+        let loader_roots = roots.clone();
+        env.set_loader(move |name| {
+            if name.split('/').any(|s| s == ".." || s.contains('\\')) {
+                return Ok(None);
+            }
+            for root in &loader_roots {
+                let path = name.split('/').fold(root.clone(), |p, c| p.join(c));
+                match fs::read_to_string(&path) {
+                    Ok(text) => return Ok(Some(text)),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => {
+                        return Err(minijinja::Error::new(
+                            minijinja::ErrorKind::InvalidOperation,
+                            "could not read template",
+                        )
+                        .with_source(e));
+                    }
+                }
+            }
+            Ok(None)
+        });
         env.set_undefined_behavior(UndefinedBehavior::Strict);
         env.add_filter("ts", |secs: f64| chapter_ts(secs, secs >= 3600.0));
         env.add_filter("truncate", truncate);
         env.add_filter("slug", slug);
-        Self {
-            env,
-            templates: templates.to_path_buf(),
-        }
+        Self { env, roots }
     }
 
     /// Renders README source with `ctx` into markdown and a validated plain description.
@@ -111,7 +143,10 @@ impl Renderer {
         let source = if name == README_NAME {
             readme.to_owned()
         } else {
-            fs::read_to_string(self.templates.join(&name)).unwrap_or_default()
+            self.roots
+                .iter()
+                .find_map(|r| fs::read_to_string(r.join(&name)).ok())
+                .unwrap_or_default()
         };
         let line = e.line().unwrap_or(1);
         let col = e
@@ -160,7 +195,7 @@ pub struct ContextInput<'a> {
     pub state: &'a SessionState,
     pub now: Timestamp,
     /// The session's series name and short name; none: the channel's own.
-    pub series: Option<(&'a str, &'a str)>,
+    pub series: Option<&'a SeriesCtx>,
 }
 
 /// Builds the chapters and the template context (specs/08, "Template context").
@@ -200,8 +235,12 @@ pub fn context(input: &ContextInput<'_>) -> (Value, Vec<Chapter>) {
         .filter_map(|name| Some((name.clone(), Value::from(std::env::var(name).ok()?))))
         .collect();
 
+    let mut vars = serde_json::to_value(&config.vars).unwrap_or(Value::Null);
+    if let Some(over) = series.and_then(|s| s.vars.as_ref()) {
+        series::merge(&mut vars, over);
+    }
     let mut ctx = json!({
-        "channel": { "series": series.map_or(config.channel.series.as_str(), |s| s.0), "short": series.map_or(config.channel.short.as_str(), |s| s.1) },
+        "channel": { "series": series.map_or(config.channel.series.as_str(), |s| s.name.as_str()), "short": series.map_or(config.channel.short.as_str(), |s| s.short.as_str()) },
         "stream": {
             "title": meta.title_at_start.clone().unwrap_or_default(),
             "url": format!("https://www.youtube.com/watch?v={}", meta.video_id),
@@ -212,7 +251,7 @@ pub fn context(input: &ContextInput<'_>) -> (Value, Vec<Chapter>) {
             "started_at": local(started).format("%H:%M").to_string(),
             "status": serde_json::to_value(meta.status).unwrap_or_default(),
         },
-        "vars": config.vars,
+        "vars": vars,
         "env": env,
         "quests": state.quests.iter().map(|q| json!({
             "title": q.title, "vod_t": to_vod(q.t), "ts": ts(q.t),

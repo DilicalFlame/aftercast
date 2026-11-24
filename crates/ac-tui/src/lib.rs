@@ -96,6 +96,8 @@ pub struct View {
     pub keys_per_min: Vec<u32>,
     /// The series this session belongs to.
     pub series: SeriesInfo,
+    /// Set when `:series` quit this run so that a new one starts in that series.
+    pub restart_series: Option<String>,
 }
 
 /// What Home shows about the session's series.
@@ -2485,6 +2487,7 @@ fn palette(line: &str, now: Timestamp) -> Result<Palette, String> {
         "quest" => Command::Quest {
             title: need("a title")?,
         },
+        "series" => Command::Series { name: args.clone() },
         "sync" => Command::Sync,
         "finalize" => Command::Finalize,
         "reload" => Command::Reload,
@@ -3470,6 +3473,7 @@ mod tests {
             latency_s: 4.2,
             keys: KeysStatus::On,
             keys_per_min: vec![0, 10, 40],
+            restart_series: None,
             series: SeriesInfo {
                 name: "Insomnia Driven Development".into(),
                 short: "IDD".into(),

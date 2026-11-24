@@ -109,6 +109,11 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Template files, variables, checks and previews (docs/templates.md)
+    Template {
+        #[command(subcommand)]
+        action: TemplateAction,
+    },
     /// Run the post-stream pipeline (default: latest session)
     Post {
         session: Option<String>,
@@ -168,6 +173,51 @@ pub enum Command {
     Plugin {
         #[command(subcommand)]
         action: PluginAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TemplateAction {
+    /// Which template files apply to a series, and where each comes from
+    List {
+        #[arg(long)]
+        series: Option<String>,
+    },
+    /// Every variable a template can use, with its value
+    Vars {
+        /// Folder name, episode or path (default: the last session)
+        session: Option<String>,
+        /// A made-up session instead of a real one
+        #[arg(long)]
+        sample: bool,
+        /// Series of the made-up session (default: the current one)
+        #[arg(long)]
+        series: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Render every template, README, bot command and the title format; list the errors
+    Check {
+        session: Option<String>,
+        #[arg(long)]
+        sample: bool,
+        #[arg(long)]
+        series: Option<String>,
+    },
+    /// Show what a README renders to (the YouTube description); nothing is saved or pushed
+    Preview {
+        /// Folder name, episode or path (default: the last session)
+        session: Option<String>,
+        #[arg(long)]
+        sample: bool,
+        #[arg(long)]
+        series: Option<String>,
+        /// Preview this template file instead of the session's README
+        #[arg(long, value_name = "PATH")]
+        file: Option<std::path::PathBuf>,
+        /// Show the markdown instead of the plain description
+        #[arg(long)]
+        markdown: bool,
     },
 }
 

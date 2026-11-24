@@ -263,6 +263,12 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
             } else {
                 Session::create_draft(home, &config, new, clock.now_ts())?
             };
+            let series = ac_template::series_ctx(home, &config, &session.meta.series);
+            if let Err(e) =
+                ac_template::series::seed_files(home, &config, &session.dir, &session.meta, &series)
+            {
+                tracing::warn!("seeding the session folder: {e}");
+            }
             (session, false)
         }
     };
@@ -277,7 +283,9 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         }
     }
     let recordings = Recordings::load(&session.recordings_file())?;
-    let renderer = Renderer::new(&home.path(&config.paths.templates));
+    let series_ctx = ac_template::series_ctx(home, &config, &session.meta.series);
+    let renderer =
+        Renderer::for_series(&home.path(&config.paths.templates), Some(&series_ctx.slug));
     let (events_tx, events_rx) = broadcast::channel(4096);
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
     // Rehearse page: the chat box feeds the simulated chat; the session feeds the page.
@@ -520,6 +528,8 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         resumed,
         rehearse: opts.rehearse,
         series,
+        series_ctx,
+        restart_series: None,
         discard: false,
     };
     let (view_tx, view_rx) = watch::channel(controller.snapshot());
@@ -1082,6 +1092,10 @@ struct Controller {
     resumed: bool,
     rehearse: bool,
     series: ac_tui::SeriesInfo,
+    /// The session's series for templates: names and `vars.toml`.
+    series_ctx: ac_template::SeriesCtx,
+    /// `:series` quit this run: the next one starts in this series.
+    restart_series: Option<String>,
     /// Quit before a new session started: its folder is deleted.
     discard: bool,
 }
@@ -1109,6 +1123,9 @@ impl Controller {
             && let Err(e) = self.session.commit(&self.home, &self.config)
         {
             tracing::error!("saving state.toml: {e}");
+        }
+        if !self.rehearse && !self.resumed {
+            self.apply_title_format().await;
         }
         self.emit(
             "core",
@@ -1309,6 +1326,85 @@ impl Controller {
         self.discard.then(|| self.session.dir.clone())
     }
 
+    /// `:series`: a session's series fixes its folder, so before the session starts the
+    /// draft is dropped (as on quit) and the run starts over in the other series.
+    async fn switch_series(&mut self, name: &str) {
+        let state = State::load(&self.home.state_file()).unwrap_or_default();
+        let list = state.series_list(&self.config);
+        if name.trim().is_empty() {
+            let current = state
+                .series_of(&self.config, &self.session.meta.series)
+                .slug;
+            let names: Vec<String> = list
+                .iter()
+                .map(|s| {
+                    if s.slug == current {
+                        format!("{} (here)", s.slug)
+                    } else {
+                        s.slug.clone()
+                    }
+                })
+                .collect();
+            self.notice = Some(format!("series: {}", names.join(", ")));
+            return;
+        }
+        if self.begun || self.resumed || self.rehearse {
+            self.notice =
+                Some("the series can only be changed on Home, before a new session starts".into());
+            return;
+        }
+        match state.series_find(&self.config, name) {
+            Some(s) => {
+                self.notice = Some(format!("restarting in {}...", s.name));
+                self.restart_series = Some(s.slug);
+                Box::pin(self.command(Command::Quit)).await;
+            }
+            None => self.notice = Some(format!("no series {name:?}; :series lists them")),
+        }
+    }
+
+    /// `channel.title_mode = "format"`: sets the broadcast title from `title_format` when a new
+    /// session starts (one `videos.update`).
+    async fn apply_title_format(&mut self) {
+        if self.config.channel.title_mode != ac_core::config::TitleMode::Format {
+            return;
+        }
+        let (ctx, _) = ac_template::context(&ContextInput {
+            config: &self.config,
+            meta: &self.session.meta,
+            state: &self.state,
+            now: self.clock.now_ts(),
+            series: Some(&self.series_ctx),
+        });
+        let title = match self.renderer.render_str(
+            "channel.title_format",
+            &self.config.channel.title_format,
+            &ctx,
+        ) {
+            Ok(t) => t
+                .trim()
+                .replace('\n', " ")
+                .chars()
+                .take(100)
+                .collect::<String>(),
+            Err(e) => {
+                self.notice = Some(format!("title_format: {e}"));
+                return;
+            }
+        };
+        if title.is_empty() || title == self.title {
+            return;
+        }
+        let id = self.session.meta.video_id.clone();
+        match self.yt.update_title(&id, &title).await {
+            Ok(()) => {
+                self.title = title.clone();
+                self.emit("youtube", EventKind::TitlePushed { title });
+            }
+            Err(e) => self.notice = Some(format!("title not set: {e}")),
+        }
+    }
+
     async fn command(&mut self, cmd: Command) {
         self.notice = None;
         self.end_due();
@@ -1426,6 +1522,7 @@ impl Controller {
             Command::End { screen_s } => self.end_stream(screen_s),
             Command::CancelEnd => self.cancel_end(),
             Command::Meters { on } => self.meters(on),
+            Command::Series { name } => self.switch_series(&name).await,
             Command::Quest { title } => self.emit_render(
                 "tui",
                 EventKind::QuestSet {
@@ -1560,7 +1657,7 @@ impl Controller {
             meta: &self.session.meta,
             state: &self.state,
             now: self.clock.now_ts(),
-            series: Some((&self.series.name, &self.series.short)),
+            series: Some(&self.series_ctx),
         });
         let published = if ac_template::chapters::block(&chapters).is_empty() {
             0
@@ -1682,7 +1779,12 @@ impl Controller {
     fn reload(&mut self) {
         match Config::load(&self.config_path) {
             Ok(config) => {
-                self.renderer = Renderer::new(&self.home.path(&config.paths.templates));
+                self.series_ctx =
+                    ac_template::series_ctx(&self.home, &config, &self.session.meta.series);
+                self.renderer = Renderer::for_series(
+                    &self.home.path(&config.paths.templates),
+                    Some(&self.series_ctx.slug),
+                );
                 let delay = stream_delay_ms(&self.config);
                 let order = self.config.overlay.order() != config.overlay.order();
                 self.config = Arc::new(config);
@@ -1833,6 +1935,7 @@ impl Controller {
             },
             keys_per_min: self.keys_per_min(),
             series: self.series.clone(),
+            restart_series: self.restart_series.clone(),
         }
     }
 

@@ -135,12 +135,14 @@ An episode belongs to a series, like a playlist. Your channel's own series (`[ch
 ```powershell
 aftercast series                       # list them; the current one is starred
 aftercast series new "Rust Deep Dives" # make one and switch to it (folders: <date>_rust-deep-dives-ep001)
-aftercast series use idd               # switch back
+aftercast series use idd               # switch back (in the TUI on Home: :series rdd)
 aftercast --series rdd                 # start a stream in a given series
 aftercast find parser --since 2w       # fuzzy name search; --until, --series, --text for transcripts
 aftercast rm 3                         # delete one episode's folder (asks first)
 aftercast series prune rehearse        # delete every episode of a series (warns, asks you to type its name)
 ```
+
+In the TUI, `:series` lists the series and `:series rdd` starts the session over in another one; it only works on Home, before the session starts. Templates can differ per series: see [docs/templates.md](docs/templates.md).
 
 `aftercast rehearse` makes its episodes in the `rehearse` series, so they never touch your real numbering. Deleting is local only: videos on YouTube stay.
 
@@ -168,6 +170,8 @@ aftercast library search "borrow checker"
 Claude Code and the Claude desktop app connect through the built-in MCP server (`claude mcp add aftercast -- aftercast mcp`) and the bundled `aftercast-clips` skill. Then ask for "clips from the latest stream".
 
 ## Docs
+
+How descriptions, bot replies, series folders and `vars` work, and how to preview them: [docs/templates.md](docs/templates.md) (`aftercast template preview`).
 
 The manual lives in the wiki:
 [Setup](https://github.com/DilicalFlame/aftercast/wiki/Setup) ·

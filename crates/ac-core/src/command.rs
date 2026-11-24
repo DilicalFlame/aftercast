@@ -136,6 +136,11 @@ pub enum Command {
     Quest {
         title: String,
     },
+    /// Make a new session in another series (`:series <name>`), before the session starts;
+    /// an empty name lists the series.
+    Series {
+        name: String,
+    },
     /// Show, answer or dismiss a viewer question.
     Question {
         qid: String,

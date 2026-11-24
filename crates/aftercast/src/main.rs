@@ -8,6 +8,7 @@ mod script;
 mod secret;
 mod series_cmd;
 mod setup;
+mod template_cmd;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -86,6 +87,7 @@ fn run(cli: Cli) -> Result<u8> {
             };
             render(&home, config, session.as_deref(), &opts)
         }
+        Some(Command::Template { action }) => template_cmd::run(&home, &config_path, action),
         Some(Command::Series { action }) => series_cmd::series(&home, &config_path, action),
         Some(Command::Rm { session, yes }) => {
             let config = Config::load(&config_path)?;
@@ -245,18 +247,19 @@ async fn desc(
     let events = ac_core::event::read_events(&session.events_file())?;
     let state = ac_core::session_state::SessionState::from_events(&events);
     let clock = std::sync::Arc::new(Clock::new());
-    let names = ac_core::series::names(home, &config, &session.meta.series);
+    let series = ac_template::series_ctx(home, &config, &session.meta.series);
     let (ctx, _) = ac_template::context(&ac_template::ContextInput {
         config: &config,
         meta: &session.meta,
         state: &state,
         now: clock.now_ts(),
-        series: Some((&names.0, &names.1)),
+        series: Some(&series),
     });
     let readme = std::fs::read_to_string(session.readme())?;
-    let desc = ac_template::Renderer::new(&home.path(&config.paths.templates))
-        .render(&readme, &ctx, &config.readme)
-        .map_err(|e| AppError::Usage(e.to_string()))?;
+    let desc =
+        ac_template::Renderer::for_series(&home.path(&config.paths.templates), Some(&series.slug))
+            .render(&readme, &ctx, &config.readme)
+            .map_err(|e| AppError::Usage(e.to_string()))?;
     if !push {
         println!("{}", desc.text);
         eprintln!("{} chars (not pushed; --push uploads it)", desc.chars());
@@ -372,6 +375,9 @@ async fn live_session(
         .await
         .map_err(|e| error::AppError::Usage(format!("session task failed: {e}")))?;
     let last = view.borrow_and_update().clone();
+    if let Some(slug) = last.restart_series {
+        return restart_in_series(&slug);
+    }
     if !last.begun && last.fresh {
         println!("Quit before starting: nothing was kept.");
         return Ok(exit::OK);
@@ -394,6 +400,25 @@ async fn live_session(
         );
     }
     Ok(exit::OK)
+}
+
+/// Runs this same command line again in series `slug` (the TUI is closed and the draft gone).
+fn restart_in_series(slug: &str) -> Result<u8> {
+    let mut args: Vec<String> = Vec::new();
+    let mut skip = false;
+    for a in std::env::args().skip(1) {
+        match (skip, a.as_str()) {
+            (true, _) => skip = false,
+            (_, "--series") => skip = true,
+            (_, a) if a.starts_with("--series=") => {}
+            _ => args.push(a),
+        }
+    }
+    let status = std::process::Command::new(std::env::current_exe()?)
+        .args(args)
+        .args(["--series", slug])
+        .status()?;
+    Ok(status.code().map_or(exit::GENERIC, |c| c as u8))
 }
 
 /// Registers the global hotkeys. Time is captured at the press; a checkpoint's title
@@ -608,7 +633,7 @@ fn open_rehearse_page(port: u16) {
 
 /// A session folder from a path, a folder name like `2026-11-19_ep042`, an episode (`42`,
 /// `ep042`), `rehearse`, or the last real session.
-fn session_dir(home: &Home, config: &Config, session: Option<&str>) -> Result<PathBuf> {
+pub(crate) fn session_dir(home: &Home, config: &Config, session: Option<&str>) -> Result<PathBuf> {
     use error::AppError;
     let Some(arg) = session else {
         let state = ac_core::state::State::load(&home.state_file())?;

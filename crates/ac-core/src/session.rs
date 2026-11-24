@@ -245,9 +245,13 @@ impl Session {
         let dir = sessions_dir(home, config).join(&rel);
         fs::create_dir_all(dir.join(".render")).map_err(Error::io(&dir))?;
 
-        let seed = home
-            .path(&config.paths.templates)
+        // The series' own seed (`templates/<slug>/session-readme.md`) wins over the shared one.
+        let templates = home.path(&config.paths.templates);
+        let shared = templates.join(&config.readme.seed_template);
+        let own = templates
+            .join(&series.slug)
             .join(&config.readme.seed_template);
+        let seed = if own.is_file() { own } else { shared };
         let readme = dir.join("README.md");
         if !readme.exists() {
             fs::copy(&seed, &readme).map_err(Error::io(&seed))?;
