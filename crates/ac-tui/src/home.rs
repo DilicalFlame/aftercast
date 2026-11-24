@@ -21,7 +21,9 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
-use crate::theme::{ACCENT, BORDER, FAINT, INFO, MUTED, OK, RAISED, SELECTED, TEXT, WARN};
+use crate::theme::{
+    ACCENT, ACCENT_DIM, BORDER, FAINT, INFO, MUTED, OK, RAISED, SELECTED, TEXT, WARN,
+};
 use crate::{Check, CheckState, KeysStatus, View};
 
 /// Something on Home that j/k can reach and Enter acts on.
@@ -556,7 +558,8 @@ impl Ctx<'_> {
         let mut title = Vec::new();
         if let Some(n) = number(view, card).filter(|_| scene_tabs) {
             let chip = if lit {
-                Style::new().fg(Color::Black).bg(ACCENT).bold()
+                // Dark red: Home's header above has bright red of its own.
+                Style::new().fg(TEXT).bg(ACCENT_DIM).bold()
             } else {
                 Style::new().fg(MUTED).bg(RAISED)
             };
