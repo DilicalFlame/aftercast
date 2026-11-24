@@ -7,7 +7,6 @@ use ac_core::config::Config;
 use ac_core::session::Session;
 use ac_core::state::State;
 use ac_core::{Home, exit};
-use chrono::{Duration, Local, NaiveDate};
 
 use crate::cli::SeriesAction;
 use crate::error::{AppError, Result};
@@ -212,294 +211,99 @@ fn size(bytes: u64) -> String {
     }
 }
 
-/// `2026-11-20`, `today`, `yesterday`, `7d` or `2w` (that long ago), as a local date.
-pub fn parse_when(text: &str, today: NaiveDate) -> Option<NaiveDate> {
-    let t = text.trim().to_lowercase();
-    match t.as_str() {
-        "today" => return Some(today),
-        "yesterday" => return today.pred_opt(),
-        _ => {}
-    }
-    if let Ok(d) = NaiveDate::parse_from_str(&t, "%Y-%m-%d") {
-        return Some(d);
-    }
-    let n: i64 = t.get(..t.len().checked_sub(1)?)?.parse().ok()?;
-    match t.chars().last()? {
-        'd' => Some(today - Duration::days(n)),
-        'w' => Some(today - Duration::weeks(n)),
-        'm' => Some(today - Duration::days(30 * n)),
-        _ => None,
-    }
-}
-
-/// How well `query` matches `hay`, or none. Every word must match: as a part of the text
-/// (best) or as letters in order (`rstprs` finds "rust parser").
-pub fn fuzzy(query: &str, hay: &str) -> Option<i32> {
-    let hay = hay.to_lowercase();
-    let mut score = 0;
-    for word in query.to_lowercase().split_whitespace() {
-        if let Some(at) = hay.find(word) {
-            let starts_word = at == 0 || !hay[..at].ends_with(|c: char| c.is_alphanumeric());
-            score += 100 + if starts_word { 20 } else { 0 };
-            continue;
-        }
-        let mut letters = hay.chars().enumerate();
-        let mut last = None;
-        let mut gaps = 0;
-        for c in word.chars() {
-            let (i, _) = letters.find(|(_, h)| *h == c)?;
-            if let Some(l) = last {
-                gaps += i - l - 1;
-            }
-            last = Some(i);
-        }
-        score += 50 - gaps.min(40) as i32;
-    }
-    Some(score)
-}
-
 pub struct FindOptions {
-    pub query: Option<String>,
+    pub query: Vec<String>,
     pub series: Option<String>,
     pub since: Option<String>,
     pub until: Option<String>,
-    pub text: bool,
-    pub semantic: bool,
+    pub kinds: Vec<String>,
+    pub mode: crate::search::Mode,
     pub limit: usize,
     pub json: bool,
 }
 
 pub fn find(home: &Home, config_path: &Path, o: FindOptions) -> Result<u8> {
+    use crate::search::{Search, how, one_line, search, stale_sessions};
     let config = Config::load(config_path)?;
-    let state = State::load(&home.state_file())?;
-    let today = Local::now().date_naive();
-    let when = |v: &Option<String>, what: &str| -> Result<Option<NaiveDate>> {
-        v.as_deref()
-            .map(|s| {
-                parse_when(s, today).ok_or_else(|| {
-                    usage(format!(
-                        "{what} {s:?}: use 2026-11-20, 7d, 2w, today or yesterday"
-                    ))
-                })
-            })
-            .transpose()
-    };
-    let (since, until) = (when(&o.since, "--since")?, when(&o.until, "--until")?);
-    let series = o
-        .series
-        .as_deref()
-        .map(|a| {
-            state
-                .series_find(&config, a)
-                .ok_or_else(|| ac_core::Error::NoSeries(a.into()))
-        })
-        .transpose()?;
-    let query = o.query.as_deref().map(str::trim).filter(|q| !q.is_empty());
-
-    let mut found: Vec<(i32, Session, String)> = Vec::new();
-    for s in Session::list(home, &config) {
-        let of = state.series_of(&config, &s.meta.series);
-        let date = s
-            .meta
-            .created_at
-            .datetime()
-            .with_timezone(&Local)
-            .date_naive();
-        if series.as_ref().is_some_and(|x| x.slug != of.slug)
-            || since.is_some_and(|d| date < d)
-            || until.is_some_and(|d| date > d)
-        {
-            continue;
-        }
-        let hay = format!(
-            "{} {} {} {} {}",
-            s.meta.title_at_start.as_deref().unwrap_or(""),
-            s.name(),
-            of.name,
-            of.short,
-            date
-        );
-        let score = match query {
-            Some(q) => match fuzzy(q, &hay) {
-                Some(sc) => sc,
-                None => continue,
-            },
-            None => 0,
-        };
-        found.push((score, s, of.slug));
-    }
-    found.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.name().cmp(&a.1.name())));
-    found.truncate(o.limit);
-
-    let mut hits = Vec::new();
-    let mut meaning = Vec::new();
-    if o.semantic {
-        let Some(q) = query else {
-            return Err(usage("--semantic needs words to look for"));
-        };
-        let mut lib = ac_library::Library::open(home).map_err(AppError::Usage)?;
-        lib.sync(home, &config).map_err(AppError::Usage)?;
-        if lib.vector_count() == 0 {
-            return Err(usage(
-                "no vectors yet: sessions need a transcript (`aftercast post`), then `aftercast library embed`",
-            ));
-        }
-        let allowed: std::collections::HashSet<String> = Session::list(home, &config)
-            .into_iter()
-            .filter(|s| {
-                let date = s
-                    .meta
-                    .created_at
-                    .datetime()
-                    .with_timezone(&Local)
-                    .date_naive();
-                series
-                    .as_ref()
-                    .is_none_or(|x| state.series_of(&config, &s.meta.series).slug == x.slug)
-                    && since.is_none_or(|d| date >= d)
-                    && until.is_none_or(|d| date <= d)
-            })
-            .map(|s| s.name())
-            .collect();
-        let v = crate::semantic::embed(home, &config, &[q.to_owned()])?;
-        meaning = lib
-            .semantic(&v[0], Some(&allowed), o.limit)
-            .map_err(AppError::Usage)?;
-        let stale = Session::list(home, &config)
-            .iter()
-            .filter(|s| lib.vectors_stale(&s.dir) && !ac_library::chunks(&s.dir).is_empty())
-            .count();
-        if stale > 0 {
-            eprintln!(
-                "note: {stale} sessions have no (current) vectors; `aftercast library embed` adds them"
-            );
-        }
-    }
-    if let (true, Some(q)) = (o.text, query) {
-        let mut lib = ac_library::Library::open(home).map_err(AppError::Usage)?;
-        lib.sync(home, &config).map_err(AppError::Usage)?;
-        let allowed: std::collections::HashSet<String> = Session::list(home, &config)
-            .into_iter()
-            .filter(|s| {
-                let date = s
-                    .meta
-                    .created_at
-                    .datetime()
-                    .with_timezone(&Local)
-                    .date_naive();
-                series
-                    .as_ref()
-                    .is_none_or(|x| state.series_of(&config, &s.meta.series).slug == x.slug)
-                    && since.is_none_or(|d| date >= d)
-                    && until.is_none_or(|d| date <= d)
-            })
-            .map(|s| s.name())
-            .collect();
-        hits = lib
-            .search(q, None, o.limit * 5)
-            .map_err(AppError::Usage)?
-            .into_iter()
-            .filter(|h| allowed.contains(&h.session))
-            .take(o.limit)
-            .collect();
-    }
-
+    let r = search(
+        home,
+        &config,
+        &Search {
+            query: o.query.join(" "),
+            series: o.series,
+            since: o.since,
+            until: o.until,
+            kinds: o.kinds,
+            mode: o.mode,
+            limit: o.limit,
+        },
+    )?;
     if o.json {
-        let sessions: Vec<_> = found
+        let sessions: Vec<_> = r
+            .sessions
             .iter()
-            .map(|(_, s, slug)| {
+            .map(|s| {
                 serde_json::json!({
-                    "name": s.name(), "series": slug, "episode": s.meta.episode,
-                    "title": s.meta.title_at_start, "created_at": s.meta.created_at,
-                    "path": s.dir,
+                    "name": s.name, "series": s.series, "episode": s.episode,
+                    "title": s.title, "date": s.date, "path": s.path,
                 })
             })
             .collect();
-        let hits: Vec<_> = hits
+        let passages: Vec<_> = r
+            .passages
             .iter()
-            .map(|h| serde_json::json!({"session": h.session, "start": h.start, "text": h.text}))
-            .collect();
-        let meaning: Vec<_> = meaning
-            .iter()
-            .map(|h| {
+            .map(|p| {
                 serde_json::json!({
-                    "session": h.session, "start": h.start, "end": h.end,
-                    "text": h.text, "score": h.score,
+                    "session": p.session, "kind": p.kind, "who": p.who,
+                    "start": p.start, "end": p.end, "text": p.text,
+                    "score": p.score, "how": how(p),
                 })
             })
             .collect();
         println!(
             "{}",
             serde_json::to_string_pretty(&serde_json::json!({
-                "sessions": sessions, "transcript": hits, "semantic": meaning,
+                "sessions": sessions, "passages": passages, "notes": r.notes,
             }))
             .unwrap_or_default()
         );
         return Ok(exit::OK);
     }
-    if o.semantic {
-        // By meaning the passages are the answer; name matches would only be noise.
-        if meaning.is_empty() {
-            println!("nothing close in meaning");
-        }
-        for h in meaning {
-            println!(
-                "{:.2}  {}  {}  {}",
-                h.score,
-                h.session,
-                ac_core::time::hms(h.start),
-                h.text
+    for n in &r.notes {
+        eprintln!("note: {n}");
+    }
+    if r.sessions.is_empty() && r.passages.is_empty() {
+        println!("nothing found");
+    }
+    for s in &r.sessions {
+        println!("{}  {:<34} {:<14} {}", s.date, s.name, s.series, s.title);
+    }
+    if !r.sessions.is_empty() && !r.passages.is_empty() {
+        println!();
+    }
+    for p in &r.passages {
+        let who = if p.who.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", p.who)
+        };
+        println!(
+            "{:<8} {}  {}{}  {}  [{}]",
+            p.kind,
+            p.session,
+            ac_core::time::hms(p.start),
+            who,
+            one_line(&p.text, 90),
+            how(p)
+        );
+    }
+    if !r.passages.is_empty() {
+        let stale = stale_sessions(home, &config);
+        if stale > 0 {
+            eprintln!(
+                "note: {stale} sessions have no current vectors; `aftercast library embed` adds them"
             );
         }
-        return Ok(exit::OK);
-    }
-    if found.is_empty() {
-        println!("no matching sessions");
-    }
-    for (_, s, slug) in &found {
-        let date = s
-            .meta
-            .created_at
-            .datetime()
-            .with_timezone(&Local)
-            .format("%Y-%m-%d");
-        println!(
-            "{date}  {:<34} {:<12} {}",
-            s.name(),
-            slug,
-            s.meta.title_at_start.as_deref().unwrap_or("")
-        );
-    }
-    if !hits.is_empty() {
-        println!("\ntranscript:");
-    }
-    for h in hits {
-        println!(
-            "  {}  {}  {}",
-            h.session,
-            ac_core::time::hms(h.start),
-            h.text
-        );
     }
     Ok(exit::OK)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dates_and_fuzzy() {
-        let today = NaiveDate::from_ymd_opt(2026, 11, 24).unwrap();
-        let d = |s| parse_when(s, today).map(|d| d.to_string());
-        assert_eq!(d("7d").as_deref(), Some("2026-11-17"));
-        assert_eq!(d("2w").as_deref(), Some("2026-11-10"));
-        assert_eq!(d("yesterday").as_deref(), Some("2026-11-23"));
-        assert_eq!(d("2026-01-02").as_deref(), Some("2026-01-02"));
-        assert_eq!(d("soon"), None);
-        assert!(fuzzy("rust parser", "IDD #004 Writing a Rust parser").is_some());
-        assert!(fuzzy("rstprs", "writing a rust parser").is_some());
-        assert!(fuzzy("python", "writing a rust parser").is_none());
-        assert!(fuzzy("parser", "parser").unwrap() > fuzzy("prsr", "parser").unwrap());
-    }
 }

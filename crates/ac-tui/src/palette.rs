@@ -180,6 +180,13 @@ pub const SPECS: &[Spec] = &[
     ),
     spec("quest", &[], "<title>", "set the current quest", Arg::Text),
     spec(
+        "find",
+        &[],
+        "<words>",
+        "look for it in earlier sessions (speech, chat, screen...)",
+        Arg::Text,
+    ),
+    spec(
         "series",
         &[],
         "[name]",

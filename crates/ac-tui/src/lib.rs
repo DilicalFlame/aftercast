@@ -3,11 +3,13 @@
 //! The UI only reads [`View`] snapshots and sends [`Command`]s; the controller owns state.
 //! Times are captured when a key is pressed, before any prompt opens.
 
+mod browse;
 mod ended;
 mod home;
 mod pager;
 mod palette;
 
+pub use browse::{Backend as BrowseBackend, Outcome as BrowseOutcome, Row as BrowseRow, browse};
 pub use pager::run as page;
 mod settings;
 mod starting;
@@ -2491,6 +2493,9 @@ fn palette(line: &str, now: Timestamp) -> Result<Palette, String> {
             title: need("a title")?,
         },
         "series" => Command::Series { name: args.clone() },
+        "find" => Command::Find {
+            query: need("words to look for")?,
+        },
         "sync" => Command::Sync,
         "finalize" => Command::Finalize,
         "reload" => Command::Reload,

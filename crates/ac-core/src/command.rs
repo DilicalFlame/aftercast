@@ -141,6 +141,10 @@ pub enum Command {
     Series {
         name: String,
     },
+    /// Search the earlier sessions by their words (`:find`), for "did I already cover this".
+    Find {
+        query: String,
+    },
     /// Show, answer or dismiss a viewer question.
     Question {
         qid: String,

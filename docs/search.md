@@ -1,75 +1,112 @@
 # Finding things
 
-aftercast has three ways to search your streams. All of them work on what is already in
-`<home>/sessions`; nothing is sent anywhere.
+One search covers everything in your streams: session names, what you said, chat, viewer
+questions, what you typed, shell commands, text on screen, commits, chapters, notes and quests.
+It runs on your machine, over `<home>/sessions`; nothing is sent anywhere.
 
-| You want | Use | Needs |
+```powershell
+aftercast find "why did we pick rust over go"
+aftercast find borrow checker kind:chat since:2w
+aftercast browse                      # the same search in a full-screen browser
+```
+
+In the TUI, `:find <words>` on Home or the dashboard shows the best matches from earlier
+sessions ("did I already cover this?"). It searches by words, so it answers at once.
+
+## What you type
+
+Plain words, plus filters that can go anywhere in the line (the same in `find` and `browse`):
+
+| Filter | Meaning | Example |
 |---|---|---|
-| A session by its title, folder or series, or by date | `aftercast find` | nothing |
-| A word or phrase that was said | `aftercast find --text` or `aftercast library search` | a processed session (`aftercast post`) |
-| What was said **about** something, in other words | `aftercast find --semantic` | `aftercast setup` once, then `aftercast library embed` |
+| `series:` | One series (slug, short or full name) | `series:rdd` |
+| `kind:` | Only these kinds, comma separated | `kind:chat,question` |
+| `since:` | From this day on | `since:2w`, `since:2026-11-01` |
+| `until:` | Up to this day | `until:yesterday` |
 
-## Sessions: by name and by time
+Days are `2026-11-20`, `today`, `yesterday`, `7d`, `2w` or `1m` (30 days). Flags do the same:
+`--series`, `--kind`, `--since`, `--until`, `--limit`, `--json`.
+
+### Kinds
+
+| Kind | What it is | Also accepted as |
+|---|---|---|
+| `spoken` | What you said (transcript) | `say`, `speech`, `voice` |
+| `chat` | Chat messages | `message` |
+| `question` | Questions viewers put in your queue | `q` |
+| `typed` | Text you typed, in runs | `keys`, `keyboard`, `typing` |
+| `shell` | Shell commands (with the folder) | `cmd`, `command`, `terminal` |
+| `screen` | Text read from the screen | `ocr`, `code` |
+| `commit` | Git commits during the stream | `git` |
+| `chapter` | Your checkpoints | `chapters` |
+| `note` | Your notes | `notes` |
+| `quest` | Quest changes | |
+
+A session is searchable once `aftercast post` has run on it: the pipeline's last stage writes
+`derived/passages.jsonl` (everything but speech, with times in the recording) and the index.
+Nothing inside a redacted range is kept, and secret patterns are blanked first.
+
+## How a result is ranked
+
+`find` searches two ways and merges them (reciprocal rank fusion):
+
+- **By words.** Every word has to be there, in any order; when no passage has them all, any
+  of them will do. Good for names, identifiers and exact phrases (`Arc<Mutex>`).
+- **By meaning.** A passage about "ownership and lifetimes" is found for "memory safety
+  without a garbage collector". Good for ideas, and for Hindi or English queries over either.
+
+A passage near the top of both lists beats one at the top of only one. The last column of each
+result says how it was found: `words`, `meaning` or `words+meaning`. Session names (title,
+folder, series, fuzzy: `rstprs` finds "rust parser") are listed above the passages.
+
+`--mode` narrows it: `names` (sessions only), `words`, `meaning`, or `all` (the default).
+Without the model set up, `all` quietly falls back to words and says so.
+
+## Setting up meaning search
 
 ```powershell
-aftercast find parser                  # titles, folder names and series names
-aftercast find rstprs                  # fuzzy: letters in order also match "rust parser"
-aftercast find --since 2w              # the last two weeks
-aftercast find borrow --since 2026-11-01 --until 2026-11-20 --series rdd
-aftercast find --json                  # for scripts
+aftercast setup                        # once; downloads the embedding model (about 600 MB)
+aftercast post                         # transcripts and passages for a session
+aftercast library embed                # vectors for every session that needs them
 ```
 
-Every word of the query has to match. A word that appears in the text scores higher than one
-that only matches as letters in order, and a match at the start of a word scores higher still.
-`--since` and `--until` take `2026-11-20`, `7d`, `2w`, `1m` (30 days), `today` or `yesterday`.
-`--series` takes a slug, short name or full name. Results are newest first when there is no
-query.
+[BGE-M3](https://huggingface.co/BAAI/bge-m3) (Q8) runs in llama.cpp's `llama-server` on your
+GPU, the same program GLM-OCR uses. It is multilingual. Each passage becomes a vector of 1024
+numbers stored in `library/index.sqlite`; a session is embedded again only when its transcript
+or passages change (`library embed --force` redoes all, needed after a model change). A search
+embeds your query the same way, so one with meaning takes a few seconds while the model starts;
+`--mode words` and `:find` are instant.
 
-## Words that were said
+Spoken passages are neighbouring segments joined up to about 300 characters (never across a
+pause of more than 8 seconds); every other kind is one passage per item (typed text is a run of
+characters in one app, split at a 3 second pause or Enter).
 
-`aftercast find "borrow checker" --text` lists matching sessions and, below them, the matching
-transcript lines with their time in the recording. The same filters apply. It is a full-text
-index (SQLite FTS5): every word must be present, in any order. Nothing from privacy ranges is
-indexed.
+## The browser
 
-## Meaning: semantic search
+`aftercast browse [words]` opens a search box over a list of hits and a preview of the
+passages around the selected one.
 
-```powershell
-aftercast setup                        # once: also downloads the embedding model (about 600 MB)
-aftercast library embed                # make vectors for every processed session
-aftercast find "why did we pick rust over go" --semantic
-aftercast find "debugging a deadlock" --semantic --series idd --since 1m
-```
+| Key | Does |
+|---|---|
+| typing | Edit the search (filters work inside it) |
+| Enter | Search; on an unchanged search, open the hit in the pager (scrollable, `/` to search) |
+| Tab | Change what it searches by: all, names, words, meaning |
+| Up Down, Ctrl-N Ctrl-P, PageUp PageDown | Pick a hit |
+| Esc | Quit |
 
-Output is the best passages across your sessions, best first: similarity (1.00 is identical),
-session, time in the recording, and the text. A passage about "ownership and lifetimes" is
-found for the query "memory safety without a garbage collector" although they share no word.
+With nothing typed it lists your newest sessions. Hits from sessions are marked `session`;
+Enter on one shows where it is and how to process it.
 
-### How it works
+## For scripts and Claude
 
-1. **Passages.** Each session's transcript (`derived/words.json`, without redacted ranges)
-   is cut into passages: neighbouring segments joined up to about 300 characters, never across
-   a pause of more than 8 seconds.
-2. **Vectors.** Every passage becomes a vector of 1024 numbers by
-   [BGE-M3](https://huggingface.co/BAAI/bge-m3) (Q8, about 600 MB) running in llama.cpp's
-   `llama-server` on your GPU, the same program GLM-OCR uses. It is multilingual, so Hindi,
-   English and a mix of both share one index. Nothing leaves your machine.
-3. **Index.** Vectors are stored, normalized, in `library/index.sqlite` next to the text index.
-   A session is embedded again only when its transcript changed.
-4. **Search.** Your query is embedded the same way (the model starts for each search, a few
-   seconds), then compared with every stored passage by cosine similarity; the filters
-   (`--series`, `--since`, `--until`) apply first.
+`aftercast find ... --json` prints `{ sessions, passages, notes }`; each passage has session,
+kind, who, start and end (seconds in the recording), text, score and how it was found. The
+older `aftercast library search "words"` (spoken words only) still works.
 
-`aftercast library embed [--session S] [--force]` makes the vectors; run it after
-`aftercast post`. A search tells you when some sessions have no current vectors.
+## Limits
 
-### Limits
-
-- Needs the GPU model server like OCR does; if `aftercast setup` has not been run you get a
-  message saying so.
-- Search compares against every stored passage, which is instant for hundreds of hours of
-  streams. Nothing here needs a vector database yet.
-- Similarity is relative: the top results are the closest passages even when none is close.
-  Look at the score; below about 0.4 is usually noise.
-- Changing the embedding model needs `library embed --force`. Vectors of another size are
-  skipped, never mixed.
+- Rehearse sessions are left out unless you ask for `series:rehearse`.
+- Similarity is relative: the best results are the closest passages even when none is close.
+- Search compares against every stored passage, which is instant for hundreds of hours.
+- Keystrokes are searched as typed text only (shortcuts and single keys are not), and a stream
+  recorded with key capture off has none.

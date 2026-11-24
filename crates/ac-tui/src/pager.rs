@@ -19,12 +19,13 @@ use unicode_width::UnicodeWidthChar;
 /// Shows `text` until the user quits. `title` is shown in the status line.
 pub fn run(title: &str, text: &str) -> io::Result<()> {
     let mut terminal = ratatui::init();
-    let result = event_loop(&mut terminal, title, text);
+    let result = show(&mut terminal, title, text);
     ratatui::restore();
     result
 }
 
-fn event_loop(terminal: &mut DefaultTerminal, title: &str, text: &str) -> io::Result<()> {
+/// The pager inside a terminal that is already set up.
+pub fn show(terminal: &mut DefaultTerminal, title: &str, text: &str) -> io::Result<()> {
     let mut pager = Pager::new(text);
     loop {
         let size = terminal.size()?;

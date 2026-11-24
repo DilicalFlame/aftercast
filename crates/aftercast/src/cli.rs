@@ -89,10 +89,10 @@ pub enum Command {
         #[arg(long, short = 'y')]
         yes: bool,
     },
-    /// Find sessions by name (fuzzy) and time; --text also searches transcripts
+    /// Search sessions and everything in them (speech, chat, typing, shell, screen text...)
     Find {
-        /// Words to look for in titles, folder and series names (letters in order also match)
-        query: Option<String>,
+        /// What to look for; also series:rdd kind:chat since:2w until:today (docs/search.md)
+        query: Vec<String>,
         #[arg(long)]
         series: Option<String>,
         /// From this day on: 2026-11-20, 7d, 2w, today, yesterday
@@ -101,16 +101,21 @@ pub enum Command {
         /// Up to this day
         #[arg(long)]
         until: Option<String>,
-        /// Also search what was said (the words)
-        #[arg(long)]
-        text: bool,
-        /// Search what was said by meaning (run `library embed` first); needs a query
-        #[arg(long)]
-        semantic: bool,
+        /// Only these kinds, comma separated: spoken chat question typed shell screen commit chapter note quest
+        #[arg(long, value_delimiter = ',')]
+        kind: Vec<String>,
+        /// What to search by
+        #[arg(long, value_enum, default_value_t = crate::search::Mode::All)]
+        mode: crate::search::Mode,
         #[arg(long, default_value_t = 20)]
         limit: usize,
         #[arg(long)]
         json: bool,
+    },
+    /// Search in a full-screen browser: type, filter, read around a hit
+    Browse {
+        /// Start with this search
+        query: Vec<String>,
     },
     /// Template files, variables, checks and previews (docs/templates.md)
     Template {

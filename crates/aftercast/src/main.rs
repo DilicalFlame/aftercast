@@ -5,6 +5,7 @@ mod live;
 mod plugin_cmd;
 mod plugin_pkg;
 mod script;
+mod search;
 mod secret;
 mod semantic;
 mod series_cmd;
@@ -89,6 +90,7 @@ fn run(cli: Cli) -> Result<u8> {
             render(&home, config, session.as_deref(), &opts)
         }
         Some(Command::Template { action }) => template_cmd::run(&home, &config_path, action),
+        Some(Command::Browse { query }) => search::browse(&home, &config_path, &query.join(" ")),
         Some(Command::Series { action }) => series_cmd::series(&home, &config_path, action),
         Some(Command::Rm { session, yes }) => {
             let config = Config::load(&config_path)?;
@@ -100,8 +102,8 @@ fn run(cli: Cli) -> Result<u8> {
             series,
             since,
             until,
-            text,
-            semantic,
+            kind,
+            mode,
             limit,
             json,
         }) => series_cmd::find(
@@ -112,8 +114,8 @@ fn run(cli: Cli) -> Result<u8> {
                 series,
                 since,
                 until,
-                text,
-                semantic,
+                kinds: kind,
+                mode,
                 limit,
                 json,
             },

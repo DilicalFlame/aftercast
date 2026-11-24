@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 
 use ac_core::Home;
 use ac_core::config::Config;
-use ac_library::{Chunk, Library};
+use ac_library::{Library, Passage};
 
 use crate::error::{AppError, Result};
 
@@ -96,7 +96,7 @@ pub fn embed_sessions(
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        let chunks: Vec<Chunk> = ac_library::chunks(&dir);
+        let chunks: Vec<Passage> = ac_library::passages(&dir);
         if chunks.is_empty() {
             no_transcript += 1;
             continue;
@@ -105,7 +105,10 @@ pub fn embed_sessions(
             continue;
         }
         println!("{name}: {} passages", chunks.len());
-        let texts: Vec<String> = chunks.iter().map(|c| c.text.clone()).collect();
+        let texts: Vec<String> = chunks
+            .iter()
+            .map(|c| c.text.chars().take(1200).collect())
+            .collect();
         let vectors = embed(home, config, &texts)?;
         lib.store_vectors(&dir, &chunks, &vectors).map_err(usage)?;
         done += 1;

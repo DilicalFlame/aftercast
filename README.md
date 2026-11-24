@@ -137,8 +137,9 @@ aftercast series                       # list them; the current one is starred
 aftercast series new "Rust Deep Dives" # make one and switch to it (folders: <date>_rust-deep-dives-ep001)
 aftercast series use idd               # switch back (in the TUI on Home: :series rdd)
 aftercast --series rdd                 # start a stream in a given series
-aftercast find parser --since 2w       # fuzzy name search; --until, --series, --text for transcripts
-aftercast find "why rust over go" --semantic   # by meaning (after setup and `library embed`)
+aftercast find "why rust over go"     # names, speech, chat, typing, shell, screen text; by words and meaning
+aftercast find borrow kind:chat since:2w # filters go anywhere: series: kind: since: until:
+aftercast browse                       # the same search, full screen (in the TUI: :find <words>)
 aftercast rm 3                         # delete one episode's folder (asks first)
 aftercast series prune rehearse        # delete every episode of a series (warns, asks you to type its name)
 ```

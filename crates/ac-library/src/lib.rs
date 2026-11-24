@@ -2,6 +2,9 @@
 //! 14): sessions, chapters, segment totals, the transcript (FTS5), suggestions and rendered
 //! outputs. Everything comes from a session's files, so the index can always be rebuilt.
 
+pub mod query;
+
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -20,8 +23,12 @@ CREATE TABLE IF NOT EXISTS sessions(
 CREATE TABLE IF NOT EXISTS chapters(session TEXT, at TEXT, title TEXT);
 CREATE TABLE IF NOT EXISTS suggestions(session TEXT, id TEXT, kind TEXT, title TEXT, json TEXT);
 CREATE TABLE IF NOT EXISTS outputs(session TEXT, kind TEXT, dir TEXT);
-CREATE TABLE IF NOT EXISTS vectors(session TEXT, start REAL, end REAL, text TEXT, vec BLOB);
-CREATE INDEX IF NOT EXISTS vectors_session ON vectors(session);
+DROP TABLE IF EXISTS vectors;
+CREATE TABLE IF NOT EXISTS passage_vectors(
+    session TEXT, kind TEXT, who TEXT, start REAL, end REAL, text TEXT, vec BLOB);
+CREATE INDEX IF NOT EXISTS passage_vectors_session ON passage_vectors(session);
+CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5(
+    text, kind UNINDEXED, who UNINDEXED, session UNINDEXED, start UNINDEXED, end UNINDEXED);
 CREATE TABLE IF NOT EXISTS vector_state(session TEXT PRIMARY KEY, stamp TEXT);
 CREATE VIRTUAL TABLE IF NOT EXISTS transcript USING fts5(
     text, context UNINDEXED, session UNINDEXED, start UNINDEXED, end UNINDEXED);
@@ -152,7 +159,7 @@ impl Library {
         };
         for (gone, _) in known.iter().filter(|(n, _)| !names.contains(n)) {
             self.remove(gone)?;
-            for table in ["vectors", "vector_state"] {
+            for table in ["passage_vectors", "vector_state"] {
                 self.conn
                     .execute(&format!("DELETE FROM {table} WHERE session = ?1"), [gone])
                     .map_err(db)?;
@@ -169,12 +176,24 @@ impl Library {
         Ok(count)
     }
 
+    #[cfg(test)]
+    fn upsert_docs_for_test(&mut self, dir: &Path) {
+        for p in passages(dir) {
+            self.conn
+                .execute(
+                    "INSERT INTO docs(text, kind, who, session, start, end) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![p.text, p.kind, p.who, name(dir), p.start, p.end],
+                )
+                .unwrap();
+        }
+    }
+
     /// Drops everything and indexes every session again.
     pub fn rebuild(&mut self, home: &Home, config: &Config) -> Result<usize> {
         self.conn
             .execute_batch(
                 "DELETE FROM sessions; DELETE FROM chapters; DELETE FROM suggestions;
-                 DELETE FROM outputs; DELETE FROM transcript;",
+                 DELETE FROM outputs; DELETE FROM transcript; DELETE FROM docs;",
             )
             .map_err(db)?;
         self.sync(home, config)
@@ -187,6 +206,7 @@ impl Library {
             "suggestions",
             "outputs",
             "transcript",
+            "docs",
         ] {
             let column = if table == "sessions" {
                 "name"
@@ -258,6 +278,13 @@ impl Library {
             )
             .map_err(db)?;
         }
+        for p in passages(dir) {
+            tx.execute(
+                "INSERT INTO docs(text, kind, who, session, start, end) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![p.text, p.kind, p.who, name, p.start, p.end],
+            )
+            .map_err(db)?;
+        }
         for item in &suggestions {
             tx.execute(
                 "INSERT INTO suggestions VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -281,7 +308,7 @@ impl Library {
         tx.commit().map_err(db)
     }
 
-    /// True when `dir`'s transcript has no vectors yet, or changed since they were made.
+    /// True when `dir` has no vectors yet, or its transcript or passages changed since.
     pub fn vectors_stale(&self, dir: &Path) -> bool {
         let stored: Option<String> = self
             .conn
@@ -294,31 +321,31 @@ impl Library {
         stored.as_deref() != Some(vector_stamp(dir).as_str())
     }
 
-    /// Replaces the vectors of a session (one per chunk, any length: they are normalized).
+    /// Replaces the vectors of a session (one per passage, any length: they are normalized).
     pub fn store_vectors(
         &mut self,
         dir: &Path,
-        chunks: &[Chunk],
+        passages: &[Passage],
         vectors: &[Vec<f32>],
     ) -> Result<()> {
-        if chunks.len() != vectors.len() {
+        if passages.len() != vectors.len() {
             return Err(format!(
-                "{} chunks but {} vectors",
-                chunks.len(),
+                "{} passages but {} vectors",
+                passages.len(),
                 vectors.len()
             ));
         }
         let session = name(dir);
         let tx = self.conn.transaction().map_err(db)?;
-        tx.execute("DELETE FROM vectors WHERE session = ?1", [&session])
+        tx.execute("DELETE FROM passage_vectors WHERE session = ?1", [&session])
             .map_err(db)?;
-        for (c, v) in chunks.iter().zip(vectors) {
+        for (p, v) in passages.iter().zip(vectors) {
             let mut v = v.clone();
             normalize(&mut v);
             let blob: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
             tx.execute(
-                "INSERT INTO vectors VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![session, c.start, c.end, c.text, blob],
+                "INSERT INTO passage_vectors VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![session, p.kind, p.who, p.start, p.end, p.text, blob],
             )
             .map_err(db)?;
         }
@@ -333,32 +360,29 @@ impl Library {
     /// How many passages have vectors.
     pub fn vector_count(&self) -> usize {
         self.conn
-            .query_row("SELECT count(*) FROM vectors", [], |r| r.get::<_, i64>(0))
+            .query_row("SELECT count(*) FROM passage_vectors", [], |r| {
+                r.get::<_, i64>(0)
+            })
             .map_or(0, |n| n as usize)
     }
 
-    /// The passages closest in meaning to `query` (any length; normalized here), best
-    /// first, optionally only in the `allowed` sessions.
-    pub fn semantic(
-        &self,
-        query: &[f32],
-        allowed: Option<&std::collections::HashSet<String>>,
-        limit: usize,
-    ) -> Result<Vec<SemHit>> {
+    /// The passages closest in meaning to `query` (any length; normalized here), best first.
+    pub fn semantic(&self, query: &[f32], filter: &Filter, limit: usize) -> Result<Vec<Found>> {
         let mut q = query.to_vec();
         normalize(&mut q);
         let mut stmt = self
             .conn
-            .prepare("SELECT session, start, end, text, vec FROM vectors")
+            .prepare("SELECT session, kind, who, start, end, text, vec FROM passage_vectors")
             .map_err(db)?;
         let mut rows = stmt.query([]).map_err(db)?;
-        let mut best: Vec<SemHit> = Vec::new();
+        let mut best: Vec<Found> = Vec::new();
         while let Some(r) = rows.next().map_err(db)? {
             let session: String = r.get(0).map_err(db)?;
-            if allowed.is_some_and(|a| !a.contains(&session)) {
+            let kind: String = r.get(1).map_err(db)?;
+            if !filter.allows(&session, &kind) {
                 continue;
             }
-            let blob: Vec<u8> = r.get(4).map_err(db)?;
+            let blob: Vec<u8> = r.get(6).map_err(db)?;
             if blob.len() != q.len() * 4 {
                 continue; // made by another model
             }
@@ -368,18 +392,102 @@ impl Library {
                 .map(|(b, x)| f32::from_le_bytes([b[0], b[1], b[2], b[3]]) * x)
                 .sum();
             if best.len() < limit || best.last().is_some_and(|w| score > w.score) {
-                best.push(SemHit {
+                best.push(Found {
                     session,
-                    start: r.get(1).map_err(db)?,
-                    end: r.get(2).map_err(db)?,
-                    text: r.get(3).map_err(db)?,
+                    kind,
+                    who: r.get(2).map_err(db)?,
+                    start: r.get(3).map_err(db)?,
+                    end: r.get(4).map_err(db)?,
+                    text: r.get(5).map_err(db)?,
                     score,
+                    by_words: false,
+                    by_meaning: true,
                 });
                 best.sort_by(|a, b| b.score.total_cmp(&a.score));
                 best.truncate(limit);
             }
         }
         Ok(best)
+    }
+
+    /// Passages containing the words of `query` (all of them; any of them when no passage
+    /// has all), best first.
+    pub fn find_words(&self, query: &str, filter: &Filter, limit: usize) -> Result<Vec<Found>> {
+        let words: Vec<String> = query
+            .split_whitespace()
+            .map(|w| format!("\"{}\"", w.replace('"', "\"\"")))
+            .collect();
+        if words.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT session, kind, who, start, end, text FROM docs
+                 WHERE docs MATCH ?1 ORDER BY rank LIMIT ?2",
+            )
+            .map_err(db)?;
+        let mut run = |q: String| -> Result<Vec<Found>> {
+            // Filters apply after the match, so look at more than `limit` rows.
+            let rows = stmt
+                .query_map(params![q, (limit * 40) as i64], |r| {
+                    Ok(Found {
+                        session: r.get(0)?,
+                        kind: r.get(1)?,
+                        who: r.get(2)?,
+                        start: r.get(3)?,
+                        end: r.get(4)?,
+                        text: r.get(5)?,
+                        score: 0.0,
+                        by_words: true,
+                        by_meaning: false,
+                    })
+                })
+                .map_err(db)?;
+            let mut out = Vec::new();
+            for f in rows {
+                let f = f.map_err(db)?;
+                if filter.allows(&f.session, &f.kind) {
+                    out.push(f);
+                    if out.len() == limit {
+                        break;
+                    }
+                }
+            }
+            Ok(out)
+        };
+        let all = run(words.join(" "))?;
+        if all.is_empty() && words.len() > 1 {
+            return run(words.join(" OR "));
+        }
+        Ok(all)
+    }
+
+    /// Every passage of a session in time order (for reading around a hit).
+    pub fn session_passages(&self, session: &str) -> Result<Vec<Found>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT kind, who, start, end, text FROM docs WHERE session = ?1")
+            .map_err(db)?;
+        let mut out: Vec<Found> = stmt
+            .query_map([session], |r| {
+                Ok(Found {
+                    session: session.to_owned(),
+                    kind: r.get(0)?,
+                    who: r.get(1)?,
+                    start: r.get(2)?,
+                    end: r.get(3)?,
+                    text: r.get(4)?,
+                    score: 0.0,
+                    by_words: false,
+                    by_meaning: false,
+                })
+            })
+            .map_err(db)?
+            .collect::<std::result::Result<_, _>>()
+            .map_err(db)?;
+        out.sort_by(|a, b| a.start.total_cmp(&b.start));
+        Ok(out)
     }
 
     /// Transcript segments matching every word of `query`, best first.
@@ -437,18 +545,32 @@ fn transcript(dir: &Path) -> Vec<Segment> {
         .collect()
 }
 
-/// A stretch of speech for the semantic index: neighbouring segments joined up to about
-/// 300 characters, so a vector stands for a thought and not for half a sentence.
+/// Something that can be found: a stretch of speech (neighbouring segments joined up to
+/// about 300 characters, so it stands for a thought), a chat message, a shell command,
+/// typed text, screen text, a commit, a chapter, a note or a quest. Times are master seconds.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Chunk {
+pub struct Passage {
+    pub kind: String,
     pub start: f64,
     pub end: f64,
+    pub who: String,
     pub text: String,
 }
 
-/// The chunks of a session's transcript.
-pub fn chunks(dir: &Path) -> Vec<Chunk> {
-    let mut out: Vec<Chunk> = Vec::new();
+#[derive(Deserialize)]
+struct Extra {
+    kind: String,
+    start: f64,
+    end: f64,
+    #[serde(default)]
+    who: String,
+    text: String,
+}
+
+/// Everything searchable in a session: the speech, then what `derived/passages.jsonl`
+/// (written by the post pipeline) lists, in time order.
+pub fn passages(dir: &Path) -> Vec<Passage> {
+    let mut out: Vec<Passage> = Vec::new();
     for s in transcript(dir) {
         let text = s.text.trim();
         if text.is_empty() {
@@ -460,25 +582,92 @@ pub fn chunks(dir: &Path) -> Vec<Chunk> {
                 c.text.push(' ');
                 c.text.push_str(text);
             }
-            _ => out.push(Chunk {
+            _ => out.push(Passage {
+                kind: "spoken".into(),
                 start: s.start,
                 end: s.end,
+                who: String::new(),
                 text: text.to_owned(),
             }),
         }
     }
+    let extra = fs::read_to_string(dir.join("derived/passages.jsonl")).unwrap_or_default();
+    out.extend(
+        extra
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Extra>(l).ok())
+            .map(|e| Passage {
+                kind: e.kind,
+                start: e.start,
+                end: e.end,
+                who: e.who,
+                text: e.text,
+            }),
+    );
+    out.sort_by(|a, b| a.start.total_cmp(&b.start));
     out
 }
 
-/// A passage found by meaning; times are master seconds.
+/// A passage found by a search.
 #[derive(Debug, Clone, PartialEq)]
-pub struct SemHit {
+pub struct Found {
     pub session: String,
+    pub kind: String,
+    pub who: String,
     pub start: f64,
     pub end: f64,
     pub text: String,
-    /// Cosine similarity, -1 to 1.
+    /// Higher is better; only comparable within one result list.
     pub score: f32,
+    /// Found by its words / by its meaning.
+    pub by_words: bool,
+    pub by_meaning: bool,
+}
+
+/// Limits a search to some sessions and kinds.
+#[derive(Debug, Clone, Default)]
+pub struct Filter {
+    pub sessions: Option<HashSet<String>>,
+    /// Empty: every kind.
+    pub kinds: Vec<String>,
+}
+
+impl Filter {
+    fn allows(&self, session: &str, kind: &str) -> bool {
+        self.sessions.as_ref().is_none_or(|s| s.contains(session))
+            && (self.kinds.is_empty() || self.kinds.iter().any(|k| k == kind))
+    }
+}
+
+/// Merges ranked lists (reciprocal rank fusion): a passage near the top of several lists
+/// beats one at the top of a single list. List 0 is by words, list 1 by meaning.
+pub fn fuse(lists: Vec<Vec<Found>>, limit: usize) -> Vec<Found> {
+    const K: f32 = 60.0;
+    let mut merged: Vec<Found> = Vec::new();
+    for (which, list) in lists.into_iter().enumerate() {
+        for (rank, mut f) in list.into_iter().enumerate() {
+            let add = 1.0 / (K + rank as f32 + 1.0);
+            let same = |m: &Found| {
+                m.session == f.session && m.kind == f.kind && (m.start - f.start).abs() < 0.001
+            };
+            match merged.iter_mut().find(|m| same(m)) {
+                Some(m) => {
+                    m.score += add;
+                    m.by_words |= which == 0;
+                    m.by_meaning |= which == 1;
+                }
+                None => {
+                    f.score = add;
+                    f.by_words = which == 0;
+                    f.by_meaning = which == 1;
+                    merged.push(f);
+                }
+            }
+        }
+    }
+    merged.sort_by(|a, b| b.score.total_cmp(&a.score));
+    merged.truncate(limit);
+    merged
 }
 
 /// Scales `v` to length 1, so that similarity is a dot product.
@@ -498,16 +687,20 @@ fn name(dir: &Path) -> String {
 
 /// Size and modification time of the transcript files (what the vectors come from).
 fn vector_stamp(dir: &Path) -> String {
-    ["derived/words.json", "derived/segments.json"]
-        .iter()
-        .map(|rel| {
-            fs::metadata(dir.join(rel)).map_or_else(
-                |_| "-".to_owned(),
-                |m| format!("{}:{:?}", m.len(), m.modified().ok()),
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("|")
+    [
+        "derived/words.json",
+        "derived/segments.json",
+        "derived/passages.jsonl",
+    ]
+    .iter()
+    .map(|rel| {
+        fs::metadata(dir.join(rel)).map_or_else(
+            |_| "-".to_owned(),
+            |m| format!("{}:{:?}", m.len(), m.modified().ok()),
+        )
+    })
+    .collect::<Vec<_>>()
+    .join("|")
 }
 
 /// Size and modification time of the files the index reads, plus the rendered outputs.
@@ -517,6 +710,7 @@ fn stamp(dir: &Path) -> String {
         "media/master.json",
         "derived/words.json",
         "derived/segments.json",
+        "derived/passages.jsonl",
         "derived/index.md",
         "ai/suggestions.json",
     ]
@@ -610,7 +804,7 @@ mod tests {
     }
 
     #[test]
-    fn chunks_join_neighbours_and_vectors_rank_by_meaning() {
+    fn passages_join_speech_and_search_by_words_and_meaning() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("s1");
         fs::create_dir_all(dir.join("derived")).unwrap();
@@ -627,28 +821,51 @@ mod tests {
             serde_json::json!({ "segments": segs }).to_string(),
         )
         .unwrap();
-        let cs = chunks(&dir);
-        assert_eq!(cs.len(), 2);
-        assert_eq!(cs[0].text, "hello there borrow checker");
-        assert_eq!((cs[0].start, cs[0].end), (0.0, 6.0));
+        fs::write(
+            dir.join("derived/passages.jsonl"),
+            "{\"kind\":\"chat\",\"start\":61.0,\"end\":61.0,\"who\":\"@a\",\"text\":\"what about lunch\"}\n",
+        )
+        .unwrap();
+        let ps = passages(&dir);
+        assert_eq!(ps.len(), 3);
+        assert_eq!(ps[0].text, "hello there borrow checker");
+        assert_eq!((ps[2].kind.as_str(), ps[2].who.as_str()), ("chat", "@a"));
 
         let home = Home::new(tmp.path());
         let mut lib = Library::open(&home).unwrap();
+        lib.upsert_docs_for_test(&dir);
+        let all = Filter::default();
+        let words = lib.find_words("lunch", &all, 5).unwrap();
+        assert_eq!(words.len(), 2);
+        let chat_only = Filter {
+            kinds: vec!["chat".into()],
+            ..Filter::default()
+        };
+        assert_eq!(lib.find_words("lunch", &chat_only, 5).unwrap().len(), 1);
+        assert_eq!(
+            lib.find_words("lunch borrow", &all, 5).unwrap().len(),
+            3,
+            "any, when none has all"
+        );
+
         assert!(lib.vectors_stale(&dir));
-        lib.store_vectors(&dir, &cs, &[vec![3.0, 0.0], vec![0.0, 2.0]])
+        lib.store_vectors(&dir, &ps, &[vec![3.0, 0.0], vec![0.0, 2.0], vec![0.0, 1.0]])
             .unwrap();
         assert!(!lib.vectors_stale(&dir));
-        assert_eq!(lib.vector_count(), 2);
-        let hits = lib.semantic(&[0.1, 5.0], None, 5).unwrap();
-        assert_eq!(hits[0].text, "lunch time");
-        assert!(hits[0].score > hits[1].score);
-        let none = std::collections::HashSet::new();
-        assert!(
-            lib.semantic(&[1.0, 0.0], Some(&none), 5)
-                .unwrap()
-                .is_empty()
-        );
-        assert!(lib.semantic(&[1.0, 0.0, 0.0], None, 5).unwrap().is_empty());
+        let meaning = lib.semantic(&[0.1, 5.0], &all, 5).unwrap();
+        assert_eq!(meaning[0].text, "lunch time");
+        let none = Filter {
+            sessions: Some(HashSet::new()),
+            ..Filter::default()
+        };
+        assert!(lib.semantic(&[1.0, 0.0], &none, 5).unwrap().is_empty());
+        assert!(lib.semantic(&[1.0, 0.0, 0.0], &all, 5).unwrap().is_empty());
+
+        // "lunch time" is first by meaning and second by words: fusing keeps it on top.
+        let fused = fuse(vec![words, meaning], 5);
+        assert_eq!(fused[0].text, "lunch time");
+        assert!(fused[0].by_words && fused[0].by_meaning);
+        assert_eq!(fused.len(), 3);
     }
 
     #[test]

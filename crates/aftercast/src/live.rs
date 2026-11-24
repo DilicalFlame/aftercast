@@ -1405,6 +1405,49 @@ impl Controller {
         }
     }
 
+    /// `:find`: the best matches by words in the sessions before this one, as a notice.
+    fn find_earlier(&mut self, query: &str) {
+        let hits = crate::search::search(
+            &self.home,
+            &self.config,
+            &crate::search::Search {
+                query: query.to_owned(),
+                series: None,
+                since: None,
+                until: None,
+                kinds: Vec::new(),
+                mode: crate::search::Mode::Words,
+                limit: 30,
+            },
+        );
+        self.notice = Some(match hits {
+            Err(e) => format!("find: {e}"),
+            Ok(r) => {
+                let here = self.session.name();
+                let hits: Vec<String> = r
+                    .passages
+                    .iter()
+                    .filter(|p| p.session != here)
+                    .take(3)
+                    .map(|p| {
+                        format!(
+                            "{} {} {} {}",
+                            p.kind,
+                            p.session.get(5..).unwrap_or(&p.session),
+                            ac_core::time::hms(p.start),
+                            crate::search::one_line(&p.text, 40)
+                        )
+                    })
+                    .collect();
+                if hits.is_empty() {
+                    format!("find: nothing about {query:?} in earlier sessions")
+                } else {
+                    format!("find: {}", hits.join(" | "))
+                }
+            }
+        });
+    }
+
     async fn command(&mut self, cmd: Command) {
         self.notice = None;
         self.end_due();
@@ -1523,6 +1566,7 @@ impl Controller {
             Command::CancelEnd => self.cancel_end(),
             Command::Meters { on } => self.meters(on),
             Command::Series { name } => self.switch_series(&name).await,
+            Command::Find { query } => self.find_earlier(&query),
             Command::Quest { title } => self.emit_render(
                 "tui",
                 EventKind::QuestSet {

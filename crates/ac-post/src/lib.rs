@@ -9,6 +9,7 @@ mod frames;
 mod index;
 mod ingest;
 mod media;
+mod passages;
 mod secrets;
 mod segments;
 mod sources;
@@ -231,7 +232,16 @@ impl Stage {
                 String::new(),
             ),
             Self::Library => (
-                vec![session, ctx.dir.join("ai/suggestions.json")],
+                vec![
+                    session,
+                    ctx.dir.join("ai/suggestions.json"),
+                    ctx.dir.join("chat.jsonl"),
+                    ctx.dir.join("shell.jsonl"),
+                    ctx.dir.join("keys.jsonl.zst"),
+                    ctx.dir.join("git.jsonl"),
+                    ctx.derived("frames.json"),
+                    ctx.derived("segments.json"),
+                ],
                 String::new(),
             ),
         }
@@ -254,7 +264,10 @@ impl Stage {
             Self::Segments => segments::run(ctx),
             Self::Secrets => secrets::run(ctx),
             Self::Index => index::run(ctx),
-            Self::Library => ac_library::Library::open(&ctx.home)?.upsert(&ctx.dir),
+            Self::Library => {
+                passages::run(ctx)?;
+                ac_library::Library::open(&ctx.home)?.upsert(&ctx.dir)
+            }
         }
     }
 }
