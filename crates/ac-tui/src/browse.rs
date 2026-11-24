@@ -174,10 +174,9 @@ impl Scope {
 
     fn color(self) -> Color {
         match self {
-            // Never red: the red play button is right above the prompt.
-            Self::Everything => INFO,
-            Self::Sessions => OK,
-            Self::Series => Color::Rgb(0xC3, 0x9B, 0xFF),
+            Self::Everything => ACCENT,
+            Self::Sessions => INFO,
+            Self::Series => OK,
             Self::Actions => WARN,
         }
     }
