@@ -83,8 +83,15 @@ def glm_files(models, download):
 
 def setup_glm(llama, models):
     """llama.cpp from its GitHub release (unless already there) and the model files."""
+    ensure_llama(llama)
+    model, mmproj = glm_files(models, True)
+    print(f"llama.cpp {LLAMA_RELEASE}, {os.path.basename(model)}", flush=True)
+
+
+def ensure_llama(llama):
+    """llama.cpp from its GitHub release, unless already there."""
     if sys.platform != "win32":
-        sys.exit("GLM-OCR setup is automatic on Windows only; install llama.cpp and set post.ocr_engine")
+        sys.exit("llama.cpp setup is automatic on Windows only; install it and set the paths")
     if not os.path.exists(server_exe(llama)):
         os.makedirs(llama, exist_ok=True)
         with tempfile.TemporaryDirectory() as tmp:
@@ -101,8 +108,6 @@ def setup_glm(llama, models):
                         target = os.path.join(llama, os.path.basename(member.filename))
                         with z.open(member) as src, open(target, "wb") as dst:
                             shutil.copyfileobj(src, dst)
-    model, mmproj = glm_files(models, True)
-    print(f"llama.cpp {LLAMA_RELEASE}, {os.path.basename(model)}", flush=True)
 
 
 def free_port():

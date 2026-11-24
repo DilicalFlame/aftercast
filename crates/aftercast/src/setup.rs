@@ -93,6 +93,17 @@ pub fn run(home: &Home, config_path: &Path) -> Result<u8> {
     } else {
         println!("skip  GLM-OCR (post.ocr = false or post.ocr_engine = \"tesseract\")");
     }
+    step(
+        &log,
+        "BGE-M3 embedding model (semantic search)",
+        Command::new(&python)
+            .arg(helpers.join("embed.py"))
+            .arg("--setup")
+            .arg("--llama")
+            .arg(home.llama_dir())
+            .arg("--models")
+            .arg(home.models_dir()),
+    )?;
     let model = &config.post.whisper_model;
     step(
         &log,

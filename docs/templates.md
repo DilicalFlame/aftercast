@@ -168,7 +168,12 @@ aftercast template check [5] [--sample]     # render everything, list every erro
 aftercast template list [--series rdd]      # which file applies, and from where
 ```
 
-- `preview` prints the description and, on stderr, its length against the limit (`502 of 5000
+- `preview` opens the result in a full-screen pager like `less` when the output is a terminal:
+  `j`/`k`/arrows scroll, Space and `b` page, `d`/`u` half a page, `g`/`G` top and bottom,
+  `/` and `?` search forward and backward (lowercase ignores case, a capital is exact), `n`/`N`
+  next and previous match, `h` help, `q` quits. `--no-pager`, or piping the output, prints it
+  instead. The length check is in the status line and printed when you leave.
+- Without the pager it prints the description and, on stderr, its length against the limit (`502 of 5000
   characters`, or how many are over; the exit code is 1 when over).
 - `--sample` uses a made-up session (episode 1, a quest, three chapters, one answered
   question) so you can see a seed template filled in before any stream exists.

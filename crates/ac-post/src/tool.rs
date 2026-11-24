@@ -11,12 +11,13 @@ use std::process::{Command, Stdio};
 
 use crate::{Ctx, Result};
 
-const HELPERS: [(&str, &str); 4] = [
+const HELPERS: [(&str, &str); 5] = [
     (
         "transcribe.py",
         include_str!("../../../python/transcribe.py"),
     ),
     ("ocr.py", include_str!("../../../python/ocr.py")),
+    ("embed.py", include_str!("../../../python/embed.py")),
     ("correct.py", include_str!("../../../python/correct.py")),
     ("captions.py", include_str!("../../../python/captions.py")),
 ];

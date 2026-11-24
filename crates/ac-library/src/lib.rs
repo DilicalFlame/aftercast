@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS sessions(
 CREATE TABLE IF NOT EXISTS chapters(session TEXT, at TEXT, title TEXT);
 CREATE TABLE IF NOT EXISTS suggestions(session TEXT, id TEXT, kind TEXT, title TEXT, json TEXT);
 CREATE TABLE IF NOT EXISTS outputs(session TEXT, kind TEXT, dir TEXT);
+CREATE TABLE IF NOT EXISTS vectors(session TEXT, start REAL, end REAL, text TEXT, vec BLOB);
+CREATE INDEX IF NOT EXISTS vectors_session ON vectors(session);
+CREATE TABLE IF NOT EXISTS vector_state(session TEXT PRIMARY KEY, stamp TEXT);
 CREATE VIRTUAL TABLE IF NOT EXISTS transcript USING fts5(
     text, context UNINDEXED, session UNINDEXED, start UNINDEXED, end UNINDEXED);
 ";
@@ -149,6 +152,11 @@ impl Library {
         };
         for (gone, _) in known.iter().filter(|(n, _)| !names.contains(n)) {
             self.remove(gone)?;
+            for table in ["vectors", "vector_state"] {
+                self.conn
+                    .execute(&format!("DELETE FROM {table} WHERE session = ?1"), [gone])
+                    .map_err(db)?;
+            }
         }
         let mut count = 0;
         for dir in &dirs {
@@ -206,21 +214,7 @@ impl Library {
         let segments = read("derived/segments.json")
             .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
         let totals = segments.as_ref().map(|v| v["totals"].to_string());
-        // Nothing from redacted ranges, even if words.json predates the redaction.
-        let redacted: Vec<(f64, f64)> = segments
-            .as_ref()
-            .and_then(|v| v["segments"].as_array().cloned())
-            .unwrap_or_default()
-            .iter()
-            .filter(|s| s["kind"] == "redacted")
-            .filter_map(|s| Some((s["start"].as_f64()?, s["end"].as_f64()?)))
-            .collect();
-        let words: Vec<Segment> = read("derived/words.json")
-            .and_then(|t| serde_json::from_str::<Words>(&t).ok())
-            .map_or_else(Vec::new, |w| w.segments)
-            .into_iter()
-            .filter(|s| !redacted.iter().any(|(a, b)| s.end > *a && s.start < *b))
-            .collect();
+        let words = transcript(dir);
         let suggestions = read("ai/suggestions.json")
             .and_then(|t| serde_json::from_str::<Suggestions>(&t).ok())
             .map_or_else(Vec::new, |s| s.items);
@@ -287,6 +281,107 @@ impl Library {
         tx.commit().map_err(db)
     }
 
+    /// True when `dir`'s transcript has no vectors yet, or changed since they were made.
+    pub fn vectors_stale(&self, dir: &Path) -> bool {
+        let stored: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT stamp FROM vector_state WHERE session = ?1",
+                [name(dir)],
+                |r| r.get(0),
+            )
+            .ok();
+        stored.as_deref() != Some(vector_stamp(dir).as_str())
+    }
+
+    /// Replaces the vectors of a session (one per chunk, any length: they are normalized).
+    pub fn store_vectors(
+        &mut self,
+        dir: &Path,
+        chunks: &[Chunk],
+        vectors: &[Vec<f32>],
+    ) -> Result<()> {
+        if chunks.len() != vectors.len() {
+            return Err(format!(
+                "{} chunks but {} vectors",
+                chunks.len(),
+                vectors.len()
+            ));
+        }
+        let session = name(dir);
+        let tx = self.conn.transaction().map_err(db)?;
+        tx.execute("DELETE FROM vectors WHERE session = ?1", [&session])
+            .map_err(db)?;
+        for (c, v) in chunks.iter().zip(vectors) {
+            let mut v = v.clone();
+            normalize(&mut v);
+            let blob: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+            tx.execute(
+                "INSERT INTO vectors VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![session, c.start, c.end, c.text, blob],
+            )
+            .map_err(db)?;
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO vector_state VALUES (?1, ?2)",
+            params![session, vector_stamp(dir)],
+        )
+        .map_err(db)?;
+        tx.commit().map_err(db)
+    }
+
+    /// How many passages have vectors.
+    pub fn vector_count(&self) -> usize {
+        self.conn
+            .query_row("SELECT count(*) FROM vectors", [], |r| r.get::<_, i64>(0))
+            .map_or(0, |n| n as usize)
+    }
+
+    /// The passages closest in meaning to `query` (any length; normalized here), best
+    /// first, optionally only in the `allowed` sessions.
+    pub fn semantic(
+        &self,
+        query: &[f32],
+        allowed: Option<&std::collections::HashSet<String>>,
+        limit: usize,
+    ) -> Result<Vec<SemHit>> {
+        let mut q = query.to_vec();
+        normalize(&mut q);
+        let mut stmt = self
+            .conn
+            .prepare("SELECT session, start, end, text, vec FROM vectors")
+            .map_err(db)?;
+        let mut rows = stmt.query([]).map_err(db)?;
+        let mut best: Vec<SemHit> = Vec::new();
+        while let Some(r) = rows.next().map_err(db)? {
+            let session: String = r.get(0).map_err(db)?;
+            if allowed.is_some_and(|a| !a.contains(&session)) {
+                continue;
+            }
+            let blob: Vec<u8> = r.get(4).map_err(db)?;
+            if blob.len() != q.len() * 4 {
+                continue; // made by another model
+            }
+            let score: f32 = blob
+                .chunks_exact(4)
+                .zip(&q)
+                .map(|(b, x)| f32::from_le_bytes([b[0], b[1], b[2], b[3]]) * x)
+                .sum();
+            if best.len() < limit || best.last().is_some_and(|w| score > w.score) {
+                best.push(SemHit {
+                    session,
+                    start: r.get(1).map_err(db)?,
+                    end: r.get(2).map_err(db)?,
+                    text: r.get(3).map_err(db)?,
+                    score,
+                });
+                best.sort_by(|a, b| b.score.total_cmp(&a.score));
+                best.truncate(limit);
+            }
+        }
+        Ok(best)
+    }
+
     /// Transcript segments matching every word of `query`, best first.
     pub fn search(&self, query: &str, session: Option<&str>, limit: usize) -> Result<Vec<Hit>> {
         // Each word as a quoted FTS5 string, so punctuation in the query is not syntax.
@@ -320,11 +415,99 @@ impl Library {
     }
 }
 
+/// The transcript segments of a session, nothing from redacted ranges (even if words.json
+/// predates the redaction).
+fn transcript(dir: &Path) -> Vec<Segment> {
+    let read = |rel: &str| fs::read_to_string(dir.join(rel)).ok();
+    let segments = read("derived/segments.json")
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    let redacted: Vec<(f64, f64)> = segments
+        .as_ref()
+        .and_then(|v| v["segments"].as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter(|s| s["kind"] == "redacted")
+        .filter_map(|s| Some((s["start"].as_f64()?, s["end"].as_f64()?)))
+        .collect();
+    read("derived/words.json")
+        .and_then(|t| serde_json::from_str::<Words>(&t).ok())
+        .map_or_else(Vec::new, |w| w.segments)
+        .into_iter()
+        .filter(|s| !redacted.iter().any(|(a, b)| s.end > *a && s.start < *b))
+        .collect()
+}
+
+/// A stretch of speech for the semantic index: neighbouring segments joined up to about
+/// 300 characters, so a vector stands for a thought and not for half a sentence.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chunk {
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+}
+
+/// The chunks of a session's transcript.
+pub fn chunks(dir: &Path) -> Vec<Chunk> {
+    let mut out: Vec<Chunk> = Vec::new();
+    for s in transcript(dir) {
+        let text = s.text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        match out.last_mut() {
+            Some(c) if c.text.chars().count() < 300 && s.start - c.end < 8.0 => {
+                c.end = s.end;
+                c.text.push(' ');
+                c.text.push_str(text);
+            }
+            _ => out.push(Chunk {
+                start: s.start,
+                end: s.end,
+                text: text.to_owned(),
+            }),
+        }
+    }
+    out
+}
+
+/// A passage found by meaning; times are master seconds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SemHit {
+    pub session: String,
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+    /// Cosine similarity, -1 to 1.
+    pub score: f32,
+}
+
+/// Scales `v` to length 1, so that similarity is a dot product.
+pub fn normalize(v: &mut [f32]) {
+    let n = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    if n > 0.0 {
+        v.iter_mut().for_each(|x| *x /= n);
+    }
+}
+
 fn name(dir: &Path) -> String {
     dir.file_name()
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned()
+}
+
+/// Size and modification time of the transcript files (what the vectors come from).
+fn vector_stamp(dir: &Path) -> String {
+    ["derived/words.json", "derived/segments.json"]
+        .iter()
+        .map(|rel| {
+            fs::metadata(dir.join(rel)).map_or_else(
+                |_| "-".to_owned(),
+                |m| format!("{}:{:?}", m.len(), m.modified().ok()),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("|")
 }
 
 /// Size and modification time of the files the index reads, plus the rendered outputs.
@@ -424,6 +607,48 @@ mod tests {
             2
         );
         assert_eq!(session_dirs(&home, &config), [real.dir]);
+    }
+
+    #[test]
+    fn chunks_join_neighbours_and_vectors_rank_by_meaning() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("s1");
+        fs::create_dir_all(dir.join("derived")).unwrap();
+        let segs: Vec<serde_json::Value> = [
+            (0.0, 3.0, "hello there"),
+            (3.0, 6.0, "borrow checker"),
+            (60.0, 63.0, "lunch time"),
+        ]
+        .iter()
+        .map(|(s, e, t)| serde_json::json!({"start": s, "end": e, "text": t}))
+        .collect();
+        fs::write(
+            dir.join("derived/words.json"),
+            serde_json::json!({ "segments": segs }).to_string(),
+        )
+        .unwrap();
+        let cs = chunks(&dir);
+        assert_eq!(cs.len(), 2);
+        assert_eq!(cs[0].text, "hello there borrow checker");
+        assert_eq!((cs[0].start, cs[0].end), (0.0, 6.0));
+
+        let home = Home::new(tmp.path());
+        let mut lib = Library::open(&home).unwrap();
+        assert!(lib.vectors_stale(&dir));
+        lib.store_vectors(&dir, &cs, &[vec![3.0, 0.0], vec![0.0, 2.0]])
+            .unwrap();
+        assert!(!lib.vectors_stale(&dir));
+        assert_eq!(lib.vector_count(), 2);
+        let hits = lib.semantic(&[0.1, 5.0], None, 5).unwrap();
+        assert_eq!(hits[0].text, "lunch time");
+        assert!(hits[0].score > hits[1].score);
+        let none = std::collections::HashSet::new();
+        assert!(
+            lib.semantic(&[1.0, 0.0], Some(&none), 5)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(lib.semantic(&[1.0, 0.0, 0.0], None, 5).unwrap().is_empty());
     }
 
     #[test]

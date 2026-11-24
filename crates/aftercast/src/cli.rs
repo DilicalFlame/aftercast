@@ -101,9 +101,12 @@ pub enum Command {
         /// Up to this day
         #[arg(long)]
         until: Option<String>,
-        /// Also search what was said
+        /// Also search what was said (the words)
         #[arg(long)]
         text: bool,
+        /// Search what was said by meaning (run `library embed` first); needs a query
+        #[arg(long)]
+        semantic: bool,
         #[arg(long, default_value_t = 20)]
         limit: usize,
         #[arg(long)]
@@ -218,6 +221,9 @@ pub enum TemplateAction {
         /// Show the markdown instead of the plain description
         #[arg(long)]
         markdown: bool,
+        /// Print it instead of opening the pager (also what happens when piped)
+        #[arg(long)]
+        no_pager: bool,
     },
 }
 
@@ -334,6 +340,15 @@ pub enum AuthAction {
 pub enum LibraryAction {
     /// Index every session again from its files
     Rebuild,
+    /// Make vectors of the transcripts that have none, for `find --semantic` (needs `aftercast setup`)
+    Embed {
+        /// Only this session
+        #[arg(long)]
+        session: Option<String>,
+        /// Redo sessions that already have vectors
+        #[arg(long)]
+        force: bool,
+    },
     /// Search the transcripts of all sessions
     Search {
         query: String,

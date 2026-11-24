@@ -138,6 +138,7 @@ aftercast series new "Rust Deep Dives" # make one and switch to it (folders: <da
 aftercast series use idd               # switch back (in the TUI on Home: :series rdd)
 aftercast --series rdd                 # start a stream in a given series
 aftercast find parser --since 2w       # fuzzy name search; --until, --series, --text for transcripts
+aftercast find "why rust over go" --semantic   # by meaning (after setup and `library embed`)
 aftercast rm 3                         # delete one episode's folder (asks first)
 aftercast series prune rehearse        # delete every episode of a series (warns, asks you to type its name)
 ```
@@ -171,7 +172,7 @@ Claude Code and the Claude desktop app connect through the built-in MCP server (
 
 ## Docs
 
-How descriptions, bot replies, series folders and `vars` work, and how to preview them: [docs/templates.md](docs/templates.md) (`aftercast template preview`).
+Searching sessions, transcripts and meaning: [docs/search.md](docs/search.md). How descriptions, bot replies, series folders and `vars` work, and how to preview them: [docs/templates.md](docs/templates.md) (`aftercast template preview`).
 
 The manual lives in the wiki:
 [Setup](https://github.com/DilicalFlame/aftercast/wiki/Setup) ·

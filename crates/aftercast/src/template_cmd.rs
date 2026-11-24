@@ -101,6 +101,7 @@ pub fn run(home: &Home, config_path: &Path, action: TemplateAction) -> Result<u8
             series,
             file,
             markdown,
+            no_pager,
         } => preview(
             home,
             &config,
@@ -109,6 +110,7 @@ pub fn run(home: &Home, config_path: &Path, action: TemplateAction) -> Result<u8
             series.as_deref(),
             file,
             markdown,
+            no_pager,
         ),
     }
 }
@@ -326,6 +328,7 @@ fn check(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn preview(
     home: &Home,
     config: &Config,
@@ -334,6 +337,7 @@ fn preview(
     series: Option<&str>,
     file: Option<PathBuf>,
     markdown: bool,
+    no_pager: bool,
 ) -> Result<u8> {
     let t = target(home, config, session, sample, series)?;
     let renderer = Renderer::for_series(&templates_dir(home, config), Some(&t.series.slug));
@@ -357,11 +361,11 @@ fn preview(
         .render_str(&name, &source, &t.ctx)
         .map_err(|e| AppError::Usage(e.to_string()))?;
     let text = ac_template::plain::to_plain(&md, config.readme.link_style);
-    println!("{}", if markdown { &md } else { &text });
+    let shown = if markdown { &md } else { &text };
     let chars = text.chars().count();
     let max = config.readme.max_chars;
-    eprintln!(
-        "{chars} of {max} characters{}  ({}; nothing was saved or pushed)",
+    let summary = format!(
+        "{chars} of {max} characters{}  ({}; nothing is saved or pushed)",
         if chars > max {
             format!(", {} OVER", chars - max)
         } else {
@@ -372,5 +376,16 @@ fn preview(
             None => format!("sample session in {}", t.series.slug),
         }
     );
+    if !no_pager && std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+        let title = format!(
+            "{name}: {chars}/{max} chars{}",
+            if chars > max { " OVER" } else { "" }
+        );
+        ac_tui::page(&title, shown)?;
+        eprintln!("{summary}");
+    } else {
+        println!("{shown}");
+        eprintln!("{summary}");
+    }
     Ok(if chars > max { exit::GENERIC } else { exit::OK })
 }

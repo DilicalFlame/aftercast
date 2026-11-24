@@ -264,6 +264,7 @@ pub struct FindOptions {
     pub since: Option<String>,
     pub until: Option<String>,
     pub text: bool,
+    pub semantic: bool,
     pub limit: usize,
     pub json: bool,
 }
@@ -331,6 +332,49 @@ pub fn find(home: &Home, config_path: &Path, o: FindOptions) -> Result<u8> {
     found.truncate(o.limit);
 
     let mut hits = Vec::new();
+    let mut meaning = Vec::new();
+    if o.semantic {
+        let Some(q) = query else {
+            return Err(usage("--semantic needs words to look for"));
+        };
+        let mut lib = ac_library::Library::open(home).map_err(AppError::Usage)?;
+        lib.sync(home, &config).map_err(AppError::Usage)?;
+        if lib.vector_count() == 0 {
+            return Err(usage(
+                "no vectors yet: run `aftercast library embed` (and `aftercast setup` once)",
+            ));
+        }
+        let allowed: std::collections::HashSet<String> = Session::list(home, &config)
+            .into_iter()
+            .filter(|s| {
+                let date = s
+                    .meta
+                    .created_at
+                    .datetime()
+                    .with_timezone(&Local)
+                    .date_naive();
+                series
+                    .as_ref()
+                    .is_none_or(|x| state.series_of(&config, &s.meta.series).slug == x.slug)
+                    && since.is_none_or(|d| date >= d)
+                    && until.is_none_or(|d| date <= d)
+            })
+            .map(|s| s.name())
+            .collect();
+        let v = crate::semantic::embed(home, &config, &[q.to_owned()])?;
+        meaning = lib
+            .semantic(&v[0], Some(&allowed), o.limit)
+            .map_err(AppError::Usage)?;
+        let stale = Session::list(home, &config)
+            .iter()
+            .filter(|s| lib.vectors_stale(&s.dir) && !ac_library::chunks(&s.dir).is_empty())
+            .count();
+        if stale > 0 {
+            eprintln!(
+                "note: {stale} sessions have no (current) vectors; `aftercast library embed` adds them"
+            );
+        }
+    }
     if let (true, Some(q)) = (o.text, query) {
         let mut lib = ac_library::Library::open(home).map_err(AppError::Usage)?;
         lib.sync(home, &config).map_err(AppError::Usage)?;
@@ -375,13 +419,38 @@ pub fn find(home: &Home, config_path: &Path, o: FindOptions) -> Result<u8> {
             .iter()
             .map(|h| serde_json::json!({"session": h.session, "start": h.start, "text": h.text}))
             .collect();
+        let meaning: Vec<_> = meaning
+            .iter()
+            .map(|h| {
+                serde_json::json!({
+                    "session": h.session, "start": h.start, "end": h.end,
+                    "text": h.text, "score": h.score,
+                })
+            })
+            .collect();
         println!(
             "{}",
-            serde_json::to_string_pretty(
-                &serde_json::json!({"sessions": sessions, "transcript": hits})
-            )
+            serde_json::to_string_pretty(&serde_json::json!({
+                "sessions": sessions, "transcript": hits, "semantic": meaning,
+            }))
             .unwrap_or_default()
         );
+        return Ok(exit::OK);
+    }
+    if o.semantic {
+        // By meaning the passages are the answer; name matches would only be noise.
+        if meaning.is_empty() {
+            println!("nothing close in meaning");
+        }
+        for h in meaning {
+            println!(
+                "{:.2}  {}  {}  {}",
+                h.score,
+                h.session,
+                ac_core::time::hms(h.start),
+                h.text
+            );
+        }
         return Ok(exit::OK);
     }
     if found.is_empty() {

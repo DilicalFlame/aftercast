@@ -6,6 +6,7 @@ mod plugin_cmd;
 mod plugin_pkg;
 mod script;
 mod secret;
+mod semantic;
 mod series_cmd;
 mod setup;
 mod template_cmd;
@@ -100,6 +101,7 @@ fn run(cli: Cli) -> Result<u8> {
             since,
             until,
             text,
+            semantic,
             limit,
             json,
         }) => series_cmd::find(
@@ -111,6 +113,7 @@ fn run(cli: Cli) -> Result<u8> {
                 since,
                 until,
                 text,
+                semantic,
                 limit,
                 json,
             },
@@ -585,6 +588,13 @@ fn library(home: &Home, config_path: &std::path::Path, action: cli::LibraryActio
                 "indexed {n} sessions into {}",
                 home.join("library/index.sqlite").display()
             );
+        }
+        cli::LibraryAction::Embed { session, force } => {
+            lib.sync(home, &config).map_err(AppError::Usage)?;
+            let only = session
+                .map(|s| session_dir(home, &config, Some(&s)))
+                .transpose()?;
+            return semantic::embed_sessions(home, &config, &mut lib, only, force);
         }
         cli::LibraryAction::Search {
             query,

@@ -5,7 +5,10 @@
 
 mod ended;
 mod home;
+mod pager;
 mod palette;
+
+pub use pager::run as page;
 mod settings;
 mod starting;
 mod theme;
