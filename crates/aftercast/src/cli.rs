@@ -76,6 +76,39 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Series (playlists) of episodes: list, make, switch, prune
+    Series {
+        #[command(subcommand)]
+        action: Option<SeriesAction>,
+    },
+    /// Delete one episode's folder from disk (asks first)
+    Rm {
+        /// Folder name, episode number or path
+        session: String,
+        /// Do not ask
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+    /// Find sessions by name (fuzzy) and time; --text also searches transcripts
+    Find {
+        /// Words to look for in titles, folder and series names (letters in order also match)
+        query: Option<String>,
+        #[arg(long)]
+        series: Option<String>,
+        /// From this day on: 2026-11-20, 7d, 2w, today, yesterday
+        #[arg(long)]
+        since: Option<String>,
+        /// Up to this day
+        #[arg(long)]
+        until: Option<String>,
+        /// Also search what was said
+        #[arg(long)]
+        text: bool,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        #[arg(long)]
+        json: bool,
+    },
     /// Run the post-stream pipeline (default: latest session)
     Post {
         session: Option<String>,
@@ -135,6 +168,40 @@ pub enum Command {
     Plugin {
         #[command(subcommand)]
         action: PluginAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SeriesAction {
+    /// List the series (the current one is starred)
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Make a series and switch to it
+    New {
+        name: String,
+        /// Short form, e.g. IDD (default: the name's initials)
+        #[arg(long)]
+        short: Option<String>,
+        /// Folder name prefix before the episode number (default: <slug>-ep)
+        #[arg(long)]
+        prefix: Option<String>,
+        /// Do not switch to it
+        #[arg(long)]
+        keep_current: bool,
+    },
+    /// Make this the series commands use when none is named
+    Use { series: String },
+    /// Delete every episode of a series from disk and start its numbering over
+    Prune {
+        series: String,
+        /// Also forget the series itself
+        #[arg(long)]
+        drop: bool,
+        /// Do not ask (for scripts)
+        #[arg(long, short = 'y')]
+        yes: bool,
     },
 }
 

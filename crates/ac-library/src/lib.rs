@@ -46,13 +46,16 @@ pub fn find_session(home: &Home, config: &Config, arg: &str) -> Option<PathBuf> 
     if let Some(d) = dirs.iter().find(|d| name(d) == arg) {
         return Some(d.clone());
     }
-    let episode = if arg.eq_ignore_ascii_case("rehearse") {
-        ac_core::session::REHEARSE_EPISODE
-    } else {
-        arg.trim_start_matches(|c: char| c.is_ascii_alphabetic())
-            .parse()
-            .ok()?
-    };
+    if arg.eq_ignore_ascii_case("rehearse") {
+        return dirs
+            .into_iter()
+            .rev()
+            .find(|d| Session::open(d).is_ok_and(|s| s.meta.is_rehearse()));
+    }
+    let episode: u32 = arg
+        .trim_start_matches(|c: char| c.is_ascii_alphabetic())
+        .parse()
+        .ok()?;
     // Episode numbers repeat across series: the series used last wins, then any.
     let state = ac_core::state::State::load(&home.state_file()).unwrap_or_default();
     let current = state.series_current(config).slug;
@@ -74,9 +77,7 @@ pub fn latest_session(home: &Home, config: &Config) -> Option<PathBuf> {
     let dirs = session_dirs(home, config);
     dirs.iter()
         .rev()
-        .find(|d| {
-            Session::open(d).is_ok_and(|s| s.meta.episode != ac_core::session::REHEARSE_EPISODE)
-        })
+        .find(|d| Session::open(d).is_ok_and(|s| !s.meta.is_rehearse()))
         .or(dirs.last())
         .cloned()
 }
@@ -401,17 +402,15 @@ mod tests {
         let t: Timestamp = "2026-11-20T10:00:00Z".parse().unwrap();
         let real = Session::create(&home, &config, new("realvideo01"), t).unwrap();
         let rehearse = Session::create_rehearse(&home, &config, new("rehearse01"), t).unwrap();
-        assert_eq!(rehearse.meta.episode, 0);
-        assert!(name(&rehearse.dir).ends_with("_ep000"));
+        let rehearse2 = Session::create_rehearse(&home, &config, new("rehearse02"), t).unwrap();
+        assert_eq!((rehearse.meta.episode, rehearse2.meta.episode), (1, 2));
+        assert!(name(&rehearse.dir).ends_with("_rehearse-ep001"));
 
         assert_eq!(latest_session(&home, &config), Some(real.dir.clone()));
-        for arg in ["rehearse", "0", "ep000"] {
-            assert_eq!(
-                find_session(&home, &config, arg),
-                Some(rehearse.dir.clone()),
-                "{arg}"
-            );
-        }
+        assert_eq!(
+            find_session(&home, &config, "rehearse"),
+            Some(rehearse2.dir.clone())
+        );
         assert_eq!(
             find_session(&home, &config, "ep001"),
             Some(real.dir.clone())
@@ -420,7 +419,10 @@ mod tests {
         // The next real stream is still #2; wiping removes only the rehearse.
         let state = ac_core::state::State::load(&home.state_file()).unwrap();
         assert_eq!(state.next_episode, 2);
-        assert_eq!(Session::remove_rehearses(&home, &config).unwrap(), 1);
+        assert_eq!(
+            Session::prune(&home, &config, "rehearse", false).unwrap(),
+            2
+        );
         assert_eq!(session_dirs(&home, &config), [real.dir]);
     }
 

@@ -1,6 +1,5 @@
-//! `aftercast rehearse`: simulated YouTube and chat in session episode 0 next to the real
-//! ones, replaced by the next rehearse, without using an episode number, the last-session
-//! pointer or today's quota. (OBS points at a closed port here; with OBS running it
+//! `aftercast rehearse`: simulated YouTube and chat in the next episode of the `rehearse`
+//! series, without using a real episode number, the last-session pointer or today's quota. (OBS points at a closed port here; with OBS running it
 //! connects for real.)
 
 use std::fs;
@@ -77,11 +76,11 @@ fn rehearse_is_isolated_from_real_sessions_and_quota() {
     );
     assert!(out.contains(" session.start "), "{out}");
 
-    // The rehearse is episode 0 next to the real sessions.
+    // The rehearse is episode 1 of the rehearse series.
     let rehearse_dir = home.join("rehearse");
     let session = only_session(&home);
     let name = session.file_name().unwrap().to_string_lossy().into_owned();
-    assert!(name.ends_with("_ep000"), "{name}");
+    assert!(name.ends_with("_rehearse-ep001"), "{name}");
     let chat = fs::read_to_string(session.join("chat.jsonl")).unwrap();
     assert!(chat.contains("what are we building today"), "{chat}");
     assert!(chat.contains("why rust over go"), "{chat}");
@@ -90,11 +89,15 @@ fn rehearse_is_isolated_from_real_sessions_and_quota() {
 
     // No episode number used, no last-session pointer, no quota spent.
     let state = fs::read_to_string(home.join("state/state.toml")).unwrap_or_default();
-    assert!(!state.contains("last_session"), "{state}");
+    assert!(!state.contains("current_series"), "{state}");
     assert!(
-        !state.contains("next_episode") || state.contains("next_episode = 1"),
+        state.starts_with(
+            "next_episode = 1
+"
+        ),
         "{state}"
     );
+    assert!(!state.starts_with("last_session"), "{state}");
     assert!(!home.join("state/quota.json").exists());
 
     // Commands find it as `rehearse` (render reads its suggestions, which do not exist yet).
@@ -111,18 +114,42 @@ fn rehearse_is_isolated_from_real_sessions_and_quota() {
         "{err}"
     );
 
-    // An edited demo chat is kept; a second rehearse replaces the first.
+    // An edited demo chat is kept; a second rehearse is the next episode.
     fs::write(
         rehearse_dir.join("chat.jsonl"),
         "{\"after_ms\": 500, \"author\": \"zed\", \"text\": \"custom line\"}\n",
     )
     .unwrap();
     rehearse(bin, &home, "", Duration::from_secs(2));
-    let chat = fs::read_to_string(only_session(&home).join("chat.jsonl")).unwrap();
+    let second = newest_session(&home);
+    assert!(
+        second
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .ends_with("_rehearse-ep002")
+    );
+    let chat = fs::read_to_string(second.join("chat.jsonl")).unwrap();
     assert!(
         chat.contains("custom line") && !chat.contains("building today"),
         "{chat}"
     );
+}
+
+/// The newest session folder under `<home>/sessions/<year>/`.
+fn newest_session(home: &std::path::Path) -> std::path::PathBuf {
+    let year = fs::read_dir(home.join("sessions"))
+        .unwrap()
+        .flatten()
+        .next()
+        .unwrap();
+    let mut dirs: Vec<_> = fs::read_dir(year.path())
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    dirs.sort();
+    dirs.pop().unwrap()
 }
 
 /// The one session folder under `<home>/sessions/<year>/`.

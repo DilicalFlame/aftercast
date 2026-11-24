@@ -142,9 +142,8 @@ const REHEARSE_CHAT: &str = include_str!("../rehearse/chat.jsonl");
 const OVERLAY_DEBOUNCE: Duration = Duration::from_millis(300);
 
 /// Fresh rehearse: the simulated YouTube answers and demo chat (kept if edited) in
-/// `<home>/rehearse`, and no earlier rehearse session (episode 0) in `sessions`.
-fn prepare_rehearse(home: &Home, config: &Config, dir: &Path) -> Result<()> {
-    Session::remove_rehearses(home, config)?;
+/// `<home>/rehearse`. Rehearse sessions pile up in the `rehearse` series.
+fn prepare_rehearse(_home: &Home, _config: &Config, dir: &Path) -> Result<()> {
     // `sessions` and `state.toml` there are from the first rehearse version.
     for old in ["requests", "sessions"] {
         let old = dir.join(old);
@@ -242,7 +241,14 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         )));
     }
 
-    let (session, resumed) = match Session::find(home, &config, &video_id)? {
+    // A rehearse always starts a new episode of the rehearse series (its demo broadcast has
+    // one fixed id).
+    let existing = if opts.rehearse {
+        None
+    } else {
+        Session::find(home, &config, &video_id)?
+    };
+    let (session, resumed) = match existing {
         Some(session) => (session, true),
         None => {
             let new = NewSession {

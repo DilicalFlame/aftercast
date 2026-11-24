@@ -6,6 +6,7 @@ mod plugin_cmd;
 mod plugin_pkg;
 mod script;
 mod secret;
+mod series_cmd;
 mod setup;
 
 use std::path::PathBuf;
@@ -85,6 +86,33 @@ fn run(cli: Cli) -> Result<u8> {
             };
             render(&home, config, session.as_deref(), &opts)
         }
+        Some(Command::Series { action }) => series_cmd::series(&home, &config_path, action),
+        Some(Command::Rm { session, yes }) => {
+            let config = Config::load(&config_path)?;
+            let dir = session_dir(&home, &config, Some(&session))?;
+            series_cmd::rm(&home, &config_path, dir, yes)
+        }
+        Some(Command::Find {
+            query,
+            series,
+            since,
+            until,
+            text,
+            limit,
+            json,
+        }) => series_cmd::find(
+            &home,
+            &config_path,
+            series_cmd::FindOptions {
+                query,
+                series,
+                since,
+                until,
+                text,
+                limit,
+                json,
+            },
+        ),
         Some(Command::Sessions { json }) => sessions(&home, &config_path, json),
         Some(Command::Desc { session, push }) => {
             runtime()?.block_on(desc(&home, &config_path, session.as_deref(), push))
@@ -156,7 +184,7 @@ fn sessions(home: &Home, config_path: &std::path::Path, json: bool) -> Result<u8
         rows.push(serde_json::json!({
             "name": name,
             "episode": s.meta.episode,
-            "rehearse": s.meta.episode == ac_core::session::REHEARSE_EPISODE,
+            "rehearse": s.meta.is_rehearse(),
             "status": status,
             "title": s.meta.title_at_start.clone().unwrap_or_default(),
             "video_id": s.meta.video_id,

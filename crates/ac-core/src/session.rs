@@ -84,8 +84,19 @@ pub struct Session {
     pub meta: SessionMeta,
 }
 
-/// Episode number of the rehearse session (`aftercast rehearse`).
+/// Episode number of the rehearse sessions of the first rehearse versions; they are still
+/// recognised (and `series prune rehearse` removes them).
 pub const REHEARSE_EPISODE: u32 = 0;
+
+/// The series `aftercast rehearse` makes its sessions in.
+pub const REHEARSE_SERIES: &str = "rehearse";
+
+impl SessionMeta {
+    /// Made by `aftercast rehearse`.
+    pub fn is_rehearse(&self) -> bool {
+        self.series == REHEARSE_SERIES || self.episode == REHEARSE_EPISODE
+    }
+}
 
 impl Session {
     /// Creates the folder for a new stream: allocates the next episode number, copies the
@@ -152,34 +163,71 @@ impl Session {
         state.save(&state_path)
     }
 
-    /// The rehearse session: episode 0 next to the real ones. It never uses up an episode
-    /// number and never becomes the last session.
+    /// A rehearse session: the next episode of the `rehearse` series (made when first
+    /// needed). The series used last stays the same, so real commands never pick it.
     pub fn create_rehearse(
         home: &Home,
         config: &Config,
         new: NewSession,
         now: Timestamp,
     ) -> Result<Self> {
-        let state = State::load(&home.state_file())?;
-        let series = pick_series(&state, config, new.series.as_deref())?;
-        Self::create_at(home, config, new, now, REHEARSE_EPISODE, &series).map(|(s, _)| s)
+        let state_path = home.state_file();
+        let mut state = State::load(&state_path)?;
+        let mut series = match state.series_find(config, REHEARSE_SERIES) {
+            Some(s) => s,
+            None => state
+                .series_add(config, "Rehearse", Some("REH"), Some("rehearse-ep"))
+                .map_err(|_| Error::NoSeries(REHEARSE_SERIES.into()))?,
+        };
+        let mut episode = series.next_episode;
+        while Self::name_taken(home, config, now, &series, episode) {
+            episode += 1;
+        }
+        let (session, rel) = Self::create_at(home, config, new, now, episode, &series)?;
+        series.next_episode = episode + 1;
+        series.last_session = Some(config.paths.sessions.join(rel));
+        state.series_put(config, &series);
+        state.save(&state_path)?;
+        Ok(session)
     }
 
-    /// Deletes every earlier rehearse session (episode 0); returns how many.
-    pub fn remove_rehearses(home: &Home, config: &Config) -> Result<usize> {
-        let mut removed = 0;
-        let years = fs::read_dir(sessions_dir(home, config))
+    /// The sessions of series `slug`, oldest first.
+    pub fn of_series(home: &Home, config: &Config, state: &State, slug: &str) -> Vec<Self> {
+        Self::list(home, config)
             .into_iter()
-            .flatten()
-            .flatten();
-        for dir in years.flat_map(|y| fs::read_dir(y.path()).into_iter().flatten().flatten()) {
-            let dir = dir.path();
-            if Self::open(&dir).is_ok_and(|s| s.meta.episode == REHEARSE_EPISODE) {
-                fs::remove_dir_all(&dir).map_err(Error::io(&dir))?;
-                removed += 1;
+            .filter(|s| {
+                if s.meta.episode == REHEARSE_EPISODE && s.meta.series.is_empty() {
+                    slug == REHEARSE_SERIES
+                } else {
+                    state.series_of(config, &s.meta.series).slug == slug
+                }
+            })
+            .collect()
+    }
+
+    /// Deletes every session of series `slug` and starts its numbering over (`drop` also
+    /// forgets the series, unless it is the channel's own). Returns how many were deleted.
+    pub fn prune(home: &Home, config: &Config, slug: &str, drop: bool) -> Result<usize> {
+        let state_path = home.state_file();
+        let mut state = State::load(&state_path)?;
+        let Some(mut series) = state.series_find(config, slug) else {
+            return Err(Error::NoSeries(slug.into()));
+        };
+        let doomed = Self::of_series(home, config, &state, &series.slug);
+        for s in &doomed {
+            fs::remove_dir_all(&s.dir).map_err(Error::io(&s.dir))?;
+        }
+        series.next_episode = 1;
+        series.last_session = None;
+        state.series_put(config, &series);
+        if drop && series.slug != crate::series::default_slug(config) {
+            state.series.remove(&series.slug);
+            if state.current_series.as_deref() == Some(series.slug.as_str()) {
+                state.current_series = None;
             }
         }
-        Ok(removed)
+        state.save(&state_path)?;
+        Ok(doomed.len())
     }
 
     /// Creates the folder for episode `episode`; returns it with its path under the
@@ -274,13 +322,7 @@ impl Session {
         let state_path = home.state_file();
         let mut state = State::load(&state_path)?;
         let mut series = state.series_of(config, &self.meta.series);
-        let left: Vec<Self> = Self::list(home, config)
-            .into_iter()
-            .filter(|s| {
-                s.meta.episode != REHEARSE_EPISODE
-                    && state.series_of(config, &s.meta.series).slug == series.slug
-            })
-            .collect();
+        let left = Self::of_series(home, config, &state, &series.slug);
         series.next_episode = left.iter().map(|s| s.meta.episode).max().unwrap_or(0) + 1;
         series.last_session = left.last().and_then(|s| {
             s.dir

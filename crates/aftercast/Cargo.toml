@@ -37,10 +37,10 @@ serde.workspace = true
 sha2 = "0.11"
 base64 = "0.22"
 ac-core.workspace = true
+chrono.workspace = true
 
 [dev-dependencies]
 base64 = "0.22"
-chrono.workspace = true
 futures-util = { version = "0.3", default-features = false }
 jsonschema.workspace = true
 tempfile.workspace = true

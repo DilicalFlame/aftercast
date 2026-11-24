@@ -321,7 +321,7 @@ fn list_sessions(home: &Home, config: &Config, args: &Value) -> R<Value> {
             "title": title,
             "processed": dir.join("derived/index.md").exists(),
             "has_suggestions": dir.join("ai/suggestions.json").exists(),
-            "rehearse": s.meta.episode == ac_core::session::REHEARSE_EPISODE,
+            "rehearse": s.meta.is_rehearse(),
         }));
         if out.len() >= limit(args, 50) {
             break;
