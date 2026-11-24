@@ -174,9 +174,10 @@ impl Scope {
 
     fn color(self) -> Color {
         match self {
-            Self::Everything => ACCENT,
-            Self::Sessions => INFO,
-            Self::Series => OK,
+            // Never red: the red play button is right above the prompt.
+            Self::Everything => INFO,
+            Self::Sessions => OK,
+            Self::Series => Color::Rgb(0xC3, 0x9B, 0xFF),
             Self::Actions => WARN,
         }
     }
@@ -1038,22 +1039,13 @@ fn menu_preview(scope: Scope) -> String {
 impl Browser {
     fn draw(&self, frame: &mut ratatui::Frame) {
         let t = self.started.elapsed();
-        // A margin like Home's (two columns, one row), the footer below it.
-        let area = frame.area();
-        let page = Rect {
-            x: area.x + 2,
-            y: area.y + 1,
-            width: area.width.saturating_sub(4),
-            height: area.height.saturating_sub(2),
-        };
-        let [head, _, input, body, bottom] = Layout::vertical([
+        let [head, input, body, bottom] = Layout::vertical([
             Constraint::Length(4),
-            Constraint::Length(1),
             Constraint::Length(3),
             Constraint::Min(3),
             Constraint::Length(1),
         ])
-        .areas(page);
+        .areas(frame.area());
         self.draw_header(frame, head);
         self.draw_input(frame, input, t);
         let [list, preview] = Self::split(body);

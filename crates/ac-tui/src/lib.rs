@@ -2677,9 +2677,9 @@ fn sorted_checkpoints(state: &SessionState) -> Vec<&ac_core::session_state::Chec
 fn pane_block(pane: Pane, label: &str, extra: Vec<Span<'static>>, focused: bool) -> Block<'static> {
     let (number, name, border) = if focused {
         (
-            // Dark red, not the bright accent: the status bar above has red chips of its
-            // own, and two bright reds on neighbouring rows run together.
-            Style::new().fg(TEXT).bg(ACCENT_DIM).bold(),
+            // Sky blue, not the accent: the status bar above has red chips of its own, and
+            // two reds on neighbouring rows run together.
+            Style::new().fg(Color::Black).bg(INFO).bold(),
             Style::new().fg(TEXT).bold(),
             ACCENT,
         )

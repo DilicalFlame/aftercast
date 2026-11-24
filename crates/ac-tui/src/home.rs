@@ -21,9 +21,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Padding, Paragraph};
 
-use crate::theme::{
-    ACCENT, ACCENT_DIM, BORDER, FAINT, INFO, MUTED, OK, RAISED, SELECTED, TEXT, WARN,
-};
+use crate::theme::{ACCENT, BORDER, FAINT, INFO, MUTED, OK, RAISED, SELECTED, TEXT, WARN};
 use crate::{Check, CheckState, KeysStatus, View};
 
 /// Something on Home that j/k can reach and Enter acts on.
@@ -305,12 +303,6 @@ pub fn draw(frame: &mut Frame, view: &View, now: Timestamp, spin: &'static str, 
                 Constraint::Min(3),
             ])
             .areas(body);
-            // Under the text of the header, not under the red play button.
-            let bar = Rect {
-                x: bar.x + 14,
-                width: bar.width.saturating_sub(14),
-                ..bar
-            };
             frame.render_widget(tab_bar(view, focus.tab), bar);
             let [left, right] = split(rest);
             match focus.tab {
@@ -379,7 +371,8 @@ fn tab_bar(view: &View, tab: usize) -> Line<'static> {
     let mut spans = Vec::new();
     for (i, name) in TABS.iter().enumerate() {
         let style = if i == tab {
-            Style::new().fg(Color::Black).bg(ACCENT).bold()
+            // Not red: the red play button is right above.
+            Style::new().fg(Color::Black).bg(INFO).bold()
         } else {
             Style::new().fg(MUTED).bg(RAISED)
         };
@@ -559,7 +552,8 @@ impl Ctx<'_> {
         if let Some(n) = number(view, card).filter(|_| scene_tabs) {
             let chip = if lit {
                 // Dark red: Home's header above has bright red of its own.
-                Style::new().fg(TEXT).bg(ACCENT_DIM).bold()
+                // Sky blue: Home's header above is red.
+                Style::new().fg(Color::Black).bg(INFO).bold()
             } else {
                 Style::new().fg(MUTED).bg(RAISED)
             };
