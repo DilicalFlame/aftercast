@@ -238,7 +238,7 @@ fn python(ctx: &mut Ctx, backend: &str) -> Result<Words> {
         "--backend".into(),
         backend.into(),
         "--model".into(),
-        p.whisper_model.clone().into(),
+        ctx.whisper_model().into(),
         "--compute".into(),
         p.whisper_compute_type.clone().into(),
         "--language".into(),
@@ -254,7 +254,7 @@ fn python(ctx: &mut Ctx, backend: &str) -> Result<Words> {
     // No hotwords: repeated in every window, they made Whisper drop whole sentences (or loop)
     // on the owner's recordings; the prompt alone kept every sentence.
     args.extend(["--prompt".into(), context(ctx).into()]);
-    let model = ctx.config.post.whisper_model.clone();
+    let model = ctx.whisper_model().to_owned();
     ctx.note_tool("transcriber", format!("{backend} {model}"));
     ctx.set_message(format!("{backend} {model}"));
     tool::run_lines(ctx, &python.to_string_lossy(), args, |line| {
@@ -289,17 +289,28 @@ pub fn context(ctx: &Ctx) -> String {
             topics.push(title.clone());
         }
     }
-    let terms = crate::vocab::all(ctx);
+    let series = ac_core::series::names(&ctx.home, &ctx.config, &ctx.session.meta.series).0;
+    // A project (no stream) is not a coding stream, and `post.vocabulary` is the streams'
+    // jargon: it gets only its series, title and its own terms.
+    let (series, terms) = if ctx.session.meta.video_id.is_empty() {
+        (format!("{series}."), crate::vocab::own(ctx))
+    } else {
+        (
+            format!("{series}, a live coding stream."),
+            crate::vocab::all(ctx),
+        )
+    };
     build_prompt(
-        &ac_core::series::names(&ctx.home, &ctx.config, &ctx.session.meta.series).0,
+        &series,
         ctx.session.meta.title_at_start.as_deref().unwrap_or(""),
         &topics,
         &terms,
     )
 }
 
-fn build_prompt(series: &str, title: &str, topics: &[String], vocabulary: &[String]) -> String {
-    let mut parts = vec![format!("{series}, a live coding stream.")];
+/// `opening` is the first sentence, e.g. "IDD, a live coding stream.".
+fn build_prompt(opening: &str, title: &str, topics: &[String], vocabulary: &[String]) -> String {
+    let mut parts = vec![opening.to_owned()];
     if !title.is_empty() {
         parts.push(format!("{title}."));
     }
@@ -316,7 +327,7 @@ fn build_prompt(series: &str, title: &str, topics: &[String], vocabulary: &[Stri
 /// whisper.cpp's `whisper-cli` with one word per segment (`-ml 1`), regrouped into
 /// sentences. `post.whisper_model` is the path of the ggml model file.
 fn whisper_cpp(ctx: &mut Ctx) -> Result<Words> {
-    let model = ctx.config.post.whisper_model.clone();
+    let model = ctx.whisper_model().to_owned();
     if !model.ends_with(".bin") {
         return Err(format!(
             "with transcriber = \"whisper-cpp\", post.whisper_model must be the path of a ggml model (.bin), got {model:?}"
@@ -498,7 +509,7 @@ mod tests {
     fn prompt_has_series_title_terms_then_topics_and_is_capped() {
         let vocab = ["Rust".to_owned(), "cargo".to_owned()];
         let p = build_prompt(
-            "IDD",
+            "IDD, a live coding stream.",
             "Parser day",
             &["Setup".to_owned(), "Lexer".to_owned()],
             &vocab,
@@ -508,7 +519,7 @@ mod tests {
             "IDD, a live coding stream. Parser day. Terms: Rust, cargo. Topics: Setup, Lexer."
         );
         let many: Vec<String> = (0..300).map(|i| format!("topic {i}")).collect();
-        let p = build_prompt("IDD", "", &many, &vocab);
+        let p = build_prompt("IDD, a live coding stream.", "", &many, &vocab);
         assert_eq!(p.chars().count(), PROMPT_MAX);
         assert!(p.starts_with("IDD, a live coding stream. Terms: Rust, cargo. Topics: topic 0"));
     }

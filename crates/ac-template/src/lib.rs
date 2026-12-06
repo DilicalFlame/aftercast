@@ -362,6 +362,8 @@ mod tests {
             video_id: "abcdefghijk".into(),
             live_chat_id: None,
             title_at_start: Some("IDD #042".into()),
+            language: None,
+            whisper_model: None,
             created_at: start,
             status: Status::Live,
             anchors: Anchors {

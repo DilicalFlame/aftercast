@@ -30,6 +30,12 @@ pub struct SessionMeta {
     pub live_chat_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_at_start: Option<String>,
+    /// Transcription language for this session (set on a project), over `post.language`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// Whisper model for this session (set on a project), over `post.whisper_model`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whisper_model: Option<String>,
     pub created_at: Timestamp,
     pub status: Status,
     pub anchors: Anchors,
@@ -268,6 +274,8 @@ impl Session {
                 video_id: new.video_id,
                 live_chat_id: new.live_chat_id,
                 title_at_start: new.title,
+                language: None,
+                whisper_model: None,
                 created_at: now,
                 status: Status::Created,
                 anchors: Anchors {

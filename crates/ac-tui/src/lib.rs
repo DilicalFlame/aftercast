@@ -16,6 +16,8 @@ pub use browse::{
     Suggestion as BrowseSuggestion, Totals as BrowseTotals, browse,
 };
 pub use pager::run as page;
+mod pick;
+pub use pick::pick;
 mod settings;
 mod starting;
 mod theme;
@@ -3452,6 +3454,8 @@ mod tests {
                 video_id: "abcdefghijk".into(),
                 live_chat_id: None,
                 title_at_start: None,
+                language: None,
+                whisper_model: None,
                 created_at: start,
                 status: Status::Live,
                 anchors: Anchors {

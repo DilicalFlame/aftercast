@@ -171,6 +171,8 @@ pub fn sample_context_for(
         video_id: "sampleVideo".into(),
         live_chat_id: None,
         title_at_start: Some("Sample stream title".into()),
+        language: None,
+        whisper_model: None,
         created_at: now,
         status: ac_core::session::Status::Live,
         anchors: ac_core::session::Anchors {
@@ -300,6 +302,8 @@ mod tests {
             video_id: "v".into(),
             live_chat_id: None,
             title_at_start: None,
+            language: None,
+            whisper_model: None,
             created_at: now,
             status: ac_core::session::Status::Created,
             anchors: Default::default(),

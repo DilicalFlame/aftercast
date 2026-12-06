@@ -4,6 +4,7 @@ mod error;
 mod live;
 mod plugin_cmd;
 mod plugin_pkg;
+mod project_cmd;
 mod script;
 mod search;
 mod secret;
@@ -25,7 +26,7 @@ use ac_youtube::auth::{self, Auth};
 use ac_youtube::quota::QuotaGuard;
 use clap::Parser;
 
-use cli::{AuthAction, Cli, Command, OverlayAction, PluginAction};
+use cli::{AuthAction, Cli, Command, OverlayAction, PluginAction, ProjectAction};
 use error::Result;
 
 fn main() -> ExitCode {
@@ -93,6 +94,33 @@ fn run(cli: Cli) -> Result<u8> {
         Some(Command::Template { action }) => template_cmd::run(&home, &config_path, action),
         Some(Command::Browse { query }) => search::browse(&home, &config_path, &query.join(" ")),
         Some(Command::Series { action }) => series_cmd::series(&home, &config_path, action),
+        Some(Command::Project { action }) => match action {
+            ProjectAction::New {
+                files,
+                title,
+                series,
+                language,
+                whisper_model,
+            } => project_cmd::new_cmd(
+                &home,
+                &config_path,
+                series.as_deref(),
+                project_cmd::Meta {
+                    title,
+                    language,
+                    whisper_model,
+                },
+                &files,
+            ),
+            ProjectAction::Add { files, project } => {
+                let config = Config::load(&config_path)?;
+                let dir = session_dir(&home, &config, project.as_deref())?;
+                let session = ac_core::session::Session::open(&dir)?;
+                project_cmd::add(&session, &files)?;
+                println!("{} file(s) added to {}", files.len(), session.name());
+                Ok(exit::OK)
+            }
+        },
         Some(Command::Rm { session, yes }) => {
             let config = Config::load(&config_path)?;
             let dir = session_dir(&home, &config, Some(&session))?;
@@ -181,7 +209,58 @@ fn run(cli: Cli) -> Result<u8> {
         Some(Command::Rehearse) => {
             runtime()?.block_on(live_session(&home, &config_path, &cli, true))
         }
+        None if start_menu_wanted(&cli) => start_menu(&home, &config_path, cli),
         None => runtime()?.block_on(live_session(&home, &config_path, &cli, false)),
+    }
+}
+
+/// Plain `aftercast` in a terminal: no link, series, script or fixtures given.
+fn start_menu_wanted(cli: &Cli) -> bool {
+    use std::io::IsTerminal;
+    cli.link.is_none()
+        && cli.series.is_none()
+        && cli.mock.is_none()
+        && !cli.no_tui
+        && std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
+}
+
+/// Asks: a livestream or a project, then in which series (the one used last is selected;
+/// typing searches). A livestream then starts as with `--series`; a project asks its title
+/// and files.
+fn start_menu(home: &Home, config_path: &std::path::Path, mut cli: Cli) -> Result<u8> {
+    let what = [
+        ("Start a livestream", "go live on YouTube with the TUI"),
+        (
+            "Create a project",
+            "a video or audio episode from your own files",
+        ),
+    ]
+    .map(|(a, b)| (a.to_owned(), b.to_owned()));
+    let Some(choice) = ac_tui::pick("Start", &what)? else {
+        return Ok(exit::OK);
+    };
+    let config = Config::load(config_path)?;
+    let (slugs, items) = project_cmd::series_choices(home, &config)?;
+    let Some(i) = ac_tui::pick("Series", &items)? else {
+        return Ok(exit::OK);
+    };
+    let series = slugs[i].clone();
+    if choice == 0 {
+        cli.series = Some(series);
+        return runtime()?.block_on(live_session(home, config_path, &cli, false));
+    }
+    match project_cmd::ask(home, config_path, &series)? {
+        Some(dir) => post(
+            home,
+            config_path,
+            Some(&dir.to_string_lossy()),
+            None,
+            None,
+            false,
+            None,
+        ),
+        None => Ok(exit::OK),
     }
 }
 

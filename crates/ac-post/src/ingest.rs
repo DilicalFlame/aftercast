@@ -65,6 +65,46 @@ pub fn run(ctx: &mut Ctx) -> Result<()> {
             Ok(()) => "media/master.mp4".to_owned(),
             Err(_) => files[0].path.clone(),
         }
+    } else if files.len() == 1 {
+        // One file of another kind (a project's .mkv, .wav, .mp3...): used where it is.
+        files[0].path.clone()
+    } else if video.1 == 0 {
+        // Audio only (a project's WAVs, MP3s...): the concat demuxer cannot copy PCM into
+        // mp4, nor join different rates, so decode, match and encode once.
+        ctx.set_message(format!("joining {} audio file(s)", files.len()));
+        let out = ctx.media("master.m4a");
+        let _ = fs::remove_file(&out);
+        let mut args: Vec<OsString> = Vec::new();
+        for f in &files {
+            args.extend(["-i".into(), OsString::from(&f.path)]);
+        }
+        let graph: String = (0..files.len())
+            .map(|i| format!("[{i}:a]aresample=48000,aformat=channel_layouts=stereo[a{i}];"))
+            .chain(std::iter::once(
+                (0..files.len())
+                    .map(|i| format!("[a{i}]"))
+                    .collect::<String>()
+                    + &format!("concat=n={}:v=0:a=1[a]", files.len()),
+            ))
+            .collect();
+        args.extend(
+            [
+                "-filter_complex",
+                &graph,
+                "-map",
+                "[a]",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                "-movflags",
+                "+faststart",
+            ]
+            .map(OsString::from),
+        );
+        args.push(out.into());
+        tool::ffmpeg(ctx, args, offset)?;
+        "media/master.m4a".to_owned()
     } else {
         ctx.set_message(format!("joining {} file(s)", files.len()));
         let list = ctx.media("concat.txt");

@@ -131,6 +131,9 @@ impl Stage {
     /// `None` when the stage runs; otherwise why it is skipped.
     fn disabled(self, ctx: &Ctx) -> Option<&'static str> {
         match self {
+            Self::Vod | Self::Calibrate if ctx.session.meta.video_id.is_empty() => {
+                Some("not a stream: no YouTube video")
+            }
             Self::Vod | Self::Calibrate if !ctx.config.post.use_vod => Some("post.use_vod = false"),
             Self::Ocr if !ctx.config.post.ocr => Some("post.ocr = false"),
             Self::Correct if !ctx.config.post.correct => Some("post.correct = false"),
@@ -157,7 +160,7 @@ impl Stage {
                 format!(
                     "{:?} {} {} {} {:?} {:?}",
                     p.transcriber,
-                    p.whisper_model,
+                    ctx.whisper_model(),
                     p.whisper_compute_type,
                     ctx.language(),
                     std::env::var(transcribe::FIXTURE_ENV).ok(),

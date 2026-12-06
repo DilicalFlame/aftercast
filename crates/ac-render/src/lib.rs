@@ -27,8 +27,11 @@ const DEAD_WARN: f64 = 0.3;
 pub const MUTE_ABOVE: f64 = 4.0;
 
 const VIDEO: &str = "clip.mp4";
-const OUTPUTS: [&str; 7] = [
+/// What an item of an audio-only master (a podcast, a voice-over) renders to.
+const AUDIO: &str = "clip.m4a";
+const OUTPUTS: [&str; 8] = [
     VIDEO,
+    AUDIO,
     "keys.mov",
     "keys.ass",
     "captions.srt",
@@ -422,13 +425,18 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
     let dir = out_dir(&ctx.dir, item);
     let master = std::path::absolute(ctx.master_video()?).map_err(|e| e.to_string())?;
     let m = ctx.master()?;
-    let keys_mode = if item.keys_overlay {
+    let audio_only = m.width == 0;
+    let clip = if audio_only { AUDIO } else { VIDEO };
+    let keys_mode = if item.keys_overlay && !audio_only {
         opts.keys
     } else {
         KeysOverlay::None
     };
     let captions_mode = if item.captions {
-        opts.captions
+        match opts.captions {
+            Captions::Burn if audio_only => Captions::Srt,
+            c => c,
+        }
     } else {
         Captions::None
     };
@@ -459,7 +467,7 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
     };
     let meta_path = dir.join("meta.json");
     if !opts.force
-        && dir.join(VIDEO).exists()
+        && dir.join(clip).exists()
         && read_json::<Meta>(&meta_path).is_ok_and(|m| m.input_hash == hash)
     {
         return Ok(Outcome::UpToDate);
@@ -470,7 +478,7 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
     }
 
     let total = c.out_len();
-    let mut outputs = vec![VIDEO.to_owned()];
+    let mut outputs = vec![clip.to_owned()];
     let mut warnings = c.warnings.clone();
 
     let srt = (captions_mode != Captions::None)
@@ -556,17 +564,19 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
         "2".into(),
         "thumb.jpg".into(),
     ];
-    ctx.begin_task(&format!("thumb {}", item.id), dir.join("render.log"));
-    let result = ffmpeg(ctx, &dir, &args, 0.0, &mut commands);
-    ctx.end();
-    result?;
-    outputs.push("thumb.jpg".into());
+    if !audio_only {
+        ctx.begin_task(&format!("thumb {}", item.id), dir.join("render.log"));
+        let result = ffmpeg(ctx, &dir, &args, 0.0, &mut commands);
+        ctx.end();
+        result?;
+        outputs.push("thumb.jpg".into());
+    }
 
-    let probe = tool::probe(ctx, &dir.join(VIDEO))?;
+    let probe = tool::probe(ctx, &dir.join(clip))?;
     let duration_s = probe["format"]["duration"]
         .as_str()
         .and_then(|d| d.parse::<f64>().ok())
-        .ok_or("ffprobe gave no duration for the rendered video")?;
+        .ok_or("ffprobe gave no duration for the rendered clip")?;
     if (duration_s - total).abs() > 1.5 / tl.fps.max(1.0) {
         warnings.push(format!("rendered {duration_s:.3} s, expected {total:.3} s"));
     }
@@ -632,13 +642,16 @@ fn encode(
             ]);
         }
     }
+    let audio_only = m.width == 0;
     let mut graph = Vec::new();
     for (i, cut) in c.cuts.iter().enumerate() {
         let s = cut.speed;
-        graph.push(format!(
-            "[{i}:v]setpts=(PTS-STARTPTS)/{s},fps={}[v{i}]",
-            m.fps
-        ));
+        if !audio_only {
+            graph.push(format!(
+                "[{i}:v]setpts=(PTS-STARTPTS)/{s},fps={}[v{i}]",
+                m.fps
+            ));
+        }
         let a = if has_audio { i } else { n + i };
         let mut chain = vec!["asetpts=PTS-STARTPTS".to_owned()];
         chain.extend(atempo(s).into_iter().map(|f| format!("atempo={f}")));
@@ -646,6 +659,27 @@ fn encode(
             chain.push("volume=0".into());
         }
         graph.push(format!("[{a}:a]{}[a{i}]", chain.join(",")));
+    }
+    if audio_only {
+        let inputs: String = (0..n).map(|i| format!("[a{i}]")).collect();
+        graph.push(format!("{inputs}concat=n={n}:v=0:a=1[ca]"));
+        args.extend(
+            [
+                "-filter_complex",
+                &graph.join(";"),
+                "-map",
+                "[ca]",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                "-movflags",
+                "+faststart",
+                AUDIO,
+            ]
+            .map(String::from),
+        );
+        return ffmpeg(ctx, dir, &args, total, commands);
     }
     let inputs: String = (0..n).map(|i| format!("[v{i}][a{i}]")).collect();
     graph.push(format!("{inputs}concat=n={n}:v=1:a=1[cv][ca]"));

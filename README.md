@@ -102,6 +102,7 @@ aftercast init --home P:\Streams       # then: setx AFTERCAST_HOME P:\Streams
 aftercast doctor                       # config, tools, clock, keyring, OBS
 aftercast rehearse                     # try everything without going live
 aftercast https://www.youtube.com/live/VIDEO_ID
+aftercast                              # asks: start a livestream or create a project, and in which series
 ```
 
 YouTube access needs a Google Cloud OAuth client of your own, created once (about ten minutes), and OBS needs its WebSocket server on. Both are walked through in the wiki: [Setup](https://github.com/DilicalFlame/aftercast/wiki/Setup). Sign-in shows a "Google hasn't verified this app" warning. That is expected for your own project, and [troubleshooting](https://github.com/DilicalFlame/aftercast/wiki/Setup#troubleshooting-sign-in) covers the common errors.
@@ -148,6 +149,17 @@ aftercast series prune rehearse        # delete every episode of a series (warns
 In the TUI, `:series` lists the series and `:series rdd` starts the session over in another one; it only works on Home, before the session starts. Templates can differ per series: see [docs/templates.md](docs/templates.md).
 
 `aftercast rehearse` makes its episodes in the `rehearse` series, so they never touch your real numbering. Deleting is local only: videos on YouTube stay.
+
+## Projects
+
+Not everything is a stream. A project is a video or audio made from your own files, numbered as the next episode of a series, in an ordinary session folder: `post`, `render`, `find` and the MCP tools work on it as on a stream (no VOD, and no frames for audio). Plain `aftercast` asks for a livestream or a project, then the series: the one used last is selected, typing searches the rest and Tab completes.
+
+```powershell
+aftercast project new P:\Raw\take1.mp4 P:\Raw\take2.mp4 --title "Borrowing explained" --series rdd
+aftercast project add outro.wav        # more files, to the last project (or --project <name>)
+aftercast post                         # transcribe it
+aftercast render                       # clips; from an audio-only project they come out as clip.m4a
+```
 
 ## After the stream
 

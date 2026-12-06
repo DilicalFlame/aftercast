@@ -8,10 +8,10 @@ use clap::{ArgAction, Parser, Subcommand, ValueEnum};
 #[command(
     name = "aftercast",
     version,
-    about = "TUI companion for live coding streams on YouTube"
+    about = "TUI companion for live coding streams on YouTube, and an assistant for editing videos"
 )]
 pub struct Cli {
-    /// Stream link or 11-char video id; omit to resume the last session
+    /// Stream link or 11-char video id; omit to choose between a livestream and a project
     pub link: Option<String>,
 
     /// Home folder (overrides AFTERCAST_HOME)
@@ -88,6 +88,11 @@ pub enum Command {
         all: bool,
         #[arg(long)]
         json: bool,
+    },
+    /// Videos and audio made outside a stream: an episode of a series from your own files
+    Project {
+        #[command(subcommand)]
+        action: ProjectAction,
     },
     /// Series (playlists) of episodes: list, make, switch, prune
     Series {
@@ -276,6 +281,34 @@ pub enum SeriesAction {
         /// Do not ask (for scripts)
         #[arg(long, short = 'y')]
         yes: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ProjectAction {
+    /// Make a project as the next episode of a series; `aftercast post` transcribes it
+    New {
+        /// Video or audio files, in order (more can be added later)
+        files: Vec<PathBuf>,
+        #[arg(long)]
+        title: Option<String>,
+        /// Slug, short or full name (default: the current series)
+        #[arg(long)]
+        series: Option<String>,
+        /// Spoken language, e.g. hi or en (default: post.language); kept for every `post`
+        #[arg(long)]
+        language: Option<String>,
+        /// Whisper model for this project, e.g. large-v3 (default: post.whisper_model)
+        #[arg(long)]
+        whisper_model: Option<String>,
+    },
+    /// Add video or audio files to a project
+    Add {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Folder name, episode or path (default: the last session or project)
+        #[arg(long)]
+        project: Option<String>,
     },
 }
 

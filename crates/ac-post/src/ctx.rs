@@ -92,10 +92,21 @@ impl Ctx {
         self.dir.join("media").join(rel)
     }
 
+    /// `--language`, else the session's own (a project's), else `post.language`.
     pub fn language(&self) -> &str {
         self.language_override
             .as_deref()
+            .or(self.session.meta.language.as_deref())
             .unwrap_or(&self.config.post.language)
+    }
+
+    /// The session's own Whisper model (a project's), else `post.whisper_model`.
+    pub fn whisper_model(&self) -> &str {
+        self.session
+            .meta
+            .whisper_model
+            .as_deref()
+            .unwrap_or(&self.config.post.whisper_model)
     }
 
     /// The ingested master; fails before `ingest` ran.

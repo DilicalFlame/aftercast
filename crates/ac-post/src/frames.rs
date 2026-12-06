@@ -52,6 +52,17 @@ pub fn run(ctx: &mut Ctx) -> Result<()> {
     let video = ctx.master_video()?;
     let p = ctx.config.post.clone();
     let duration = master.duration_s;
+    if master.width == 0 {
+        // Audio only (a podcast or voice-over project): no frames.
+        return write_json(
+            &ctx.derived("frames.json"),
+            &Frames {
+                interval_s: f64::from(p.frame_interval_s.max(1)),
+                width: p.frame_width,
+                frames: Vec::new(),
+            },
+        );
+    }
 
     ctx.set_message("finding scene changes");
     let filter = format!(
@@ -154,6 +165,9 @@ pub fn ocr(ctx: &mut Ctx) -> Result<()> {
         .iter()
         .map(|f| ctx.derived("frames").join(&f.file))
         .collect();
+    if images.is_empty() {
+        return Ok(());
+    }
     let glm = ctx.config.post.ocr_engine == OcrEngine::GlmOcr;
     let glm_ready = ctx.home.llama_server().exists();
     if glm && !glm_ready {

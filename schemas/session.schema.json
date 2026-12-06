@@ -40,6 +40,14 @@
     "title_at_start": {
       "type": "string"
     },
+    "language": {
+      "type": "string",
+      "description": "transcription language for this session, over post.language"
+    },
+    "whisper_model": {
+      "type": "string",
+      "description": "Whisper model for this session, over post.whisper_model"
+    },
     "created_at": {
       "type": "string",
       "format": "date-time",
