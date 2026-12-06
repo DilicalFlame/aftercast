@@ -231,6 +231,13 @@ correct_below = 0.95            # skip look-alikes Whisper was at least this sur
 # (neutral, joy, excitement, amusement, curiosity, surprise, confusion, frustration, anger,
 # sadness, fear, disgust), written as "emotion" on each segment of derived/words.json.
 emotion = false
+# With voice = true, emotion2vec+ (installed by aftercast setup into <home>\tools\voice, about
+# 5 GB with CUDA PyTorch; runs on the GPU) hears each sentence. Its "voice" on each segment of
+# derived/words.json: the model's top emotion, "shift" where the sentence leans to an emotion
+# well beyond how the speaker usually sounds in that recording, "intensity" (calm, normal,
+# raised from loudness and pitch against the recording's median), loud_db, pitch_hz, pace_wps.
+voice = false
+voice_model = "emotion2vec/emotion2vec_plus_large"   # or emotion2vec/emotion2vec_plus_base
 
 [render]
 encoder = "h264_nvenc"          # h264_nvenc | libx264

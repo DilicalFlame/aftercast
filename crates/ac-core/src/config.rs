@@ -1568,6 +1568,11 @@ pub struct Post {
     /// Label each transcript sentence with the emotion it expresses, using `correct_model`
     /// (stage `emotion`).
     pub emotion: bool,
+    /// Read the tone of voice of each sentence with `voice_model` on the GPU (stage `voice`,
+    /// installed by `aftercast setup` into `<home>/tools/voice`).
+    pub voice: bool,
+    /// The voice emotion model, `owner/repo` on Hugging Face (emotion2vec+).
+    pub voice_model: String,
 }
 
 impl Default for Post {
@@ -1594,6 +1599,8 @@ impl Default for Post {
             correct_model: "unsloth/Qwen3.5-4B-GGUF/Qwen3.5-4B-Q4_K_M.gguf".into(),
             correct_below: 0.95,
             emotion: false,
+            voice: false,
+            voice_model: "emotion2vec/emotion2vec_plus_large".into(),
         }
     }
 }

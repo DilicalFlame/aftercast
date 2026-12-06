@@ -797,6 +797,16 @@ pub fn all() -> Vec<Setting> {
         ),
         s(
             6,
+            "Transcription",
+            "post.voice",
+            "Tone of voice",
+            "Hear each sentence's emotion and intensity (emotion2vec+, GPU).",
+            Bool,
+            NextPost,
+            |c| Value::Bool(c.post.voice),
+        ),
+        s(
+            6,
             "Screen",
             "post.frame_interval_s",
             "Frame every (s)",

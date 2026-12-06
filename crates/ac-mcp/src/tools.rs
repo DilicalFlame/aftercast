@@ -50,7 +50,7 @@ pub fn list() -> Value {
         ),
         tool(
             "get_transcript",
-            "Transcript segments (sentences, with the emotion of the words when post.emotion is on) or words in a range.",
+            "Transcript segments (sentences, with the emotion of the words when post.emotion is on and how they sound when post.voice is on) or words in a range.",
             json!({ "session": session, "start": time("from"), "end": time("to"),
                      "granularity": { "enum": ["segment", "word"], "default": "segment" } }),
             &["session", "start", "end"]
@@ -407,6 +407,9 @@ fn get_transcript(o: Open, args: &Value) -> R<Value> {
             let mut item = json!({ "start": s.start, "end": s.end, "start_hms": hms(s.start), "text": s.text });
             if let Some(e) = &s.emotion {
                 item["emotion"] = json!(e);
+            }
+            if let Some(v) = &s.voice {
+                item["voice"] = json!(v);
             }
             items.push((s.start, item));
         }

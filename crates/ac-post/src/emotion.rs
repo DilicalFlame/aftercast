@@ -128,6 +128,7 @@ mod tests {
             text: text.into(),
             words: Vec::new(),
             emotion: Some("stale".into()),
+            voice: None,
         };
         let mut w = Words {
             language: "en".into(),

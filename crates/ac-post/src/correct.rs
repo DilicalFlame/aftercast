@@ -289,6 +289,7 @@ mod tests {
                 text: text.into(),
                 words: ws,
                 emotion: None,
+                voice: None,
             }],
         }
     }

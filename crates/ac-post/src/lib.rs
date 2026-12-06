@@ -18,6 +18,7 @@ pub mod subtitles;
 pub mod tool;
 mod transcribe;
 mod vocab;
+mod voice;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -46,6 +47,7 @@ pub enum Stage {
     Transcribe,
     Correct,
     Emotion,
+    Voice,
     Silence,
     Frames,
     Ocr,
@@ -56,7 +58,7 @@ pub enum Stage {
     Library,
 }
 
-pub const STAGES: [Stage; 17] = [
+pub const STAGES: [Stage; 18] = [
     Stage::Ingest,
     Stage::Vod,
     Stage::Calibrate,
@@ -66,6 +68,7 @@ pub const STAGES: [Stage; 17] = [
     Stage::Transcribe,
     Stage::Correct,
     Stage::Emotion,
+    Stage::Voice,
     Stage::Silence,
     Stage::Frames,
     Stage::Ocr,
@@ -87,6 +90,7 @@ impl Stage {
             Self::Transcribe => "transcribe",
             Self::Correct => "correct",
             Self::Emotion => "emotion",
+            Self::Voice => "voice",
             Self::Silence => "silence",
             Self::Git => "git",
             Self::Frames => "frames",
@@ -118,6 +122,7 @@ impl Stage {
             Vocab => &[Git],
             Correct => &[Transcribe, Vocab],
             Emotion => &[Transcribe, Correct],
+            Voice => &[Audio, Transcribe, Correct],
             Calibrate => &[Ingest, Vod],
             Audio | Frames => &[Ingest],
             Transcribe | Silence => &[Audio],
@@ -143,6 +148,7 @@ impl Stage {
             Self::Ocr if !ctx.config.post.ocr => Some("post.ocr = false"),
             Self::Correct if !ctx.config.post.correct => Some("post.correct = false"),
             Self::Emotion if !ctx.config.post.emotion => Some("post.emotion = false"),
+            Self::Voice if !ctx.config.post.voice => Some("post.voice = false"),
             _ => None,
         }
     }
@@ -203,6 +209,7 @@ impl Stage {
                 vec![],
                 format!("{} {:?}", p.correct_model, emotion::EMOTIONS),
             ),
+            Self::Voice => (vec![], p.voice_model.clone()),
             Self::Silence => (vec![], format!("{} {}", p.silence_db, p.silence_min_s)),
             Self::Git => (
                 vec![events, session],
@@ -270,6 +277,7 @@ impl Stage {
             Self::Transcribe => transcribe::run(ctx),
             Self::Correct => correct::run(ctx),
             Self::Emotion => emotion::run(ctx),
+            Self::Voice => voice::run(ctx),
             Self::Silence => media::silence(ctx),
             Self::Git => sources::git(ctx),
             Self::Frames => frames::run(ctx),

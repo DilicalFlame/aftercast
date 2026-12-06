@@ -10,7 +10,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use ac_core::Home;
-use ac_core::config::{Config, Transcriber};
+use ac_core::config::{Config, Post, Transcriber};
 use ac_core::exit;
 use indicatif::{ProgressBar, ProgressStyle};
 
@@ -152,6 +152,12 @@ pub fn run(home: &Home, config_path: &Path) -> Result<u8> {
         println!("skip  correction model (post.correct and post.emotion are false)");
     }
 
+    if config.post.voice {
+        gpu(home, &log, &helpers, &config.post)?;
+    } else {
+        println!("skip  voice model (post.voice = false)");
+    }
+
     let cuda = Command::new(&python)
         .args([
             "-c",
@@ -166,6 +172,63 @@ pub fn run(home: &Home, config_path: &Path) -> Result<u8> {
         ),
     }
     Ok(exit::OK)
+}
+
+/// The GPU venv: CUDA PyTorch (uv picks the build for this machine's driver), with FunASR and
+/// the emotion2vec+ model (`post.voice`). Its own venv, so PyTorch's CUDA libraries never meet
+/// the transcriber's.
+fn gpu(home: &Home, log: &Path, helpers: &Path, post: &Post) -> Result<()> {
+    let python = home.voice_python();
+    if !python.exists() {
+        step(
+            log,
+            "GPU venv",
+            Command::new("uv")
+                .args(["venv", "--python", "3.12"])
+                .arg(home.join("tools/voice"))
+                .env("UV_PYTHON_INSTALL_DIR", home.join("tools/python")),
+        )?;
+    }
+    let mut packages = vec!["torch", "torchaudio"];
+    if post.voice {
+        packages.extend(["funasr", "huggingface_hub"]);
+    }
+    step(
+        log,
+        &format!("PyTorch (CUDA), {}", packages[2..].join(", ")),
+        Command::new("uv")
+            .args(["pip", "install", "--python"])
+            .arg(&python)
+            .args(["--torch-backend", "auto"])
+            .args(&packages),
+    )?;
+    let mut checks = Vec::new();
+    if post.voice {
+        let model = &post.voice_model;
+        step(
+            log,
+            &format!("voice model {model}"),
+            Command::new(&python)
+                .arg(helpers.join("voice.py"))
+                .args(["--download", "--model", model, "--models"])
+                .arg(home.models_dir()),
+        )?;
+        let mut check = Command::new(&python);
+        check
+            .arg(helpers.join("voice.py"))
+            .args(["--check", "--model", model, "--models"])
+            .arg(home.models_dir());
+        checks.push(("voice", check));
+    }
+    for (name, mut check) in checks {
+        let check = check.output()?;
+        let said = String::from_utf8_lossy(&check.stdout);
+        match said.lines().last() {
+            Some(line) if check.status.success() => println!("ok    {name}: {line}"),
+            _ => println!("warning: {name} does not load; see `{}`", python.display()),
+        }
+    }
+    Ok(())
 }
 
 /// Runs one step behind a spinner, appending its output to `log`.

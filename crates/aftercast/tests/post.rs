@@ -229,19 +229,20 @@ fn post_pipeline_on_a_ten_minute_session() {
             .env("AFTERCAST_TRANSCRIBE_FIXTURE", &words_path))
     };
 
-    // First run: every stage runs (VOD, calibration, OCR, correction and emotions are off
-    // by default).
+    // First run: every stage runs (VOD, calibration, OCR, correction, emotions and voice are
+    // off by default).
     let first = outcomes(&post(&[]));
     for (stage, what) in &first {
-        let expected =
-            if ["vod", "calibrate", "ocr", "correct", "emotion"].contains(&stage.as_str()) {
-                what.starts_with("skipped")
-            } else {
-                what == "done"
-            };
+        let expected = if ["vod", "calibrate", "ocr", "correct", "emotion", "voice"]
+            .contains(&stage.as_str())
+        {
+            what.starts_with("skipped")
+        } else {
+            what == "done"
+        };
         assert!(expected, "{stage}: {what}");
     }
-    assert_eq!(first.len(), 17);
+    assert_eq!(first.len(), 18);
 
     let derived = dir.join("derived");
     let master = read(&dir.join("media/master.json"));

@@ -89,6 +89,17 @@ impl Home {
         self.join("logs")
     }
 
+    /// Python of the voice venv (CUDA PyTorch, FunASR) that `aftercast setup` creates when
+    /// `post.voice` is on; kept apart so PyTorch's CUDA libraries never clash with the
+    /// transcriber's.
+    pub fn voice_python(&self) -> PathBuf {
+        if cfg!(windows) {
+            self.join("tools/voice/Scripts/python.exe")
+        } else {
+            self.join("tools/voice/bin/python")
+        }
+    }
+
     /// Python of the transcription venv that `aftercast setup` creates.
     pub fn whisper_python(&self) -> PathBuf {
         if cfg!(windows) {

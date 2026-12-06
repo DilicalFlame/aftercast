@@ -43,6 +43,29 @@
             "enum": ["neutral", "joy", "excitement", "amusement", "curiosity", "surprise", "confusion", "frustration", "anger", "sadness", "fear", "disgust"],
             "description": "what the sentence expresses (stage emotion)"
           },
+          "voice": {
+            "type": "object",
+            "description": "how the sentence sounds (stage voice)",
+            "required": ["emotion", "p", "intensity", "loud_db", "pace_wps"],
+            "properties": {
+              "emotion": {
+                "type": "string",
+                "enum": ["angry", "disgusted", "fearful", "happy", "neutral", "sad", "surprised"],
+                "description": "the voice model's top emotion for the sentence alone"
+              },
+              "p": { "type": "number", "minimum": 0, "maximum": 1 },
+              "shift": {
+                "type": "string",
+                "enum": ["angry", "disgusted", "fearful", "happy", "sad", "surprised"],
+                "description": "an emotion well beyond how the speaker usually sounds in this recording"
+              },
+              "intensity": { "type": "string", "enum": ["calm", "normal", "raised"] },
+              "loud_db": { "type": "number" },
+              "pitch_hz": { "type": "number" },
+              "pace_wps": { "type": "number", "minimum": 0 }
+            },
+            "additionalProperties": false
+          },
           "words": {
             "type": "array",
             "items": {

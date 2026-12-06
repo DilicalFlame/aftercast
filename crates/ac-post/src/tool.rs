@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 
 use crate::{Ctx, Result};
 
-const HELPERS: [(&str, &str); 5] = [
+const HELPERS: [(&str, &str); 6] = [
     (
         "transcribe.py",
         include_str!("../../../python/transcribe.py"),
@@ -20,6 +20,7 @@ const HELPERS: [(&str, &str); 5] = [
     ("embed.py", include_str!("../../../python/embed.py")),
     ("correct.py", include_str!("../../../python/correct.py")),
     ("captions.py", include_str!("../../../python/captions.py")),
+    ("voice.py", include_str!("../../../python/voice.py")),
 ];
 
 /// Writes the bundled Python helpers to `<home>/state` and returns that folder.
