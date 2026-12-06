@@ -2,6 +2,7 @@
 //! ranges to word edges and pads them, and cuts each item from the master with ffmpeg,
 //! with captions and a keystroke overlay.
 
+pub mod edit;
 mod subs;
 
 use std::collections::HashSet;

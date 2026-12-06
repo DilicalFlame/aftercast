@@ -175,6 +175,24 @@ pub enum Command {
         #[arg(long)]
         captions: Option<CaptionsMode>,
     },
+    /// Words Whisper was unsure of, to check by ear (default: latest session)
+    Words {
+        session: Option<String>,
+        /// Show words with a confidence under this (0 to 1)
+        #[arg(long, default_value_t = 0.5)]
+        below: f64,
+        /// JSON instead of lines
+        #[arg(long)]
+        json: bool,
+    },
+    /// Edit a project into one file in out/: cuts undo, the source is never touched
+    Edit {
+        /// Session folder, episode or `latest` (default: latest session)
+        #[arg(long, global = true)]
+        session: Option<String>,
+        #[command(subcommand)]
+        action: EditAction,
+    },
     /// Render the description; --push uploads it
     Desc {
         session: Option<String>,
@@ -282,6 +300,53 @@ pub enum SeriesAction {
         #[arg(long, short = 'y')]
         yes: bool,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum EditAction {
+    /// The edit as it stands, one chunk (speech between two pauses) a line: `C12 7:18.0 text`
+    Text {
+        /// First chunk, e.g. C40
+        #[arg(long)]
+        from: Option<String>,
+        /// Last chunk, e.g. C60
+        #[arg(long)]
+        to: Option<String>,
+    },
+    /// Places the speaker started again: cutting each keeps the later take
+    Retakes {
+        /// JSON instead of lines
+        #[arg(long)]
+        json: bool,
+    },
+    /// Split the audio at pauses and transcribe each chunk on its own (done on first use)
+    Chunks {
+        /// Make them again
+        #[arg(long)]
+        redo: bool,
+    },
+    /// Split one chunk at its short pauses, for a retake that starts inside it
+    Split { chunk: String },
+    /// Shorten every pause between speech (breath and noise included) to --max
+    Silences {
+        /// Longest pause kept, in seconds
+        #[arg(long, default_value_t = 0.6)]
+        max: f64,
+    },
+    /// Cut ranges: chunks (C12, C12-C14) or times (7:18.0-7:30.9, 438.0-450.9)
+    Cut {
+        #[arg(required = true)]
+        ranges: Vec<String>,
+        /// Why, e.g. retake, stumble, off topic (names the piece kept in .trash/)
+        #[arg(long)]
+        why: String,
+    },
+    /// Undo the last edit, or edit ID
+    Undo { id: Option<u32> },
+    /// The edits so far, and the lengths before and after
+    Log,
+    /// Render out/ again from the source and the edits
+    Render,
 }
 
 #[derive(Debug, Subcommand)]

@@ -112,4 +112,56 @@ fn audio_project_posts_and_renders_audio_clips() {
         (d - meta["expected_duration_s"].as_f64().unwrap()).abs() < 0.1,
         "{meta}"
     );
+
+    // Edit: a cut renders out/<title>.m4a without it and keeps the piece in .trash/; undo
+    // brings it back. The source is untouched.
+    let probe = |path: &Path| -> f64 {
+        ok(Command::new("ffprobe")
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(path))
+        .trim()
+        .parse()
+        .unwrap()
+    };
+    let out_file = dir.join("out/voice-over.m4a");
+    // Chunks as transcribe.py --chunks writes them (the test has no Whisper): a take, its
+    // redo, a breath Whisper wrote words for, and the rest.
+    let chunks = json!({ "language": "en", "model": "fixture", "chunks": [
+        { "start": 2.0, "end": 3.0, "text": "hello there", "p": 0.9, "no_speech": 0.1 },
+        { "start": 4.0, "end": 5.0, "text": "hello there again", "p": 0.9, "no_speech": 0.1 },
+        { "start": 6.0, "end": 6.5, "text": "karte hain", "p": 0.7, "no_speech": 0.9 },
+        { "start": 8.0, "end": 10.0, "text": "and welcome", "p": 0.9, "no_speech": 0.1 },
+    ]});
+    fs::write(dir.join("derived/chunks.json"), chunks.to_string()).unwrap();
+    let retakes = ok(aftercast().args(["edit", "retakes"]));
+    assert!(retakes.contains("R1 C1-C1 (2.0 s), keeps C2:"), "{retakes}");
+    let edit = ok(aftercast().args(["edit", "cut", "C1", "25-27", "--why", "retake"]));
+    assert!(edit.contains("cut #1 retake (2 ranges, 4.0 s)"), "{edit}");
+    assert!((probe(&out_file) - 26.0).abs() < 0.1);
+    assert!((probe(&dir.join(".trash/001-retake.m4a")) - 4.0).abs() < 0.1);
+    let text = ok(aftercast().args(["edit", "text"]));
+    assert_eq!(
+        text,
+        "C2 0:04.0 hello there again
+C4 0:08.0 and welcome
+"
+    );
+    let log = ok(aftercast().args(["edit", "log"]));
+    assert!(log.contains("#1 retake 2 ranges 4.0 s"), "{log}");
+    ok(aftercast().args(["edit", "undo"]));
+    assert!((probe(&out_file) - 30.0).abs() < 0.1);
+    assert!(!dir.join(".trash/001-retake.m4a").exists());
+    assert!(wav.is_file());
+    let bad = aftercast()
+        .args(["edit", "cut", "C9", "--why", "x"])
+        .output()
+        .unwrap();
+    assert!(!bad.status.success());
 }

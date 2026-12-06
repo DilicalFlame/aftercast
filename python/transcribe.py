@@ -100,6 +100,52 @@ def whisperx(args):
     return result["language"], out
 
 
+def chunks(args):
+    """Each pause-to-pause chunk of --in (16 kHz mono WAV) on its own, nothing carried over:
+    Whisper writes a phrase said again (a retake, a stumble) instead of merging it away."""
+    import math
+    import wave
+
+    import numpy as np
+    from faster_whisper import WhisperModel
+
+    with open(args.chunks, encoding="utf-8") as f:
+        spans = json.load(f)["chunks"]
+    with wave.open(args.input) as w:
+        audio = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+    model = WhisperModel(args.model, device=args.device, compute_type=args.compute, download_root=args.models)
+    language = None if args.language == "auto" else args.language
+    out = []
+    for i, (a, b) in enumerate(spans):
+        # A little of the pause on each side, so first and last sounds are whole.
+        clip = audio[int(max(0.0, a - 0.1) * 16000) : int((b + 0.1) * 16000)]
+        segs, info = model.transcribe(
+            clip,
+            language=language,
+            condition_on_previous_text=False,
+            vad_filter=False,
+            without_timestamps=True,
+        )
+        segs = list(segs)
+        text = " ".join(s.text.strip() for s in segs).strip()
+        logp = sum(s.avg_logprob for s in segs) / len(segs) if segs else -10.0
+        # Breath and room noise come out as a confident "करते हैं": no_speech_prob tells them apart.
+        no_speech = max((s.no_speech_prob for s in segs), default=1.0)
+        x = audio[int(a * 16000) : int(b * 16000)]
+        loud = 20 * math.log10(math.sqrt(float((x * x).mean())) + 1e-9) if len(x) else -99.0
+        out.append(
+            {"start": a, "end": b, "text": text, "p": round(math.exp(logp), 3), "no_speech": round(no_speech, 3), "db": loud}
+        )
+        language = language or info.language
+        print(f"progress {(i + 1) / len(spans):.4f}", flush=True)
+    # Loudness against the recording's usual chunk: noise is quieter, a short word is not.
+    if out:
+        median = float(np.median([c["db"] for c in out]))
+        for c in out:
+            c["db"] = round(c["db"] - median, 1)
+    return language, out
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--backend", choices=["faster-whisper", "whisperx"], default="faster-whisper")
@@ -113,6 +159,7 @@ def main():
     p.add_argument("--download", action="store_true", help="only download the model")
     p.add_argument("--in", dest="input")
     p.add_argument("--out")
+    p.add_argument("--chunks", help='{"chunks": [[start, end], ...]}: transcribe each on its own')
     args = p.parse_args()
     cuda_dlls()
     if args.download:
@@ -122,6 +169,12 @@ def main():
         return
     if not (args.input and args.out):
         p.error("--in and --out are required")
+    if args.chunks:
+        language, found = chunks(args)
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump({"language": language, "model": args.model, "chunks": found}, f, ensure_ascii=False)
+        print("progress 1.0", flush=True)
+        return
     run = faster_whisper if args.backend == "faster-whisper" else whisperx
     try:
         language, segments = run(args)

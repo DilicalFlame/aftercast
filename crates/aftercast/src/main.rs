@@ -1,5 +1,6 @@
 mod cli;
 mod doctor;
+mod edit_cmd;
 mod error;
 mod live;
 mod plugin_cmd;
@@ -92,6 +93,14 @@ fn run(cli: Cli) -> Result<u8> {
             render(&home, config, session.as_deref(), &opts)
         }
         Some(Command::Template { action }) => template_cmd::run(&home, &config_path, action),
+        Some(Command::Words {
+            session,
+            below,
+            json,
+        }) => edit_cmd::words(&home, &config_path, session.as_deref(), below, json),
+        Some(Command::Edit { session, action }) => {
+            edit_cmd::run(&home, &config_path, session.as_deref(), action)
+        }
         Some(Command::Browse { query }) => search::browse(&home, &config_path, &query.join(" ")),
         Some(Command::Series { action }) => series_cmd::series(&home, &config_path, action),
         Some(Command::Project { action }) => match action {

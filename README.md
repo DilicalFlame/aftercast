@@ -161,6 +161,18 @@ aftercast post                         # transcribe it
 aftercast render                       # clips; from an audio-only project they come out as clip.m4a
 ```
 
+Editing an audio project into one file, `out/<title>.m4a`, never touches the source: each `aftercast edit` command is one undoable edit, kept in `.trash/` with the audio it removed. Edits work on chunks, the audio split at every pause and each piece transcribed on its own, because Whisper over a whole recording merges a sentence said twice into one. The `aftercast-edit` skill drives these for Claude.
+
+```powershell
+aftercast edit text                     # chunks as they stand: C12 7:18.0 text (made on first use)
+aftercast edit silences --max 0.6       # shorten every pause, breath and room noise included
+aftercast edit retakes                  # chunks that start like an earlier one: cut the earlier take
+aftercast edit split C147               # a retake starting inside a chunk: split it at short pauses
+aftercast edit cut C24-C25 C45 7:18.0-7:30.9 --why retake
+aftercast edit undo                     # or: aftercast edit undo 2
+aftercast words --below 0.5             # words Whisper was unsure of, to check by ear
+```
+
 ## After the stream
 
 ```powershell

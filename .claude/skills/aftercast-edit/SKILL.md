@@ -1,0 +1,74 @@
+---
+name: aftercast-edit
+description: Edit an aftercast project (a recorded diary, voice-over or podcast) into one clean file in out/ - cut redone sentences keeping the later take, false starts, spoken cue words and long pauses - with undoable aftercast edit commands. Use when asked to edit, clean up or tighten a project, or remove retakes, redos, repetitions or silences from it.
+---
+
+# aftercast-edit
+
+The owner records in one go and redoes sentences when they stumble. Your job: turn the
+recording into the final file by cutting, never by rewriting. Every change goes through
+`aftercast edit` (never edit `.trash/cuts.json` or media by hand). The source file is never
+touched; `out/<title>.m4a` is rendered again after each command; each command is one undo step.
+
+Session: commands use the latest session; add `--session <folder or episode>` otherwise.
+Audio projects only for now.
+
+## Work on chunks, never on words.json
+
+`words.json` (the post transcript) is **not** fit for editing: Whisper over the whole
+recording merges a phrase said again into one line, so retakes are missing from it (on the
+owner's diary a third of the redos were invisible), and its word times drift. Editing
+uses **chunks**: the audio split at every pause, each piece transcribed on its own
+(`derived/chunks.json`, made on first use, ~5x real time on the GPU). Every attempt is
+there, and chunk edges are real pauses, so cuts never land inside a word. Breath and room noise (Whisper
+writes "करते हैं", "हुआ है" for it) are recognised by being unlikely speech *and* quiet,
+and hidden. After `aftercast post` reruns, `aftercast edit chunks --redo` rebuilds the
+chunks; edits are kept (they are stored as times) and `retakes` may then find more.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `aftercast edit log` | Edits so far and the length before and after. Start here. |
+| `aftercast edit silences [--max 0.6]` | Shortens every pause between speech (breath and noise in it too). |
+| `aftercast edit retakes` | Candidates: `R<n> C<a>-C<b>, keeps C<k>:` and the chunks' text. |
+| `aftercast edit text [--from C40 --to C60]` | The edit as it stands: `C12 7:18.0 text`, cut and noise chunks left out. |
+| `aftercast edit split C<n>` | Splits one chunk at its short pauses, for a retake that starts inside it. Renumbers later chunks. |
+| `aftercast edit cut <range>... --why <reason>` | One edit of one or more ranges: `C12`, `C12-C15`, or times `7:18.2-7:30.9`. |
+| `aftercast edit undo [ID]` | Removes the last edit, or edit ID. |
+| `aftercast edit render` | Renders `out/` again (after an interrupted command). |
+| `aftercast words --below 0.5` | Words Whisper was unsure of in words.json: transcript errors, not edits. |
+
+## Workflow
+
+1. `aftercast edit log`. Do not redo what is there.
+2. **Pauses**: `aftercast edit silences` once (0.6 s suits talking to camera, 0.4 brisk).
+   To loosen later, undo it first (a second run only tightens).
+3. **Read everything once**: `aftercast edit text`. The whole recording is ~250 short
+   lines; reading it is the job. Mark every place the speaker starts over:
+   - a sentence said again (later take wins, even when the earlier one sounded fine),
+   - false starts and fragments ("जब... एक ब...", "या तो दुखर में" before "और या तो दुखी..."),
+   - spoken cue words: "दोबारा"/"दुबारा", "फिर से", "again", "one more time",
+   - swearing or asides about the recording itself ("what the hell bro").
+   Use `aftercast edit retakes` as a cross-check, not the source of truth: it finds
+   sentences that start alike, so it also flags two different sentences that share an
+   opening ("क्योंकि...", "तो बस"). Judge each.
+4. **A take that starts inside a chunk** (one long line holding the end of one sentence and
+   the first try of the next, or "दुबारा दुबारा लेकिन सोचिए"): `aftercast edit split C<n>`,
+   then cut the parts. Splitting renumbers what follows: cut everything after it first, or
+   read the lines again before cutting.
+5. **Cut** all confirmed ranges in **one** `aftercast edit cut C..-C.. C.. ... --why retake`.
+   A cut `C<a>-C<b>` removes those chunks and the pause after them, so the join is the pause
+   before `C<a>` then `C<b+1>`; choose `a` and `b` so both sides are whole sentences.
+   When a sentence was tried three times, cut the first two.
+6. **Check**: `aftercast edit retakes` again and `aftercast edit text` once more. Every join
+   should read as one sentence leading into the next. Stop when nothing real is left.
+7. **Report** to the owner: `aftercast edit log`, the out file, and what you were unsure
+   of (chunk, time, why). When in doubt, do not cut: list it.
+
+## Mistakes to avoid
+
+- Editing from `words.json` or `S` references: retakes are missing there.
+- Cutting the later take. The take that goes on to finish the thought stays.
+- Trusting `retakes` blindly: "two sentences starting with the same word" is not a redo.
+- Many cut commands: each renders the whole file (~20 s) and is its own undo step.
