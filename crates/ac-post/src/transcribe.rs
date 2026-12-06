@@ -52,6 +52,7 @@ pub fn run(ctx: &mut Ctx) -> Result<()> {
     };
     let duration = ctx.master()?.duration_s;
     let (raw, dropped) = clean(raw);
+    let raw = split_long(raw);
     if dropped > 0 {
         ctx.notes.push(format!(
             "transcribe: left out {dropped} things Whisper made up (repeated segments or phrases, words read from its hints)"
@@ -385,6 +386,25 @@ fn whisper_cpp(ctx: &mut Ctx) -> Result<Words> {
     })
 }
 
+/// Longest segment kept as Whisper made it.
+const MAX_SEGMENT_S: f64 = 10.0;
+
+/// Whisper's own segments run long where it writes no punctuation (a Hindi one held 57 words,
+/// another a 45 s silence): those over [`MAX_SEGMENT_S`] are split like whisper.cpp's words.
+fn split_long(mut words: Words) -> Words {
+    words.segments = std::mem::take(&mut words.segments)
+        .into_iter()
+        .flat_map(|s| {
+            if s.end - s.start > MAX_SEGMENT_S && !s.words.is_empty() {
+                sentences(s.words)
+            } else {
+                vec![s]
+            }
+        })
+        .collect();
+    words
+}
+
 /// Groups words into segments at sentence ends, pauses over 0.8 s, or 10 s.
 fn sentences(words: Vec<Word>) -> Vec<Segment> {
     let mut out: Vec<Segment> = Vec::new();
@@ -405,11 +425,12 @@ fn sentences(words: Vec<Word>) -> Vec<Segment> {
     };
     for w in words {
         if let (Some(first), Some(last)) = (current.first(), current.last())
-            && (w.start - last.end > 0.8 || w.end - first.start > 10.0)
+            && (w.start - last.end > 0.8 || w.end - first.start > MAX_SEGMENT_S)
         {
             flush(&mut current, &mut out);
         }
-        let ends = w.w.ends_with(['.', '?', '!']);
+        // The danda ends Hindi sentences.
+        let ends = w.w.ends_with(['.', '?', '!', '\u{964}', '\u{965}']);
         current.push(w);
         if ends {
             flush(&mut current, &mut out);
@@ -573,6 +594,37 @@ mod tests {
         ]);
         let texts: Vec<&str> = segs.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(texts, ["Hello world.", "Next", "after"]);
+    }
+
+    #[test]
+    fn only_long_segments_are_split() {
+        let seg = |words: Vec<Word>| Segment {
+            start: words[0].start,
+            end: words[words.len() - 1].end,
+            text: String::new(),
+            words,
+        };
+        let w = Words {
+            language: "hi".into(),
+            model: "m".into(),
+            segments: vec![
+                // Short: kept whole, pause and all.
+                seg(vec![word("a", 0.0, 0.5), word("b", 2.0, 2.5)]),
+                // 50 s with a 45 s silence and a danda inside: split three ways.
+                seg(vec![
+                    word("x", 10.0, 10.5),
+                    word("y\u{964}", 10.6, 11.0),
+                    word("z", 11.1, 11.5),
+                    word("w", 56.5, 60.0),
+                ]),
+            ],
+        };
+        let texts: Vec<String> = split_long(w)
+            .segments
+            .iter()
+            .map(|s| s.text.clone())
+            .collect();
+        assert_eq!(texts, ["", "x y\u{964}", "z", "w"]);
     }
 
     #[test]
