@@ -8,6 +8,9 @@ T: {"context", "questions": [{"q", "before", "text", "word", "options"}]}: for e
 the [bracketed] word (A) or take one of the look-alike terms (B, C, ...).
 O: {"answers": [{"q", "choice"}]}; the JSON schema grammar only allows those letters, so the
 model cannot invent words. Prints "progress <0..1>".
+
+Stage `emotion` uses the same model: T is {"context", "emotions", "sentences": [{"s", "text"}]}
+and O is {"answers": [{"s", "emotion"}]}, each emotion one of T's list.
 """
 
 import argparse
@@ -89,6 +92,73 @@ def answer(llm, tasks):
     return out
 
 
+EMOTION_SYSTEM = (
+    "You read a speech transcript of a video (English, Hindi, or both mixed), one "
+    "numbered sentence per line, in order. For each sentence name the emotion the speaker "
+    "is expressing, judged from its meaning and the sentences around it. Plain explanation "
+    "or narration is neutral."
+)
+EMOTION_BATCH = 24
+
+
+def emotions(llm, tasks):
+    sentences = tasks["sentences"]
+    schema = {
+        "type": "object",
+        "properties": {
+            "answers": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "s": {"type": "integer"},
+                        "emotion": {"enum": tasks["emotions"]},
+                    },
+                    "required": ["s", "emotion"],
+                },
+            }
+        },
+        "required": ["answers"],
+    }
+    def ask(batch, before):
+        user = (
+            f"Video: {tasks['context']}\nEmotions: {', '.join(tasks['emotions'])}\n\n"
+            + "".join(f"(earlier) {s['text']}\n" for s in before)
+            + "".join(f"S{s['s']}: {s['text']}\n" for s in batch)
+            + f"\nName the emotion of each of the {len(batch)} numbered sentences."
+        )
+        r = llm.create_chat_completion(
+            messages=[
+                {"role": "system", "content": EMOTION_SYSTEM},
+                {"role": "user", "content": user},
+            ],
+            response_format={"type": "json_object", "schema": schema},
+            temperature=0,
+            max_tokens=24 * len(batch) + 32,
+        )
+        try:
+            return json.loads(r["choices"][0]["message"]["content"]).get("answers", [])
+        except (json.JSONDecodeError, KeyError, AttributeError):
+            # A cut-off answer (the grammar lets the model pad with whitespace): ask again in
+            # halves, so one bad batch does not cost 24 sentences.
+            print(f"retry S{batch[0]['s']}..S{batch[-1]['s']} in halves", flush=True)
+            if len(batch) == 1:
+                return []
+            half = len(batch) // 2
+            return ask(batch[:half], before) + ask(batch[half:], batch[max(0, half - 3) : half])
+
+    out = []
+    for start in range(0, len(sentences), EMOTION_BATCH):
+        out.extend(
+            ask(
+                sentences[start : start + EMOTION_BATCH],
+                sentences[max(0, start - 3) : start],
+            )
+        )
+        print(f"progress {min((start + EMOTION_BATCH) / len(sentences), 1.0):.4f}", flush=True)
+    return out
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--model", required=True, help="Hugging Face owner/repo/file.gguf")
@@ -113,7 +183,10 @@ def main():
     with open(args.tasks, encoding="utf-8") as f:
         tasks = json.load(f)
     llm = llama_cpp.Llama(model_path=path, n_gpu_layers=-1, n_ctx=8192, verbose=False)
-    answers = answer(llm, tasks) if tasks["questions"] else []
+    if "sentences" in tasks:
+        answers = emotions(llm, tasks) if tasks["sentences"] else []
+    else:
+        answers = answer(llm, tasks) if tasks["questions"] else []
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump({"answers": answers}, f, ensure_ascii=False)
     print("progress 1.0", flush=True)

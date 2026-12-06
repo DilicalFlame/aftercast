@@ -116,7 +116,7 @@ pub fn run(home: &Home, config_path: &Path) -> Result<u8> {
             .arg(home.models_dir()),
     )?;
 
-    if config.post.correct {
+    if config.post.correct || config.post.emotion {
         // llama.cpp with CUDA, prebuilt (no compiler needed), plus the CUDA runtime it loads.
         step(
             &log,
@@ -149,7 +149,7 @@ pub fn run(home: &Home, config_path: &Path) -> Result<u8> {
                 .arg(home.models_dir()),
         )?;
     } else {
-        println!("skip  correction model (post.correct = false)");
+        println!("skip  correction model (post.correct and post.emotion are false)");
     }
 
     let cuda = Command::new(&python)

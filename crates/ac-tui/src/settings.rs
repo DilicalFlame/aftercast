@@ -787,6 +787,16 @@ pub fn all() -> Vec<Setting> {
         ),
         s(
             6,
+            "Transcription",
+            "post.emotion",
+            "Sentence emotions",
+            "Label each sentence with its emotion (same local model).",
+            Bool,
+            NextPost,
+            |c| Value::Bool(c.post.emotion),
+        ),
+        s(
+            6,
             "Screen",
             "post.frame_interval_s",
             "Frame every (s)",

@@ -288,6 +288,7 @@ mod tests {
                 end: 9.0,
                 text: text.into(),
                 words: ws,
+                emotion: None,
             }],
         }
     }

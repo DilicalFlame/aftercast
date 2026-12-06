@@ -5,6 +5,7 @@
 mod activity;
 mod correct;
 mod ctx;
+mod emotion;
 mod frames;
 mod index;
 mod ingest;
@@ -44,6 +45,7 @@ pub enum Stage {
     Vocab,
     Transcribe,
     Correct,
+    Emotion,
     Silence,
     Frames,
     Ocr,
@@ -54,7 +56,7 @@ pub enum Stage {
     Library,
 }
 
-pub const STAGES: [Stage; 16] = [
+pub const STAGES: [Stage; 17] = [
     Stage::Ingest,
     Stage::Vod,
     Stage::Calibrate,
@@ -63,6 +65,7 @@ pub const STAGES: [Stage; 16] = [
     Stage::Vocab,
     Stage::Transcribe,
     Stage::Correct,
+    Stage::Emotion,
     Stage::Silence,
     Stage::Frames,
     Stage::Ocr,
@@ -83,6 +86,7 @@ impl Stage {
             Self::Vocab => "vocab",
             Self::Transcribe => "transcribe",
             Self::Correct => "correct",
+            Self::Emotion => "emotion",
             Self::Silence => "silence",
             Self::Git => "git",
             Self::Frames => "frames",
@@ -113,6 +117,7 @@ impl Stage {
             // The transcriber reads vocab.json through its config string (content, not runs).
             Vocab => &[Git],
             Correct => &[Transcribe, Vocab],
+            Emotion => &[Transcribe, Correct],
             Calibrate => &[Ingest, Vod],
             Audio | Frames => &[Ingest],
             Transcribe | Silence => &[Audio],
@@ -137,6 +142,7 @@ impl Stage {
             Self::Vod | Self::Calibrate if !ctx.config.post.use_vod => Some("post.use_vod = false"),
             Self::Ocr if !ctx.config.post.ocr => Some("post.ocr = false"),
             Self::Correct if !ctx.config.post.correct => Some("post.correct = false"),
+            Self::Emotion if !ctx.config.post.emotion => Some("post.emotion = false"),
             _ => None,
         }
     }
@@ -192,6 +198,10 @@ impl Stage {
                     p.correct_below,
                     vocab::all(ctx)
                 ),
+            ),
+            Self::Emotion => (
+                vec![],
+                format!("{} {:?}", p.correct_model, emotion::EMOTIONS),
             ),
             Self::Silence => (vec![], format!("{} {}", p.silence_db, p.silence_min_s)),
             Self::Git => (
@@ -259,6 +269,7 @@ impl Stage {
             Self::Vocab => vocab::run(ctx),
             Self::Transcribe => transcribe::run(ctx),
             Self::Correct => correct::run(ctx),
+            Self::Emotion => emotion::run(ctx),
             Self::Silence => media::silence(ctx),
             Self::Git => sources::git(ctx),
             Self::Frames => frames::run(ctx),

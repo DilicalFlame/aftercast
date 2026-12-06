@@ -38,6 +38,11 @@
           "text": {
             "type": "string"
           },
+          "emotion": {
+            "type": "string",
+            "enum": ["neutral", "joy", "excitement", "amusement", "curiosity", "surprise", "confusion", "frustration", "anger", "sadness", "fear", "disgust"],
+            "description": "what the sentence expresses (stage emotion)"
+          },
           "words": {
             "type": "array",
             "items": {

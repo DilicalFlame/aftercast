@@ -30,6 +30,9 @@ pub struct Segment {
     pub text: String,
     #[serde(default)]
     pub words: Vec<Word>,
+    /// What the sentence expresses (stage `emotion`), e.g. `joy`, `frustration`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emotion: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -420,6 +423,7 @@ fn sentences(words: Vec<Word>) -> Vec<Segment> {
                     .collect::<Vec<_>>()
                     .join(" "),
                 words: std::mem::take(current),
+                emotion: None,
             });
         }
     };
@@ -459,6 +463,7 @@ mod tests {
                     p: Some(p),
                 })
                 .collect(),
+            emotion: None,
         };
         let words = Words {
             language: "en".into(),
@@ -569,12 +574,14 @@ mod tests {
                         word("my", 1.6, 2.0),
                         word("secret", 3.0, 4.0),
                     ],
+                    emotion: None,
                 },
                 Segment {
                     start: 10.0,
                     end: 11.0,
                     text: "gone".into(),
                     words: vec![word("gone", 10.0, 11.0)],
+                    emotion: None,
                 },
             ],
         };
@@ -603,6 +610,7 @@ mod tests {
             end: words[words.len() - 1].end,
             text: String::new(),
             words,
+            emotion: None,
         };
         let w = Words {
             language: "hi".into(),

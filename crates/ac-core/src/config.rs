@@ -1565,6 +1565,9 @@ pub struct Post {
     pub correct_model: String,
     /// Look-alike words Whisper was less sure of than this are checked (0 to 1).
     pub correct_below: f64,
+    /// Label each transcript sentence with the emotion it expresses, using `correct_model`
+    /// (stage `emotion`).
+    pub emotion: bool,
 }
 
 impl Default for Post {
@@ -1590,6 +1593,7 @@ impl Default for Post {
             correct: false,
             correct_model: "unsloth/Qwen3.5-4B-GGUF/Qwen3.5-4B-Q4_K_M.gguf".into(),
             correct_below: 0.95,
+            emotion: false,
         }
     }
 }
