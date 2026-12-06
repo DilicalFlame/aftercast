@@ -45,8 +45,8 @@ const MUMBLE_P: f64 = 0.45;
 /// writes words for it (करते हैं, हुआ है), at 0.84 to 0.94 on the owner's diary, where
 /// speech was at most 0.68.
 const NOISE_P: f64 = 0.8;
-/// ...and is this much quieter than the recording's usual chunk: on a clean voice short
-/// real words ("और छोड़ते हैं", "यानि") also score 0.9 but are as loud
+/// ...and is this much quieter than the recording's usual chunk: on the voice alone
+/// (`post.clean`) short real words ("और छोड़ते हैं", "यानि") also score 0.9 but are as loud
 /// as the rest, while invented ones sit 9 to 28 dB below.
 const NOISE_QUIET_DB: f64 = 8.0;
 
@@ -363,15 +363,16 @@ fn concat(ctx: &mut Ctx, src: &Path, ranges: &[[f64; 2]], out: &Path) -> Result<
     r
 }
 
-/// ffmpeg's silencedetect over the source (or the stretch `within` of it): the pauses at
-/// least `min_s` long, in source seconds.
+/// ffmpeg's silencedetect over the speech (the voice alone with `post.clean`), or the stretch
+/// `within` of it: the pauses at least `min_s` long, in source seconds.
 fn detect(
     ctx: &mut Ctx,
     min_s: f64,
     noise_db: f64,
     within: Option<[f64; 2]>,
 ) -> Result<Vec<[f64; 2]>> {
-    let src = source(ctx)?;
+    source(ctx)?;
+    let src = ctx.speech();
     ctx.begin_task("pauses", ctx.derived("logs/edit.log"));
     let mut args: Vec<OsString> = Vec::new();
     let offset = within.map_or(0.0, |w| w[0]);
@@ -519,7 +520,7 @@ fn transcribe(ctx: &mut Ctx, spans: &[[f64; 2]]) -> Result<Chunks> {
         "--language".into(),
         ctx.language().into(),
         "--in".into(),
-        ctx.media("audio16k.wav").into(),
+        ctx.speech().into(),
         "--out".into(),
         out.clone().into(),
     ];

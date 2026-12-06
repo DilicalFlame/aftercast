@@ -94,6 +94,9 @@ fn post_pipeline_on_a_ten_minute_session() {
         .map(|l| {
             if l.starts_with("git_roots") {
                 roots.clone()
+            } else if l == "clean = true" {
+                // No GPU venv here: the voice is not separated.
+                "clean = false".into()
             } else {
                 l.to_owned()
             }
@@ -233,8 +236,16 @@ fn post_pipeline_on_a_ten_minute_session() {
     // off by default).
     let first = outcomes(&post(&[]));
     for (stage, what) in &first {
-        let expected = if ["vod", "calibrate", "ocr", "correct", "emotion", "voice"]
-            .contains(&stage.as_str())
+        let expected = if [
+            "vod",
+            "calibrate",
+            "clean",
+            "ocr",
+            "correct",
+            "emotion",
+            "voice",
+        ]
+        .contains(&stage.as_str())
         {
             what.starts_with("skipped")
         } else {
@@ -242,7 +253,7 @@ fn post_pipeline_on_a_ten_minute_session() {
         };
         assert!(expected, "{stage}: {what}");
     }
-    assert_eq!(first.len(), 18);
+    assert_eq!(first.len(), 19);
 
     let derived = dir.join("derived");
     let master = read(&dir.join("media/master.json"));

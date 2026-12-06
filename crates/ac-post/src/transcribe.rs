@@ -251,7 +251,7 @@ fn python(ctx: &mut Ctx, backend: &str) -> Result<Words> {
         "--language".into(),
         ctx.language().into(),
         "--in".into(),
-        ctx.media("audio16k.wav").into(),
+        ctx.speech().into(),
         "--out".into(),
         out.clone().into(),
     ];
@@ -349,7 +349,7 @@ fn whisper_cpp(ctx: &mut Ctx) -> Result<Words> {
         "-m".into(),
         model.clone().into(),
         "-f".into(),
-        ctx.media("audio16k.wav").into(),
+        ctx.speech().into(),
         "-l".into(),
         language.clone().into(),
         "-ml".into(),

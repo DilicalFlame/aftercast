@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub use ctx::{Ctx, Master, overlap, read_json, write_json};
+pub use media::clean_args;
 pub use segments::{Kind as SegmentKind, Segment, Segments};
 pub use sources::keys;
 pub use tool::write_helpers;
@@ -42,6 +43,7 @@ pub enum Stage {
     Vod,
     Calibrate,
     Audio,
+    Clean,
     Git,
     Vocab,
     Transcribe,
@@ -58,11 +60,12 @@ pub enum Stage {
     Library,
 }
 
-pub const STAGES: [Stage; 18] = [
+pub const STAGES: [Stage; 19] = [
     Stage::Ingest,
     Stage::Vod,
     Stage::Calibrate,
     Stage::Audio,
+    Stage::Clean,
     Stage::Git,
     Stage::Vocab,
     Stage::Transcribe,
@@ -86,6 +89,7 @@ impl Stage {
             Self::Vod => "vod",
             Self::Calibrate => "calibrate",
             Self::Audio => "audio",
+            Self::Clean => "clean",
             Self::Vocab => "vocab",
             Self::Transcribe => "transcribe",
             Self::Correct => "correct",
@@ -122,10 +126,11 @@ impl Stage {
             Vocab => &[Git],
             Correct => &[Transcribe, Vocab],
             Emotion => &[Transcribe, Correct],
-            Voice => &[Audio, Transcribe, Correct],
+            Voice => &[Audio, Clean, Transcribe, Correct],
             Calibrate => &[Ingest, Vod],
             Audio | Frames => &[Ingest],
-            Transcribe | Silence => &[Audio],
+            Clean => &[Audio],
+            Transcribe | Silence => &[Audio, Clean],
             Ocr => &[Frames],
             Activity => &[Ingest, Calibrate, Transcribe, Correct, Git, Frames],
             Segments => &[Activity, Transcribe, Correct],
@@ -149,6 +154,7 @@ impl Stage {
             Self::Correct if !ctx.config.post.correct => Some("post.correct = false"),
             Self::Emotion if !ctx.config.post.emotion => Some("post.emotion = false"),
             Self::Voice if !ctx.config.post.voice => Some("post.voice = false"),
+            Self::Clean if !ctx.config.post.clean => Some("post.clean = false"),
             _ => None,
         }
     }
@@ -167,6 +173,10 @@ impl Stage {
             Self::Vod => (vec![], ctx.session.meta.video_id.clone()),
             Self::Calibrate => (vec![session], String::new()),
             Self::Audio => (vec![], String::new()),
+            Self::Clean => (
+                vec![],
+                format!("{:?} {}", p.clean_models, p.clean_algorithm),
+            ),
             Self::Transcribe => (
                 vec![events],
                 format!(
@@ -273,6 +283,7 @@ impl Stage {
             Self::Vod => media::vod(ctx),
             Self::Calibrate => media::calibrate(ctx),
             Self::Audio => media::audio(ctx),
+            Self::Clean => media::clean(ctx),
             Self::Vocab => vocab::run(ctx),
             Self::Transcribe => transcribe::run(ctx),
             Self::Correct => correct::run(ctx),

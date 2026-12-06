@@ -35,6 +35,10 @@ fn audio_project_posts_and_renders_audio_clips() {
         c
     };
     ok(aftercast().arg("init"));
+    // No GPU venv here: the voice is not separated.
+    let config = home.join("aftercast.toml");
+    let toml = fs::read_to_string(&config).unwrap();
+    fs::write(&config, toml.replace("\nclean = true", "\nclean = false")).unwrap();
 
     // Two WAVs that cannot simply be copied together: 44.1 kHz mono and 48 kHz stereo.
     let wav = tmp.path().join("voice over.wav");

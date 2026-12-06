@@ -807,6 +807,16 @@ pub fn all() -> Vec<Setting> {
         ),
         s(
             6,
+            "Transcription",
+            "post.clean",
+            "Clean the voice first",
+            "Separate the voice from noise and music before transcribing (UVR models, GPU).",
+            Bool,
+            NextPost,
+            |c| Value::Bool(c.post.clean),
+        ),
+        s(
+            6,
             "Screen",
             "post.frame_interval_s",
             "Frame every (s)",

@@ -92,6 +92,17 @@ impl Ctx {
         self.dir.join("media").join(rel)
     }
 
+    /// The 16 kHz audio to listen to: the voice alone (stage `clean`) when it is on, else
+    /// the recording's mix.
+    pub fn speech(&self) -> PathBuf {
+        let vocals = self.media("vocals16k.wav");
+        if self.config.post.clean && vocals.exists() {
+            vocals
+        } else {
+            self.media("audio16k.wav")
+        }
+    }
+
     /// `--language`, else the session's own (a project's), else `post.language`.
     pub fn language(&self) -> &str {
         self.language_override

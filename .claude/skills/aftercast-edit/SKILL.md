@@ -20,7 +20,9 @@ recording merges a phrase said again into one line, so retakes are missing from 
 owner's diary a third of the redos were invisible), and its word times drift. Editing
 uses **chunks**: the audio split at every pause, each piece transcribed on its own
 (`derived/chunks.json`, made on first use, ~5x real time on the GPU). Every attempt is
-there, and chunk edges are real pauses, so cuts never land inside a word. Breath and room noise (Whisper
+there, and chunk edges are real pauses, so cuts never land inside a word. With
+`post.clean` (the default) chunks come from the voice alone (`media/vocals16k.wav`), which
+splits restarts into their own chunks far more often. Breath and room noise (Whisper
 writes "करते हैं", "हुआ है" for it) are recognised by being unlikely speech *and* quiet,
 and hidden. After `aftercast post` reruns, `aftercast edit chunks --redo` rebuilds the
 chunks; edits are kept (they are stored as times) and `retakes` may then find more.

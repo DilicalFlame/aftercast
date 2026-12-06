@@ -1573,6 +1573,13 @@ pub struct Post {
     pub voice: bool,
     /// The voice emotion model, `owner/repo` on Hugging Face (emotion2vec+).
     pub voice_model: String,
+    /// Separate the voice from noise and music first (stage `clean`, GPU, installed by
+    /// `aftercast setup` into `<home>/tools/voice`); transcription and pauses use the voice.
+    pub clean: bool,
+    /// Separation models in `<home>/tools/models/uvr`; several make an ensemble.
+    pub clean_models: Vec<String>,
+    /// How an ensemble is combined: `uvr_min_spec` keeps the quietest estimate per band.
+    pub clean_algorithm: String,
 }
 
 impl Default for Post {
@@ -1601,6 +1608,13 @@ impl Default for Post {
             emotion: false,
             voice: false,
             voice_model: "emotion2vec/emotion2vec_plus_large".into(),
+            clean: true,
+            clean_models: vec![
+                "1_HP-UVR.pth".into(),
+                "UVR-MDX-NET-Inst_HQ_3.onnx".into(),
+                "htdemucs.yaml".into(),
+            ],
+            clean_algorithm: "uvr_min_spec".into(),
         }
     }
 }

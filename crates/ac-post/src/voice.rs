@@ -106,7 +106,7 @@ fn measure(ctx: &mut Ctx, sentences: &[serde_json::Value]) -> Result<Vec<Answer>
         "--models".into(),
         ctx.home.models_dir().into(),
         "--audio".into(),
-        ctx.media("audio16k.wav").into(),
+        ctx.speech().into(),
         "--tasks".into(),
         tasks.clone().into(),
         "--out".into(),

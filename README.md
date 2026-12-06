@@ -176,7 +176,7 @@ aftercast words --below 0.5             # words Whisper was unsure of, to check 
 ## After the stream
 
 ```powershell
-aftercast setup                  # once: faster-whisper, CUDA libraries and OCR under <home>\tools
+aftercast setup                  # once: faster-whisper, CUDA libraries, voice separation and OCR under <home>\tools
 aftercast post                   # last session into an AI-ready dataset
 aftercast render --dry-run       # check Claude's suggestions
 aftercast render                 # clips, shorts and topic videos
@@ -187,7 +187,8 @@ aftercast library search "borrow checker"
 
 | Stage | Output |
 |---|---|
-| Transcribe | Whisper large-v3-turbo on your GPU, primed with the terms from this stream. An optional local model fixes misheard jargon |
+| Clean | The voice alone, separated from noise, breath and music by Ultimate Vocal Remover's models in an ensemble (`post.clean`, on by default), so Whisper never invents words on noise |
+| Transcribe | Whisper large-v3-turbo on your GPU, on the clean voice, primed with the terms from this stream. An optional local model fixes misheard jargon and, with `post.emotion`, names the emotion of each sentence |
 | Screen text | GLM-OCR per frame, with Tesseract as the fallback |
 | Signals | Activity per 10 s from speech, keys, shell, commits, chat and questions |
 | Safety | Privacy ranges and leaked tokens are cut from frames, transcript and index |

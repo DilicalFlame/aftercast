@@ -95,6 +95,9 @@ pub fn run(home: &Home, config_path: Option<PathBuf>) -> u8 {
     if config.post.correct {
         checks.push(corrector(home, &config));
     }
+    if config.post.clean {
+        checks.push(cleaner(home, &config));
+    }
     checks.push(clock());
     checks.push(keyring());
     checks.push(obs(&config));
@@ -233,6 +236,30 @@ fn corrector(home: &Home, config: &Config) -> Check {
             "corrector",
             Status::Fail(exit::TOOL_MISSING),
             format!("{e} (run aftercast setup)"),
+        ),
+    }
+}
+
+/// The voice separation (stage `clean`): its venv, the GPU and every model on disk.
+fn cleaner(home: &Home, config: &Config) -> Check {
+    let script = match ac_post::write_helpers(home) {
+        Ok(dir) => dir.join("clean.py"),
+        Err(e) => return Check::new("cleaner", Status::Fail(exit::GENERIC), e),
+    };
+    let mut args = vec![script.into_os_string()];
+    args.extend(ac_post::clean_args(home, &config.post));
+    args.push("--check".into());
+    let args: Vec<String> = args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match first_line(home.voice_python(), &args) {
+        Ok(line) => Check::new("cleaner", Status::Ok, line),
+        Err(e) => Check::new(
+            "cleaner",
+            Status::Fail(exit::TOOL_MISSING),
+            format!("{e} (run aftercast setup, or set post.clean = false)"),
         ),
     }
 }

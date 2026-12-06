@@ -152,10 +152,10 @@ pub fn run(home: &Home, config_path: &Path) -> Result<u8> {
         println!("skip  correction model (post.correct and post.emotion are false)");
     }
 
-    if config.post.voice {
+    if config.post.voice || config.post.clean {
         gpu(home, &log, &helpers, &config.post)?;
     } else {
-        println!("skip  voice model (post.voice = false)");
+        println!("skip  voice model and cleaning (post.voice and post.clean are false)");
     }
 
     let cuda = Command::new(&python)
@@ -175,8 +175,8 @@ pub fn run(home: &Home, config_path: &Path) -> Result<u8> {
 }
 
 /// The GPU venv: CUDA PyTorch (uv picks the build for this machine's driver), with FunASR and
-/// the emotion2vec+ model (`post.voice`). Its own venv, so PyTorch's CUDA libraries never meet
-/// the transcriber's.
+/// the emotion2vec+ model (`post.voice`) and audio-separator with the UVR models
+/// (`post.clean`). Its own venv, so PyTorch's CUDA libraries never meet the transcriber's.
 fn gpu(home: &Home, log: &Path, helpers: &Path, post: &Post) -> Result<()> {
     let python = home.voice_python();
     if !python.exists() {
@@ -192,6 +192,10 @@ fn gpu(home: &Home, log: &Path, helpers: &Path, post: &Post) -> Result<()> {
     let mut packages = vec!["torch", "torchaudio"];
     if post.voice {
         packages.extend(["funasr", "huggingface_hub"]);
+    }
+    if post.clean {
+        // audioread: audio-separator imports it without declaring it.
+        packages.extend(["audio-separator[gpu]", "audioread"]);
     }
     step(
         log,
@@ -219,6 +223,23 @@ fn gpu(home: &Home, log: &Path, helpers: &Path, post: &Post) -> Result<()> {
             .args(["--check", "--model", model, "--models"])
             .arg(home.models_dir());
         checks.push(("voice", check));
+    }
+    if post.clean {
+        let args = ac_post::clean_args(home, post);
+        step(
+            log,
+            &format!("cleaning models {}", post.clean_models.join(", ")),
+            Command::new(&python)
+                .arg(helpers.join("clean.py"))
+                .args(&args)
+                .arg("--download"),
+        )?;
+        let mut check = Command::new(&python);
+        check
+            .arg(helpers.join("clean.py"))
+            .args(&args)
+            .arg("--check");
+        checks.push(("clean", check));
     }
     for (name, mut check) in checks {
         let check = check.output()?;

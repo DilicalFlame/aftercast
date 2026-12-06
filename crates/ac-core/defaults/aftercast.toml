@@ -238,6 +238,15 @@ emotion = false
 # raised from loudness and pitch against the recording's median), loud_db, pitch_hz, pace_wps.
 voice = false
 voice_model = "emotion2vec/emotion2vec_plus_large"   # or emotion2vec/emotion2vec_plus_base
+# With clean = true, the voice is separated from noise, breath and music before anything listens:
+# Ultimate Vocal Remover's models in Ensemble Mode, run by audio-separator on the GPU (installed
+# by aftercast setup into <home>\tools\voice; models in <home>\tools\models\uvr, about 280 MB,
+# copy them from a UVR install to skip the download). Transcription, pauses and edits then hear
+# media\vocals16k.wav: no words invented on breath, sharper pauses. About a quarter of real
+# time on the GPU. The voice alone stays in media\vocals.flac.
+clean = true
+clean_models = ["1_HP-UVR.pth", "UVR-MDX-NET-Inst_HQ_3.onnx", "htdemucs.yaml"]
+clean_algorithm = "uvr_min_spec"   # or uvr_max_spec, avg_wave, min_fft, ...
 
 [render]
 encoder = "h264_nvenc"          # h264_nvenc | libx264
