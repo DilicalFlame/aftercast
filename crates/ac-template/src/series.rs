@@ -151,10 +151,21 @@ pub fn seed_files(
 /// A made-up session in `series`, for trying a template without a real one: episode 1,
 /// today, a quest, three chapters and an answered question.
 pub fn sample_context(config: &Config, series: &SeriesCtx, now: Timestamp) -> Value {
+    sample_context_for(config, series, 1, now)
+}
+
+/// A made-up session in `series` with a given episode number, for trying a template or
+/// previewing the next session when no previous session exists.
+pub fn sample_context_for(
+    config: &Config,
+    series: &SeriesCtx,
+    episode: u32,
+    now: Timestamp,
+) -> Value {
     let meta = SessionMeta {
         schema_version: 1,
         id: "sample".into(),
-        episode: 1,
+        episode,
         series: series.slug.clone(),
         platform: "youtube".into(),
         video_id: "sampleVideo".into(),

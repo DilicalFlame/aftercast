@@ -206,7 +206,7 @@ pub enum TemplateAction {
     },
     /// Every variable a template can use, with its value
     Vars {
-        /// Folder name, episode or path (default: the last session)
+        /// Folder name, episode or path (default: the last session, or the next one when none exists)
         session: Option<String>,
         /// A made-up session instead of a real one
         #[arg(long)]
@@ -227,7 +227,7 @@ pub enum TemplateAction {
     },
     /// Show what a README renders to (the YouTube description); nothing is saved or pushed
     Preview {
-        /// Folder name, episode or path (default: the last session)
+        /// Folder name, episode or path (default: the last session, or the next one when none exists)
         session: Option<String>,
         #[arg(long)]
         sample: bool,

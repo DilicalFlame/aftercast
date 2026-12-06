@@ -176,7 +176,9 @@ aftercast template list [--series rdd]      # which file applies, and from where
 - Without the pager it prints the description and, on stderr, its length against the limit (`502 of 5000
   characters`, or how many are over; the exit code is 1 when over).
 - `--sample` uses a made-up session (episode 1, a quest, three chapters, one answered
-  question) so you can see a seed template filled in before any stream exists.
+  question) so you can see a seed template filled in even when a previous session exists.
+  When the current series has no previous session yet, `preview`, `vars` and `check` fall back
+  to the next session of that series automatically.
 - `check` renders the shared and series templates, the partials, the `session/*.j2` files, the
   session's README, every bot command and `title_format`, and prints each failure as
   `file:line:column: message`. It also reports a `vars.toml` that is not valid TOML. The exit

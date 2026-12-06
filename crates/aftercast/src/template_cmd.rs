@@ -8,20 +8,48 @@ use ac_core::session::Session;
 use ac_core::state::State;
 use ac_core::time::Clock;
 use ac_core::{Home, exit};
-use ac_template::series::{sample_context, templates_dir, walk};
+use ac_template::series::{sample_context, sample_context_for, templates_dir, walk};
 use ac_template::{ContextInput, Renderer, SeriesCtx, series_ctx};
 use serde_json::Value;
 
 use crate::cli::TemplateAction;
 use crate::error::{AppError, Result};
 
-/// What a command works on: a real session, or a made-up one (`--sample`).
+/// How a template command's context was built.
+enum SourceKind {
+    /// A real session on disk (`name`, `README.md` path).
+    Session { name: String, readme: PathBuf },
+    /// The next session of the series (when it has no previous session yet, or `--series`).
+    Next { episode: u32 },
+    /// Explicit `--sample`: a made-up episode 1 session.
+    Sample,
+}
+
+/// What a command works on: a real session, the next one, or a made-up one (`--sample`).
 struct Target {
     series: SeriesCtx,
     ctx: Value,
-    /// The session's README, for a real session.
-    readme: Option<PathBuf>,
-    session: Option<String>,
+    kind: SourceKind,
+}
+
+fn next_target(
+    home: &Home,
+    config: &Config,
+    slug: &str,
+    episode: u32,
+    sample: bool,
+    now: ac_core::time::Timestamp,
+) -> Target {
+    let series = series_ctx(home, config, slug);
+    let (ctx, kind) = if sample {
+        (sample_context(config, &series, now), SourceKind::Sample)
+    } else {
+        (
+            sample_context_for(config, &series, episode, now),
+            SourceKind::Next { episode },
+        )
+    };
+    Target { series, ctx, kind }
 }
 
 fn target(
@@ -32,24 +60,47 @@ fn target(
     series: Option<&str>,
 ) -> Result<Target> {
     let now = Clock::new().now_ts();
-    if sample || series.is_some() && session.is_none() {
-        let state = State::load(&home.state_file())?;
+    let state = State::load(&home.state_file())?;
+    if sample || (series.is_some() && session.is_none()) {
         let s = match series {
             Some(a) => state
                 .series_find(config, a)
                 .ok_or_else(|| ac_core::Error::NoSeries(a.into()))?,
             None => state.series_current(config),
         };
-        let series = series_ctx(home, config, &s.slug);
-        let ctx = sample_context(config, &series, now);
-        return Ok(Target {
-            series,
-            ctx,
-            readme: None,
-            session: None,
-        });
+        return Ok(next_target(
+            home,
+            config,
+            &s.slug,
+            s.next_episode,
+            sample,
+            now,
+        ));
     }
-    let dir = crate::session_dir(home, config, session)?;
+    let dir = match session {
+        Some(arg) => crate::session_dir(home, config, Some(arg))?,
+        None => {
+            let s = state.series_current(config);
+            match s
+                .last_session
+                .as_ref()
+                .map(|rel| home.root().join(rel))
+                .filter(|d| d.join("session.toml").is_file())
+            {
+                Some(dir) => dir,
+                None => {
+                    return Ok(next_target(
+                        home,
+                        config,
+                        &s.slug,
+                        s.next_episode,
+                        false,
+                        now,
+                    ));
+                }
+            }
+        }
+    };
     let session = Session::open(&dir)?;
     let events = ac_core::event::read_events(&session.events_file())?;
     let state = ac_core::session_state::SessionState::from_events(&events);
@@ -62,8 +113,10 @@ fn target(
         series: Some(&series),
     });
     Ok(Target {
-        readme: Some(session.readme()),
-        session: Some(session.name()),
+        kind: SourceKind::Session {
+            name: session.name(),
+            readme: session.readme(),
+        },
         series,
         ctx,
     })
@@ -220,9 +273,17 @@ fn vars(t: &Target) {
     if let Some(v) = &t.series.vars {
         flat("vars", v, &mut own);
     }
-    match &t.session {
-        Some(name) => println!("variables for session {name} (series {})", t.series.slug),
-        None => println!("variables for a made-up session (series {})", t.series.slug),
+    match &t.kind {
+        SourceKind::Session { name, .. } => {
+            println!("variables for session {name} (series {})", t.series.slug)
+        }
+        SourceKind::Next { episode } => println!(
+            "variables for next session #{episode} (series {}; sample values for live fields)",
+            t.series.slug
+        ),
+        SourceKind::Sample => {
+            println!("variables for a made-up session (series {})", t.series.slug)
+        }
     }
     let width = rows.iter().map(|(k, _)| k.len()).max().unwrap_or(0);
     for (k, v) in rows {
@@ -290,13 +351,10 @@ fn check(
                 .map_err(|e| e.to_string()),
         );
     }
-    if let Some(readme) = &t.readme {
+    if let SourceKind::Session { name, readme } = &t.kind {
         let src = std::fs::read_to_string(readme)?;
         report(
-            &format!(
-                "{} (the session's README)",
-                t.session.as_deref().unwrap_or("")
-            ),
+            &format!("{name} (the session's README)"),
             renderer
                 .render(&src, &t.ctx, &config.readme)
                 .map(|_| ())
@@ -341,10 +399,14 @@ fn preview(
 ) -> Result<u8> {
     let t = target(home, config, session, sample, series)?;
     let renderer = Renderer::for_series(&templates_dir(home, config), Some(&t.series.slug));
-    let (name, source) = match (&file, &t.readme) {
+    let readme = match &t.kind {
+        SourceKind::Session { readme, .. } => Some(readme.as_path()),
+        SourceKind::Next { .. } | SourceKind::Sample => None,
+    };
+    let (name, source) = match (&file, readme) {
         (Some(f), _) => (f.display().to_string(), std::fs::read_to_string(f)?),
         (None, Some(readme)) => ("README.md".to_owned(), std::fs::read_to_string(readme)?),
-        // A made-up session has no README: show the series' seed, which becomes it.
+        // No session yet (or --sample): show the series' seed, which becomes it.
         (None, None) => {
             let templates = templates_dir(home, config);
             let seed = &config.readme.seed_template;
@@ -371,9 +433,12 @@ fn preview(
         } else {
             String::new()
         },
-        match &t.session {
-            Some(s) => format!("session {s}"),
-            None => format!("sample session in {}", t.series.slug),
+        match &t.kind {
+            SourceKind::Session { name, .. } => format!("session {name}"),
+            SourceKind::Next { episode } => {
+                format!("next session #{episode} in {}", t.series.slug)
+            }
+            SourceKind::Sample => format!("sample session in {}", t.series.slug),
         }
     );
     if !no_pager && std::io::IsTerminal::is_terminal(&std::io::stdout()) {
@@ -394,7 +459,10 @@ fn preview(
 pub fn description(home: &Home, config: &Config, session: &str) -> Result<String> {
     let t = target(home, config, Some(session), false, None)?;
     let renderer = Renderer::for_series(&templates_dir(home, config), Some(&t.series.slug));
-    let src = std::fs::read_to_string(t.readme.as_ref().expect("a session has a README"))?;
+    let SourceKind::Session { readme, .. } = &t.kind else {
+        unreachable!("a session has a README");
+    };
+    let src = std::fs::read_to_string(readme)?;
     let md = renderer
         .render_str("README.md", &src, &t.ctx)
         .map_err(|e| AppError::Usage(e.to_string()))?;

@@ -643,7 +643,9 @@ pub(crate) fn session_dir(home: &Home, config: &Config, session: Option<&str>) -
     let Some(arg) = session else {
         let state = ac_core::state::State::load(&home.state_file())?;
         let rel = state
+            .series_current(config)
             .last_session
+            .or(state.last_session)
             .ok_or_else(|| AppError::Usage("no previous session; pass one".into()))?;
         return Ok(home.root().join(rel));
     };
