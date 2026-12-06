@@ -456,7 +456,7 @@ pub enum AuthAction {
 pub enum LibraryAction {
     /// Index every session again from its files
     Rebuild,
-    /// Make vectors of the transcripts that have none, for `find --semantic` (needs `aftercast setup`)
+    /// Make vectors of the transcripts that have none, for `find --mode meaning` (needs `aftercast setup`)
     Embed {
         /// Only this session
         #[arg(long)]
