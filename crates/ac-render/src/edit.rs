@@ -272,10 +272,16 @@ pub fn undo(ctx: &mut Ctx, id: Option<u32>) -> Result<(Op, PathBuf)> {
     Ok((op, out))
 }
 
+/// What the edit is cut from: the voice alone (stage `clean`) when it is on, else the
+/// recording.
 fn source(ctx: &Ctx) -> Result<PathBuf> {
     let m = ctx.master()?;
     if m.width > 0 {
         return Err("edit works on audio projects for now; this one has a picture".into());
+    }
+    let vocals = ctx.media("vocals.flac");
+    if ctx.config.post.clean && vocals.exists() {
+        return Ok(vocals);
     }
     ctx.master_video()
 }

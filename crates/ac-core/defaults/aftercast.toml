@@ -243,7 +243,8 @@ voice_model = "emotion2vec/emotion2vec_plus_large"   # or emotion2vec/emotion2ve
 # by aftercast setup into <home>\tools\voice; models in <home>\tools\models\uvr, about 280 MB,
 # copy them from a UVR install to skip the download). Transcription, pauses and edits then hear
 # media\vocals16k.wav: no words invented on breath, sharper pauses. About a quarter of real
-# time on the GPU. The voice alone stays in media\vocals.flac.
+# time on the GPU. The voice alone stays in media\vocals.flac; aftercast edit cuts the out\
+# file from it.
 clean = true
 clean_models = ["1_HP-UVR.pth", "UVR-MDX-NET-Inst_HQ_3.onnx", "htdemucs.yaml"]
 clean_algorithm = "uvr_min_spec"   # or uvr_max_spec, avg_wave, min_fft, ...
