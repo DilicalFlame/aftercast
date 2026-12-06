@@ -54,8 +54,10 @@ pub fn run(home: &Home, config_path: &Path) -> Result<u8> {
     }
 
     let mut install = Command::new("uv");
+    // Only the transcriber is upgraded: CUDA libraries that already fit stay (a newer cuDNN
+    // is 666 MB on every run, and a flaky line stalls on it).
     install
-        .args(["pip", "install", "--upgrade", "--python"])
+        .args(["pip", "install", "--upgrade-package", package, "--python"])
         .arg(&python)
         .args([package, "tesserocr"])
         // faster-whisper 1.2 passes av.open(metadata_errors=...), which PyAV 16 removed.
@@ -120,7 +122,13 @@ pub fn run(home: &Home, config_path: &Path) -> Result<u8> {
             &log,
             "llama.cpp (correction model runtime)",
             Command::new("uv")
-                .args(["pip", "install", "--upgrade", "--python"])
+                .args([
+                    "pip",
+                    "install",
+                    "--upgrade-package",
+                    "llama-cpp-python",
+                    "--python",
+                ])
                 .arg(&python)
                 .args([
                     "--only-binary",
