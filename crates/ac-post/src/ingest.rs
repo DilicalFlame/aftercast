@@ -159,7 +159,11 @@ fn number(v: &Value) -> Option<f64> {
 fn video_stream(info: &Value) -> (f64, u32, u32) {
     let Some(s) = info["streams"]
         .as_array()
-        .and_then(|a| a.iter().find(|s| s["codec_type"] == "video"))
+        // Cover art in an MP3 or M4A is a video stream too: such a file is audio.
+        .and_then(|a| {
+            a.iter()
+                .find(|s| s["codec_type"] == "video" && s["disposition"]["attached_pic"] != 1)
+        })
     else {
         return (0.0, 0, 0);
     };

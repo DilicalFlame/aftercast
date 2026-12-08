@@ -25,6 +25,20 @@ pub fn store(name: &str, secret: &str) -> Result<(), String> {
         .map_err(|e| format!("keyring {SERVICE}/{name}: {e}"))
 }
 
+/// Environment for the tools a stage runs: the Groq keys when Groq transcribes or reads.
+pub fn tool_env(config: &ac_core::config::Config) -> Result<Vec<(String, String)>, String> {
+    let post = &config.post;
+    if post.transcriber != ac_core::config::Transcriber::Groq && post.groq_text_model.is_empty() {
+        return Ok(Vec::new());
+    }
+    // A keyring that cannot be read is no key: the tool that needs one says so.
+    let keys = resolve(&config.post.groq_keys)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    Ok(vec![("AFTERCAST_GROQ_KEYS".to_owned(), keys)])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

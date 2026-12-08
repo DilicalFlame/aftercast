@@ -711,13 +711,14 @@ pub fn all() -> Vec<Setting> {
             "post.transcriber",
             "Transcriber",
             "Speech to text engine.",
-            Choice(&["faster-whisper", "whisperx", "whisper-cpp"]),
+            Choice(&["faster-whisper", "whisperx", "whisper-cpp", "groq"]),
             NextPost,
             |c| {
                 text(match c.post.transcriber {
                     Transcriber::FasterWhisper => "faster-whisper",
                     Transcriber::Whisperx => "whisperx",
                     Transcriber::WhisperCpp => "whisper-cpp",
+                    Transcriber::Groq => "groq",
                 })
             },
         ),

@@ -61,6 +61,24 @@ struct Answers {
 pub fn run(ctx: &mut Ctx) -> Result<()> {
     let mut words: Words = read_json(&ctx.derived(RAW))
         .map_err(|e| format!("{e} (run the transcribe stage first)"))?;
+    let corrections = fix_terms(ctx, &mut words)?;
+    write_json(&ctx.derived("corrections.json"), &corrections)?;
+    transcribe::write_outputs(ctx, &words)
+}
+
+/// What the answers depend on: the model, how unsure a word must be, and the terms.
+pub fn terms_key(ctx: &Ctx) -> String {
+    format!(
+        "{} {} {:?}",
+        text_model(ctx).1,
+        ctx.config.post.correct_below,
+        vocab::all(ctx)
+    )
+}
+
+/// Fixes the terms in `words` (the pipeline's transcript, or the editor's lines) and says
+/// what it changed.
+pub fn fix_terms(ctx: &mut Ctx, words: &mut Words) -> Result<Vec<Correction>> {
     let terms = vocab::all(ctx);
     // Names read out from chat ("Bob asks...") are never corrected.
     let names: Vec<String> = crate::sources::chat(ctx)
@@ -72,16 +90,13 @@ pub fn run(ctx: &mut Ctx) -> Result<()> {
                 .collect::<Vec<_>>()
         })
         .collect();
-    let questions = questions(&words, &terms, &names, ctx.config.post.correct_below);
-    let corrections = if questions.is_empty() {
-        Vec::new()
-    } else {
-        ctx.set_message(format!("{} look-alike words", questions.len()));
-        let answers = ask(ctx, &questions)?;
-        apply(&mut words, &questions, &answers)
-    };
-    write_json(&ctx.derived("corrections.json"), &corrections)?;
-    transcribe::write_outputs(ctx, &words)
+    let questions = questions(words, &terms, &names, ctx.config.post.correct_below);
+    if questions.is_empty() {
+        return Ok(Vec::new());
+    }
+    ctx.set_message(format!("{} look-alike words", questions.len()));
+    let answers = ask(ctx, &questions)?;
+    Ok(apply(words, &questions, &answers))
 }
 
 /// The word without surrounding punctuation.
@@ -90,7 +105,7 @@ fn core(w: &str) -> &str {
 }
 
 /// Levenshtein distance.
-fn distance(a: &str, b: &str) -> usize {
+pub(crate) fn distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for (i, ca) in a.chars().enumerate() {
@@ -186,30 +201,56 @@ fn questions(words: &Words, terms: &[String], names: &[String], below: f64) -> V
     out
 }
 
-/// Runs the model through `correct.py`.
-fn ask(ctx: &mut Ctx, questions: &[Question]) -> Result<Vec<Answer>> {
+/// The model that reads the transcript for this stage and `emotion`, as `correct.py` takes
+/// it: its arguments and its name. A model Groq hosts when `post.groq_text_model` names one
+/// (the text then leaves this computer), else the local `post.correct_model`.
+pub fn text_model(ctx: &Ctx) -> (Vec<OsString>, String) {
+    let post = &ctx.config.post;
+    if post.groq_text_model.is_empty() {
+        let model = post.correct_model.clone();
+        let args = vec![
+            "--model".into(),
+            model.clone().into(),
+            "--models".into(),
+            ctx.home.models_dir().into(),
+        ];
+        (args, model)
+    } else {
+        let model = post.groq_text_model.clone();
+        let args = vec![
+            "--backend".into(),
+            "groq".into(),
+            "--model".into(),
+            model.clone().into(),
+        ];
+        (args, format!("groq:{model}"))
+    }
+}
+
+/// Runs the model that reads the transcript (`correct.py`) on `tasks` and gives its answer.
+/// `name` names the two files the question and the answer pass through in `derived/`, and
+/// `tool` the model in the stage's record.
+pub fn ask_model(
+    ctx: &mut Ctx,
+    name: &str,
+    tool: &str,
+    tasks: &serde_json::Value,
+) -> Result<serde_json::Value> {
     let script = tool::write_helpers(&ctx.home)?.join("correct.py");
-    let tasks = ctx.derived("correct.tasks.json");
-    let out = ctx.derived("correct.out.json");
-    let context = transcribe::context(ctx);
-    write_json(
-        &tasks,
-        &serde_json::json!({ "context": context, "questions": questions }),
-    )?;
+    let asked = ctx.derived(&format!("{name}.tasks.json"));
+    let out = ctx.derived(&format!("{name}.out.json"));
+    write_json(&asked, tasks)?;
     let python = ctx.home.python(&ctx.config.paths.python);
-    let model = ctx.config.post.correct_model.clone();
-    let args: Vec<OsString> = vec![
-        script.into(),
-        "--model".into(),
-        model.clone().into(),
-        "--models".into(),
-        ctx.home.models_dir().into(),
+    let (model_args, model) = text_model(ctx);
+    let mut args: Vec<OsString> = vec![script.into()];
+    args.extend(model_args);
+    args.extend([
         "--tasks".into(),
-        tasks.clone().into(),
+        asked.clone().into(),
         "--out".into(),
         out.clone().into(),
-    ];
-    ctx.note_tool("corrector", model);
+    ]);
+    ctx.note_tool(tool, model);
     tool::run_lines(ctx, &python.to_string_lossy(), args, |line| {
         if let Some(f) = line
             .strip_prefix("progress ")
@@ -218,9 +259,16 @@ fn ask(ctx: &mut Ctx, questions: &[Question]) -> Result<Vec<Answer>> {
             ctx.set_progress(f);
         }
     })?;
-    let answers: Answers = read_json(&out)?;
-    let _ = fs::remove_file(&tasks);
+    let answer = read_json(&out)?;
+    let _ = fs::remove_file(&asked);
     let _ = fs::remove_file(&out);
+    Ok(answer)
+}
+
+fn ask(ctx: &mut Ctx, questions: &[Question]) -> Result<Vec<Answer>> {
+    let tasks = serde_json::json!({ "context": transcribe::context(ctx), "questions": questions });
+    let answers: Answers = serde_json::from_value(ask_model(ctx, "correct", "corrector", &tasks)?)
+        .map_err(|e| format!("the model's answer: {e}"))?;
     Ok(answers.answers)
 }
 

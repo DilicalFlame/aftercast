@@ -267,7 +267,8 @@ fn cleaner(home: &Home, config: &Config) -> Check {
 fn transcriber(home: &Home, config: &Config) -> Vec<Check> {
     let paths = &config.paths;
     let package = match config.post.transcriber {
-        Transcriber::FasterWhisper => "faster-whisper",
+        // Groq hears the audio; the helper that sends it runs in the same Python.
+        Transcriber::FasterWhisper | Transcriber::Groq => "faster-whisper",
         Transcriber::Whisperx => "whisperx",
         Transcriber::WhisperCpp => {
             // whisper.cpp also runs on CPU, so a missing GPU is only a warning.

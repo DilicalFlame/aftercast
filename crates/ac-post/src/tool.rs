@@ -7,7 +7,9 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
 use ac_core::Home;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{Ctx, Result};
 
@@ -23,6 +25,44 @@ const HELPERS: [(&str, &str); 7] = [
     ("voice.py", include_str!("../../../python/voice.py")),
     ("clean.py", include_str!("../../../python/clean.py")),
 ];
+
+/// The error of a tool that was ended because the run was asked to stop.
+pub const STOPPED: &str = "stopped";
+
+/// Ends the tool when the run is asked to stop ([`Ctx::stop`]), until dropped.
+struct Watch(Arc<AtomicBool>);
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+fn watch(ctx: &Ctx, child: &Child) -> Option<Watch> {
+    let stop = ctx.stop.clone()?;
+    let over = Arc::new(AtomicBool::new(false));
+    let (done, pid) = (Arc::clone(&over), child.id());
+    std::thread::spawn(move || {
+        while !done.load(Ordering::Relaxed) {
+            if stop.load(Ordering::Relaxed) {
+                // With what it started: a Python helper runs ffmpeg and model loaders.
+                let mut kill = if cfg!(windows) {
+                    let mut c = Command::new("taskkill");
+                    c.args(["/T", "/F", "/PID", &pid.to_string()]);
+                    c
+                } else {
+                    let mut c = Command::new("kill");
+                    c.arg(pid.to_string());
+                    c
+                };
+                let _ = kill.stdout(Stdio::null()).stderr(Stdio::null()).status();
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    });
+    Some(Watch(over))
+}
 
 /// Writes the bundled Python helpers to `<home>/state` and returns that folder.
 pub fn write_helpers(home: &Home) -> Result<PathBuf> {
@@ -43,9 +83,14 @@ where
 {
     let mut cmd = Command::new(program);
     cmd.args(args);
-    let output = spawn_logged(ctx, &mut cmd)?
+    let child = spawn_logged(ctx, &mut cmd)?;
+    let _watch = watch(ctx, &child);
+    let output = child
         .wait_with_output()
         .map_err(|e| format!("{program}: {e}"))?;
+    if !output.status.success() && ctx.stopping() {
+        return Err(STOPPED.into());
+    }
     if !output.status.success() {
         return Err(format!("{program} exited with {}", output.status));
     }
@@ -53,8 +98,18 @@ where
 }
 
 /// Runs `program`, calling `on_line` for each stdout line as it arrives.
-pub fn run_lines<I, S>(
+pub fn run_lines<I, S>(ctx: &Ctx, program: &str, args: I, on_line: impl FnMut(&str)) -> Result<()>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<OsStr>,
+{
+    run_lines_in(ctx, None, program, args, on_line)
+}
+
+/// [`run_lines`] with `dir` as the program's working folder.
+pub fn run_lines_in<I, S>(
     ctx: &Ctx,
+    dir: Option<&Path>,
     program: &str,
     args: I,
     mut on_line: impl FnMut(&str),
@@ -64,8 +119,12 @@ where
     S: AsRef<OsStr>,
 {
     let mut cmd = Command::new(program);
+    if let Some(dir) = dir {
+        cmd.current_dir(dir);
+    }
     cmd.args(args);
     let mut child = spawn_logged(ctx, &mut cmd)?;
+    let _watch = watch(ctx, &child);
     let stdout = child.stdout.take().expect("piped stdout");
     for line in BufReader::new(stdout)
         .lines()
@@ -74,6 +133,9 @@ where
         on_line(&line);
     }
     let status = child.wait().map_err(|e| format!("{program}: {e}"))?;
+    if !status.success() && ctx.stopping() {
+        return Err(STOPPED.into());
+    }
     if !status.success() {
         let log = fs::read_to_string(ctx.log_file()).unwrap_or_default();
         let last = log
@@ -113,6 +175,7 @@ where
     cmd.args(["-hide_banner", "-nostats", "-y", "-progress", "pipe:1"]);
     cmd.args(args);
     let mut child = spawn_logged(ctx, &mut cmd)?;
+    let _watch = watch(ctx, &child);
     let stdout = child.stdout.take().expect("piped stdout");
     for line in BufReader::new(stdout)
         .lines()
@@ -126,6 +189,9 @@ where
         }
     }
     let status = child.wait().map_err(|e| format!("ffmpeg: {e}"))?;
+    if !status.success() && ctx.stopping() {
+        return Err(STOPPED.into());
+    }
     let text = fs::read(&log).unwrap_or_default();
     let stderr = String::from_utf8_lossy(&text[(before as usize).min(text.len())..]).into_owned();
     if !status.success() {
@@ -142,6 +208,10 @@ where
 
 fn spawn_logged(ctx: &Ctx, cmd: &mut Command) -> Result<std::process::Child> {
     let log_path = ctx.log_file();
+    // A project that has run nothing yet has no log folder.
+    if let Some(dir) = log_path.parent() {
+        let _ = fs::create_dir_all(dir);
+    }
     let mut log = fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -152,7 +222,8 @@ fn spawn_logged(ctx: &Ctx, cmd: &mut Command) -> Result<std::process::Child> {
     let _ = writeln!(log, "$ {line}");
     let _ = log.flush();
     let program = cmd.get_program().to_string_lossy().into_owned();
-    cmd.stdin(Stdio::null())
+    cmd.envs(ctx.env.iter().map(|(k, v)| (k, v)))
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::from(log))
         .spawn()

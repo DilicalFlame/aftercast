@@ -53,6 +53,7 @@ pub fn run(ctx: &mut Ctx) -> Result<()> {
         None => match ctx.config.post.transcriber {
             Transcriber::FasterWhisper => python(ctx, "faster-whisper")?,
             Transcriber::Whisperx => python(ctx, "whisperx")?,
+            Transcriber::Groq => python(ctx, "groq")?,
             Transcriber::WhisperCpp => whisper_cpp(ctx)?,
         },
     };
@@ -199,6 +200,51 @@ pub fn write_outputs(ctx: &Ctx, words: &Words) -> Result<()> {
     Ok(())
 }
 
+/// A word without the punctuation around it.
+pub fn bare(word: &str) -> &str {
+    word.trim().trim_matches(|c: char| {
+        c.is_ascii_punctuation() || matches!(c, '।' | '॥' | '“' | '”' | '‘' | '’' | '…')
+    })
+}
+
+/// How far from where the lines heard a word the whole recording may have it, seconds.
+const REACH_S: f64 = 1.5;
+
+/// Whether the word is said within reach of `at`.
+fn near(w: &Word, at: [f64; 2]) -> bool {
+    w.end >= at[0] - REACH_S && w.start <= at[1] + REACH_S
+}
+
+/// The word that reads `old`, or nearly so, nearest to `at`: how unlike it reads (letters
+/// to change, at most a third of them) and where it is.
+fn nearest(words: &Words, at: [f64; 2], old: &str) -> Option<(usize, usize, usize)> {
+    let mid = (at[0] + at[1]) / 2.0;
+    let size = |t: &str| t.chars().count();
+    // How unlike `old` it reads, how far off it is said, and where it is.
+    let mut best: Option<(usize, f64, usize, usize)> = None;
+    for (si, seg) in words.segments.iter().enumerate() {
+        for (wi, w) in seg.words.iter().enumerate().filter(|(_, w)| near(w, at)) {
+            let text = bare(&w.w);
+            let unlike = crate::correct::distance(text, old);
+            let far = ((w.start + w.end) / 2.0 - mid).abs();
+            if unlike * 3 <= size(text).max(size(old))
+                && best.is_none_or(|b| (unlike, far) < (b.0, b.1))
+            {
+                best = Some((unlike, far, si, wi));
+            }
+        }
+    }
+    best.map(|(unlike, _, si, wi)| (unlike, si, wi))
+}
+
+/// How the whole recording, heard in one go (`words.whisper.json`), reads the word the
+/// lines read `word` at `at`, when it reads it another way. The two are heard apart, and
+/// one often has right what the other has wrong.
+pub fn other_reading<'a>(words: &'a Words, at: [f64; 2], word: &str) -> Option<&'a str> {
+    let (unlike, si, wi) = nearest(words, at, word)?;
+    (unlike > 0).then(|| bare(&words.segments[si].words[wi].w))
+}
+
 /// Drops words (and segments left empty) whose middle falls inside `ranges`.
 pub fn without(mut words: Words, ranges: &[(f64, f64)]) -> Words {
     let mid = |a: f64, b: f64| (a + b) / 2.0;
@@ -234,6 +280,20 @@ pub fn without(mut words: Words, ranges: &[(f64, f64)]) -> Words {
 }
 
 /// faster-whisper or whisperx through the bundled Python helper.
+/// `--mute` for transcribe.py: what is said in privacy mode is silence to the transcriber,
+/// so with an online one it does not leave this computer.
+pub fn mute(ctx: &Ctx) -> Result<Vec<OsString>> {
+    let spans: Vec<String> = ctx
+        .privacy(ctx.master()?.duration_s)
+        .iter()
+        .map(|(a, b)| format!("{a:.3}-{b:.3}"))
+        .collect();
+    Ok(match spans.is_empty() {
+        true => Vec::new(),
+        false => vec!["--mute".into(), spans.join(",").into()],
+    })
+}
+
 fn python(ctx: &mut Ctx, backend: &str) -> Result<Words> {
     let script = tool::write_helpers(&ctx.home)?.join("transcribe.py");
     let out = ctx.derived("words.raw.json");
@@ -261,6 +321,7 @@ fn python(ctx: &mut Ctx, backend: &str) -> Result<Words> {
     // No hotwords: repeated in every window, they made Whisper drop whole sentences (or loop)
     // on the owner's recordings; the prompt alone kept every sentence.
     args.extend(["--prompt".into(), context(ctx).into()]);
+    args.extend(mute(ctx)?);
     let model = ctx.whisper_model().to_owned();
     ctx.note_tool("transcriber", format!("{backend} {model}"));
     ctx.set_message(format!("{backend} {model}"));
@@ -646,5 +707,47 @@ mod tests {
     #[test]
     fn srt_times() {
         assert_eq!(crate::subtitles::srt_time(3725.5), "01:02:05,500");
+    }
+}
+
+#[cfg(test)]
+mod reading_tests {
+    use super::*;
+
+    #[test]
+    fn the_other_hearing_of_a_word_is_found_by_time_and_text() {
+        let word = |w: &str, start: f64| Word {
+            w: w.into(),
+            start,
+            end: start + 0.4,
+            p: None,
+        };
+        let words = Words {
+            language: "hi".into(),
+            model: "test".into(),
+            segments: vec![Segment {
+                start: 0.0,
+                end: 9.0,
+                text: String::new(),
+                words: vec![
+                    word("जीवन", 0.0),
+                    word("की", 0.5),
+                    word("अनित्यता,", 1.0),
+                    word("और", 1.5),
+                    word("अनित्यता", 8.0),
+                ],
+                emotion: None,
+                voice: None,
+            }],
+        };
+        // Read another way here, without its comma.
+        assert_eq!(
+            other_reading(&words, [0.9, 1.3], "अलित्यता"),
+            Some("अनित्यता")
+        );
+        // The same here, nothing like it here, and too far from the one that is.
+        assert_eq!(other_reading(&words, [0.9, 1.3], "अनित्यता"), None);
+        assert_eq!(other_reading(&words, [0.4, 0.8], "computer"), None);
+        assert_eq!(other_reading(&words, [4.5, 4.9], "अलित्यता"), None);
     }
 }

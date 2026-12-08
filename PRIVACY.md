@@ -1,10 +1,11 @@
 # Privacy policy
 
-Last updated: 2026-11-20
+Last updated: 2026-12-07
 
 aftercast is a command line tool that runs on your own computer. It has no server, no
 account system and no analytics. This policy explains what it does with your data when
-you sign in with your Google account.
+you sign in with your Google account, and what leaves your computer when a recording is
+transcribed.
 
 ## What aftercast accesses
 
@@ -39,9 +40,18 @@ It does not read your Google profile, email address, contacts or any other Googl
   Turn either off with `capture.keys` / `capture.shell`.
 - The overlay and local API server listens only on `127.0.0.1`; other computers cannot
   reach it.
-- aftercast sends data **only to Google** (YouTube Data API and OAuth endpoints) and to
-  programs on your own machine (OBS via `127.0.0.1`). It does not send data to the
-  developer, to Anthropic, or to any other third party.
+- **Transcription and reading by Groq.** By default the audio of a recording is sent to
+  [Groq](https://groq.com/privacy-policy/) to be transcribed, and the transcript's text
+  (with the session's title, series and word list) to one of its models for fixing terms,
+  emotion and spelling, with the Groq API keys you add, which are kept in the credential
+  store. What was said in privacy mode is silenced first and its words are left out. To
+  keep all of it on your computer, choose this computer in the editor's Prepare view, or
+  set `transcriber = "faster-whisper"` and `groq_text_model = ""` in `aftercast.toml`.
+- **The editor's Claude tab** runs the `claude` program installed on your computer, under
+  your own account with Anthropic, and gives it the lines of the project you ask about.
+- Apart from these, aftercast sends data only to Google (YouTube Data API and OAuth
+  endpoints) and to programs on your own machine (OBS via `127.0.0.1`). It does not send
+  data to the developer. No Google user data is sent to Groq or Anthropic.
 - aftercast does not sell, share or transfer Google user data, and does not use it for
   advertising or to train AI models.
 

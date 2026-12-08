@@ -573,6 +573,7 @@ fn post(
     };
     let mut ctx = ac_post::Ctx::open(home.clone(), config, &dir).map_err(AppError::Usage)?;
     ctx.language_override = language;
+    ctx.env = secret::tool_env(&ctx.config).map_err(AppError::Usage)?;
     println!("post {}", dir.display());
     let report = ac_post::run(&mut ctx, &opts).map_err(AppError::Usage)?;
     for (stage, outcome) in report {

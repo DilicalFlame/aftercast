@@ -28,12 +28,15 @@ use ac_core::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+pub use correct::{Correction, RAW, ask_model, fix_terms, terms_key, text_model};
 pub use ctx::{Ctx, Master, overlap, read_json, write_json};
 pub use media::clean_args;
 pub use segments::{Kind as SegmentKind, Segment, Segments};
 pub use sources::keys;
 pub use tool::write_helpers;
-pub use transcribe::{Word, Words};
+pub use transcribe::{
+    Segment as Sentence, Word, Words, bare, context, mute, other_reading, without, write_outputs,
+};
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -206,18 +209,10 @@ impl Stage {
                     .collect::<Vec<_>>()
                     .join("\n"),
             ),
-            Self::Correct => (
-                vec![],
-                format!(
-                    "{} {} {:?}",
-                    p.correct_model,
-                    p.correct_below,
-                    vocab::all(ctx)
-                ),
-            ),
+            Self::Correct => (vec![], correct::terms_key(ctx)),
             Self::Emotion => (
                 vec![],
-                format!("{} {:?}", p.correct_model, emotion::EMOTIONS),
+                format!("{} {:?}", correct::text_model(ctx).1, emotion::EMOTIONS),
             ),
             Self::Voice => (vec![], p.voice_model.clone()),
             Self::Silence => (vec![], format!("{} {}", p.silence_db, p.silence_min_s)),
@@ -336,6 +331,36 @@ pub struct Options {
     pub force: bool,
 }
 
+/// Writes again what is made from the transcript's text and is no transcript itself:
+/// `index.md`, `passages.jsonl` and this project's entry in the library. For a project the
+/// pipeline has indexed, after its words changed.
+pub fn reindex(ctx: &mut Ctx) -> Result<()> {
+    if !ctx.derived("index.md").exists() {
+        return Ok(());
+    }
+    for stage in [Stage::Index, Stage::Library] {
+        let only = Options {
+            only: Some(stage),
+            ..Options::default()
+        };
+        run(ctx, &only)?;
+    }
+    Ok(())
+}
+
+/// Finds again what the pipeline finds sentence by sentence (stages `emotion` and `voice`,
+/// those that are on), after the transcript got other sentences.
+pub fn rejudge(ctx: &mut Ctx) -> Result<()> {
+    for stage in [Stage::Emotion, Stage::Voice] {
+        let only = Options {
+            only: Some(stage),
+            ..Options::default()
+        };
+        run(ctx, &only)?;
+    }
+    Ok(())
+}
+
 /// What happened to a stage in this run.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
@@ -391,8 +416,17 @@ pub fn run(ctx: &mut Ctx, opts: &Options) -> Result<Vec<(Stage, Outcome)>> {
             report.push((stage, Outcome::UpToDate));
             continue;
         }
+        if ctx.stopping() {
+            return Err(tool::STOPPED.into());
+        }
         ctx.begin(stage);
         let result = stage.run(ctx);
+        // A stage that was stopped did not fail: its record stays as it was, and it runs
+        // again next time.
+        if result.is_err() && ctx.stopping() {
+            ctx.end();
+            return Err(tool::STOPPED.into());
+        }
         let record = StageRecord {
             status: if result.is_ok() {
                 Status::Done

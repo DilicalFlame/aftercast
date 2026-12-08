@@ -199,7 +199,10 @@ brb = "Ctrl+Alt+B"
 [post]
 auto_after_finalize = false
 use_vod = false                 # also download the YouTube VOD (for calibration / fallback)
-transcriber = "faster-whisper"  # faster-whisper | whisperx | whisper-cpp
+# Online by default, the fast way: Groq hears the recording and reads the transcript (see
+# groq_keys and groq_text_model below). For this computer alone: transcriber =
+# "faster-whisper" and groq_text_model = "".
+transcriber = "groq"            # groq | faster-whisper | whisperx | whisper-cpp
 whisper_model = "large-v3-turbo" # best and fastest in tests on Hinglish speech (5 of 6 vs 1 of 6 for large-v3)
 whisper_compute_type = "float16"
 language = "auto"               # "en", "hi", or "auto" (Hinglish: test both)
@@ -248,6 +251,18 @@ voice_model = "emotion2vec/emotion2vec_plus_large"   # or emotion2vec/emotion2ve
 clean = true
 clean_models = ["1_HP-UVR.pth", "UVR-MDX-NET-Inst_HQ_3.onnx", "htdemucs.yaml"]
 clean_algorithm = "uvr_min_spec"   # or uvr_max_spec, avg_wave, min_fft, ...
+# With transcriber = "groq" the audio is sent to Groq's hosted Whisper (whisper_model
+# large-v3 or large-v3-turbo). Several keys, one a line in this secret: Groq counts its
+# limits for each account, so keys of several accounts are used at once and the work goes
+# that many times faster: a recording is cut into as many windows as there are keys, and
+# the lines to read into as many batches. The keys take turns, each run starting at another
+# one; one that is refused is dropped, one over its limit rests. The editor (aftercast
+# editor) adds and removes them.
+groq_keys = "keyring:groq"
+# A chat model Groq hosts, for correct and emotion in place of the local correct_model:
+# far larger than a home GPU holds (openai/gpt-oss-120b, qwen/qwen3.8-27b). The
+# transcript's text is sent to Groq, with the same keys. Empty: the local model.
+groq_text_model = "openai/gpt-oss-120b"
 
 [render]
 encoder = "h264_nvenc"          # h264_nvenc | libx264

@@ -1580,6 +1580,14 @@ pub struct Post {
     pub clean_models: Vec<String>,
     /// How an ensemble is combined: `uvr_min_spec` keeps the quietest estimate per band.
     pub clean_algorithm: String,
+    /// Secret: the Groq API keys, one a line, for `transcriber = "groq"` and
+    /// `groq_text_model`. Keys of several accounts are used at once; one that is refused is
+    /// dropped and one over its limit rests.
+    pub groq_keys: String,
+    /// A chat model Groq hosts (like `openai/gpt-oss-120b`) for the stages `correct` and
+    /// `emotion`, in place of the local `correct_model`: the transcript's text leaves this
+    /// computer. Empty: the local model.
+    pub groq_text_model: String,
 }
 
 impl Default for Post {
@@ -1587,7 +1595,7 @@ impl Default for Post {
         Self {
             auto_after_finalize: false,
             use_vod: false,
-            transcriber: Transcriber::FasterWhisper,
+            transcriber: Transcriber::Groq,
             whisper_model: "large-v3-turbo".into(),
             whisper_compute_type: "float16".into(),
             language: "auto".into(),
@@ -1615,6 +1623,8 @@ impl Default for Post {
                 "htdemucs.yaml".into(),
             ],
             clean_algorithm: "uvr_min_spec".into(),
+            groq_keys: "keyring:groq".into(),
+            groq_text_model: "openai/gpt-oss-120b".into(),
         }
     }
 }
@@ -1625,6 +1635,8 @@ pub enum Transcriber {
     FasterWhisper,
     Whisperx,
     WhisperCpp,
+    /// Groq's hosted Whisper: the audio leaves this computer.
+    Groq,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1888,7 +1900,8 @@ hide_when = [\"No Such\"]
                 .0
                 .is_match(&format!("ghp_{}", "a".repeat(36)))
         );
-        assert_eq!(c.post.transcriber, Transcriber::FasterWhisper);
+        assert_eq!(c.post.transcriber, Transcriber::Groq);
+        assert_eq!(c.post.groq_text_model, "openai/gpt-oss-120b");
         assert_eq!(c.render.encoder, Encoder::H264Nvenc);
         assert_eq!(c.youtube.bot_profile, None);
     }

@@ -19,7 +19,7 @@ use crate::error::{AppError, Result};
 pub fn run(home: &Home, config_path: &Path) -> Result<u8> {
     let config = Config::load(config_path)?;
     let package = match config.post.transcriber {
-        Transcriber::FasterWhisper => "faster-whisper",
+        Transcriber::FasterWhisper | Transcriber::Groq => "faster-whisper",
         Transcriber::Whisperx => "whisperx",
         Transcriber::WhisperCpp => {
             println!("transcriber is whisper-cpp: install whisper-cli and a ggml model yourself");

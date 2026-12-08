@@ -1,16 +1,14 @@
-//! Stage `emotion` (optional, `post.emotion`): the local model from `correct` reads the
+//! Stage `emotion` (optional, `post.emotion`): the model from `correct` (local, or one
+//! Groq hosts) reads the
 //! transcript sentence by sentence, with the sentences around each, and names the emotion
 //! each one expresses (one of [`EMOTIONS`]). Written into `words.json` as each segment's
 //! `emotion`; nothing else changes.
-
-use std::ffi::OsString;
-use std::fs;
 
 use serde::Deserialize;
 
 use crate::ctx::{read_json, write_json};
 use crate::transcribe::{self, Words};
-use crate::{Ctx, Result, tool};
+use crate::{Ctx, Result};
 
 /// What a sentence can be labelled with (the model's grammar allows only these).
 pub const EMOTIONS: [&str; 12] = [
@@ -74,44 +72,16 @@ fn apply(words: &mut Words, answers: &[Answer]) {
     }
 }
 
-/// Runs the model through `correct.py`.
 fn ask(ctx: &mut Ctx, sentences: &[serde_json::Value]) -> Result<Vec<Answer>> {
-    let script = tool::write_helpers(&ctx.home)?.join("correct.py");
-    let tasks = ctx.derived("emotion.tasks.json");
-    let out = ctx.derived("emotion.out.json");
-    write_json(
-        &tasks,
-        &serde_json::json!({
-            "context": transcribe::context(ctx),
-            "emotions": EMOTIONS,
-            "sentences": sentences,
-        }),
-    )?;
-    let python = ctx.home.python(&ctx.config.paths.python);
-    let model = ctx.config.post.correct_model.clone();
-    let args: Vec<OsString> = vec![
-        script.into(),
-        "--model".into(),
-        model.clone().into(),
-        "--models".into(),
-        ctx.home.models_dir().into(),
-        "--tasks".into(),
-        tasks.clone().into(),
-        "--out".into(),
-        out.clone().into(),
-    ];
-    ctx.note_tool("emotion", model);
-    tool::run_lines(ctx, &python.to_string_lossy(), args, |line| {
-        if let Some(f) = line
-            .strip_prefix("progress ")
-            .and_then(|f| f.trim().parse().ok())
-        {
-            ctx.set_progress(f);
-        }
-    })?;
-    let answers: Answers = read_json(&out)?;
-    let _ = fs::remove_file(&tasks);
-    let _ = fs::remove_file(&out);
+    let tasks = serde_json::json!({
+        "context": transcribe::context(ctx),
+        "emotions": EMOTIONS,
+        "sentences": sentences,
+    });
+    let answers: Answers = serde_json::from_value(crate::correct::ask_model(
+        ctx, "emotion", "emotion", &tasks,
+    )?)
+    .map_err(|e| format!("the model's answer: {e}"))?;
     Ok(answers.answers)
 }
 

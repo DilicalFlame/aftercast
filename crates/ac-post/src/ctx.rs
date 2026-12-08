@@ -39,6 +39,9 @@ pub struct MasterFile {
     pub expected_s: Option<f64>,
 }
 
+/// Hears the label and the progress of the running stage or task.
+pub type Progress = Box<dyn Fn(&str, f64) + Send>;
+
 pub struct Ctx {
     pub home: Home,
     pub config: Config,
@@ -50,6 +53,14 @@ pub struct Ctx {
     pub language_override: Option<String>,
     /// Show progress bars (off in tests).
     pub progress: bool,
+    /// Told the label and the 0..1 progress of the running stage or task (the editor's bars).
+    pub on_progress: Option<Progress>,
+    /// Extra environment for the tools a stage runs (keys of an online transcriber).
+    pub env: Vec<(String, String)>,
+    /// Set to true from another thread to stop the run: the running tool is ended and no
+    /// stage starts. What finished stays finished.
+    pub stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    label: String,
     /// Warnings for the user at the end of the run.
     pub notes: Vec<String>,
     bar: Option<ProgressBar>,
@@ -76,12 +87,23 @@ impl Ctx {
             recordings,
             language_override: None,
             progress: true,
+            on_progress: None,
+            env: Vec::new(),
+            stop: None,
+            label: String::new(),
             notes: Vec::new(),
             bar: None,
             stage: None,
             task_log: None,
             tool_versions: BTreeMap::new(),
         })
+    }
+
+    /// Whether the run was asked to stop (see [`Ctx::stop`]).
+    pub fn stopping(&self) -> bool {
+        self.stop
+            .as_ref()
+            .is_some_and(|s| s.load(std::sync::atomic::Ordering::Relaxed))
     }
 
     pub fn derived(&self, rel: &str) -> PathBuf {
@@ -230,6 +252,10 @@ impl Ctx {
     }
 
     fn start_bar(&mut self, label: &str) {
+        self.label = label.to_owned();
+        if let Some(tell) = &self.on_progress {
+            tell(label, 0.0);
+        }
         if self.progress {
             let bar = ProgressBar::new(1000);
             bar.set_style(
@@ -254,6 +280,9 @@ impl Ctx {
 
     /// Progress of the running stage, 0.0 to 1.0.
     pub fn set_progress(&self, fraction: f64) {
+        if let Some(tell) = &self.on_progress {
+            tell(&self.label, fraction.clamp(0.0, 1.0));
+        }
         if let Some(bar) = &self.bar {
             bar.set_position((fraction.clamp(0.0, 1.0) * 1000.0) as u64);
         }
