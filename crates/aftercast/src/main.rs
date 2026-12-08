@@ -130,6 +130,11 @@ fn run(cli: Cli) -> Result<u8> {
                 Ok(exit::OK)
             }
         },
+        Some(Command::Mv { session, series }) => {
+            let config = Config::load(&config_path)?;
+            let dir = session_dir(&home, &config, Some(&session))?;
+            series_cmd::mv(&home, &config_path, dir, &series)
+        }
         Some(Command::Rm { session, yes }) => {
             let config = Config::load(&config_path)?;
             let dir = session_dir(&home, &config, Some(&session))?;

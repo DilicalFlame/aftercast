@@ -99,6 +99,13 @@ pub enum Command {
         #[command(subcommand)]
         action: Option<SeriesAction>,
     },
+    /// Move one episode to another series: renumbered and its folder renamed
+    Mv {
+        /// Folder name, episode number or path
+        session: String,
+        /// Series slug, short name or full name
+        series: String,
+    },
     /// Delete one episode's folder from disk (asks first)
     Rm {
         /// Folder name, episode number or path

@@ -333,8 +333,61 @@ impl Session {
         fs::remove_dir_all(&self.dir).map_err(Error::io(&self.dir))?;
         let state_path = home.state_file();
         let mut state = State::load(&state_path)?;
-        let mut series = state.series_of(config, &self.meta.series);
-        let left = Self::of_series(home, config, &state, &series.slug);
+        let series = state.series_of(config, &self.meta.series);
+        Self::recount(home, config, &mut state, series);
+        state.save(&state_path)
+    }
+
+    /// Moves the session to series `to`, as its next episode: the folder keeps its date and
+    /// takes the series' prefix and number, the paths inside it follow, and both series are
+    /// counted again. The YouTube video is not touched.
+    pub fn move_to(mut self, home: &Home, config: &Config, to: &str) -> Result<Self> {
+        let state_path = home.state_file();
+        let mut state = State::load(&state_path)?;
+        let from = state.series_of(config, &self.meta.series);
+        let to = pick_series(&state, config, Some(to))?;
+        if from.slug == to.slug {
+            return Err(Error::CannotMove(format!("already in {}", to.slug)));
+        }
+        if self.meta.status == Status::Live {
+            return Err(Error::CannotMove("the session is live".into()));
+        }
+        let old_name = self.name();
+        // Was it the one commands pick when none is named?
+        let was_current = state.series_current(config).slug == from.slug
+            && from
+                .last_session
+                .as_ref()
+                .is_some_and(|p| p.ends_with(&old_name));
+        let created = self.meta.created_at;
+        let mut episode = to.next_episode;
+        while Self::name_taken(home, config, created, &to, episode) {
+            episode += 1;
+        }
+        let (year, name) = folder_name(config, created, &to, episode);
+        let dir = sessions_dir(home, config).join(year).join(&name);
+        // The rename goes first: if something holds the folder open, nothing has changed.
+        fs::rename(&self.dir, &dir).map_err(Error::io(&self.dir))?;
+        self.dir = dir;
+        repath(&self.dir, &old_name, &name)?;
+        self.meta = Self::open(&self.dir)?.meta;
+        self.meta.series = to.slug.clone();
+        self.meta.episode = episode;
+        self.save()?;
+
+        Self::recount(home, config, &mut state, from);
+        let slug = to.slug.clone();
+        Self::recount(home, config, &mut state, to);
+        if was_current {
+            state.current_series = Some(slug);
+        }
+        state.save(&state_path)?;
+        Ok(self)
+    }
+
+    /// Sets a series' counters from the sessions it has on disk.
+    fn recount(home: &Home, config: &Config, state: &mut State, mut series: Series) {
+        let left = Self::of_series(home, config, state, &series.slug);
         series.next_episode = left.iter().map(|s| s.meta.episode).max().unwrap_or(0) + 1;
         series.last_session = left.last().and_then(|s| {
             s.dir
@@ -343,7 +396,6 @@ impl Session {
                 .map(|rel| config.paths.sessions.join(rel))
         });
         state.series_put(config, &series);
-        state.save(&state_path)
     }
 
     /// Rewrites `session.toml` atomically.
@@ -382,6 +434,27 @@ impl Session {
         let state = SessionState::from_events(&read_events(&path)?);
         Ok((state, EventLog::open(&path)?))
     }
+}
+
+/// Renames `old` to `new` in the records that hold full paths into the session folder
+/// (recordings, events, master.json and the like). README and media are left alone.
+fn repath(dir: &Path, old: &str, new: &str) -> Result<()> {
+    for sub in ["", "media", "derived", "ai"] {
+        let Ok(entries) = fs::read_dir(dir.join(sub)) else {
+            continue;
+        };
+        for path in entries.filter_map(|e| e.ok().map(|e| e.path())) {
+            let ext = path.extension().and_then(|e| e.to_str());
+            if !matches!(ext, Some("toml" | "json" | "jsonl")) {
+                continue;
+            }
+            let text = fs::read_to_string(&path).map_err(Error::io(&path))?;
+            if text.contains(old) {
+                crate::write_atomic(&path, text.replace(old, new))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The series `arg` names, else the one used last.
@@ -519,6 +592,41 @@ mod tests {
         let rdd = state.series_find(&config, "rdd").unwrap();
         assert_eq!((rdd.next_episode, rdd.last_session), (1, None));
         assert_eq!(Session::list(&home, &config).len(), 1);
+    }
+
+    #[test]
+    fn moving_renames_renumbers_and_recounts() {
+        let (_tmp, home, config) = setup();
+        let now: Timestamp = "2026-11-19T09:30:02.114Z".parse().unwrap();
+        let state_path = home.state_file();
+        let mut state = State::load(&state_path).unwrap();
+        state
+            .series_add(&config, "Rust Deep Dives", None, None)
+            .unwrap();
+        state.save(&state_path).unwrap();
+        let mut first = new("aaaaaaaaaaa");
+        first.series = Some("rdd".into());
+        let a = Session::create(&home, &config, first, now).unwrap();
+        let b = Session::create(&home, &config, new("bbbbbbbbbbb"), now).unwrap();
+        fs::create_dir_all(b.dir.join("media")).unwrap();
+        fs::write(b.recordings_file(), format!("x/{}/media/v.mp4", b.name())).unwrap();
+
+        let old_dir = b.dir.clone();
+        let moved = b.move_to(&home, &config, "idd").unwrap();
+        assert_eq!(moved.name(), "2026-11-19_ep001");
+        assert_eq!((moved.meta.episode, moved.meta.series.as_str()), (1, "idd"));
+        assert!(!old_dir.exists());
+        assert_eq!(
+            fs::read_to_string(moved.recordings_file()).unwrap(),
+            "x/2026-11-19_ep001/media/v.mp4"
+        );
+        let state = State::load(&state_path).unwrap();
+        let rdd = state.series_find(&config, "rdd").unwrap();
+        assert_eq!(rdd.next_episode, 2);
+        assert!(rdd.last_session.unwrap().ends_with(a.name()));
+        assert_eq!(state.next_episode, 2);
+        assert_eq!(state.series_current(&config).slug, "idd");
+        assert!(moved.move_to(&home, &config, "idd").is_err());
     }
 
     #[test]

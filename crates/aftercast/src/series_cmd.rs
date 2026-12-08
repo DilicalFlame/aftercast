@@ -133,6 +133,22 @@ pub fn rm(home: &Home, config_path: &Path, dir: PathBuf, yes: bool) -> Result<u8
     Ok(exit::OK)
 }
 
+/// `aftercast mv`: puts one episode in another series.
+pub fn mv(home: &Home, config_path: &Path, dir: PathBuf, series: &str) -> Result<u8> {
+    let config = Config::load(config_path)?;
+    let session = Session::open(&dir)?;
+    let old = session.name();
+    let moved = session.move_to(home, &config, series)?;
+    println!(
+        "moved {old} to {} (#{} of {})",
+        moved.name(),
+        moved.meta.episode,
+        moved.meta.series
+    );
+    sync_library(home, &config);
+    Ok(exit::OK)
+}
+
 /// What pruning a series deletes, in plain words.
 pub fn prune_warning(
     home: &Home,

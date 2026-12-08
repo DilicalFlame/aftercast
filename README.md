@@ -142,6 +142,7 @@ aftercast find "why rust over go"     # names, speech, chat, typing, shell, scre
 aftercast find borrow kind:chat since:2w # filters go anywhere: series: kind: since: until:
 aftercast browse                       # one prompt: words search, @ sessions, # series, > actions, filters anywhere (F1: guide)
 aftercast sessions --series rdd --since 2w   # the list: series, status, length, post/clips/render
+aftercast mv 2026-12-08_rdd-ep004 idd  # streamed in the wrong series: renumber, rename the folder
 aftercast rm 3                         # delete one episode's folder (asks first)
 aftercast series prune rehearse        # delete every episode of a series (warns, asks you to type its name)
 ```
