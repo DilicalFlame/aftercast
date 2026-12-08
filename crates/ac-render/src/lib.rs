@@ -3,6 +3,7 @@
 //! with captions and a keystroke overlay.
 
 pub mod edit;
+pub mod spell;
 mod subs;
 
 use std::collections::HashSet;
@@ -707,31 +708,9 @@ fn encode(
         "-map".into(),
         "[ca]".into(),
     ]);
-    let cq = ctx.config.render.cq.to_string();
-    match ctx.config.render.encoder {
-        Encoder::H264Nvenc => args.extend(
-            [
-                "-c:v",
-                "h264_nvenc",
-                "-preset",
-                "p5",
-                "-rc",
-                "vbr",
-                "-cq",
-                &cq,
-                "-b:v",
-                "0",
-            ]
-            .map(String::from),
-        ),
-        Encoder::Libx264 => {
-            args.extend(["-c:v", "libx264", "-preset", "medium", "-crf", "20"].map(String::from))
-        }
-    }
+    args.extend(video_codec(ctx));
     args.extend(
         [
-            "-pix_fmt",
-            "yuv420p",
             "-c:a",
             "aac",
             "-b:a",
@@ -743,6 +722,30 @@ fn encode(
         .map(String::from),
     );
     ffmpeg(ctx, dir, &args, total, commands)
+}
+
+/// How a picture is encoded (`render.encoder`, `render.cq`).
+pub(crate) fn video_codec(ctx: &Ctx) -> Vec<String> {
+    let cq = ctx.config.render.cq.to_string();
+    let args: &[&str] = match ctx.config.render.encoder {
+        Encoder::H264Nvenc => &[
+            "-c:v",
+            "h264_nvenc",
+            "-preset",
+            "p5",
+            "-rc",
+            "vbr",
+            "-cq",
+            &cq,
+            "-b:v",
+            "0",
+        ],
+        Encoder::Libx264 => &["-c:v", "libx264", "-preset", "medium", "-crf", "20"],
+    };
+    args.iter()
+        .chain(&["-pix_fmt", "yuv420p"])
+        .map(|a| (*a).to_owned())
+        .collect()
 }
 
 /// `:fontsdir=...` for libass filters when Windows has per-user fonts, which ffmpeg's

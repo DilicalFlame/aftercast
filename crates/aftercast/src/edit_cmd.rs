@@ -14,7 +14,9 @@ use crate::error::{AppError, Result};
 fn open(home: &Home, config_path: &Path, session: Option<&str>) -> Result<Ctx> {
     let config = Config::load(config_path)?;
     let dir = crate::session_dir(home, &config, session)?;
-    Ctx::open(home.clone(), config, &dir).map_err(AppError::Usage)
+    let mut ctx = Ctx::open(home.clone(), config, &dir).map_err(AppError::Usage)?;
+    ctx.env = crate::secret::tool_env(&ctx.config).map_err(AppError::Usage)?;
+    Ok(ctx)
 }
 
 fn transcript(ctx: &Ctx) -> Result<Words> {
@@ -61,13 +63,14 @@ fn chunk_arg(arg: Option<&str>, chunks: &[edit::Chunk], default: usize) -> Resul
     })
 }
 
-fn done(what: &str, op: &edit::Op, out: &Path, ctx: &Ctx) -> Result<u8> {
-    let cuts = edit::load(&ctx.dir).map_err(AppError::Usage)?;
+/// How long the edit is now, pauses shortened.
+fn left(ctx: &mut Ctx) -> Result<f64> {
+    Ok(edit::length(&edit::plan_for(ctx).map_err(AppError::Usage)?))
+}
+
+fn done(what: &str, op: &edit::Op, out: &Path, ctx: &mut Ctx) -> Result<u8> {
     let total = edit::duration(ctx).map_err(AppError::Usage)?;
-    let left: f64 = edit::kept(total, &edit::removed(&cuts))
-        .iter()
-        .map(|r| r[1] - r[0])
-        .sum();
+    let left = left(ctx)?;
     println!(
         "{what} #{} {} ({} ranges, {:.1} s); {} now {} of {}",
         op.id,
@@ -162,20 +165,26 @@ pub fn run(
             );
             Ok(0)
         }
-        EditAction::Silences { max } => {
-            let c = edit::chunks(&mut ctx, false).map_err(usage)?.chunks;
-            let total = edit::duration(&ctx).map_err(usage)?;
-            let ranges = edit::silences(&c, total, max);
-            let ranges: Vec<[f64; 2]> = ranges
-                .into_iter()
-                .filter(|r| !removed.iter().any(|c| r[0] >= c[0] && r[1] <= c[1]))
-                .collect();
-            if ranges.is_empty() {
-                println!("no pause longer than {max} s left");
-                return Ok(0);
+        EditAction::Silences { max, off, speed } => {
+            let valid = max.is_finite() && max >= 0.0;
+            if !off && !valid {
+                return Err(usage(format!("--max {max}: want seconds, 0 or more")));
             }
-            let (op, out) = edit::cut(&mut ctx, edit::SILENCE, ranges).map_err(usage)?;
-            done("cut", &op, &out, &ctx)
+            let out = edit::set_pause(&mut ctx, (!off).then_some(max), speed.filter(|s| *s > 1.0))
+                .map_err(usage)?;
+            let total = edit::duration(&ctx).map_err(usage)?;
+            let what = match (off, speed.filter(|s| *s > 1.0)) {
+                (true, _) => "pauses as recorded".to_owned(),
+                (false, Some(s)) => format!("pauses beyond {max} s play {s}x faster"),
+                (false, None) => format!("pauses at most {max} s"),
+            };
+            println!(
+                "{what}; {} now {} of {}",
+                out.display(),
+                edit::clock(left(&mut ctx)?),
+                edit::clock(total)
+            );
+            Ok(0)
         }
         EditAction::Cut { ranges, why } => {
             let c = if ranges.iter().any(|r| r.starts_with(['C', 'c'])) {
@@ -190,11 +199,11 @@ pub fn run(
                 .collect::<std::result::Result<Vec<_>, _>>()
                 .map_err(usage)?;
             let (op, out) = edit::cut(&mut ctx, &why, ranges).map_err(usage)?;
-            done("cut", &op, &out, &ctx)
+            done("cut", &op, &out, &mut ctx)
         }
         EditAction::Undo { id } => {
             let (op, out) = edit::undo(&mut ctx, id).map_err(usage)?;
-            done("undid", &op, &out, &ctx)
+            done("undid", &op, &out, &mut ctx)
         }
         EditAction::Log => {
             for op in &cuts.ops {
@@ -208,15 +217,16 @@ pub fn run(
                     edit::clock(first)
                 );
             }
+            match (cuts.pause_max_s, cuts.pause_speed) {
+                (Some(max), Some(s)) => println!("pauses beyond {max} s play {s}x faster"),
+                (Some(max), None) => println!("pauses at most {max} s (aftercast edit silences)"),
+                (None, _) => println!("pauses as recorded"),
+            }
             let total = edit::duration(&ctx).map_err(usage)?;
-            let left: f64 = edit::kept(total, &removed)
-                .iter()
-                .map(|r| r[1] - r[0])
-                .sum();
             println!(
                 "{} edits; {} of {} left -> {}",
                 cuts.ops.len(),
-                edit::clock(left),
+                edit::clock(left(&mut ctx)?),
                 edit::clock(total),
                 edit::out_path(&ctx).display()
             );

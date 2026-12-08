@@ -11,7 +11,7 @@ recording into the final file by cutting, never by rewriting. Every change goes 
 touched; `out/<title>.m4a` is rendered again after each command; each command is one undo step.
 
 Session: commands use the latest session; add `--session <folder or episode>` otherwise.
-Audio projects only for now.
+Streams and audio projects alike; with a picture the render is an `.mp4` and takes much longer, so run `cut` with `AFTERCAST_NO_RENDER=1` set and `render` once at the end.
 
 ## Work on chunks, never on words.json
 
@@ -24,7 +24,9 @@ there, and chunk edges are real pauses, so cuts never land inside a word. With
 `post.clean` (the default) chunks come from the voice alone (`media/vocals16k.wav`), which
 splits restarts into their own chunks far more often. Breath and room noise (Whisper
 writes "करते हैं", "हुआ है" for it) are recognised by being unlikely speech *and* quiet,
-and hidden. After `aftercast post` reruns, `aftercast edit chunks --redo` rebuilds the
+and hidden. Whisper also writes a sentence said twice in one breath only once, at full
+confidence; such a chunk shows as one word stretched over seconds and is split there on
+its own, so both takes are lines. After `aftercast post` reruns, `aftercast edit chunks --redo` rebuilds the
 chunks; edits are kept (they are stored as times) and `retakes` may then find more.
 
 ## Commands
@@ -32,20 +34,21 @@ chunks; edits are kept (they are stored as times) and `retakes` may then find mo
 | Command | Does |
 |---|---|
 | `aftercast edit log` | Edits so far and the length before and after. Start here. |
-| `aftercast edit silences [--max 0.6]` | Shortens every pause between speech (breath and noise in it too). |
+| `aftercast edit silences [--max 0.6] [--speed 4] [--off]` | Sets the longest pause kept between speech (breath and noise in it go too); with `--speed` what lies beyond it plays that many times faster, where otherwise it is removed. A setting, applied at every render: it follows later cuts and rebuilt chunks. |
 | `aftercast edit retakes` | Candidates: `R<n> C<a>-C<b>, keeps C<k>:` and the chunks' text. |
 | `aftercast edit text [--from C40 --to C60]` | The edit as it stands: `C12 7:18.0 text`, cut and noise chunks left out. |
 | `aftercast edit split C<n>` | Splits one chunk at its short pauses, for a retake that starts inside it. Renumbers later chunks. |
 | `aftercast edit cut <range>... --why <reason>` | One edit of one or more ranges: `C12`, `C12-C15`, or times `7:18.2-7:30.9`. |
 | `aftercast edit undo [ID]` | Removes the last edit, or edit ID. |
-| `aftercast edit render` | Renders `out/` again (after an interrupted command). |
+| `aftercast edit render` | Renders `out/` again (after an interrupted command, or after cuts made in the editor). |
+| `aftercast editor` | The same edit as a page in the owner's browser. It shares `.trash/cuts.json` with these commands, so read `aftercast edit log` again after the owner has used it; its cuts reach `out/` at its Export or the next render. Spots the owner marked while listening are in `.trash/marks.json` (`at` in source seconds, `note`): look at those first. Its Claude tab runs this skill with `AFTERCAST_NO_RENDER` set: `cut`, `undo` and `pauses` then change the edit and leave the render to the owner's Export. |
 | `aftercast words --below 0.5` | Words Whisper was unsure of in words.json: transcript errors, not edits. |
 
 ## Workflow
 
 1. `aftercast edit log`. Do not redo what is there.
 2. **Pauses**: `aftercast edit silences` once (0.6 s suits talking to camera, 0.4 brisk).
-   To loosen later, undo it first (a second run only tightens).
+   Run it again with another `--max` to change it, `--off` to lift it; it is no edit to undo.
 3. **Read everything once**: `aftercast edit text`. The whole recording is ~250 short
    lines; reading it is the job. Mark every place the speaker starts over:
    - a sentence said again (later take wins, even when the earlier one sounded fine),
@@ -53,8 +56,9 @@ chunks; edits are kept (they are stored as times) and `retakes` may then find mo
    - spoken cue words: "दोबारा"/"दुबारा", "फिर से", "again", "one more time",
    - swearing or asides about the recording itself ("what the hell bro").
    Use `aftercast edit retakes` as a cross-check, not the source of truth: it finds
-   sentences that start alike, so it also flags two different sentences that share an
-   opening ("क्योंकि...", "तो बस"). Judge each.
+   sentences that start alike, and one or two words said right before the chunk that
+   starts with them ("लेकिन" then "लेकिन फिर"), so it also flags two different sentences
+   that share an opening ("क्योंकि...", "तो बस", "शायद हाँ" then "शायद..."). Judge each.
 4. **A take that starts inside a chunk** (one long line holding the end of one sentence and
    the first try of the next, or "दुबारा दुबारा लेकिन सोचिए"): `aftercast edit split C<n>`,
    then cut the parts. Splitting renumbers what follows: cut everything after it first, or

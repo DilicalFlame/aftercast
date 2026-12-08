@@ -3,25 +3,32 @@
 //! `out/<title>.m4a` is rendered again from the source after each change. The audio an
 //! operation removed is kept beside it in `.trash/` to listen to.
 //!
+//! Pauses are no cuts: `pause_max_s` is a setting, and the ranges it removes (or, with
+//! `pause_speed`, plays faster) are worked out from the chunks at every render, so they
+//! follow later cuts and rebuilt chunks. [`plan`] is the render as a list of stretches.
+//!
 //! Edits are made on chunks, not on words.json: the audio split at every pause and each
 //! piece transcribed on its own (`derived/chunks.json`). Whisper over a whole recording
 //! merges a phrase said again into one, so retakes go missing from words.json (a third of
 //! the owner's redos did) and its word times drift; a chunk keeps every attempt, and its
 //! edges are real pauses, so cuts never land inside a word.
+//!
+//! Once a project has its chunks (its lines), they are its transcript: [`transcript`]
+//! writes `words.json`, `transcript.srt`, `transcript.txt`, the index and the library from
+//! them after every change, so every file reads what the editor shows. Only
+//! `words.whisper.json` keeps the whole recording as it was heard in one go.
 
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ac_post::{Ctx, Words, read_json, tool, write_json};
+use ac_post::{Ctx, SegmentKind, Segments, Sentence, Word, Words, read_json, tool, write_json};
 use serde::{Deserialize, Serialize};
 
 use crate::Result;
 
 const CUTS: &str = ".trash/cuts.json";
 const CHUNKS: &str = "chunks.json";
-/// What `silences` writes as the reason; its operations keep no audio in `.trash/`.
-pub const SILENCE: &str = "silence";
 /// Fade at each join, so no cut clicks.
 const FADE_S: f64 = 0.01;
 /// A pause this long, this quiet, ends a chunk.
@@ -53,7 +60,29 @@ const NOISE_QUIET_DB: f64 = 8.0;
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Cuts {
     pub schema_version: u32,
+    /// Pauses between kept speech are shortened to this at render (`edit silences`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause_max_s: Option<f64>,
+    /// What a pause has beyond `pause_max_s` plays this many times faster; none drops it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause_speed: Option<f64>,
+    /// Pauses with a rule of their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pause_overrides: Vec<PauseRule>,
+    /// The render is brought to this loudness (LUFS, such as -16); none leaves the level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loudness: Option<f64>,
     pub ops: Vec<Op>,
+}
+
+/// The rule of one pause: the one that holds source second `at`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PauseRule {
+    pub at: f64,
+    /// Longest it stays; none keeps it as recorded.
+    pub max_s: Option<f64>,
+    /// As [`Cuts::pause_speed`].
+    pub speed: Option<f64>,
 }
 
 /// One edit: what was removed and why. Undo removes the whole operation.
@@ -62,6 +91,35 @@ pub struct Op {
     pub id: u32,
     pub why: String,
     pub ranges: Vec<[f64; 2]>,
+    /// Puts `ranges` back in, whatever earlier edits cut of them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restore: bool,
+    /// Silences `ranges` where they are: the sound goes, the time stays.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mute: bool,
+}
+
+/// What an edit does with its ranges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    #[default]
+    Cut,
+    Restore,
+    Mute,
+}
+
+/// A stretch of the source in the render, played `speed` times faster.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Seg {
+    pub start: f64,
+    pub end: f64,
+    pub speed: f64,
+}
+
+/// How long the stretches play.
+pub fn length(plan: &[Seg]) -> f64 {
+    plan.iter().map(|s| (s.end - s.start) / s.speed).sum()
 }
 
 impl Op {
@@ -80,6 +138,9 @@ impl Op {
 pub struct Chunks {
     pub language: String,
     pub model: String,
+    /// What Fix terms last read all the lines with (see [`terms`]); none: it did not.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub terms: String,
     pub chunks: Vec<Chunk>,
 }
 
@@ -97,6 +158,17 @@ pub struct Chunk {
     /// Loudness against the recording's median chunk, dB (older files: none, counted quiet).
     #[serde(default = "quiet")]
     pub db: f64,
+    /// Its words, in source seconds (older files: none).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<ChunkWord>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChunkWord {
+    pub w: String,
+    pub s: f64,
+    pub e: f64,
+    pub p: f64,
 }
 
 fn quiet() -> f64 {
@@ -116,7 +188,7 @@ pub fn load(dir: &Path) -> Result<Cuts> {
     } else {
         Ok(Cuts {
             schema_version: 1,
-            ops: Vec::new(),
+            ..Cuts::default()
         })
     }
 }
@@ -127,9 +199,84 @@ fn save(dir: &Path, cuts: &Cuts) -> Result<()> {
     write_json(&path, cuts)
 }
 
-/// Every removed range, sorted and merged.
+/// Every range the edits cut, sorted and merged: what decides which chunks are still in.
+/// Edits apply in order, so a restore puts back what earlier ones cut. The render also
+/// shortens the pauses, see [`plan`].
 pub fn removed(cuts: &Cuts) -> Vec<[f64; 2]> {
-    let mut all: Vec<[f64; 2]> = cuts.ops.iter().flat_map(|o| o.ranges.clone()).collect();
+    let mut out: Vec<[f64; 2]> = Vec::new();
+    for op in cuts.ops.iter().filter(|o| !o.mute) {
+        if op.restore {
+            let back = merge(op.ranges.clone());
+            out = out.iter().flat_map(|r| kept_in(*r, &back)).collect();
+        } else {
+            out.extend(op.ranges.iter().copied());
+            out = merge(out);
+        }
+    }
+    out
+}
+
+/// Every range the edits silence, sorted and merged.
+pub fn muted(cuts: &Cuts) -> Vec<[f64; 2]> {
+    merge(
+        cuts.ops
+            .iter()
+            .filter(|o| o.mute)
+            .flat_map(|o| o.ranges.iter().copied())
+            .collect(),
+    )
+}
+
+/// The render: the source less the cuts, and with `pause_max_s` set (or a pause's own
+/// rule) less the middle of every long pause between the speech that is left, or that
+/// middle played faster.
+pub fn plan(cuts: &Cuts, chunks: &[Chunk], duration: f64) -> Vec<Seg> {
+    let cut = removed(cuts);
+    let mut dropped = cut.clone();
+    let mut fast: Vec<([f64; 2], f64)> = Vec::new();
+    for gap in gaps(chunks, &cut, duration) {
+        let own = cuts
+            .pause_overrides
+            .iter()
+            .find(|o| o.at >= gap[0] && o.at < gap[1]);
+        let (max_s, speed) = match own {
+            Some(o) => (o.max_s, o.speed),
+            None => (cuts.pause_max_s, cuts.pause_speed),
+        };
+        let Some(max_s) = max_s else { continue };
+        let middle = middle(gap, &cut, max_s);
+        match speed.filter(|s| *s > 1.0) {
+            Some(s) => fast.extend(middle.into_iter().map(|m| (m, s))),
+            None => dropped.extend(middle),
+        }
+    }
+    let mut out = Vec::new();
+    for k in kept(duration, &merge(dropped)) {
+        let mut at = k[0];
+        for (f, speed) in fast.iter().filter(|(f, _)| f[0] >= k[0] && f[1] <= k[1]) {
+            out.push(Seg {
+                start: at,
+                end: f[0],
+                speed: 1.0,
+            });
+            out.push(Seg {
+                start: f[0],
+                end: f[1],
+                speed: *speed,
+            });
+            at = f[1];
+        }
+        out.push(Seg {
+            start: at,
+            end: k[1],
+            speed: 1.0,
+        });
+    }
+    out.retain(|s| s.end - s.start > 0.001);
+    out
+}
+
+fn merge(mut all: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     all.sort_by(|a, b| a[0].total_cmp(&b[0]));
     let mut out: Vec<[f64; 2]> = Vec::new();
     for r in all {
@@ -143,16 +290,21 @@ pub fn removed(cuts: &Cuts) -> Vec<[f64; 2]> {
 
 /// What is left of `0..duration`.
 pub fn kept(duration: f64, removed: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    kept_in([0.0, duration], removed)
+}
+
+/// What is left of `span`; `removed` is sorted and merged.
+fn kept_in(span: [f64; 2], removed: &[[f64; 2]]) -> Vec<[f64; 2]> {
     let mut out = Vec::new();
-    let mut at = 0.0;
-    for r in removed {
+    let mut at = span[0];
+    for r in removed.iter().filter(|r| r[1] > span[0]) {
         if r[0] > at {
-            out.push([at, r[0].min(duration)]);
+            out.push([at, r[0].min(span[1])]);
         }
         at = at.max(r[1]);
     }
-    if at < duration {
-        out.push([at, duration]);
+    if at < span[1] {
+        out.push([at, span[1]]);
     }
     out.retain(|r| r[1] - r[0] > 0.001);
     out
@@ -234,29 +386,24 @@ pub fn parse_range(text: &str, chunks: &[Chunk], duration: f64) -> Result<[f64; 
     Ok([r[0], r[1].min(duration)])
 }
 
-/// Adds an operation, keeps its audio in `.trash/` and renders `out/` again.
-pub fn cut(ctx: &mut Ctx, why: &str, ranges: Vec<[f64; 2]>) -> Result<(Op, PathBuf)> {
-    let mut cuts = load(&ctx.dir)?;
+/// Adds an operation without rendering (the editor renders on export).
+pub fn push(dir: &Path, why: &str, ranges: Vec<[f64; 2]>, kind: Kind) -> Result<Op> {
+    let mut cuts = load(dir)?;
     let op = Op {
         id: cuts.ops.iter().map(|o| o.id).max().unwrap_or(0) + 1,
         why: why.to_owned(),
         ranges,
+        restore: kind == Kind::Restore,
+        mute: kind == Kind::Mute,
     };
-    if op.why != SILENCE {
-        let trash = op.trash(&ctx.dir);
-        fs::create_dir_all(trash.parent().expect("has a parent")).map_err(|e| e.to_string())?;
-        let src = source(ctx)?;
-        concat(ctx, &src, &op.ranges, &trash)?;
-    }
     cuts.ops.push(op.clone());
-    save(&ctx.dir, &cuts)?;
-    let out = render(ctx)?;
-    Ok((op, out))
+    save(dir, &cuts)?;
+    Ok(op)
 }
 
-/// Removes an operation (the last one when `id` is none) and renders `out/` again.
-pub fn undo(ctx: &mut Ctx, id: Option<u32>) -> Result<(Op, PathBuf)> {
-    let mut cuts = load(&ctx.dir)?;
+/// Removes an operation (the last one when `id` is none) without rendering.
+pub fn pop(dir: &Path, id: Option<u32>) -> Result<Op> {
+    let mut cuts = load(dir)?;
     let i = match id {
         Some(id) => cuts.ops.iter().position(|o| o.id == id),
         None => cuts.ops.len().checked_sub(1),
@@ -266,19 +413,51 @@ pub fn undo(ctx: &mut Ctx, id: Option<u32>) -> Result<(Op, PathBuf)> {
         None => "nothing to undo".to_owned(),
     })?;
     let op = cuts.ops.remove(i);
-    let _ = fs::remove_file(op.trash(&ctx.dir));
-    save(&ctx.dir, &cuts)?;
-    let out = render(ctx)?;
+    let _ = fs::remove_file(op.trash(dir));
+    save(dir, &cuts)?;
+    Ok(op)
+}
+
+/// Set by the editor for the commands a model runs in it: the page plays the edit as it
+/// stands and renders at Export, so a cut need not wait for a render of the whole file.
+pub const NO_RENDER_ENV: &str = "AFTERCAST_NO_RENDER";
+
+/// [`render`], unless [`NO_RENDER_ENV`] puts it off.
+fn rendered(ctx: &mut Ctx) -> Result<PathBuf> {
+    if std::env::var_os(NO_RENDER_ENV).is_some() {
+        return Ok(out_path(ctx));
+    }
+    render(ctx)
+}
+
+/// Adds an operation, keeps its audio in `.trash/` and renders `out/` again.
+pub fn cut(ctx: &mut Ctx, why: &str, ranges: Vec<[f64; 2]>) -> Result<(Op, PathBuf)> {
+    let op = push(&ctx.dir, why, ranges, Kind::Cut)?;
+    let src = source(ctx)?;
+    let whole: Vec<Seg> = op.ranges.iter().map(|r| seg(*r)).collect();
+    concat(ctx, &src, None, &whole, &op.trash(&ctx.dir), &[], None)?;
+    let out = rendered(ctx)?;
     Ok((op, out))
 }
 
-/// What the edit is cut from: the voice alone (stage `clean`) when it is on, else the
-/// recording.
-fn source(ctx: &Ctx) -> Result<PathBuf> {
-    let m = ctx.master()?;
-    if m.width > 0 {
-        return Err("edit works on audio projects for now; this one has a picture".into());
+fn seg(r: [f64; 2]) -> Seg {
+    Seg {
+        start: r[0],
+        end: r[1],
+        speed: 1.0,
     }
+}
+
+/// Removes an operation (the last one when `id` is none) and renders `out/` again.
+pub fn undo(ctx: &mut Ctx, id: Option<u32>) -> Result<(Op, PathBuf)> {
+    let op = pop(&ctx.dir, id)?;
+    let out = rendered(ctx)?;
+    Ok((op, out))
+}
+
+/// The sound the edit is cut from: the voice alone (stage `clean`) when it is on, else the
+/// recording.
+pub fn source(ctx: &Ctx) -> Result<PathBuf> {
     let vocals = ctx.media("vocals.flac");
     if ctx.config.post.clean && vocals.exists() {
         return Ok(vocals);
@@ -290,7 +469,16 @@ pub fn duration(ctx: &Ctx) -> Result<f64> {
     Ok(ctx.master()?.duration_s)
 }
 
-/// The finished file: `out/<title>.m4a`.
+/// The recording's picture and its frame rate; none for audio alone.
+fn picture(ctx: &Ctx) -> Result<Option<(PathBuf, f64)>> {
+    let m = ctx.master()?;
+    if m.width == 0 {
+        return Ok(None);
+    }
+    Ok(Some((ctx.master_video()?, m.fps)))
+}
+
+/// The finished file: `out/<title>.m4a`, or `.mp4` with a picture.
 pub fn out_path(ctx: &Ctx) -> PathBuf {
     let title = ctx
         .session
@@ -302,68 +490,188 @@ pub fn out_path(ctx: &Ctx) -> PathBuf {
     if name.is_empty() {
         name = "edit".into();
     }
-    ctx.dir.join("out").join(format!("{name}.m4a"))
+    let ext = match ctx.master() {
+        Ok(m) if m.width > 0 => "mp4",
+        _ => "m4a",
+    };
+    ctx.dir.join("out").join(format!("{name}.{ext}"))
 }
 
-/// Renders the source minus every cut to [`out_path`].
+/// Sets the rule for pauses without rendering: the longest pause kept (none leaves them as
+/// recorded), and how much faster what lies beyond it plays (none drops it).
+pub fn set_pauses(dir: &Path, max_s: Option<f64>, speed: Option<f64>) -> Result<()> {
+    let mut cuts = load(dir)?;
+    cuts.pause_max_s = max_s;
+    cuts.pause_speed = speed;
+    save(dir, &cuts)
+}
+
+/// Gives the pause that holds `at` a rule of its own, or with none takes it away.
+pub fn set_pause_rule(dir: &Path, gap: [f64; 2], rule: Option<PauseRule>) -> Result<()> {
+    let mut cuts = load(dir)?;
+    cuts.pause_overrides
+        .retain(|o| !(o.at >= gap[0] && o.at < gap[1]));
+    cuts.pause_overrides.extend(rule);
+    save(dir, &cuts)
+}
+
+/// Sets the loudness the render is brought to (LUFS), or with none leaves its level alone.
+pub fn set_loudness(dir: &Path, lufs: Option<f64>) -> Result<()> {
+    let mut cuts = load(dir)?;
+    cuts.loudness = lufs;
+    save(dir, &cuts)
+}
+
+/// [`set_pauses`], then renders `out/` again.
+pub fn set_pause(ctx: &mut Ctx, max_s: Option<f64>, speed: Option<f64>) -> Result<PathBuf> {
+    set_pauses(&ctx.dir, max_s, speed)?;
+    rendered(ctx)
+}
+
+/// The render as the edit stands (reads the chunks when pauses have a rule).
+pub fn plan_for(ctx: &mut Ctx) -> Result<Vec<Seg>> {
+    let cuts = load(&ctx.dir)?;
+    let chunks = if cuts.pause_max_s.is_some() || !cuts.pause_overrides.is_empty() {
+        chunks(ctx, false)?.chunks
+    } else {
+        Vec::new()
+    };
+    Ok(plan(&cuts, &chunks, duration(ctx)?))
+}
+
+/// Whether `out/` is missing or older than the edit.
+pub fn out_stale(ctx: &Ctx) -> bool {
+    let time = |p: PathBuf| fs::metadata(p).and_then(|m| m.modified()).ok();
+    match (time(out_path(ctx)), time(ctx.dir.join(CUTS))) {
+        (Some(out), Some(cuts)) => out < cuts,
+        (None, _) => true,
+        (Some(_), None) => false,
+    }
+}
+
+/// Renders the source minus every cut and long pause to [`out_path`].
 pub fn render(ctx: &mut Ctx) -> Result<PathBuf> {
     let src = source(ctx)?;
-    let keep = kept(duration(ctx)?, &removed(&load(&ctx.dir)?));
+    let keep = plan_for(ctx)?;
     let out = out_path(ctx);
     fs::create_dir_all(out.parent().expect("has a parent")).map_err(|e| e.to_string())?;
     // Into a temporary file first: a render that is stopped halfway leaves the last good
     // one in place, not a file no player opens.
-    let part = out.with_extension("part.m4a");
-    concat(ctx, &src, &keep, &part)?;
+    let ext = out.extension().unwrap_or_default().to_string_lossy();
+    let part = out.with_extension(format!("part.{ext}"));
+    let cuts = load(&ctx.dir)?;
+    let picture = picture(ctx)?;
+    let muted = muted(&cuts);
+    if let Err(e) = concat(ctx, &src, picture, &keep, &part, &muted, cuts.loudness) {
+        let _ = fs::remove_file(&part);
+        return Err(e);
+    }
     fs::rename(&part, &out).map_err(|e| format!("{}: {e}", out.display()))?;
     Ok(out)
 }
 
-/// `ranges` of `src` joined, with a short fade at each join, to an AAC file.
-fn concat(ctx: &mut Ctx, src: &Path, ranges: &[[f64; 2]], out: &Path) -> Result<()> {
+/// `ranges` of `src` joined, with a short fade at each join, to an AAC file: `muted`
+/// stretches of the source silent, the whole brought to `loudness` LUFS. With `picture`
+/// (the video and its frame rate) the same ranges of it go along.
+fn concat(
+    ctx: &mut Ctx,
+    src: &Path,
+    picture: Option<(PathBuf, f64)>,
+    ranges: &[Seg],
+    out: &Path,
+    muted: &[[f64; 2]],
+    loudness: Option<f64>,
+) -> Result<()> {
     if ranges.is_empty() {
         return Err("nothing left to render".into());
     }
     let n = ranges.len();
     // One input split n ways (not n inputs): hundreds of silence cuts stay one decode, and
     // the graph goes in a file, past the Windows command-line limit.
+    // ponytail: the sound is switched off and on at the edges, no fade; fade them if a
+    // silenced stretch ever clicks.
+    let quiet = if muted.is_empty() {
+        String::new()
+    } else {
+        let when: Vec<String> = muted
+            .iter()
+            .map(|r| format!("between(t,{:.3},{:.3})", r[0], r[1]))
+            .collect();
+        format!("volume=0:enable='{}',", when.join("+"))
+    };
     let mut graph = format!(
-        "[0:a]asplit={n}{};\n",
+        "[0:a]{quiet}asplit={n}{};\n",
         (0..n).map(|i| format!("[i{i}]")).collect::<String>()
     );
     for (i, r) in ranges.iter().enumerate() {
-        let len = r[1] - r[0];
+        let len = (r.end - r.start) / r.speed;
         let fade = FADE_S.min(len / 2.0);
+        let tempo = if r.speed == 1.0 {
+            String::new()
+        } else {
+            format!("atempo={:.3},", r.speed)
+        };
         graph.push_str(&format!(
-            "[i{i}]atrim=start={:.3}:end={:.3},asetpts=PTS-STARTPTS,afade=t=in:d={fade:.3},afade=t=out:st={:.3}:d={fade:.3}[k{i}];\n",
-            r[0],
-            r[1],
+            "[i{i}]atrim=start={:.3}:end={:.3},asetpts=PTS-STARTPTS,{tempo}afade=t=in:d={fade:.3},afade=t=out:st={:.3}:d={fade:.3}[k{i}];\n",
+            r.start,
+            r.end,
             len - fade
         ));
     }
-    graph.push_str(&format!(
-        "{}concat=n={n}:v=0:a=1[out]\n",
-        (0..n).map(|i| format!("[k{i}]")).collect::<String>()
-    ));
+    // loudnorm works at 192 kHz and leaves its output there.
+    let level = loudness.map_or(String::new(), |l| {
+        format!(",loudnorm=I={l:.1}:TP=-1.5:LRA=11,aresample=48000")
+    });
+    if let Some((_, fps)) = &picture {
+        // ponytail: one decode split n ways, like the sound. If a long stream with very many
+        // cuts runs out of memory, render it in batches and join those.
+        graph.push_str(&format!(
+            "[1:v]split={n}{};\n",
+            (0..n).map(|i| format!("[p{i}]")).collect::<String>()
+        ));
+        for (i, r) in ranges.iter().enumerate() {
+            graph.push_str(&format!(
+                "[p{i}]trim=start={:.3}:end={:.3},setpts=(PTS-STARTPTS)/{:.3}[v{i}];\n",
+                r.start, r.end, r.speed
+            ));
+        }
+        graph.push_str(&format!(
+            "{}concat=n={n}:v=1:a=1[cv][ca];\n[cv]fps={fps:.3}[video];\n[ca]anull{level}[out]\n",
+            (0..n).map(|i| format!("[v{i}][k{i}]")).collect::<String>()
+        ));
+    } else {
+        graph.push_str(&format!(
+            "{}concat=n={n}:v=0:a=1{level}[out]\n",
+            (0..n).map(|i| format!("[k{i}]")).collect::<String>()
+        ));
+    }
     let filter = ctx.derived("edit.filter");
     fs::write(&filter, graph).map_err(|e| format!("{}: {e}", filter.display()))?;
     ctx.begin_task("edit", ctx.derived("logs/edit.log"));
-    let total: f64 = ranges.iter().map(|r| r[1] - r[0]).sum();
-    let args: Vec<OsString> = vec![
-        "-i".into(),
-        src.into(),
-        "-/filter_complex".into(),
-        filter.into(),
-        "-map".into(),
-        "[out]".into(),
-        "-c:a".into(),
-        "aac".into(),
-        "-b:a".into(),
-        "192k".into(),
-        "-movflags".into(),
-        "+faststart".into(),
-        out.into(),
-    ];
+    let total = length(ranges);
+    let mut args: Vec<OsString> = vec!["-i".into(), src.into()];
+    if let Some((video, _)) = &picture {
+        args.extend(["-i".into(), video.into()]);
+    }
+    args.extend(["-/filter_complex".into(), filter.into()]);
+    if picture.is_some() {
+        args.extend(["-map".into(), "[video]".into()]);
+        args.extend(crate::video_codec(ctx).into_iter().map(OsString::from));
+    }
+    args.extend(
+        [
+            "-map",
+            "[out]",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+        ]
+        .map(OsString::from),
+    );
+    args.push(out.into());
     let r = tool::ffmpeg(ctx, args, total).map(drop);
     ctx.end();
     r
@@ -408,17 +716,28 @@ fn detect(
         .collect())
 }
 
-/// Pauses between speech longer than `max_s`, shortened to `max_s`: half of it stays on
-/// each side. Breath and noise inside a pause go with it.
-pub fn silences(chunks: &[Chunk], duration: f64, max_s: f64) -> Vec<[f64; 2]> {
+/// The pauses between the speech the cuts in `removed` left, from the start to `duration`.
+/// Breath and noise are part of a pause, and so is a cut inside one.
+pub fn gaps(chunks: &[Chunk], removed: &[[f64; 2]], duration: f64) -> Vec<[f64; 2]> {
     let mut gaps = Vec::new();
     let mut at = 0.0;
     for c in chunks.iter().filter(|c| !c.is_noise()) {
-        gaps.push([at, c.start]);
-        at = c.end;
+        // The parts of the chunk no cut took: a cut by times can take half a chunk.
+        let mut from = c.start;
+        for r in removed.iter().filter(|r| r[1] > c.start && r[0] < c.end) {
+            if r[0] > from {
+                gaps.push([at, from]);
+                at = r[0];
+            }
+            from = from.max(r[1]);
+        }
+        if from < c.end {
+            gaps.push([at, from]);
+            at = c.end;
+        }
     }
     gaps.push([at, duration]);
-    shorten(&gaps, max_s)
+    gaps
 }
 
 /// silencedetect's `silence_start: a` ... `silence_end: b` pairs.
@@ -443,13 +762,28 @@ fn detected(log: &str) -> Vec<[f64; 2]> {
 /// Cuts that save less than this are not worth a join.
 const MIN_SAVE_S: f64 = 0.1;
 
-fn shorten(silences: &[[f64; 2]], max_s: f64) -> Vec<[f64; 2]> {
+/// The middle of a pause longer than `max_s`, less what `removed` already took of it: the
+/// first and the last `max_s / 2` of what is left stay.
+fn middle(gap: [f64; 2], removed: &[[f64; 2]], max_s: f64) -> Vec<[f64; 2]> {
     let ms = |t: f64| (t * 1000.0).round() / 1000.0;
-    silences
-        .iter()
-        .filter(|s| s[1] - s[0] - max_s >= MIN_SAVE_S)
-        .map(|s| [ms(s[0] + max_s / 2.0), ms(s[1] - max_s / 2.0)])
-        .collect()
+    let quiet = kept_in(gap, removed);
+    let total: f64 = quiet.iter().map(|q| q[1] - q[0]).sum();
+    let mut out = Vec::new();
+    if total - max_s < MIN_SAVE_S {
+        return out;
+    }
+    // Positions along the quiet that is left, as if the cuts were already closed.
+    let (from, to) = (max_s / 2.0, total - max_s / 2.0);
+    let mut at = 0.0;
+    for q in quiet {
+        let len = q[1] - q[0];
+        let (a, b) = (from.max(at), to.min(at + len));
+        if b > a {
+            out.push([ms(q[0] + a - at), ms(q[0] + b - at)]);
+        }
+        at += len;
+    }
+    out
 }
 
 /// The sounds between pauses, from `start` to `end`.
@@ -478,9 +812,149 @@ pub fn chunks(ctx: &mut Ctx, redo: bool) -> Result<Chunks> {
     }
     let pauses = detect(ctx, CHUNK_GAP_S, CHUNK_NOISE_DB, None)?;
     let spans = voiced(&pauses, 0.0, duration(ctx)?);
-    let all = transcribe(ctx, &spans)?;
-    write_json(&path, &all)?;
+    let mut all = transcribe(ctx, &spans, true)?;
+    fix_terms(ctx, &mut all.chunks)?;
+    all.terms = terms_key(ctx);
+    save_lines(ctx, &all)?;
     Ok(all)
+}
+
+/// What Fix terms reads the lines with, as a short mark; empty when it is off.
+fn terms_key(ctx: &Ctx) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    if !ctx.config.post.correct {
+        return String::new();
+    }
+    let mut h = DefaultHasher::new();
+    ac_post::terms_key(ctx).hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+/// Fix terms (`post.correct`) over all the lines, when they were not yet read with these
+/// terms and this model: for lines from before it reached them, new terms, another model.
+pub fn terms(ctx: &mut Ctx) -> Result<()> {
+    let key = terms_key(ctx);
+    let mut all = chunks(ctx, false)?;
+    if key.is_empty() || all.terms == key {
+        return Ok(());
+    }
+    fix_terms(ctx, &mut all.chunks)?;
+    all.terms = key;
+    save_lines(ctx, &all)
+}
+
+/// Fix terms on `lines`, as stage `correct` does it on the pipeline's transcript: a word
+/// that sounds like one of the project's terms is that term where the sentence says so.
+/// Each fix is kept with the spelling findings, corrected, to see and to put back.
+fn fix_terms(ctx: &mut Ctx, lines: &mut [Chunk]) -> Result<()> {
+    if !ctx.config.post.correct {
+        return Ok(());
+    }
+    let mut words = Words {
+        language: String::new(),
+        model: String::new(),
+        segments: lines.iter().map(|c| sentence(c, None)).collect(),
+    };
+    let fixed = take_terms(lines, &ac_post::fix_terms(ctx, &mut words)?);
+    crate::spell::term_fixes(&ctx.dir, &fixed)
+}
+
+/// Writes the terms Fix terms chose into the lines: for each, when the word starts, what it
+/// read and what it reads now.
+fn take_terms(lines: &mut [Chunk], fixes: &[ac_post::Correction]) -> Vec<(f64, String, String)> {
+    let mut fixed = Vec::new();
+    for f in fixes {
+        let at = lines.iter_mut().find_map(|c| {
+            let i = c.words.iter().position(|w| w.s == f.t)?;
+            Some((c, i))
+        });
+        if let Some((line, i)) = at {
+            let (from, to) = (ac_post::bare(&f.from), ac_post::bare(&f.to));
+            crate::spell::rewrite(line, i, to);
+            fixed.push((f.t, from.to_owned(), to.to_owned()));
+        }
+    }
+    fixed
+}
+
+/// Writes the lines, and the transcript files from them.
+fn save_lines(ctx: &mut Ctx, all: &Chunks) -> Result<()> {
+    write_json(&ctx.derived(CHUNKS), all)?;
+    transcript(ctx).map(drop)
+}
+
+/// Writes the transcript from the lines: `words.json`, `transcript.srt` and
+/// `transcript.txt`, then the index and the library. Each line is a sentence of it, with
+/// every attempt at a sentence (the times are the source's, whatever the edit cuts).
+/// Nothing from privacy or redacted ranges. True when the files changed; a project without
+/// lines keeps the transcript the pipeline wrote.
+pub fn transcript(ctx: &mut Ctx) -> Result<bool> {
+    let Ok(lines) = read_json::<Chunks>(&ctx.derived(CHUNKS)) else {
+        return Ok(false);
+    };
+    let old: Option<Words> = read_json(&ctx.derived("words.json")).ok();
+    let mut hidden = ctx.privacy(duration(ctx)?);
+    if let Ok(segs) = read_json::<Segments>(&ctx.derived("segments.json")) {
+        let redacted = segs
+            .segments
+            .iter()
+            .filter(|s| s.kind == SegmentKind::Redacted);
+        hidden.extend(redacted.map(|s| (s.start, s.end)));
+    }
+    let words = ac_post::without(sentences(&lines, old.as_ref()), &hidden);
+    let json = |w: &Words| serde_json::to_value(w).ok();
+    if old.as_ref().and_then(json) == json(&words) {
+        return Ok(false);
+    }
+    ac_post::write_outputs(ctx, &words)?;
+    ac_post::reindex(ctx)?;
+    Ok(true)
+}
+
+/// The lines as a transcript. What the pipeline found for a sentence (its emotion, how it
+/// sounds) goes to the lines said then: to each, the sentence it shares most time with.
+fn sentences(lines: &Chunks, old: Option<&Words>) -> Words {
+    let segments = lines
+        .chunks
+        .iter()
+        .filter(|c| !c.is_noise() && !c.text.trim().is_empty())
+        .map(|c| {
+            let then = old
+                .into_iter()
+                .flat_map(|o| &o.segments)
+                .map(|s| (s.end.min(c.end) - s.start.max(c.start), s))
+                .filter(|(shared, _)| *shared > 0.0)
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, s)| s);
+            sentence(c, then)
+        })
+        .collect();
+    Words {
+        language: lines.language.clone(),
+        model: lines.model.clone(),
+        segments,
+    }
+}
+
+/// A line as a sentence of the transcript, with what was found for sentence `then`.
+fn sentence(c: &Chunk, then: Option<&Sentence>) -> Sentence {
+    Sentence {
+        start: c.start,
+        end: c.end,
+        text: c.text.trim().to_owned(),
+        words: c
+            .words
+            .iter()
+            .map(|w| Word {
+                w: w.w.clone(),
+                start: w.s,
+                end: w.e,
+                p: Some(w.p),
+            })
+            .collect(),
+        emotion: then.and_then(|s| s.emotion.clone()),
+        voice: then.and_then(|s| s.voice.clone()),
+    }
 }
 
 /// Pauses at least this long and this quiet split a chunk again (`edit split`): a speaker
@@ -500,23 +974,87 @@ pub fn split(ctx: &mut Ctx, n: usize) -> Result<std::ops::RangeInclusive<usize>>
     if spans.len() < 2 {
         return Err(format!("C{n} has no pause inside to split at"));
     }
-    let parts = transcribe(ctx, &spans)?.chunks;
+    let mut parts = transcribe(ctx, &spans, false)?.chunks;
+    fix_terms(ctx, &mut parts)?;
     let count = parts.len();
     all.chunks.splice(n - 1..n, parts);
-    write_json(&ctx.derived(CHUNKS), &all)?;
+    save_lines(ctx, &all)?;
     Ok(n..=n + count - 1)
 }
 
-/// Each span of the source transcribed on its own (transcribe.py --chunks).
-fn transcribe(ctx: &mut Ctx, spans: &[[f64; 2]]) -> Result<Chunks> {
+/// Hears the speech from `span[0]` to `span[1]` again, widened to whole lines, with its
+/// pauses found afresh: for a stretch a model got wrong, or to try another model on it (the
+/// one `ctx` names). Later chunks are numbered on; cuts are times, so they stay. Returns how
+/// many lines the stretch has now.
+pub fn rehear(ctx: &mut Ctx, span: [f64; 2]) -> Result<usize> {
+    let mut all = chunks(ctx, false)?;
+    let c = &all.chunks;
+    // The lines the stretch touches: none when it lies in a pause.
+    let first = c.iter().position(|c| c.end > span[0]).unwrap_or(c.len());
+    let last = c
+        .iter()
+        .rposition(|c| c.start < span[1])
+        .map_or(0, |i| i + 1);
+    let last = last.max(first);
+    let (mut a, mut b) = (span[0].max(0.0), span[1].min(duration(ctx)?));
+    if first < last {
+        (a, b) = (a.min(c[first].start), b.max(c[last - 1].end));
+    }
+    if b - a < CHUNK_MIN_S {
+        return Err("too short a stretch to hear".into());
+    }
+    let pauses = detect(ctx, CHUNK_GAP_S, CHUNK_NOISE_DB, Some([a, b]))?;
+    let spans = voiced(&pauses, a, b);
+    if spans.is_empty() {
+        return Err("nothing but silence there".into());
+    }
+    let mut parts = transcribe(ctx, &spans, false)?.chunks;
+    fix_terms(ctx, &mut parts)?;
+    let count = parts.len();
+    all.chunks.splice(first..last, parts);
+    save_lines(ctx, &all)?;
+    Ok(count)
+}
+
+fn backend(ctx: &Ctx) -> &'static str {
+    match ctx.config.post.transcriber {
+        ac_core::config::Transcriber::Groq => "groq",
+        _ => "faster-whisper",
+    }
+}
+
+/// Whether the chunks are missing or were made from other audio, or by another model or
+/// language, than the project has now.
+pub fn chunks_stale(ctx: &Ctx) -> bool {
+    let path = ctx.derived(CHUNKS);
+    let Ok(have) = read_json::<Chunks>(&path) else {
+        return true;
+    };
+    let time = |p: PathBuf| fs::metadata(p).and_then(|m| m.modified()).ok();
+    let model = match backend(ctx) {
+        "groq" => format!("groq:{}", ctx.whisper_model()),
+        _ => ctx.whisper_model().to_owned(),
+    };
+    have.model != model
+        || (ctx.language() != "auto" && have.language != ctx.language())
+        || time(ctx.speech()) > time(path)
+}
+
+/// Each span of the source transcribed on its own (transcribe.py --chunks). With `resume`
+/// the spans heard are kept in `derived/chunks.part.jsonl` as they come, so a run that was
+/// stopped goes on from there (as long as the audio, the model and the language are the same).
+fn transcribe(ctx: &mut Ctx, spans: &[[f64; 2]], resume: bool) -> Result<Chunks> {
     let tasks = ctx.derived("chunks.tasks.json");
     let out = ctx.derived("chunks.out.json");
+    let part = ctx.derived("chunks.part.jsonl");
     write_json(&tasks, &serde_json::json!({ "chunks": spans }))?;
     let script = tool::write_helpers(&ctx.home)?.join("transcribe.py");
     let python = ctx.home.python(&ctx.config.paths.python);
     let models = ctx.home.models_dir();
     let mut args: Vec<OsString> = vec![
         script.into(),
+        "--backend".into(),
+        backend(ctx).into(),
         "--chunks".into(),
         tasks.clone().into(),
         "--model".into(),
@@ -533,6 +1071,24 @@ fn transcribe(ctx: &mut Ctx, spans: &[[f64; 2]]) -> Result<Chunks> {
     if models.exists() {
         args.extend(["--models".into(), models.into()]);
     }
+    args.extend(ac_post::mute(ctx)?);
+    if resume {
+        let audio = fs::metadata(ctx.speech()).ok();
+        let key = format!(
+            "{} {} {} {} {:?}",
+            backend(ctx),
+            ctx.whisper_model(),
+            ctx.language(),
+            audio.as_ref().map_or(0, fs::Metadata::len),
+            audio.and_then(|m| m.modified().ok()),
+        );
+        args.extend([
+            "--resume".into(),
+            part.clone().into(),
+            "--resume-key".into(),
+            key.into(),
+        ]);
+    }
     ctx.begin_task("chunks", ctx.derived("logs/edit.log"));
     let r = tool::run_lines(ctx, &python.to_string_lossy(), args, |line| {
         if let Some(f) = line
@@ -543,10 +1099,12 @@ fn transcribe(ctx: &mut Ctx, spans: &[[f64; 2]]) -> Result<Chunks> {
         }
     });
     ctx.end();
-    r?;
-    let found = read_json(&out);
+    let found = r.and_then(|()| read_json(&out));
     let _ = fs::remove_file(&tasks);
     let _ = fs::remove_file(&out);
+    if resume && found.is_ok() {
+        let _ = fs::remove_file(&part);
+    }
     found
 }
 
@@ -635,6 +1193,14 @@ fn starts_like(earlier: &[String], later: &[String]) -> bool {
     ratio(&earlier[..n], &later[..n], alike) >= RETAKE_MIN_RATIO
 }
 
+/// Whether `earlier` is a false start of `next`, the chunk right after it: one or two words
+/// ("लेकिन" before "लेकिन फिर", "इस बार" before "इस बात का एक और पक्ष है").
+// ponytail: only the first word is compared, so two short sentences that open with the same
+// word are listed too; they are candidates to judge, compare more words if that gets noisy.
+fn false_start(earlier: &[String], next: &[String]) -> bool {
+    matches!(earlier.len(), 1 | 2) && next.first().is_some_and(|w| alike(&earlier[0], w))
+}
+
 /// A sentence (or part of one) said again: cutting chunks `first..=last` keeps the later
 /// take, which starts at chunk `keep`.
 #[derive(Debug, Serialize)]
@@ -642,12 +1208,14 @@ pub struct Retake {
     pub first: usize,
     pub last: usize,
     pub keep: usize,
+    /// `retake`, or `false_start` for a word or two before the chunk that starts with them.
+    pub kind: &'static str,
 }
 
 /// Places where the speaker starts again the way an earlier chunk started: each cut runs
 /// from that chunk to just before the latest chunk within [`RETAKE_WINDOW_S`] that starts
-/// like it (a sentence tried three times loses the first two). Chunks already cut are
-/// skipped. Candidates for a person or a model to confirm, not cuts.
+/// like it (a sentence tried three times loses the first two), and one or two words said
+/// before the chunk that starts with them. Chunks already cut are skipped. Candidates for a person or a model to confirm, not cuts.
 pub fn retakes(chunks: &[Chunk], removed: &[[f64; 2]]) -> Vec<Retake> {
     let kept = kept_chunks(chunks, removed);
     let words: Vec<Vec<String>> = kept.iter().map(|(_, c)| words_of(&c.text)).collect();
@@ -656,7 +1224,10 @@ pub fn retakes(chunks: &[Chunk], removed: &[[f64; 2]]) -> Vec<Retake> {
     while i < kept.len() {
         let later = (i + 1..kept.len())
             .take_while(|&j| kept[j].1.start - kept[i].1.start <= RETAKE_WINDOW_S)
-            .filter(|&j| starts_like(&words[i], &words[j]))
+            .filter(|&j| {
+                starts_like(&words[i], &words[j])
+                    || (j == i + 1 && false_start(&words[i], &words[j]))
+            })
             .last();
         match later {
             Some(j) => {
@@ -664,6 +1235,11 @@ pub fn retakes(chunks: &[Chunk], removed: &[[f64; 2]]) -> Vec<Retake> {
                     first: kept[i].0,
                     last: kept[j - 1].0,
                     keep: kept[j].0,
+                    kind: if j == i + 1 && words[i].len() <= 2 {
+                        "false_start"
+                    } else {
+                        "retake"
+                    },
                 });
                 i = j;
             }
@@ -681,6 +1257,42 @@ pub fn mumbles(chunks: &[Chunk], removed: &[[f64; 2]]) -> Vec<usize> {
         .map(|(n, _)| n)
         .collect()
 }
+
+/// Words that say "take it again": a chunk of nothing else is a cue to cut.
+const CUES: [&str; 6] = ["दोबारा", "दुबारा", "again", "retake", "फिरसे", "onemoretime"];
+
+/// Chunks that only say "again" ("दुबारा, दुबारा").
+pub fn cues(chunks: &[Chunk], removed: &[[f64; 2]]) -> Vec<usize> {
+    kept_chunks(chunks, removed)
+        .into_iter()
+        .filter(|(_, c)| {
+            let w = words_of(&c.text);
+            !w.is_empty()
+                && (w.iter().all(|w| CUES.contains(&w.as_str()))
+                    || CUES.contains(&w.concat().as_str()))
+        })
+        .map(|(n, _)| n)
+        .collect()
+}
+
+/// Chunks spoken at under [`SLOW_RATIO`] of the usual letters a second: Whisper may have
+/// left speech out of them.
+pub fn slow(chunks: &[Chunk], removed: &[[f64; 2]]) -> Vec<usize> {
+    let kept = kept_chunks(chunks, removed);
+    let rate = |c: &Chunk| words_of(&c.text).concat().chars().count() as f64 / (c.end - c.start);
+    let mut rates: Vec<f64> = kept.iter().map(|(_, c)| rate(c)).collect();
+    rates.sort_by(f64::total_cmp);
+    let Some(median) = rates.get(rates.len() / 2) else {
+        return Vec::new();
+    };
+    kept.into_iter()
+        .filter(|(_, c)| c.end - c.start >= SLOW_MIN_S && rate(c) < SLOW_RATIO * median)
+        .map(|(n, _)| n)
+        .collect()
+}
+
+const SLOW_RATIO: f64 = 0.6;
+const SLOW_MIN_S: f64 = 1.5;
 
 /// A word Whisper was unsure of.
 #[derive(Debug, Serialize)]
@@ -730,30 +1342,43 @@ mod tests {
                 p: if t.ends_with('?') { 0.2 } else { 0.9 },
                 no_speech: if t.starts_with(['~', '!']) { 0.9 } else { 0.1 },
                 db: if t.starts_with('~') { -20.0 } else { 0.0 },
+                words: Vec::new(),
             })
             .collect()
     }
 
     #[test]
     fn kept_is_the_rest_of_removed() {
-        let cuts = Cuts {
+        let op = |id, ranges: &[[f64; 2]], restore| Op {
+            id,
+            why: "a".into(),
+            ranges: ranges.to_vec(),
+            restore,
+            mute: false,
+        };
+        let mut cuts = Cuts {
             schema_version: 1,
             ops: vec![
-                Op {
-                    id: 1,
-                    why: "a".into(),
-                    ranges: vec![[2.0, 3.0], [8.0, 12.0]],
-                },
-                Op {
-                    id: 2,
-                    why: "b".into(),
-                    ranges: vec![[2.5, 4.0]],
-                },
+                op(1, &[[2.0, 3.0], [8.0, 12.0]], false),
+                op(2, &[[2.5, 4.0]], false),
             ],
+            ..Cuts::default()
         };
         let r = removed(&cuts);
         assert_eq!(r, [[2.0, 4.0], [8.0, 12.0]]);
         assert_eq!(kept(10.0, &r), [[0.0, 2.0], [4.0, 8.0]]);
+        // A restore puts back what earlier edits cut; a later cut takes it again.
+        cuts.ops.push(op(3, &[[3.0, 9.0]], true));
+        assert_eq!(removed(&cuts), [[2.0, 3.0], [9.0, 12.0]]);
+        cuts.ops.push(op(4, &[[5.0, 6.0]], false));
+        assert_eq!(removed(&cuts), [[2.0, 3.0], [5.0, 6.0], [9.0, 12.0]]);
+        // A silenced stretch stays in.
+        cuts.ops.push(Op {
+            mute: true,
+            ..op(5, &[[0.5, 1.0], [0.8, 1.5]], false)
+        });
+        assert_eq!(removed(&cuts).len(), 3);
+        assert_eq!(muted(&cuts), [[0.5, 1.5]]);
     }
 
     #[test]
@@ -803,6 +1428,103 @@ mod tests {
     }
 
     #[test]
+    fn a_word_or_two_before_the_same_start_is_a_false_start() {
+        let c = chunks(&[
+            "बहुत...",
+            "बहुत बड़ी न सही",
+            "लेकिन",
+            "लेकिन फिर",
+            "इस बार",
+            "इस बात का एक और पक्ष है",
+            "तो",
+            "और यह अलग बात है",
+        ]);
+        let got: Vec<(usize, usize, usize)> = retakes(&c, &[])
+            .iter()
+            .map(|r| (r.first, r.last, r.keep))
+            .collect();
+        assert_eq!(got, [(1, 1, 2), (3, 3, 4), (5, 5, 6)]);
+    }
+
+    #[test]
+    fn pauses_follow_the_cuts() {
+        // Speech at 1-2, 3-4, 5-6, 7-8. With chunk 2 and 3 cut (2.9-6.9) the pause runs from
+        // 2 to 7 and 0.6 s of what the cut left of it (2-2.9, 6.9-7) stays.
+        let c = chunks(&["a", "b", "c", "d"]);
+        let spans = |cuts: &Cuts| -> Vec<(f64, f64, f64)> {
+            plan(cuts, &c, 9.0)
+                .iter()
+                .map(|s| (s.start, s.end, s.speed))
+                .collect()
+        };
+        let mut cuts = Cuts {
+            schema_version: 1,
+            pause_max_s: Some(0.6),
+            ops: vec![Op {
+                id: 1,
+                why: "retake".into(),
+                ranges: vec![chunk_span(&c, 2, 3, 9.0)],
+                restore: false,
+                mute: false,
+            }],
+            ..Cuts::default()
+        };
+        assert_eq!(
+            spans(&cuts),
+            [
+                (0.0, 0.3, 1.0),
+                (0.7, 2.3, 1.0),
+                (2.7, 2.9, 1.0),
+                (6.9, 8.3, 1.0),
+                (8.7, 9.0, 1.0)
+            ]
+        );
+        // Played faster, the middle of a pause stays in: 0.4 s of it at 4x.
+        cuts.pause_speed = Some(4.0);
+        let fast = plan(&cuts, &c, 9.0);
+        assert_eq!((fast[1].start, fast[1].end, fast[1].speed), (0.3, 0.7, 4.0));
+        assert!((length(&fast) - (0.3 + 0.1 + 1.6 + 0.1 + 0.2 + 1.4 + 0.1 + 0.3)).abs() < 1e-9);
+        // One pause with its own rule: the first stays as recorded.
+        cuts.pause_speed = None;
+        cuts.pause_overrides = vec![PauseRule {
+            at: 0.5,
+            max_s: None,
+            speed: None,
+        }];
+        assert_eq!(spans(&cuts)[0], (0.0, 2.3, 1.0));
+        // No rule, no pauses cut.
+        let plain = Cuts {
+            pause_max_s: None,
+            pause_overrides: Vec::new(),
+            ..cuts
+        };
+        assert_eq!(spans(&plain), [(0.0, 2.9, 1.0), (6.9, 9.0, 1.0)]);
+        // A cut by times through the middle of chunk 2: both halves are speech still.
+        assert_eq!(
+            gaps(&c, &[[3.4, 3.6]], 9.0),
+            [
+                [0.0, 1.0],
+                [2.0, 3.0],
+                [3.4, 3.6],
+                [4.0, 5.0],
+                [6.0, 7.0],
+                [8.0, 9.0]
+            ]
+        );
+    }
+
+    #[test]
+    fn cues_and_slow_chunks() {
+        let mut c = chunks(&["दुबारा, दुबारा", "फिर से", "एक बात और कहनी है", "again"]);
+        assert_eq!(cues(&c, &[]), [1, 2, 4]);
+        assert!(slow(&c, &[]).is_empty());
+        // Two seconds for two letters: something was left out.
+        c[2].end = c[2].start + 2.0;
+        c[2].text = "एक".into();
+        assert_eq!(slow(&c, &[]), [3]);
+    }
+
+    #[test]
     fn mumbles_are_short_and_unsure() {
         let c = chunks(&["हुआ है?", "यह एक पूरा वाक्य है?", "नहीं"]);
         assert_eq!(mumbles(&c, &[]), [1]);
@@ -814,7 +1536,7 @@ mod tests {
         let log = "[silencedetect @ 0x1] silence_start: 1.5\n[silencedetect @ 0x1] silence_end: 4.5 | silence_duration: 3\nsilence_start: 9\nsilence_end: 9.65 | x\n";
         let d = detected(log);
         assert_eq!(d, [[1.5, 4.5], [9.0, 9.65]]);
-        assert_eq!(shorten(&d, 0.6), [[1.8, 4.2]]);
+        assert_eq!(middle(d[0], &[], 0.6), [[1.8, 4.2]]);
         assert_eq!(
             voiced(&d, 0.0, 10.0),
             [[0.0, 1.5], [4.5, 9.0], [9.65, 10.0]]
@@ -825,7 +1547,7 @@ mod tests {
     fn noise_is_not_speech() {
         // Speech at 1-2 and 7-8; the "करते हैं" between is a breath: the pause runs 2-7.
         let c = chunks(&["एक बात", "~करते हैं", "~करते हैं", "एक बात और"]);
-        assert_eq!(silences(&c, 9.0, 0.6), [[0.3, 0.7], [2.3, 6.7], [8.3, 8.7]]);
+        assert_eq!(gaps(&c, &[], 9.0), [[0.0, 1.0], [2.0, 7.0], [8.0, 9.0]]);
         // The noise between is skipped: chunk 4 redoes chunk 1.
         let r = retakes(&c, &[]);
         assert_eq!((r.len(), r[0].first, r[0].last, r[0].keep), (1, 1, 1, 4));
@@ -845,5 +1567,88 @@ mod tests {
         let u = unsure(&w, 0.5);
         assert_eq!(u.len(), 1);
         assert_eq!(u[0].at, "S1.2");
+    }
+
+    #[test]
+    fn a_term_fix_is_written_into_its_line() {
+        let mut lines = chunks(&["we use rest, daily", "and rest"]);
+        for (c, at) in lines.iter_mut().zip([1.0, 3.0]) {
+            c.words = (c.text.split(' ').enumerate())
+                .map(|(i, w)| ChunkWord {
+                    w: w.into(),
+                    s: at + 0.2 * i as f64,
+                    e: at + 0.2 * i as f64 + 0.2,
+                    p: 0.3,
+                })
+                .collect();
+        }
+        // The model chose the term for the first "rest" only.
+        let fix = ac_post::Correction {
+            t: 1.4,
+            from: "rest,".into(),
+            to: "Rust,".into(),
+            p: Some(0.3),
+            line: String::new(),
+        };
+        let fixed = take_terms(&mut lines, &[fix]);
+        assert_eq!(fixed, [(1.4, "rest".to_owned(), "Rust".to_owned())]);
+        assert_eq!(lines[0].text, "we use Rust, daily");
+        assert_eq!(lines[0].words[2].w, "Rust,");
+        assert_eq!(lines[1].text, "and rest");
+    }
+
+    #[test]
+    fn the_lines_are_the_transcript() {
+        // Lines at 1-2, 3-4, 5-6 (noise) and 7-8 s; the pipeline heard two sentences.
+        let mut lines = Chunks {
+            language: "hi".into(),
+            model: "m".into(),
+            terms: String::new(),
+            chunks: chunks(&["जीवन की", "अनित्यता", "~hm", "और"]),
+        };
+        lines.chunks[1].words = vec![ChunkWord {
+            w: "अनित्यता".into(),
+            s: 3.1,
+            e: 3.9,
+            p: 0.7,
+        }];
+        let sentence = |start, end, emotion: &str| Sentence {
+            start,
+            end,
+            text: "as the pipeline heard it".into(),
+            words: Vec::new(),
+            emotion: Some(emotion.into()),
+            voice: None,
+        };
+        let old = Words {
+            language: "hi".into(),
+            model: "whisper".into(),
+            segments: vec![sentence(0.5, 3.8, "calm"), sentence(3.8, 6.0, "joy")],
+        };
+        let w = sentences(&lines, Some(&old));
+        let read: Vec<_> = w
+            .segments
+            .iter()
+            .map(|s| (s.start, s.text.as_str(), s.emotion.as_deref()))
+            .collect();
+        // Every line that is speech, as it reads, with the emotion of the sentence said then.
+        assert_eq!(
+            read,
+            [
+                (1.0, "जीवन की", Some("calm")),
+                (3.0, "अनित्यता", Some("calm")),
+                (7.0, "और", None)
+            ]
+        );
+        assert_eq!(
+            (w.segments[1].words[0].start, w.segments[1].words[0].p),
+            (3.1, Some(0.7))
+        );
+        // Written from itself it is the same: nothing to write again.
+        let again = sentences(&lines, Some(&w));
+        assert_eq!(
+            serde_json::to_value(&again).unwrap(),
+            serde_json::to_value(&w).unwrap()
+        );
     }
 }

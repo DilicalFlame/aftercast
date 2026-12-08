@@ -334,11 +334,18 @@ pub enum EditAction {
     },
     /// Split one chunk at its short pauses, for a retake that starts inside it
     Split { chunk: String },
-    /// Shorten every pause between speech (breath and noise included) to --max
+    /// Keep every pause between speech (breath and noise included) at most --max long:
+    /// a setting of the edit, applied again at every render
     Silences {
         /// Longest pause kept, in seconds
         #[arg(long, default_value_t = 0.6)]
         max: f64,
+        /// Leave the pauses as recorded
+        #[arg(long)]
+        off: bool,
+        /// Play what lies beyond --max this many times faster, where the default drops it
+        #[arg(long)]
+        speed: Option<f64>,
     },
     /// Cut ranges: chunks (C12, C12-C14) or times (7:18.0-7:30.9, 438.0-450.9)
     Cut {

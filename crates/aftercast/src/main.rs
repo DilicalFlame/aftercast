@@ -584,6 +584,12 @@ fn post(
         };
         println!("  {:<11} {what}", stage.name());
     }
+    // A project with lines: they are its transcript, whatever the pipeline just wrote.
+    if !ac_render::edit::chunks_stale(&ctx)
+        && ac_render::edit::transcript(&mut ctx).map_err(AppError::Usage)?
+    {
+        println!("  {:<11} written from the lines", "transcript");
+    }
     for note in &ctx.notes {
         println!("warning: {note}");
     }
