@@ -123,6 +123,19 @@ Merging is by key: tables merge, anything else is replaced. In the example the s
 own `vars.tagline` and `vars.support.kofi` and keeps every other shared value. `aftercast
 template vars` marks the values that come from `vars.toml`.
 
+## Post steps per series
+
+`templates/<slug>/post.toml` sets steps and models for that series, over `[post]` in
+`aftercast.toml`. The keys are `use_vod`, `clean`, `correct`, `emotion`, `voice`, `ocr`,
+`transcriber` and `groq_text_model`; leave one out to follow `aftercast.toml`. The switches and
+models chosen in `aftercast editor` are written here, for the open project's series, and never
+to `aftercast.toml`.
+
+```toml
+# templates/idd/post.toml
+clean = false   # this series' mic is quiet enough
+```
+
 ## Files for every new session
 
 Anything in `templates/session/` (and `templates/<series>/session/`, which wins on the same

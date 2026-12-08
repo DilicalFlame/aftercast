@@ -209,6 +209,14 @@ pub fn set_values<'a>(
     path: &Path,
     values: impl IntoIterator<Item = (&'a str, Option<Value>)>,
 ) -> Result<()> {
+    write_values::<Config>(path, values)
+}
+
+/// [`set_values`] for a file that must still read as a `T` afterwards.
+fn write_values<'a, T: serde::de::DeserializeOwned>(
+    path: &Path,
+    values: impl IntoIterator<Item = (&'a str, Option<Value>)>,
+) -> Result<()> {
     // One writer at a time: the editor saves several settings at once, and each save reads the
     // file, changes it and writes it back, so two at the same moment would lose one.
     static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -249,7 +257,7 @@ pub fn set_values<'a>(
         doc.set_trailing("");
     }
     let new = doc.to_string();
-    parse_toml::<Config>(path, &new)?;
+    parse_toml::<T>(path, &new)?;
     let tmp = path.with_extension("toml.tmp");
     fs::write(&tmp, &new).map_err(Error::io(&tmp))?;
     fs::rename(&tmp, path).map_err(Error::io(path))
@@ -1536,6 +1544,71 @@ impl Default for Hotkeys {
     }
 }
 
+/// What a series sets of `[post]` for itself, in `templates/<slug>/post.toml`: which steps
+/// run and which models run them.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SeriesPost {
+    pub use_vod: Option<bool>,
+    pub clean: Option<bool>,
+    pub correct: Option<bool>,
+    pub emotion: Option<bool>,
+    pub voice: Option<bool>,
+    pub ocr: Option<bool>,
+    pub transcriber: Option<Transcriber>,
+    pub groq_text_model: Option<String>,
+}
+
+impl SeriesPost {
+    /// Writes keys of a series' file (as [`SeriesPost::of`] names it), making it if needed.
+    pub fn save<'a>(
+        path: &Path,
+        values: impl IntoIterator<Item = (&'a str, Option<Value>)>,
+    ) -> Result<()> {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).map_err(Error::io(dir))?;
+        }
+        write_values::<Self>(path, values)
+    }
+
+    /// The file for a session of `session_series` (`session.toml`'s `series`) and what it
+    /// says; no file switches nothing.
+    pub fn of(
+        home: &crate::Home,
+        config: &Config,
+        session_series: &str,
+    ) -> Result<(PathBuf, Self)> {
+        let state = crate::state::State::load(&home.state_file())?;
+        let path = home
+            .path(&config.paths.templates)
+            .join(state.series_of(config, session_series).slug)
+            .join("post.toml");
+        let own = match fs::read_to_string(&path) {
+            Ok(text) => parse_toml(&path, &text)?,
+            Err(e) if e.kind() == ErrorKind::NotFound => Self::default(),
+            Err(e) => return Err(Error::io(&path)(e)),
+        };
+        Ok((path, own))
+    }
+
+    pub fn apply(&self, post: &mut Post) {
+        for (own, step) in [
+            (self.use_vod, &mut post.use_vod),
+            (self.clean, &mut post.clean),
+            (self.correct, &mut post.correct),
+            (self.emotion, &mut post.emotion),
+            (self.voice, &mut post.voice),
+            (self.ocr, &mut post.ocr),
+        ] {
+            *step = own.unwrap_or(*step);
+        }
+        post.transcriber = self.transcriber.unwrap_or(post.transcriber);
+        if let Some(model) = &self.groq_text_model {
+            post.groq_text_model.clone_from(model);
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Post {
@@ -1705,6 +1778,37 @@ pub struct External {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_series_switches_its_own_post_steps() {
+        use super::{Config, SeriesPost};
+        let dir = tempfile::tempdir().unwrap();
+        let home = crate::Home::new(dir.path());
+        home.init().unwrap();
+        let mut config = Config::default();
+        let (path, none) = SeriesPost::of(&home, &config, "").unwrap();
+        assert!(none.clean.is_none() && path.ends_with("idd/post.toml"));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "clean = false\n").unwrap();
+        let (_, own) = SeriesPost::of(&home, &config, "").unwrap();
+        let voice = config.post.voice;
+        own.apply(&mut config.post);
+        assert_eq!((config.post.clean, config.post.voice), (false, voice));
+        std::fs::write(&path, "claen = false\n").unwrap();
+        assert!(SeriesPost::of(&home, &config, "").is_err());
+
+        // Written by the editor: comments stay, a missing file and folder are made.
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+        SeriesPost::save(&path, [("voice", Some(super::Value::Bool(false)))]).unwrap();
+        let text = super::Value::Text("faster-whisper".into());
+        SeriesPost::save(&path, [("transcriber", Some(text))]).unwrap();
+        let (_, own) = SeriesPost::of(&home, &config, "").unwrap();
+        own.apply(&mut config.post);
+        assert_eq!(config.post.transcriber, super::Transcriber::FasterWhisper);
+        assert_eq!(own.voice, Some(false));
+        let bad = super::Value::Text("nothing".into());
+        assert!(SeriesPost::save(&path, [("transcriber", Some(bad))]).is_err());
+    }
+
     #[test]
     fn set_value_keeps_comments_validates_and_resets() {
         let dir = tempfile::tempdir().unwrap();

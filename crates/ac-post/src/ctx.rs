@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ac_core::Home;
-use ac_core::config::Config;
+use ac_core::config::{Config, SeriesPost};
 use ac_core::event::{Event, EventKind, read_events};
 use ac_core::recordings::Recordings;
 use ac_core::session::Session;
@@ -71,8 +71,12 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    pub fn open(home: Home, config: Config, dir: &Path) -> Result<Self> {
+    pub fn open(home: Home, mut config: Config, dir: &Path) -> Result<Self> {
         let session = Session::open(dir).map_err(|e| e.to_string())?;
+        SeriesPost::of(&home, &config, &session.meta.series)
+            .map_err(|e| e.to_string())?
+            .1
+            .apply(&mut config.post);
         let events = read_events(&session.events_file()).map_err(|e| e.to_string())?;
         let mut recordings = Recordings::load(&session.recordings_file())
             .map_err(|e| e.to_string())?
