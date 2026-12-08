@@ -1,6 +1,7 @@
 mod cli;
 mod doctor;
 mod edit_cmd;
+mod editor;
 mod error;
 mod live;
 mod plugin_cmd;
@@ -43,7 +44,12 @@ fn run(cli: Cli) -> Result<u8> {
     let home = Home::resolve(cli.home.clone())?;
     let tui = matches!(cli.command, None | Some(Command::Rehearse)) && !cli.no_tui;
     ac_core::logging::init(&home.logs_dir(), cli.verbose, !tui);
-    let config_path = cli.config.clone().unwrap_or_else(|| home.config_file());
+    // AFTERCAST_CONFIG: how the editor hands its --config to the commands a model runs in it.
+    let config_path = cli
+        .config
+        .clone()
+        .or_else(|| std::env::var_os("AFTERCAST_CONFIG").map(PathBuf::from))
+        .unwrap_or_else(|| home.config_file());
     match cli.command {
         Some(Command::Init) => init(&home),
         Some(Command::Doctor) => Ok(doctor::run(&home, cli.config)),
@@ -101,6 +107,11 @@ fn run(cli: Cli) -> Result<u8> {
         Some(Command::Edit { session, action }) => {
             edit_cmd::run(&home, &config_path, session.as_deref(), action)
         }
+        Some(Command::Editor {
+            session,
+            port,
+            no_open,
+        }) => editor::run(&home, &config_path, session.as_deref(), port, !no_open),
         Some(Command::Browse { query }) => search::browse(&home, &config_path, &query.join(" ")),
         Some(Command::Series { action }) => series_cmd::series(&home, &config_path, action),
         Some(Command::Project { action }) => match action {

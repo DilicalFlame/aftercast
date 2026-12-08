@@ -23,7 +23,10 @@ clap.workspace = true
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-std", "io-util"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-std", "io-util", "net"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+http-body-util = "0.1"
+open = "5"
 ulid.workspace = true
 httpdate.workspace = true
 indicatif = "0.18"

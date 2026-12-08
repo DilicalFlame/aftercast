@@ -200,6 +200,18 @@ pub enum Command {
         #[command(subcommand)]
         action: EditAction,
     },
+    /// Open the editor in the browser: every line, pause and detection of a project, cut
+    /// by hand and heard at once
+    Editor {
+        /// Project to open: folder, episode or `latest` (default: the list of projects, where
+        /// a new one can be made)
+        session: Option<String>,
+        #[arg(long, default_value_t = 7979)]
+        port: u16,
+        /// Only print the address
+        #[arg(long)]
+        no_open: bool,
+    },
     /// Render the description; --push uploads it
     Desc {
         session: Option<String>,
