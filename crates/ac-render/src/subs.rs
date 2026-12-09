@@ -6,7 +6,7 @@ use ac_capture::keys::KeyRecord;
 use ac_core::config::Overlay;
 use ac_post::Word;
 
-use crate::{Cut, MUTE_ABOVE, round_ms};
+use crate::{Corner, Cut, Highlight, KeysSkin, MUTE_ABOVE, Place, Skin, round_ms};
 
 /// How long a shortcut chip stays, and how many stack up.
 const CHIP_S: f64 = 1.2;
@@ -20,23 +20,33 @@ const TYPED: usize = 24;
 
 pub use ac_post::subtitles::{Cue, srt};
 
-/// Words inside the cuts, in output time. Muted (fast) cuts have none.
+/// Words inside the cuts, in output time. Muted (fast) cuts have none. A word is in the cut
+/// its middle is in, and only in that one: the times of a word are near the sound, so an edge
+/// set by ear often falls a little inside the word it keeps.
 fn out_words<'a>(words: &'a [Word], cuts: &[Cut]) -> Vec<(usize, f64, f64, &'a Word)> {
     let mut out = Vec::new();
     let mut off = 0.0;
     for (i, cut) in cuts.iter().enumerate() {
         if cut.speed <= MUTE_ABOVE {
-            for w in words
-                .iter()
-                .filter(|w| w.start >= cut.start && w.end <= cut.end)
-            {
-                let at = |t: f64| round_ms(off + (t - cut.start) / cut.speed);
+            for w in words.iter().filter(|w| {
+                ((w.start + w.end) / 2.0 >= cut.start) && (w.start + w.end) / 2.0 < cut.end
+            }) {
+                let at =
+                    |t: f64| round_ms(off + (t.clamp(cut.start, cut.end) - cut.start) / cut.speed);
                 out.push((i, at(w.start), at(w.end), w));
             }
         }
         off += cut.out_len();
     }
     out
+}
+
+/// When each word is said in the video, and the word.
+pub fn said(words: &[Word], cuts: &[Cut]) -> Vec<(f64, String)> {
+    out_words(words, cuts)
+        .into_iter()
+        .map(|(_, start, _, w)| (start, w.w.clone()))
+        .collect()
 }
 
 /// Captions in output time (see `ac_post::subtitles`); a cut never shares a caption with
@@ -54,6 +64,104 @@ pub fn captions(words: &[Word], cuts: &[Cut]) -> Vec<Cue> {
     ac_post::subtitles::cues(&timed)
 }
 
+/// `captions.ass`: the captions as they are burned in, in the look `(skin, highlight,
+/// place)`. Sizes are of a frame 288 high, as ffmpeg has them for an .srt. The editor's
+/// preview draws the same looks: keep `.cap` in its `app.css` in step. `None` without words.
+pub fn captions_ass(
+    words: &[Word],
+    cuts: &[Cut],
+    font: &str,
+    upright: bool,
+    (skin, highlight, place): (Skin, Option<Highlight>, Place),
+) -> Option<String> {
+    let cues = captions(words, cuts);
+    if cues.is_empty() {
+        return None;
+    }
+    // An upright frame is narrow: smaller letters, and clear of the phone's own buttons.
+    let (small, big, up) = if upright { (10, 14, 66) } else { (16, 24, 28) };
+    let (size, bold, boxed, colour, edge, margin) = match skin {
+        Skin::Plain => (small, 0, false, "&H00FFFFFF", "&H00000000", 10),
+        Skin::Box => (small, 0, true, "&H00FFFFFF", "&H90000000", 10),
+        Skin::Big | Skin::Words => (big, 1, false, "&H00FFFFFF", "&H00000000", up),
+        Skin::Yellow => (big, 1, false, "&H0000E6FF", "&H00000000", up),
+    };
+    // The edge grows with the letters, as the preview's does. Boxed is one box behind the
+    // whole caption (libass's border style 4, its room the shadow's depth): style 3 gives
+    // every line and every run of a colour a box of its own, which show where they overlap.
+    let (border, outline, shadow) = if boxed {
+        (4, 0.0, 3.0)
+    } else {
+        (1, f64::from(size) * 0.07, 0.0)
+    };
+    let align = match place {
+        Place::Bottom => 2,
+        Place::Middle => 5,
+        Place::Top => 8,
+    };
+    // Yellow on yellow would not show.
+    let lit = if skin == Skin::Yellow {
+        "&HFFFFFF&"
+    } else {
+        "&H00E6FF&"
+    };
+    let on = highlight
+        .or((skin == Skin::Words).then_some(Highlight::Colour))
+        .map(|h| match h {
+            Highlight::Colour => format!("{{\\c{lit}}}"),
+            Highlight::Box => format!("{{\\c&H000000&\\3c{lit}\\3a&H00&\\bord3}}"),
+            Highlight::Pop => "{\\fscx118\\fscy118}".to_owned(),
+            Highlight::Underline => "{\\u1}".to_owned(),
+        });
+    let mut out = format!(
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: 384\nPlayResY: 288\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n\
+         [V4+ Styles]\n\
+         Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
+         Style: Cap,{font},{size},{colour},{colour},{edge},{edge},{bold},0,0,0,100,100,0,0,{border},{outline:.2},{shadow},{align},16,16,{margin},1\n\n\
+         [Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    );
+    let mut line = |start: f64, end: f64, text: &str| {
+        let _ = writeln!(
+            out,
+            "Dialogue: 0,{},{},Cap,,0,0,0,,{text}",
+            ass_time(start),
+            ass_time(end)
+        );
+    };
+    let said = out_words(words, cuts);
+    for cue in &cues {
+        let Some(on) = &on else {
+            line(cue.start, cue.end, &escape(&cue.text).replace('\n', "\\N"));
+            continue;
+        };
+        // A line for each word of the caption, that word standing out.
+        let ws: Vec<_> = said
+            .iter()
+            .filter(|w| w.1 >= cue.start - 0.0005 && w.1 < cue.end)
+            .collect();
+        for (i, w) in ws.iter().enumerate() {
+            let text: Vec<String> = ws
+                .iter()
+                .enumerate()
+                .map(|(j, x)| {
+                    let word = escape(&x.3.w);
+                    if j == i {
+                        format!("{on}{word}{{\\r}}")
+                    } else {
+                        word
+                    }
+                })
+                .collect();
+            line(
+                if i == 0 { cue.start } else { w.1 },
+                ws.get(i + 1).map_or(cue.end, |n| n.1),
+                &text.join(" "),
+            );
+        }
+    }
+    Some(out)
+}
+
 /// Thumbnail time: the most confidently heard word in the first 3 s, else 1 s in.
 // ponytail: word confidence stands in for loudness; measure audio energy if thumbs pick
 // dull frames.
@@ -65,25 +173,20 @@ pub fn thumb_time(words: &[Word], cuts: &[Cut], total: f64) -> f64 {
         .map_or(1.0_f64.min(total / 2.0), |(_, s, e, _)| (s + e) / 2.0)
 }
 
-struct Line {
-    start: f64,
-    end: f64,
-    style: &'static str,
-    slot: usize,
-    fade: bool,
-    text: String,
+/// One line of the keys overlay, in output time. Slots count from the edge: the typing
+/// line is slot 0, and shortcut chips take the slots next to the edge that are free.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Line {
+    pub start: f64,
+    pub end: f64,
+    pub style: &'static str,
+    pub slot: usize,
+    pub fade: bool,
+    pub text: String,
 }
 
-/// `keys.ass`: shortcuts as chips stacked bottom-left, typing as one line of the last
-/// characters under them. `keys` are master times, sorted. `None` when nothing was typed in
-/// the cuts.
-pub fn keys_ass(
-    keys: &[(f64, KeyRecord)],
-    cuts: &[Cut],
-    theme: &Overlay,
-    w: u32,
-    h: u32,
-) -> Option<String> {
+/// The lines of the keys overlay for these cuts. `keys` are master times, sorted.
+pub fn keys_lines(keys: &[(f64, KeyRecord)], cuts: &[Cut]) -> Vec<Line> {
     let mut lines: Vec<Line> = Vec::new();
     let mut off = 0.0;
     for cut in cuts {
@@ -93,34 +196,90 @@ pub fn keys_ass(
             .filter(|(t, _)| *t >= cut.start && *t < cut.end)
             .map(|(t, k)| (off + (t - cut.start) / cut.speed, k))
             .collect();
-        chips(&inside, end, &mut lines);
+        let from = lines.len();
         typing(&inside, end, &mut lines);
+        chips(&inside, end, &mut lines, from);
         off = end;
     }
+    lines
+}
+
+/// `keys.ass`: shortcuts as chips stacked from a corner, typing as one line of the last
+/// characters at that corner. `keys` are master times, sorted. `None` when nothing was
+/// typed in the cuts.
+pub fn keys_ass(
+    keys: &[(f64, KeyRecord)],
+    cuts: &[Cut],
+    theme: &Overlay,
+    (w, h): (u32, u32),
+    skin: KeysSkin,
+    place: Corner,
+) -> Option<String> {
+    let lines = keys_lines(keys, cuts);
     if lines.is_empty() {
         return None;
     }
-    let size = (f64::from(h) * 0.045).round().max(8.0);
+    let larger = if skin == KeysSkin::Big { 1.4 } else { 1.0 };
+    let size = (f64::from(h) * 0.045 * larger).round().max(8.0);
     let pad = (size * 0.3).round();
     let margin_l = (f64::from(w) * 0.025).round();
     let margin_v = (f64::from(h) * 0.04).round();
     let row = (size * 1.7).round();
     let (fg, bg, accent) = (color(&theme.fg), color(&theme.bg), color(&theme.accent));
     let font = &theme.font_mono;
+    let align = match place {
+        Corner::BottomLeft => 1,
+        Corner::Bottom => 2,
+        Corner::BottomRight => 3,
+        Corner::TopLeft => 7,
+        Corner::Top => 8,
+        Corner::TopRight => 9,
+        Corner::Left => 4,
+        Corner::Middle => 5,
+        Corner::Right => 6,
+    };
+    // Half way up, a line has no margin to stand on: each is put at its own spot, the
+    // typing line in the middle and the shortcuts above it.
+    let spot = match place {
+        Corner::Left => Some(margin_l),
+        Corner::Middle => Some(f64::from(w) / 2.0),
+        Corner::Right => Some(f64::from(w) - margin_l),
+        _ => None,
+    };
+    // Boxed: letters on a box, a shortcut's box in the accent. Plain: outlined letters, a
+    // shortcut's in the accent.
+    let (typing, chip) = if skin == KeysSkin::Plain {
+        let edge = (size * 0.09).round().max(1.0);
+        (
+            format!("{fg},{fg},&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,{edge},0"),
+            format!("{accent},{accent},&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,{edge},0"),
+        )
+    } else {
+        (
+            format!("{fg},{fg},{bg},{bg},0,0,0,0,100,100,0,0,3,{pad},0"),
+            format!("{fg},{fg},{accent},{accent},1,0,0,0,100,100,0,0,3,{pad},0"),
+        )
+    };
     let mut out = format!(
         "[Script Info]\nScriptType: v4.00+\nPlayResX: {w}\nPlayResY: {h}\nWrapStyle: 2\nScaledBorderAndShadow: yes\n\n\
          [V4+ Styles]\n\
          Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
-         Style: Typing,{font},{size},{fg},{fg},{bg},{bg},0,0,0,0,100,100,0,0,3,{pad},0,1,{margin_l},{margin_l},{margin_v},1\n\
-         Style: Chip,{font},{size},{fg},{fg},{accent},{accent},1,0,0,0,100,100,0,0,3,{pad},0,1,{margin_l},{margin_l},{margin_v},1\n\n\
+         Style: Typing,{font},{size},{typing},{align},{margin_l},{margin_l},{margin_v},1\n\
+         Style: Chip,{font},{size},{chip},{align},{margin_l},{margin_l},{margin_v},1\n\n\
          [Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     );
     for l in &lines {
         let v = margin_v + row * (l.slot as f64);
         let fade = if l.fade { "{\\fad(0,250)}" } else { "" };
+        let at = spot.map_or(String::new(), |x| {
+            format!(
+                "{{\\pos({x},{})}}",
+                f64::from(h) / 2.0 - row * (l.slot as f64)
+            )
+        });
         let _ = writeln!(
             out,
-            "Dialogue: 0,{},{},{},,0,0,{v},,{fade}{}",
+            "Dialogue: 0,{},{},{},,0,0,{v},,{at}{fade}{}",
             ass_time(l.start),
             ass_time(l.end),
             l.style,
@@ -130,43 +289,65 @@ pub fn keys_ass(
     Some(out)
 }
 
-/// Shortcut chips in slots 1 to 3 (slot 0 is the typing line); a fourth pushes out the
-/// oldest.
-fn chips(keys: &[(f64, &KeyRecord)], cut_end: f64, lines: &mut Vec<Line>) {
-    let mut slots: [Option<usize>; CHIP_SLOTS] = [None; CHIP_SLOTS];
+/// A key or a modifier as a sign, where there is one known at a glance.
+fn sign(part: &str) -> &str {
+    match part {
+        "Ctrl" => "⌃",
+        "Alt" => "⌥",
+        "Shift" => "⇧",
+        "Win" => "⊞",
+        "Backspace" => "⌫",
+        "Del" => "⌦",
+        "Enter" => "⏎",
+        "Tab" => "⇥",
+        "Esc" => "⎋",
+        "Space" => "␣",
+        "Caps" => "⇪",
+        "PgUp" => "⇞",
+        "PgDn" => "⇟",
+        "Home" => "⇱",
+        "End" => "⇲",
+        other => other,
+    }
+}
+
+/// Shortcut chips, each in the free slot nearest the edge: from slot 0, or from slot 1
+/// while something is typed (`lines[from..]` are the typing lines of this cut). Three show
+/// at once; a fourth pushes out the oldest.
+// ponytail: a chip held past its time (auto-repeat) can run into typing that begins under
+// it; move such a chip up a slot if that is ever seen.
+fn chips(keys: &[(f64, &KeyRecord)], cut_end: f64, lines: &mut Vec<Line>, from: usize) {
+    let typed: Vec<(f64, f64)> = lines[from..].iter().map(|l| (l.start, l.end)).collect();
+    let mut slots: [Option<usize>; CHIP_SLOTS + 1] = [None; CHIP_SLOTS + 1];
     let mut last: Option<usize> = None;
     for (t, k) in keys {
         let Some(chip) = k.chip() else { continue };
-        let text = chip.replace('+', " + ");
+        let text = chip.split('+').map(sign).collect::<Vec<_>>().join(" ");
         // A held key (auto-repeat) or the same key again right away: one chip that stays.
         if let Some(i) = last.filter(|&i| lines[i].text == text && lines[i].end + REPEAT_S >= *t) {
             lines[i].end = (t + CHIP_S).min(cut_end);
             continue;
         }
-        let free = slots
-            .iter()
-            .position(|s| s.is_none_or(|i| lines[i].end <= *t));
-        let slot = free.unwrap_or_else(|| {
-            let (slot, _) = slots
-                .iter()
-                .enumerate()
-                .min_by(|a, b| {
-                    let end = |s: &Option<usize>| s.map_or(0.0, |i| lines[i].end);
-                    end(a.1).total_cmp(&end(b.1))
-                })
-                .expect("three slots");
-            if let Some(i) = slots[slot] {
-                lines[i].end = *t;
-            }
-            slot
-        });
+        let base = usize::from(typed.iter().any(|(s, e)| *s < t + CHIP_S && *e > *t));
+        let end = |s: &Option<usize>, lines: &[Line]| s.map_or(0.0, |i| lines[i].end);
+        let slot = (base..base + CHIP_SLOTS)
+            .find(|&n| end(&slots[n], lines) <= *t)
+            .unwrap_or_else(|| {
+                let slot = (base..base + CHIP_SLOTS)
+                    .min_by(|a, b| end(&slots[*a], lines).total_cmp(&end(&slots[*b], lines)))
+                    .expect("three slots");
+                if let Some(i) = slots[slot] {
+                    lines[i].end = *t;
+                }
+                slot
+            });
         slots[slot] = Some(lines.len());
         last = Some(lines.len());
         lines.push(Line {
             start: *t,
             end: (t + CHIP_S).min(cut_end),
             style: "Chip",
-            slot: slot + 1,
+            slot,
             fade: false,
             text,
         });
@@ -325,6 +506,31 @@ mod tests {
         ];
         let cues = captions(&words, &cuts);
         let texts: Vec<&str> = cues.iter().map(|c| c.text.as_str()).collect();
+        // Word by word: a line for each word of a caption, that word lit.
+        let look = (Skin::Big, Some(Highlight::Colour), Place::Top);
+        let ass = captions_ass(&words, &cuts, "Inter", false, look).unwrap();
+        assert!(ass.contains(",1,1.68,0,8,16,16,28,1\n"), "{ass}");
+        // Boxed: one box behind the whole caption, not one for each line and colour.
+        let boxed = (Skin::Box, Some(Highlight::Colour), Place::Bottom);
+        let boxed = captions_ass(&words, &cuts, "Inter", false, boxed).unwrap();
+        assert!(boxed.contains(",4,0.00,3,2,16,16,10,1\n"), "{boxed}");
+        // No word stands out: a line for each caption.
+        let plain = captions_ass(
+            &words,
+            &cuts,
+            "Inter",
+            false,
+            (Skin::Plain, None, Place::Bottom),
+        )
+        .unwrap();
+        assert_eq!(plain.matches("Dialogue").count(), 3);
+        let lit: Vec<&str> = ass.lines().filter(|l| l.starts_with("Dialogue")).collect();
+        assert_eq!(lit.len(), 4);
+        assert!(lit[0].ends_with("{\\c&H00E6FF&}one{\\r} two"));
+        assert!(
+            lit[1].starts_with("Dialogue: 0,0:00:01.50,0:00:02.00,Cap")
+                && lit[1].ends_with("one {\\c&H00E6FF&}two{\\r}")
+        );
         // A 2.2 s gap splits; the 8x cut is muted, so no captions.
         assert_eq!(texts, ["one two", "three", "four"]);
         // A short caption stays up 1 s.
@@ -335,6 +541,18 @@ mod tests {
             srt(&cues[..1]),
             "1\n00:00:01,000 --> 00:00:02,000\none two\n\n"
         );
+    }
+
+    #[test]
+    fn a_word_an_edge_falls_in_is_in_the_cut_its_middle_is_in() {
+        // "one" is said 10.0 to 10.3 by the transcript; the stretch was trimmed to end at 10.2.
+        let words = [word("second", 9.5), word("one", 10.0), word("ran", 10.5)];
+        let said = said(&words, &[cut(9.0, 10.2, 1.0), cut(20.0, 21.0, 1.0)]);
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert_eq!(said[1].1, "one");
+        // The word after it has its middle in what was cut: it is in no stretch.
+        let both = super::said(&words, &[cut(9.0, 10.2, 1.0), cut(10.2, 11.0, 1.0)]);
+        assert_eq!(both.len(), 3, "each word once: {both:?}");
     }
 
     #[test]
@@ -353,13 +571,14 @@ mod tests {
             &keys,
             &[cut(0.0, 10.0, 1.0)],
             &Overlay::default(),
-            1920,
-            1080,
+            (1920, 1080),
+            KeysSkin::Boxed,
+            Corner::BottomLeft,
         )
         .unwrap();
         assert!(ass.contains("PlayResX: 1920"));
-        assert!(ass.contains(",Chip,,0,0,") && ass.contains("Ctrl + Shift + P"));
-        // The fourth chip pushes out the first (Ctrl + S ends at 1.3).
+        assert!(ass.contains(",Chip,,0,0,") && ass.contains("⌃ ⇧ P"));
+        // The fourth chip pushes out the first (Ctrl S ends at 1.3).
         assert!(
             ass.contains("Dialogue: 0,0:00:01.00,0:00:01.30,Chip"),
             "{ass}"
@@ -377,8 +596,9 @@ mod tests {
                 &keys,
                 &[cut(5.0, 10.0, 1.0)],
                 &Overlay::default(),
-                1920,
-                1080
+                (1920, 1080),
+                KeysSkin::Boxed,
+                Corner::BottomLeft,
             )
             .is_none()
         );
@@ -404,8 +624,9 @@ mod tests {
             &keys,
             &[cut(0.0, 10.0, 1.0)],
             &Overlay::default(),
-            1920,
-            1080,
+            (1920, 1080),
+            KeysSkin::Boxed,
+            Corner::BottomLeft,
         )
         .unwrap();
         assert_eq!(ass.matches(",Chip,,").count(), 2, "{ass}");
@@ -419,7 +640,15 @@ mod tests {
             ass.contains("Dialogue: 0,0:00:03.00,0:00:04.20,Chip,"),
             "{ass}"
         );
-        assert!(ass.lines().any(|l| l.ends_with(",,Enter")), "{ass}");
+        // Nothing is typed, so the arrow sits at the edge and Enter in the slot above it.
+        assert!(
+            ass.lines().any(|l| l.ends_with(",Chip,,0,0,43,,→")),
+            "{ass}"
+        );
+        assert!(
+            ass.lines().any(|l| l.ends_with(",Chip,,0,0,126,,⏎")),
+            "{ass}"
+        );
     }
 
     #[test]

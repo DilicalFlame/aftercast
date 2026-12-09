@@ -9,6 +9,41 @@
     "items"
   ],
   "additionalProperties": false,
+  "$defs": {
+    "rect": {
+      "description": "Fractions (0 to 1) of a frame's width and height.",
+      "type": "object",
+      "required": ["x", "y", "w", "h"],
+      "additionalProperties": false,
+      "properties": {
+        "x": { "type": "number", "minimum": 0, "maximum": 1 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1 },
+        "w": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "h": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+      }
+    },
+    "layer": {
+      "type": "object",
+      "required": ["from", "to"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "description": "screen, camera, ..." },
+        "from": { "$ref": "#/$defs/rect", "description": "the part of the recording's picture" },
+        "to": { "$ref": "#/$defs/rect", "description": "where it sits in the 1080x1920 frame; the part fills it, cropped evenly to its shape" },
+        "end": { "$ref": "#/$defs/rect", "description": "the part of the picture at the end of the stretch, when the layer moves: the view glides from `from` to it (a smaller part zooms in, a shifted one pans)" },
+        "only": { "type": "boolean", "default": false, "description": "shown only here: where another layer's part of the picture covers this one's, it is painted over there (set it on the camera layer so the camera is not seen twice)" },
+        "id": { "type": "integer", "minimum": 1, "description": "what a range names the layer by in its `with`" },
+        "picked": { "type": "boolean", "default": false, "description": "shown only in the ranges that name its id in their `with`; without it the layer shows in every range" },
+        "keys": { "type": "array", "description": "points of the layer's movement after its start; what a point does not say stays as at the point before, and the last is held to the end", "items": { "type": "object", "required": ["at", "from"], "additionalProperties": false, "properties": { "at": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "when, as a fraction of the stretch (1: its end)" }, "from": { "$ref": "#/$defs/rect", "description": "the part of the picture then" }, "to": { "$ref": "#/$defs/rect", "description": "its place in the frame then, in the shape of the layer's to" }, "ease": { "enum": ["smooth", "linear", "in", "out", "cut"], "default": "smooth", "description": "how it comes here from the point before; cut: a jump" }, "rotate": { "type": "number" }, "bright": { "type": "number", "minimum": -1, "maximum": 1 }, "sat": { "type": "number", "minimum": 0, "maximum": 3 } } } },
+        "rotate": { "type": "number", "default": 0, "description": "turned, degrees clockwise" },
+        "bright": { "type": "number", "minimum": -1, "maximum": 1, "default": 0, "description": "darker or lighter" },
+        "sat": { "type": "number", "minimum": 0, "maximum": 3, "default": 1, "description": "how much colour; 0 is grey" },
+        "blur": { "type": "number", "minimum": 0, "default": 0, "description": "blurred, in pixels of the 1080 wide frame" },
+        "fade_in": { "type": "number", "minimum": 0, "default": 0, "description": "seconds over which it appears as the stretch begins" },
+        "fade_out": { "type": "number", "minimum": 0, "default": 0, "description": "seconds over which it goes as the stretch ends" }
+      }
+    }
+  },
   "properties": {
     "schema_version": {
       "const": 1
@@ -46,7 +81,8 @@
               "short",
               "clip",
               "topic",
-              "compilation"
+              "compilation",
+              "full"
             ]
           },
           "title": {
@@ -98,12 +134,30 @@
                   "maximum": 16,
                   "default": 1
                 },
+                "exact_start": {
+                  "type": "boolean",
+                  "description": "the start was set by ear in the editor: used as it is, not snapped to a word nor padded"
+                },
+                "exact_end": {
+                  "type": "boolean",
+                  "description": "the same for the end"
+                },
+                "with": {
+                  "type": "array",
+                  "items": { "type": "integer", "minimum": 1 },
+                  "description": "the ids of the video's picked layers that show in this range"
+                },
                 "session": {
                   "type": "string",
                   "description": "only for kind=compilation: other session folder name"
                 },
                 "label": {
                   "type": "string"
+                },
+                "layers": {
+                  "description": "This stretch's own layers in an upright video, in place of vertical.layers.",
+                  "type": "array",
+                  "items": { "$ref": "#/$defs/layer" }
                 }
               }
             }
@@ -122,6 +176,26 @@
             "type": "boolean",
             "default": true
           },
+          "caption_skin": {
+            "description": "How burned-in captions look. plain: white with a thin outline, small, at the bottom. box: on a dark box. big: large and bold, higher up, for shorts. yellow: as big, in yellow. words: the old name of big with caption_highlight colour.",
+            "enum": ["plain", "box", "big", "yellow", "words"]
+          },
+          "caption_highlight": {
+            "description": "How the word being said stands out in burned-in captions; not at all when absent. colour: in another colour. box: dark on a bright box. pop: larger. underline.",
+            "enum": ["colour", "box", "pop", "underline"]
+          },
+          "caption_place": {
+            "description": "Where burned-in captions sit; bottom when absent.",
+            "enum": ["top", "middle", "bottom"]
+          },
+          "keys_skin": {
+            "description": "How the keys pressed look; boxed when absent. plain: outlined letters without boxes. big: boxed, larger.",
+            "enum": ["boxed", "plain", "big"]
+          },
+          "keys_place": {
+            "description": "The corner or edge the keys pressed sit at; bottom-left when absent.",
+            "enum": ["bottom-left", "bottom", "bottom-right", "top-left", "top", "top-right", "left", "middle", "right"]
+          },
           "confidence": {
             "type": "number",
             "minimum": 0,
@@ -129,6 +203,22 @@
           },
           "notes": {
             "type": "string"
+          },
+          "vertical": {
+            "description": "Export upright (1080x1920). x: where the upright window sits across the picture, 0 left to 1 right. fit: the whole picture over a blurred fill instead.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "x": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.5 },
+              "fit": { "type": "boolean", "default": false },
+              "plain": { "type": "boolean", "default": false, "description": "the layers are kept but not used: x or fit frames it (the editor sets it)" },
+              "off": { "type": "boolean", "default": false, "description": "the framing is kept but not used: the video is wide (the editor sets it)" },
+              "layers": {
+                "description": "Parts of the picture placed in the upright frame, the first at the bottom of the stack. With any, x and fit are not used.",
+                "type": "array",
+                "items": { "$ref": "#/$defs/layer" }
+              }
+            }
           }
         }
       }

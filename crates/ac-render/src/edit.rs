@@ -176,8 +176,10 @@ fn quiet() -> f64 {
 }
 
 impl Chunk {
+    /// Breath or room noise that Whisper wrote words for, or a line whose words were all
+    /// taken away by hand (nothing was said there).
     pub fn is_noise(&self) -> bool {
-        self.no_speech >= NOISE_P && self.db < -NOISE_QUIET_DB
+        self.text.trim().is_empty() || (self.no_speech >= NOISE_P && self.db < -NOISE_QUIET_DB)
     }
 }
 
@@ -276,7 +278,7 @@ pub fn plan(cuts: &Cuts, chunks: &[Chunk], duration: f64) -> Vec<Seg> {
     out
 }
 
-fn merge(mut all: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+pub fn merge(mut all: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     all.sort_by(|a, b| a[0].total_cmp(&b[0]));
     let mut out: Vec<[f64; 2]> = Vec::new();
     for r in all {
@@ -291,6 +293,11 @@ fn merge(mut all: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
 /// What is left of `0..duration`.
 pub fn kept(duration: f64, removed: &[[f64; 2]]) -> Vec<[f64; 2]> {
     kept_in([0.0, duration], removed)
+}
+
+/// What is left of `of`; both sorted and merged.
+pub fn less(of: &[[f64; 2]], removed: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    of.iter().flat_map(|r| kept_in(*r, removed)).collect()
 }
 
 /// What is left of `span`; `removed` is sorted and merged.
@@ -883,6 +890,119 @@ fn save_lines(ctx: &mut Ctx, all: &Chunks) -> Result<()> {
     transcript(ctx).map(drop)
 }
 
+/// Writes a line as the owner typed it: in the lines, and so in every file written from
+/// them (see [`transcript`]). Words that stay keep their times; a word written over another
+/// takes its time, and a word written in takes the room between its neighbours.
+pub fn rewrite_line(ctx: &mut Ctx, n: usize, text: &str) -> Result<()> {
+    let path = ctx.derived(CHUNKS);
+    let mut lines: Chunks = read_json(&path)?;
+    let chunk = n
+        .checked_sub(1)
+        .and_then(|i| lines.chunks.get_mut(i))
+        .ok_or("no such line")?;
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    // No words left: nothing was said there. The line stays in its place, as noise.
+    chunk.words = if tokens.is_empty() {
+        Vec::new()
+    } else {
+        retime(chunk, &tokens)
+    };
+    chunk.text = tokens.join(" ");
+    write_json(&path, &lines)?;
+    transcript(ctx).map(drop)
+}
+
+/// A word written in is heard for at least this long, or its neighbours make room.
+const MIN_WORD_S: f64 = 0.12;
+
+/// The words of `tokens` on the times of the line's words.
+fn retime(chunk: &Chunk, tokens: &[&str]) -> Vec<ChunkWord> {
+    let key = |w: &str| ac_post::bare(w).to_lowercase();
+    let old = &chunk.words;
+    // Longest run of words the two share, in order: `keep[j]` is the old word of token j.
+    let (a, b) = (old.len(), tokens.len());
+    let mut lcs = vec![vec![0u32; b + 1]; a + 1];
+    for i in (0..a).rev() {
+        for j in (0..b).rev() {
+            lcs[i][j] = if key(&old[i].w) == key(tokens[j]) {
+                lcs[i + 1][j + 1] + 1
+            } else {
+                lcs[i + 1][j].max(lcs[i][j + 1])
+            };
+        }
+    }
+    let mut keep = vec![None; b];
+    let (mut i, mut j) = (0, 0);
+    while i < a && j < b {
+        if key(&old[i].w) == key(tokens[j]) {
+            keep[j] = Some(i);
+            (i, j) = (i + 1, j + 1);
+        } else if lcs[i + 1][j] >= lcs[i][j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    let mut out: Vec<ChunkWord> = Vec::with_capacity(b);
+    let mut j = 0;
+    while j < b {
+        if let Some(i) = keep[j] {
+            out.push(ChunkWord {
+                w: tokens[j].to_owned(),
+                ..old[i].clone()
+            });
+            j += 1;
+            continue;
+        }
+        // A run of typed words: over the old words between the kept ones around it, or
+        // with none there, in the room between those.
+        let end = (j..b).find(|&k| keep[k].is_some()).unwrap_or(b);
+        let before = j.checked_sub(1).and_then(|k| keep[k]);
+        let after = keep.get(end).copied().flatten();
+        let first = before.map_or(0, |i| i + 1);
+        let last = after.unwrap_or(a);
+        let (from, to) = if first < last {
+            (old[first].s, old[last - 1].e)
+        } else {
+            (
+                before.map_or(chunk.start, |i| old[i].e),
+                after.map_or(chunk.end, |i| old[i].s),
+            )
+        };
+        // Words written in where the neighbours leave no room for them: the neighbours
+        // share theirs, each word of the group as long as its letters.
+        let tight = first >= last && to - from < MIN_WORD_S * (end - j) as f64;
+        let (lo, hi, from, to) = if tight {
+            if before.is_some() {
+                out.pop();
+            }
+            (
+                j - usize::from(before.is_some()),
+                end + usize::from(after.is_some()),
+                before.map_or(from, |i| old[i].s),
+                after.map_or(to, |i| old[i].e),
+            )
+        } else {
+            (j, end, from, to)
+        };
+        let run = &tokens[lo..hi];
+        let all: usize = run.iter().map(|t| t.chars().count()).sum();
+        let mut at = from;
+        for t in run {
+            let len = (to - from).max(0.0) * t.chars().count() as f64 / all.max(1) as f64;
+            out.push(ChunkWord {
+                w: (*t).to_owned(),
+                s: crate::round_ms(at),
+                e: crate::round_ms(at + len),
+                p: 1.0,
+            });
+            at += len;
+        }
+        j = hi;
+    }
+    out
+}
+
 /// Writes the transcript from the lines: `words.json`, `transcript.srt` and
 /// `transcript.txt`, then the index and the library. Each line is a sentence of it, with
 /// every attempt at a sentence (the times are the source's, whatever the edit cuts).
@@ -1327,6 +1447,75 @@ pub fn unsure(words: &Words, below: f64) -> Vec<Unsure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rewritten_line_keeps_the_times_of_the_words_that_stay() {
+        let w = |w: &str, s: f64, e: f64| ChunkWord {
+            w: w.into(),
+            s,
+            e,
+            p: 0.5,
+        };
+        let chunk = Chunk {
+            start: 10.0,
+            end: 14.0,
+            text: "so we rite a pauser today".into(),
+            p: 0.9,
+            no_speech: 0.0,
+            db: 0.0,
+            words: vec![
+                w("so", 10.0, 10.2),
+                w("we", 10.3, 10.5),
+                w("rite", 10.6, 11.0),
+                w("a", 11.1, 11.2),
+                w("pauser", 11.3, 12.0),
+                w("today", 13.0, 13.5),
+            ],
+        };
+        // Two words written over others; "parser in Rust" shares the time of the one it replaces.
+        let got = retime(
+            &chunk,
+            &"So we write a parser in Rust today."
+                .split(' ')
+                .collect::<Vec<_>>(),
+        );
+        let at = |i: usize| (got[i].w.as_str(), got[i].s, got[i].e);
+        assert_eq!(at(0), ("So", 10.0, 10.2));
+        assert_eq!(at(2), ("write", 10.6, 11.0));
+        assert_eq!(at(4), ("parser", 11.3, 11.65));
+        assert_eq!(at(5), ("in", 11.65, 11.767));
+        assert_eq!(at(6), ("Rust", 11.767, 12.0));
+        assert_eq!(at(7), ("today.", 13.0, 13.5));
+        assert_eq!((got[2].p, got[0].p), (1.0, 0.5));
+        // A missed word written in between two that touch: the three share the time.
+        let got = retime(
+            &chunk,
+            &"so we rite a pauser just today"
+                .split(' ')
+                .collect::<Vec<_>>(),
+        );
+        let at = |i: usize| (got[i].w.as_str(), got[i].s, got[i].e);
+        assert_eq!(at(3), ("a", 11.1, 11.2));
+        assert_eq!(at(5), ("just", 12.0, 13.0)); // there was room: it takes it
+        let got = retime(
+            &chunk,
+            &"so we rite a new pauser today"
+                .split(' ')
+                .collect::<Vec<_>>(),
+        );
+        let at = |i: usize| (got[i].w.as_str(), got[i].s, got[i].e);
+        assert_eq!(at(3), ("a", 11.1, 11.19));
+        assert_eq!(at(4), ("new", 11.19, 11.46));
+        assert_eq!(at(5), ("pauser", 11.46, 12.0));
+        // A line without words (older files) gets them across its length.
+        let bare = Chunk {
+            words: Vec::new(),
+            ..chunk
+        };
+        let got = retime(&bare, &["ab", "cd"]);
+        assert_eq!((got[0].s, got[0].e, got[1].e), (10.0, 12.0, 14.0));
+    }
+
     use serde_json::json;
 
     /// Chunks 1 s long, 1 s apart; a text ending in `?` is unsure, one starting with `~`

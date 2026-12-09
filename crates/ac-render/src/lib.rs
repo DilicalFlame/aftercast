@@ -31,7 +31,11 @@ pub const MUTE_ABOVE: f64 = 4.0;
 const VIDEO: &str = "clip.mp4";
 /// What an item of an audio-only master (a podcast, a voice-over) renders to.
 const AUDIO: &str = "clip.m4a";
-const OUTPUTS: [&str; 8] = [
+/// The words to paste when the video is uploaded: title, description, tags.
+const UPLOAD: &str = "upload.txt";
+const OUTPUTS: [&str; 10] = [
+    UPLOAD,
+    "captions.ass",
     VIDEO,
     AUDIO,
     "keys.mov",
@@ -62,6 +66,8 @@ pub enum Kind {
     Clip,
     Topic,
     Compilation,
+    /// The whole recording as the edit leaves it: see [`with_full`].
+    Full,
 }
 
 impl Kind {
@@ -71,6 +77,7 @@ impl Kind {
             Self::Clip => "clip",
             Self::Topic => "topic",
             Self::Compilation => "compilation",
+            Self::Full => "full",
         }
     }
 }
@@ -95,10 +102,631 @@ pub struct Item {
     pub keys_overlay: bool,
     #[serde(default = "yes")]
     pub captions: bool,
+    /// How burned-in captions look; plain when none is named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_skin: Option<Skin>,
+    /// How the word being said stands out in burned-in captions; not at all when none is named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_highlight: Option<Highlight>,
+    /// Where burned-in captions sit; at the bottom when none is named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_place: Option<Place>,
+    /// How the keys pressed look; boxed when none is named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys_skin: Option<KeysSkin>,
+    /// The corner the keys pressed sit in; bottom left when none is named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys_place: Option<Corner>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confidence: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
+    /// Exported upright (1080x1920) for phones; none: as wide as the recording.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vertical: Option<Vertical>,
+}
+
+/// How a wide picture becomes an upright one.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Vertical {
+    /// Where the upright window sits across the picture: 0 at its left edge, 1 at its right.
+    #[serde(default = "half")]
+    pub x: f64,
+    /// The whole picture, small, over a blurred fill of itself; `x` is not used.
+    #[serde(default)]
+    pub fit: bool,
+    /// Parts of the picture placed in the upright frame, the first at the bottom of the
+    /// stack; with any, `x` and `fit` are not used.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<Layer>,
+    /// The layers are kept but not used: `x` or `fit` frames it for now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plain: bool,
+    /// The framing is kept but not used: the video is wide for now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
+}
+
+/// A look for burned-in captions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Skin {
+    /// White with a thin outline, small, at the bottom.
+    Plain,
+    /// On a dark box.
+    Box,
+    /// Large and bold with a heavy outline, higher up: for shorts.
+    Big,
+    /// As big, in yellow.
+    Yellow,
+    /// As big with the word being said in yellow: the old name of big with a highlight.
+    Words,
+}
+
+/// How the word being said stands out in a caption.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Highlight {
+    /// In another colour.
+    Colour,
+    /// Dark on a bright box.
+    Box,
+    /// Larger than the rest.
+    Pop,
+    Underline,
+}
+
+/// Where captions sit in the frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Place {
+    Top,
+    Middle,
+    #[default]
+    Bottom,
+}
+
+/// How the keys pressed look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum KeysSkin {
+    /// On boxes, shortcuts in the accent colour.
+    #[default]
+    Boxed,
+    /// Outlined letters, no boxes.
+    Plain,
+    /// As boxed, larger.
+    Big,
+}
+
+/// The corner or edge the keys pressed sit at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Corner {
+    #[default]
+    BottomLeft,
+    Bottom,
+    BottomRight,
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Middle,
+    Right,
+}
+
+/// What is burned over a video, in its own time, for the editor to show on its preview.
+#[derive(Debug, Serialize)]
+pub struct Burned {
+    /// `[start, end, text]` of every caption.
+    pub captions: Vec<(f64, f64, String)>,
+    /// `[start, text]` of every word, for the look that lights up the word being said.
+    pub words: Vec<(f64, String)>,
+    pub keys: Vec<subs::Line>,
+}
+
+/// The captions and keys of a checked video, as an export would burn them in.
+pub fn burned(ctx: &Ctx, c: &Checked, tl: &Timeline) -> Burned {
+    let captions = subs::captions(&tl.words, &c.cuts)
+        .into_iter()
+        .map(|q| (q.start, q.end, q.text))
+        .collect();
+    let mut keys: Vec<(f64, ac_capture::keys::KeyRecord)> = ac_post::keys(ctx)
+        .into_iter()
+        .filter_map(|k| Some((ctx.rec(k.t)?, k)))
+        .collect();
+    keys.sort_by(|a, b| a.0.total_cmp(&b.0));
+    Burned {
+        captions,
+        words: subs::said(&tl.words, &c.cuts),
+        keys: subs::keys_lines(&keys, &c.cuts),
+    }
+}
+
+/// The captions file an export of these cuts would write.
+pub fn captions_srt(tl: &Timeline, cuts: &[Cut]) -> String {
+    subs::srt(&subs::captions(&tl.words, cuts))
+}
+
+impl Item {
+    /// How it is framed upright, when it is.
+    pub fn upright(&self) -> Option<&Vertical> {
+        self.vertical.as_ref().filter(|v| !v.off)
+    }
+
+    /// How stretch `i` is framed upright, and the layers it is framed with: its own when it
+    /// has them, else the video's that show in it (all but those picked for other stretches).
+    /// With none of them showing it is the plain frame.
+    pub fn framing(&self, i: usize) -> Option<(Vertical, Vec<Layer>)> {
+        let v = self.upright()?;
+        let Some(r) = self.ranges.get(i).filter(|r| r.layers.is_empty()) else {
+            let own = self.ranges.get(i).map_or(Vec::new(), |r| r.layers.clone());
+            return Some((v.clone(), own));
+        };
+        let shown: Vec<Layer> = v
+            .layers
+            .iter()
+            .filter(|l| !l.picked || r.with.contains(&l.id))
+            .cloned()
+            .collect();
+        let plain = v.plain || (shown.is_empty() && !v.layers.is_empty());
+        Some((Vertical { plain, ..v.clone() }, shown))
+    }
+}
+
+/// A part of the picture, and where it sits in the upright frame.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layer {
+    /// What it is, for whoever reads the file: `screen`, `camera`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// The part of the recording's picture, as fractions of its width and height.
+    pub from: Rect,
+    /// Where it goes in the upright frame, as fractions of that. The part fills it: what
+    /// does not fit its shape is cropped evenly from both sides.
+    pub to: Rect,
+    /// The part of the picture at the end of the stretch, when the layer moves: the view
+    /// glides from `from` to this (a smaller part zooms in, a shifted one pans).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<Rect>,
+    /// Points of the movement between the start and the end of the stretch, each the part
+    /// of the picture at that moment. Without `end` the last one is held to the end.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<Key>,
+    /// Shown only here: where another layer's part of the picture covers this one's, it is
+    /// painted over there (the camera, which sits on the screen, is not seen twice).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub only: bool,
+    /// What a stretch names the layer by in its `with`; 0: none names it.
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub id: u32,
+    /// Shown only in the stretches that name it in their `with`; else in every stretch.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub picked: bool,
+    /// Turned, in degrees clockwise, about the middle of its place.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rotate: f64,
+    /// Lighter or darker: -1 is black, 0 as it is, 1 white.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub bright: f64,
+    /// How much colour: 0 is grey, 1 as it is, 2 twice as strong.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub sat: f64,
+    /// Blurred, by this many pixels of the 1080 wide frame.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub blur: f64,
+    /// Seconds over which it appears as the stretch begins, and goes as it ends.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fade_in: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fade_out: f64,
+}
+
+fn is_none(v: &u32) -> bool {
+    *v == 0
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+fn is_one(v: &f64) -> bool {
+    *v == 1.0
+}
+
+/// How a layer comes to a point of its movement from the one before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Ease {
+    /// Slow away, slow in.
+    #[default]
+    Smooth,
+    /// At one speed.
+    Linear,
+    /// Slow away, fast in.
+    In,
+    /// Fast away, slow in.
+    Out,
+    /// Not moving until then: a jump.
+    Cut,
+}
+
+impl Ease {
+    /// How far along at `u` (0 to 1) of the way in time.
+    fn at(self, u: f64) -> f64 {
+        match self {
+            Self::Smooth => u * u * (3.0 - 2.0 * u),
+            Self::Linear => u,
+            Self::In => u * u,
+            Self::Out => u * (2.0 - u),
+            Self::Cut => 0.0,
+        }
+    }
+
+    /// How far along, in ffmpeg's terms, at `u` (0 to 1) of the way in time.
+    fn of(self, u: &str) -> String {
+        match self {
+            Self::Smooth => format!("{u}*{u}*(3-2*{u})"),
+            Self::Linear => u.to_owned(),
+            Self::In => format!("{u}*{u}"),
+            Self::Out => format!("{u}*(2-{u})"),
+            Self::Cut => "0".into(),
+        }
+    }
+}
+
+/// A point of a layer's movement. What it does not say stays as it was at the point before.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Key {
+    /// When, as a fraction of the stretch: above 0, up to 1 (its end).
+    pub at: f64,
+    /// The part of the picture then.
+    pub from: Rect,
+    /// Its place in the frame then: the layer moves or changes size in the frame. Keep it
+    /// in the shape of the layer's `to`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Rect>,
+    /// How it comes here from the point before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ease: Option<Ease>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotate: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bright: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sat: Option<f64>,
+}
+
+/// A layer at a moment of a stretch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Point {
+    at: f64,
+    from: Rect,
+    to: Rect,
+    ease: Ease,
+    rotate: f64,
+    bright: f64,
+    sat: f64,
+}
+
+impl Layer {
+    /// The layer as it is at `p` (0 to 1) of a stretch, standing still: for one frame of it.
+    pub fn at(&self, p: f64) -> Layer {
+        let path = self.path();
+        let i = path.iter().rposition(|k| k.at <= p).unwrap_or(0);
+        let (a, b) = (path[i], path.get(i + 1).copied().unwrap_or(path[i]));
+        let e = b
+            .ease
+            .at(((p - a.at) / (b.at - a.at).max(1e-6)).clamp(0.0, 1.0));
+        let mix = |x: f64, y: f64| x + (y - x) * e;
+        let rect = |x: Rect, y: Rect| Rect {
+            x: mix(x.x, y.x),
+            y: mix(x.y, y.y),
+            w: mix(x.w, y.w),
+            h: mix(x.h, y.h),
+        };
+        Layer {
+            from: rect(a.from, b.from),
+            to: rect(a.to, b.to),
+            end: None,
+            keys: Vec::new(),
+            rotate: mix(a.rotate, b.rotate),
+            bright: mix(a.bright, b.bright),
+            sat: mix(a.sat, b.sat),
+            fade_in: 0.0,
+            fade_out: 0.0,
+            ..self.clone()
+        }
+    }
+
+    /// The layer over a stretch, point by point; the first is at 0.
+    fn path(&self) -> Vec<Point> {
+        let mut keys: Vec<&Key> = self
+            .keys
+            .iter()
+            .filter(|k| k.at > 0.0 && k.at <= 1.0)
+            .collect();
+        keys.sort_by(|a, b| a.at.total_cmp(&b.at));
+        let mut last = Point {
+            at: 0.0,
+            from: self.from.clamped(),
+            to: self.to.clamped(),
+            ease: Ease::Smooth,
+            rotate: self.rotate,
+            bright: self.bright.clamp(-1.0, 1.0),
+            sat: self.sat.clamp(0.0, 3.0),
+        };
+        let mut path = vec![last];
+        for k in keys {
+            last = Point {
+                at: k.at,
+                from: k.from.clamped(),
+                to: k.to.map_or(last.to, Rect::clamped),
+                ease: k.ease.unwrap_or_default(),
+                rotate: k.rotate.unwrap_or(last.rotate),
+                bright: k.bright.map_or(last.bright, |v| v.clamp(-1.0, 1.0)),
+                sat: k.sat.map_or(last.sat, |v| v.clamp(0.0, 3.0)),
+            };
+            path.push(last);
+        }
+        // `end`: the short way to write a last point, for a layer with no point there.
+        if let Some(e) = self.end.filter(|_| last.at < 1.0) {
+            path.push(Point {
+                at: 1.0,
+                from: e.clamped(),
+                ease: Ease::Smooth,
+                ..last
+            });
+        }
+        path
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Rect {
+    /// Inside the frame, and not empty.
+    fn clamped(self) -> Self {
+        let x = self.x.clamp(0.0, 0.98);
+        let y = self.y.clamp(0.0, 0.98);
+        Self {
+            x,
+            y,
+            w: self.w.clamp(0.02, 1.0 - x),
+            h: self.h.clamp(0.02, 1.0 - y),
+        }
+    }
+}
+
+/// The upright frame.
+pub const UPRIGHT: (u32, u32) = (1080, 1920);
+
+impl Vertical {
+    /// The filters for one frame, from `[0:v]` to `[v]`: the layers (a stretch's own, or the
+    /// video's) as they are at `p` of the stretch.
+    pub fn still(&self, layers: &[Layer], p: f64, src: (u32, u32)) -> String {
+        let base = if layers.is_empty() {
+            &self.layers
+        } else {
+            layers
+        };
+        let now: Vec<Layer> = base.iter().map(|l| l.at(p)).collect();
+        self.graph(&now, "0:v", "v", "s", src, 1.0, 30.0)
+    }
+
+    /// The filters from the wide picture `[inp]` to the upright `[out]`, with `tag` in the
+    /// names of what lies between. `layers`: a stretch's own, in place of the video's.
+    /// `src`: the size of the wide picture; `dur`: how long the stretch plays, for layers
+    /// that move; `fps`: its frames a second.
+    #[allow(clippy::too_many_arguments)]
+    fn graph(
+        &self,
+        layers: &[Layer],
+        inp: &str,
+        out: &str,
+        tag: &str,
+        src: (u32, u32),
+        dur: f64,
+        fps: f64,
+    ) -> String {
+        let (w, h) = UPRIGHT;
+        let layers = if self.plain {
+            &[]
+        } else if layers.is_empty() {
+            &self.layers
+        } else {
+            layers
+        };
+        if !layers.is_empty() {
+            let n = layers.len();
+            let names: String = (0..n).map(|k| format!("[{tag}l{k}]")).collect();
+            // The frame itself: a copy of the picture, painted black.
+            let mut g = format!(
+                "[{inp}]split={}[{tag}b]{names};[{tag}b]scale={w}:{h},drawbox=c=black:t=fill,setsar=1[{tag}c0]",
+                n + 1
+            );
+            for (k, layer) in layers.iter().enumerate() {
+                let f = layer.from.clamped();
+                // What is only in other layers is painted over in this one's picture: a
+                // strip from beside it, stretched across and blurred.
+                // ponytail: a smear, good on a plain background; inpainting if it shows.
+                let mut pic = format!("{tag}l{k}");
+                for (j, other) in layers.iter().enumerate() {
+                    if j == k || !other.only {
+                        continue;
+                    }
+                    // All of it, wherever it moves.
+                    let path = other.path();
+                    let most =
+                        |f: fn(&Rect) -> f64| path.iter().map(|p| f(&p.from)).fold(0.0, f64::max);
+                    let least =
+                        |f: fn(&Rect) -> f64| path.iter().map(|p| f(&p.from)).fold(1.0, f64::min);
+                    let (sw, sh) = (f64::from(src.0), f64::from(src.1));
+                    let px = |v: f64, side: f64| (v * side).round() as i64;
+                    let (x, y) = (px(least(|r| r.x), sw), px(least(|r| r.y), sh));
+                    let w = (px(most(|r| r.x + r.w), sw) - x).max(2);
+                    let h = (px(most(|r| r.y + r.h), sh) - y).max(2);
+                    let strip = if x >= 8 {
+                        format!("crop=6:{h}:{}:{y}", x - 7)
+                    } else if x + w + 8 <= i64::from(src.0) {
+                        format!("crop=6:{h}:{}:{y}", x + w + 1)
+                    } else if y >= 8 {
+                        format!("crop={w}:6:{x}:{}", y - 7)
+                    } else {
+                        continue; // it is the whole picture: nothing beside it
+                    };
+                    let id = format!("{tag}{k}x{j}");
+                    g.push_str(&format!(
+                        ";[{pic}]split[{id}a][{id}s];[{id}s]{strip},scale={w}:{h},gblur=sigma=6[{id}f];[{id}a][{id}f]overlay={x}:{y}[{id}h]"
+                    ));
+                    pic = format!("{id}h");
+                }
+                let last = if k + 1 == n {
+                    out.to_owned()
+                } else {
+                    format!("{tag}c{}", k + 1)
+                };
+                let path = layer.path();
+                let dur = dur.max(0.04);
+                // One number of the layer over time: from point to point, each reached in
+                // its own way.
+                let along_by = |pick: fn(&Point) -> f64, t: &str| {
+                    let mut expr = format!("{:.4}", pick(&path[path.len() - 1]));
+                    for pair in path.windows(2).rev() {
+                        let (t0, t1) = (pair[0].at * dur, pair[1].at * dur);
+                        let (a, b) = (pick(&pair[0]), pick(&pair[1]));
+                        let u = format!("clip(({t}-{t0:.3})/{:.3},0,1)", (t1 - t0).max(0.04));
+                        let seg = if a == b {
+                            format!("{a:.4}")
+                        } else {
+                            format!("({a:.4}+({:.4})*{})", b - a, pair[1].ease.of(&u))
+                        };
+                        expr = format!("if(lt({t},{t1:.3}),{seg},{expr})");
+                    }
+                    expr
+                };
+                let along = |pick: fn(&Point) -> f64| along_by(pick, "t");
+                let moves =
+                    |pick: fn(&Point) -> f64| path.iter().any(|p| pick(p) != pick(&path[0]));
+                let (fw_, fh_) = (f64::from(w), f64::from(h));
+                // The picture of the layer is made at the largest its place gets.
+                let even = |v: f64| ((v / 2.0).round() as u32 * 2).max(2);
+                let most = |pick: fn(&Point) -> f64| path.iter().map(pick).fold(0.0, f64::max);
+                let (dw, dh) = (even(most(|p| p.to.w) * fw_), even(most(|p| p.to.h) * fh_));
+                if moves(|p| p.from.x)
+                    || moves(|p| p.from.y)
+                    || moves(|p| p.from.w)
+                    || moves(|p| p.from.h)
+                {
+                    // The part of the picture that fills the place, frame by frame, to a
+                    // fraction of a pixel: cut and scaled in whole pixels, a slow zoom
+                    // shakes. `perspective` knows no time, only the count of frames.
+                    let (sw, sh) = (f64::from(src.0), f64::from(src.1));
+                    let now = format!("(in/{fps:.4})");
+                    let (fx, fy) = (along_by(|p| p.from.x, &now), along_by(|p| p.from.y, &now));
+                    let (fw, fh) = (along_by(|p| p.from.w, &now), along_by(|p| p.from.h, &now));
+                    let z = format!("max({dw}/({fw}*{sw}),{dh}/({fh}*{sh}))");
+                    let (rw, rh) = (format!("{dw}/{z}"), format!("{dh}/{z}"));
+                    let at = |c: &str, len: &str, side: f64, r: &str| {
+                        format!("clip(({c}+{len}/2)*{side}-{r}/2,0,{side}-{r})")
+                    };
+                    let (x, y) = (at(&fx, &fw, sw, &rw), at(&fy, &fh, sh, &rh));
+                    g.push_str(&format!(
+                        ";[{pic}]perspective=x0='{x}':y0='{y}':x1='{x}+{rw}':y1='{y}':x2='{x}':y2='{y}+{rh}':x3='{x}+{rw}':y3='{y}+{rh}':interpolation=cubic:eval=frame,scale={dw}:{dh},setsar=1",
+                    ));
+                } else {
+                    g.push_str(&format!(
+                        ";[{pic}]crop=iw*{:.4}:ih*{:.4}:iw*{:.4}:ih*{:.4},\
+                         scale={dw}:{dh}:force_original_aspect_ratio=increase,crop={dw}:{dh},setsar=1",
+                        f.w, f.h, f.x, f.y
+                    ));
+                }
+                // What is done to it, in its place's own picture.
+                if moves(|p| p.bright)
+                    || moves(|p| p.sat)
+                    || path[0].bright != 0.0
+                    || path[0].sat != 1.0
+                {
+                    g.push_str(&format!(
+                        ",eq=brightness='{}':saturation='{}':eval=frame",
+                        along(|p| p.bright),
+                        along(|p| p.sat)
+                    ));
+                }
+                if layer.blur > 0.0 {
+                    g.push_str(&format!(",gblur=sigma={:.2}", layer.blur.min(80.0)));
+                }
+                let turns = moves(|p| p.rotate) || path[0].rotate != 0.0;
+                let (fade_in, fade_out) = (
+                    layer.fade_in.clamp(0.0, dur),
+                    layer.fade_out.clamp(0.0, dur),
+                );
+                if turns || fade_in > 0.0 || fade_out > 0.0 {
+                    g.push_str(",format=yuva420p"); // what is behind it shows where it is not
+                }
+                if turns {
+                    g.push_str(&format!(
+                        ",rotate='({})*PI/180':c=black@0",
+                        along(|p| p.rotate)
+                    ));
+                }
+                if fade_in > 0.0 {
+                    g.push_str(&format!(",fade=t=in:st=0:d={fade_in:.3}:alpha=1"));
+                }
+                if fade_out > 0.0 {
+                    g.push_str(&format!(
+                        ",fade=t=out:st={:.3}:d={fade_out:.3}:alpha=1",
+                        dur - fade_out
+                    ));
+                }
+                // Into the frame: where its place is, and as large, then.
+                let t = path[0].to;
+                if moves(|p| p.to.x) || moves(|p| p.to.y) || moves(|p| p.to.w) || moves(|p| p.to.h)
+                {
+                    g.push_str(&format!(
+                        ",scale=w='2*trunc(({})*{fw_}/2)':h='2*trunc(({})*{fh_}/2)':eval=frame,setsar=1[{tag}p{k}];\
+                         [{tag}c{k}][{tag}p{k}]overlay=x='({})*{fw_}':y='({})*{fh_}':eval=frame[{last}]",
+                        along(|p| p.to.w),
+                        along(|p| p.to.h),
+                        along(|p| p.to.x),
+                        along(|p| p.to.y),
+                    ));
+                } else {
+                    g.push_str(&format!(
+                        "[{tag}p{k}];[{tag}c{k}][{tag}p{k}]overlay={}:{}[{last}]",
+                        (t.x * fw_).round(),
+                        (t.y * fh_).round()
+                    ));
+                }
+            }
+            g
+        } else if self.fit {
+            format!(
+                "[{inp}]split[{tag}f][{tag}b];[{tag}b]scale={w}:{h}:force_original_aspect_ratio=increase,\
+                 crop={w}:{h},gblur=sigma=40[{tag}g];[{tag}f]scale={w}:-2[{tag}s];\
+                 [{tag}g][{tag}s]overlay=(W-w)/2:(H-h)/2,setsar=1[{out}]"
+            )
+        } else {
+            let x = self.x.clamp(0.0, 1.0);
+            format!(
+                "[{inp}]crop=ih*{w}/{h}:ih:(iw-ih*{w}/{h})*{x:.4}:0,scale={w}:{h},setsar=1[{out}]"
+            )
+        }
+    }
+}
+
+fn half() -> f64 {
+    0.5
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,6 +740,22 @@ pub struct Range {
     pub session: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// This stretch's own layers in an upright video, in place of the video's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<Layer>,
+    /// The ids of the video's picked layers that show in this stretch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub with: Vec<u32>,
+    /// Its start was set by ear: used as it is, not moved to a word's edge nor padded.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub exact_start: bool,
+    /// The same for its end.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub exact_end: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !b
 }
 
 fn yes() -> bool {
@@ -202,9 +846,35 @@ impl Timeline {
             .map(|&(s, _)| s)
             .filter(|&s| s >= end)
             .fold(self.duration, f64::min);
+        // The padding is breath around the words, never a piece of the word before or
+        // after: one cut out of the middle of a sentence stays out.
+        let lo = self
+            .words
+            .iter()
+            .map(|w| w.end)
+            .filter(|&e| e <= start + 0.001)
+            .fold(lo, f64::max);
+        let hi = self
+            .words
+            .iter()
+            .map(|w| w.start)
+            .filter(|&s| s >= end - 0.001)
+            .fold(hi, f64::min);
+        // An edge set by ear is where the sound was heard to end: a word's times are only
+        // near it.
+        let from = if r.exact_start {
+            r.start
+        } else {
+            (start - f64::from(cfg.pad_start_ms) / 1000.0).max(lo)
+        };
+        let to = if r.exact_end {
+            r.end
+        } else {
+            (end + f64::from(cfg.pad_end_ms) / 1000.0).min(hi)
+        };
         Cut {
-            start: round_ms((start - f64::from(cfg.pad_start_ms) / 1000.0).max(lo)),
-            end: round_ms((end + f64::from(cfg.pad_end_ms) / 1000.0).min(hi)),
+            start: round_ms(from),
+            end: round_ms(to),
             speed: r.speed,
             suggested: [r.start, r.end],
             label: r.label.clone(),
@@ -360,6 +1030,41 @@ pub enum Outcome {
     Failed(String),
 }
 
+/// `upload.txt`: what is typed in where the video is uploaded, each under its name, to copy
+/// from. Notes and the reasons it was picked are the owner's own and stay out.
+fn upload_text(item: &Item) -> String {
+    let tags: Vec<&str> = item.tags.iter().map(|t| t.trim()).collect();
+    let hashtags: Vec<String> = tags
+        .iter()
+        .map(|t| format!("#{}", t.replace([' ', '-'], "")))
+        .collect();
+    let parts = [
+        ("Title", item.title.trim().to_owned()),
+        ("Hook", item.hook.as_deref().unwrap_or("").trim().to_owned()),
+        (
+            "Description",
+            item.description.as_deref().unwrap_or("").trim().to_owned(),
+        ),
+        ("Tags", tags.join(", ")),
+        ("Hashtags", hashtags.join(" ")),
+    ];
+    parts
+        .iter()
+        .filter(|(_, text)| !text.is_empty())
+        .map(|(name, text)| {
+            format!(
+                "{name}
+{text}
+"
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(
+            "
+",
+        )
+}
+
 /// `meta.json` of a rendered item.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Meta {
@@ -378,9 +1083,126 @@ pub struct Meta {
 
 /// Validates the suggestions and renders the selected items. A failing item does not stop
 /// the others.
+/// Stretches framed with layers of their own, as videos were once kept, become the video's
+/// layers picked for those stretches: one list of layers, each in every stretch or in those
+/// that name it. What each stretch shows stays as it was.
+pub fn one_framing(list: &mut Suggestions) {
+    for item in &mut list.items {
+        let Some(v) = item.vertical.as_mut() else {
+            continue;
+        };
+        if item.ranges.iter().all(|r| r.layers.is_empty()) {
+            continue;
+        }
+        let bare = |l: &Layer| Layer {
+            id: 0,
+            picked: false,
+            ..l.clone()
+        };
+        let mut next = v.layers.iter().map(|l| l.id).max().unwrap_or(0);
+        // The video's own layers were in the stretches without layers of their own.
+        for l in v.layers.iter_mut().filter(|l| !l.picked) {
+            next += 1;
+            (l.id, l.picked) = (next, true);
+            for r in item.ranges.iter_mut().filter(|r| r.layers.is_empty()) {
+                r.with.push(l.id);
+            }
+        }
+        for r in item.ranges.iter_mut().filter(|r| !r.layers.is_empty()) {
+            r.with.clear();
+            for own in std::mem::take(&mut r.layers) {
+                // The same as one the video has: that one, in this stretch too.
+                let same = v.layers.iter().find(|l| bare(l) == bare(&own));
+                let id = same.map(|l| l.id).unwrap_or_else(|| {
+                    next += 1;
+                    v.layers.push(Layer {
+                        id: next,
+                        picked: true,
+                        ..own
+                    });
+                    next
+                });
+                r.with.push(id);
+            }
+        }
+        // In every stretch after all: no need to be picked.
+        for l in &mut v.layers {
+            if item.ranges.iter().all(|r| r.with.contains(&l.id)) {
+                l.picked = false;
+                for r in &mut item.ranges {
+                    r.with.retain(|id| *id != l.id);
+                }
+            }
+        }
+    }
+}
+
+/// The id of the full video.
+pub const FULL: &str = "full";
+
+/// The stretches the edit keeps of the recording, to the hundredth of a second: the ranges
+/// of the full video. None before the project has lines.
+pub fn full_plan(ctx: &Ctx) -> Option<Vec<edit::Seg>> {
+    let cuts = edit::load(&ctx.dir).ok()?;
+    let lines: edit::Chunks = read_json(&ctx.derived("chunks.json")).ok()?;
+    let hundredth = |t: f64| (t * 100.0).round() / 100.0;
+    let mut plan = edit::plan(&cuts, &lines.chunks, edit::duration(ctx).ok()?);
+    for s in &mut plan {
+        (s.start, s.end) = (hundredth(s.start), hundredth(s.end));
+    }
+    plan.retain(|s| s.end - s.start >= 0.01);
+    Some(plan)
+}
+
+/// Puts the full video first in `list`: the recording as the edit leaves it, every stretch
+/// the edit keeps a range taken as it is. Its looks and text are its own and stay as they
+/// were kept; its ranges are always the edit's, so a cut in one is a cut in the other.
+// ponytail: the edit's silenced parts and loudness are not in a video's export yet, only in
+// the edit's own; carry them into `graph` when the full video is exported for good.
+pub fn with_full(ctx: &Ctx, list: &mut Suggestions) {
+    let Some(plan) = full_plan(ctx) else { return };
+    let was = list
+        .items
+        .iter()
+        .position(|i| i.kind == Kind::Full)
+        .map(|i| list.items.remove(i));
+    let old = was.as_ref().map(|i| i.ranges.clone()).unwrap_or_default();
+    let ranges = plan
+        .iter()
+        .map(|s| {
+            let mid = (s.start + s.end) / 2.0;
+            let was = old.iter().find(|r| mid >= r.start && mid < r.end);
+            Range {
+                start: s.start,
+                end: s.end,
+                speed: s.speed,
+                session: None,
+                label: None,
+                // A stretch framed on its own stays so while the edit still keeps its middle.
+                layers: was.map(|r| r.layers.clone()).unwrap_or_default(),
+                with: was.map(|r| r.with.clone()).unwrap_or_default(),
+                exact_start: true,
+                exact_end: true,
+            }
+        })
+        .collect();
+    let mut item = was.unwrap_or_else(|| {
+        let title = ctx.session.meta.title_at_start.clone().unwrap_or_default();
+        serde_json::from_value(serde_json::json!({
+            "id": FULL, "kind": "full", "slug": FULL, "ranges": [],
+            "title": if title.trim().is_empty() { "Full video" } else { title.trim() },
+        }))
+        .expect("an item")
+    });
+    item.ranges = ranges;
+    list.items.insert(0, item);
+}
+
 pub fn run(ctx: &mut Ctx, opts: &Options) -> Result<Vec<(Checked, Outcome)>> {
     let path = ctx.dir.join("ai/suggestions.json");
-    let suggestions: Suggestions = read_json(&path)?;
+    let mut suggestions: Suggestions = read_json(&path)?;
+    with_full(ctx, &mut suggestions);
+    one_framing(&mut suggestions);
     if suggestions.schema_version != 1 {
         return Err(format!(
             "{}: schema_version {} (expected 1)",
@@ -450,8 +1272,21 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
                 .ok()
                 .map(|m| (m.len(), m.modified().ok().map(|t| format!("{t:?}"))))
         };
+        // What is seen and heard alone: the words around a video (its title, description,
+        // tags, notes) change `upload.txt`, and are no reason to encode it again.
+        let seen = Item {
+            title: String::new(),
+            slug: String::new(),
+            hook: None,
+            description: None,
+            tags: Vec::new(),
+            evidence: Vec::new(),
+            confidence: None,
+            notes: None,
+            ..item.clone()
+        };
         let inputs = serde_json::json!({
-            "item": item,
+            "item": seen,
             "cuts": c.cuts,
             "encoder": format!("{:?}", cfg.encoder),
             "cq": cfg.cq,
@@ -460,6 +1295,10 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
             "theme": [&theme.font_mono, &theme.font_sans, &theme.bg, &theme.accent, &theme.fg],
             "master": [master.to_string_lossy().into_owned(), format!("{:?}", stamp(&master))],
             "words": format!("{:?}", stamp(&ctx.derived("words.json"))),
+            // The captions as they come out, not only the file they are made from: the
+            // editor calls a video changed when these differ from the ones it was exported
+            // with, and what it calls changed must export again.
+            "said": (captions_mode != Captions::None).then(|| captions_srt(tl, &c.cuts)),
             "keys_file": format!("{:?}", stamp(&ctx.dir.join("keys.jsonl.zst"))),
         });
         Sha256::digest(inputs.to_string())
@@ -467,11 +1306,35 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
             .map(|b| format!("{b:02x}"))
             .collect::<String>()
     };
+    // A new title gives the folder a new name: the one it was exported to follows.
+    if !dir.exists()
+        && let Some(was) = dir
+            .parent()
+            .and_then(|p| fs::read_dir(p).ok())
+            .and_then(|d| {
+                let mine = format!("{}_", item.id);
+                d.flatten().map(|e| e.path()).find(|p| {
+                    p.is_dir()
+                        && p.file_name()
+                            .is_some_and(|n| n.to_string_lossy().starts_with(&mine))
+                })
+            })
+    {
+        let _ = fs::rename(was, &dir);
+    }
     let meta_path = dir.join("meta.json");
     if !opts.force
         && dir.join(clip).exists()
-        && read_json::<Meta>(&meta_path).is_ok_and(|m| m.input_hash == hash)
+        && let Ok(mut meta) = read_json::<Meta>(&meta_path)
+        && meta.input_hash == hash
     {
+        // The same picture and sound; its words may be new.
+        write(&dir.join(UPLOAD), &upload_text(item))?;
+        if !meta.outputs.iter().any(|o| o == UPLOAD) {
+            meta.outputs.push(UPLOAD.to_owned());
+        }
+        meta.item = item.clone();
+        write_json(&meta_path, &meta)?;
         return Ok(Outcome::UpToDate);
     }
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -480,8 +1343,13 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
     }
 
     let total = c.out_len();
-    let mut outputs = vec![clip.to_owned()];
+    let frame = match item.upright() {
+        Some(_) if !audio_only => UPRIGHT,
+        _ => (m.width, m.height),
+    };
+    let mut outputs = vec![clip.to_owned(), UPLOAD.to_owned()];
     let mut warnings = c.warnings.clone();
+    write(&dir.join(UPLOAD), &upload_text(item))?;
 
     let srt = (captions_mode != Captions::None)
         .then(|| subs::srt(&subs::captions(&tl.words, &c.cuts)))
@@ -489,6 +1357,23 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
     if let Some(srt) = &srt {
         write(&dir.join("captions.srt"), srt)?;
         outputs.push("captions.srt".into());
+    }
+    // What is burned in: an .ass with the look the video names.
+    if captions_mode == Captions::Burn
+        && let Some(ass) = subs::captions_ass(
+            &tl.words,
+            &c.cuts,
+            &theme.font_sans,
+            item.upright().is_some(),
+            (
+                item.caption_skin.unwrap_or(Skin::Plain),
+                item.caption_highlight,
+                item.caption_place.unwrap_or_default(),
+            ),
+        )
+    {
+        write(&dir.join("captions.ass"), &ass)?;
+        outputs.push("captions.ass".into());
     }
     let ass = if keys_mode == KeysOverlay::None {
         None
@@ -498,7 +1383,14 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
             .filter_map(|k| Some((ctx.rec(k.t)?, k)))
             .collect();
         keys.sort_by(|a, b| a.0.total_cmp(&b.0));
-        subs::keys_ass(&keys, &c.cuts, theme, m.width, m.height)
+        subs::keys_ass(
+            &keys,
+            &c.cuts,
+            theme,
+            frame,
+            item.keys_skin.unwrap_or_default(),
+            item.keys_place.unwrap_or_default(),
+        )
     };
     if let Some(ass) = &ass {
         write(&dir.join("keys.ass"), ass)?;
@@ -521,7 +1413,6 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
         total,
         keys_mode,
         captions_mode,
-        srt.is_some(),
         ass.is_some(),
         &mut commands,
     );
@@ -535,7 +1426,7 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
             "-i".into(),
             format!(
                 "color=c=black@0.0:s={}x{}:r={}:d={total:.3},format=rgba",
-                m.width, m.height, m.fps
+                frame.0, frame.1, m.fps
             ),
             "-vf".into(),
             format!("ass=keys.ass:alpha=1{}", fontsdir()),
@@ -612,7 +1503,6 @@ fn encode(
     total: f64,
     keys: KeysOverlay,
     captions: Captions,
-    has_srt: bool,
     has_ass: bool,
     commands: &mut Vec<String>,
 ) -> Result<()> {
@@ -649,10 +1539,27 @@ fn encode(
     for (i, cut) in c.cuts.iter().enumerate() {
         let s = cut.speed;
         if !audio_only {
+            // An upright video is framed stretch by stretch: each may have its own layers.
+            let wide = if c.item.upright().is_some() {
+                format!("w{i}")
+            } else {
+                format!("v{i}")
+            };
             graph.push(format!(
-                "[{i}:v]setpts=(PTS-STARTPTS)/{s},fps={}[v{i}]",
+                "[{i}:v]setpts=(PTS-STARTPTS)/{s},fps={}[{wide}]",
                 m.fps
             ));
+            if let Some((v, shown)) = c.item.framing(i) {
+                graph.push(v.graph(
+                    &shown,
+                    &wide,
+                    &format!("v{i}"),
+                    &format!("u{i}"),
+                    (m.width, m.height),
+                    (cut.end - cut.start) / s,
+                    m.fps,
+                ));
+            }
         }
         let a = if has_audio { i } else { n + i };
         let mut chain = vec!["asetpts=PTS-STARTPTS".to_owned()];
@@ -689,12 +1596,8 @@ fn encode(
     if keys == KeysOverlay::Burn && has_ass {
         burn.push(format!("ass=keys.ass{}", fontsdir()));
     }
-    if captions == Captions::Burn && has_srt {
-        burn.push(format!(
-            "subtitles=captions.srt:force_style='FontName={}'{}",
-            ctx.config.overlay.font_sans,
-            fontsdir()
-        ));
+    if captions == Captions::Burn && dir.join("captions.ass").exists() {
+        burn.push(format!("ass=captions.ass{}", fontsdir()));
     }
     if burn.is_empty() {
         burn.push("null".into());
@@ -784,6 +1687,17 @@ fn ffmpeg(
     total: f64,
     commands: &mut Vec<String>,
 ) -> Result<()> {
+    // The filters go in a file: layers that move make a graph longer than a command line may
+    // be on Windows (32 767 characters), and then ffmpeg is not even started.
+    // ponytail: `-/filter_complex` needs ffmpeg 7 or later; `-filter_complex_script` is the
+    // way for older ones, if those must be supported.
+    let mut args = args.to_vec();
+    if let Some(i) = args.iter().position(|a| a == "-filter_complex") {
+        write(&dir.join("graph.txt"), &args[i + 1])?;
+        args[i] = "-/filter_complex".into();
+        args[i + 1] = "graph.txt".into();
+    }
+    let args = &args[..];
     let mut cmd = Command::new("ffmpeg");
     cmd.args(args);
     commands.push(tool::command_line(&cmd));
@@ -808,6 +1722,129 @@ mod tests {
         }
     }
 
+    #[test]
+    fn an_upright_frame_is_a_window_or_layers() {
+        let at = |x| {
+            Vertical {
+                x,
+                ..Vertical::default()
+            }
+            .graph(&[], "a", "b", "t", (1920, 1080), 5.0, 30.0)
+        };
+        assert_eq!(
+            at(0.0),
+            "[a]crop=ih*1080/1920:ih:(iw-ih*1080/1920)*0.0000:0,scale=1080:1920,setsar=1[b]"
+        );
+        assert!(at(7.0).contains("*1.0000:0"));
+        let fit = Vertical {
+            fit: true,
+            ..Vertical::default()
+        }
+        .graph(&[], "a", "b", "t", (1920, 1080), 5.0, 30.0);
+        assert!(fit.contains("gblur") && fit.ends_with("setsar=1[b]"));
+        let item: Item = serde_json::from_value(serde_json::json!({
+            "id": "1", "kind": "short", "title": "t", "slug": "t",
+            "ranges": [{"start": 0, "end": 1}],
+            "vertical": {"layers": [
+                {"name": "screen", "from": {"x": 0, "y": 0, "w": 0.7, "h": 1}, "to": {"x": 0, "y": 0, "w": 1, "h": 0.65}},
+                {"name": "camera", "from": {"x": 0.75, "y": 0.6, "w": 0.25, "h": 0.4}, "to": {"x": 0, "y": 0.65, "w": 1, "h": 0.35}}
+            ]}
+        }))
+        .unwrap();
+        let v = item.vertical.clone().unwrap();
+        assert_eq!((v.x, v.layers.len()), (0.5, 2));
+        let g = v.graph(&[], "a", "b", "t", (1920, 1080), 5.0, 30.0);
+        assert!(g.starts_with("[a]split=3[tb][tl0][tl1];"));
+        assert!(g.contains("scale=1080:1248:force_original_aspect_ratio=increase,crop=1080:1248"));
+        assert!(g.ends_with("[tc1][tp1]overlay=0:1248[b]"));
+        // A stretch's own layers take the place of the video's.
+        let mut moving = v.layers[..1].to_vec();
+        moving[0].end = Some(Rect {
+            x: 0.2,
+            y: 0.2,
+            w: 0.35,
+            h: 0.5,
+        });
+        // Layers kept but not used; a framing kept but not used.
+        let mut plain = v.clone();
+        plain.plain = true;
+        assert!(
+            plain
+                .graph(&v.layers, "a", "b", "t", (1920, 1080), 5.0, 30.0)
+                .starts_with("[a]crop=")
+        );
+        plain.off = true;
+        let wide = Item {
+            vertical: Some(plain),
+            ..item.clone()
+        };
+        assert!(wide.upright().is_none() && item.upright().is_some());
+        // What is only in the camera layer is painted over in the screen's picture.
+        let mut once = v.layers.clone();
+        once[1].only = true;
+        let g = v.graph(&once, "a", "b", "t", (1920, 1080), 5.0, 30.0);
+        assert!(g.contains("[tl0]split[t0x1a][t0x1s];[t0x1s]crop=6:432:1433:648,scale=480:432"));
+        assert!(g.contains("[t0x1h]crop=") && g.contains("[tl1]crop="));
+        // A layer with an end moves: its part of the picture, frame by frame over the stretch.
+        let g = v.graph(&moving, "a", "b", "t", (1920, 1080), 5.0, 30.0);
+        assert!(
+            g.contains("perspective=x0='clip((")
+                && g.contains("eval=frame")
+                && g.contains("clip(((in/30.0000)-0.000)/5.000,0,1)")
+        );
+        assert!(g.ends_with("overlay=0:0[b]"));
+        // Points between: there by then, and held after the last when there is no end.
+        moving[0].end = None;
+        let key = |at, x| Key {
+            at,
+            from: Rect {
+                x,
+                y: 0.0,
+                w: 0.35,
+                h: 0.5,
+            },
+            to: None,
+            ease: None,
+            rotate: None,
+            bright: None,
+            sat: None,
+        };
+        moving[0].keys = vec![key(0.4, 0.1)];
+        let g = v.graph(&moving, "a", "b", "t", (1920, 1080), 5.0, 30.0);
+        assert!(g.contains(
+            "if(lt((in/30.0000),2.000),(0.0000+(0.1000)*clip(((in/30.0000)-0.000)/2.000,0,1)"
+        ));
+        assert!(g.contains(",0.1000)"));
+        // Its place moves, it turns, it fades, and it gets there at one speed.
+        moving[0].keys = vec![Key {
+            to: Some(Rect {
+                x: 0.5,
+                y: 0.0,
+                w: 0.5,
+                h: 0.325,
+            }),
+            ease: Some(Ease::Linear),
+            rotate: Some(10.0),
+            sat: Some(0.0),
+            ..key(1.0, 0.0)
+        }];
+        moving[0].fade_in = 0.5;
+        let g = v.graph(&moving, "a", "b", "t", (1920, 1080), 5.0, 30.0);
+        assert!(g.contains(
+            "saturation='if(lt(t,5.000),(1.0000+(-1.0000)*clip((t-0.000)/5.000,0,1)),0.0000)'"
+        ));
+        assert!(g.contains(",format=yuva420p,rotate='(if(lt(t,5.000),(0.0000+(10.0000)*clip("));
+        assert!(g.contains(
+            ",fade=t=in:st=0:d=0.500:alpha=1,scale=w='2*trunc((if(lt(t,5.000),(1.0000+(-0.5000)*"
+        ));
+        assert!(
+            g.contains("overlay=x='(if(lt(t,5.000),(0.0000+(0.5000)*")
+                && g.ends_with(":eval=frame[b]")
+        );
+        let own = v.graph(&v.layers[..1], "a", "b", "t", (1920, 1080), 5.0, 30.0);
+        assert!(own.starts_with("[a]split=2[tb][tl0];") && own.ends_with("overlay=0:0[b]"));
+    }
+
     fn timeline() -> Timeline {
         Timeline {
             duration: 600.0,
@@ -816,6 +1853,98 @@ mod tests {
             redacted: vec![(100.0, 160.0)],
             dead: vec![(300.0, 400.0)],
         }
+    }
+
+    #[test]
+    fn upload_text_has_what_is_pasted_and_leaves_out_what_is_empty() {
+        let mut it = item("s1", Kind::Short, &[(0.0, 5.0, 1.0)]);
+        it.title = "A title ".into();
+        it.tags = vec!["exit-codes".into(), "c".into()];
+        it.notes = Some("for me alone".into());
+        assert_eq!(
+            upload_text(&it),
+            "Title
+A title
+
+Tags
+exit-codes, c
+
+Hashtags
+#exitcodes #c
+"
+        );
+    }
+
+    #[test]
+    fn a_picked_layer_shows_only_in_the_stretches_that_name_it() {
+        let rect = serde_json::json!({"x": 0, "y": 0, "w": 1, "h": 1});
+        let item: Item = serde_json::from_value(serde_json::json!({
+            "id": "1", "kind": "short", "title": "t", "slug": "t",
+            "ranges": [{"start": 0, "end": 1, "with": [1]}, {"start": 2, "end": 3}],
+            "vertical": {"layers": [
+                {"name": "screen", "from": rect, "to": rect},
+                {"name": "camera", "from": rect, "to": rect, "id": 1, "picked": true}
+            ]}
+        }))
+        .unwrap();
+        let names = |i| -> Vec<String> {
+            let (_, shown) = item.framing(i).unwrap();
+            shown.into_iter().map(|l| l.name).collect()
+        };
+        assert_eq!(names(0), ["screen", "camera"]);
+        assert_eq!(names(1), ["screen"]);
+        // With every layer picked for other stretches, a stretch is the plain frame.
+        let mut alone = item.clone();
+        alone.vertical.as_mut().unwrap().layers.remove(0);
+        let (v, shown) = alone.framing(1).unwrap();
+        assert!(v.plain && shown.is_empty());
+    }
+
+    #[test]
+    fn a_stretch_with_layers_of_its_own_becomes_picked_layers() {
+        let rect = serde_json::json!({"x": 0, "y": 0, "w": 1, "h": 1});
+        let layer = |name: &str| serde_json::json!({"name": name, "from": rect, "to": rect});
+        let mut list = Suggestions {
+            schema_version: 1,
+            session: "s".into(),
+            generated_by: None,
+            generated_at: None,
+            items: vec![
+                serde_json::from_value(serde_json::json!({
+                    "id": "1", "kind": "short", "title": "t", "slug": "t",
+                    "ranges": [
+                        {"start": 0, "end": 1},
+                        {"start": 2, "end": 3, "layers": [layer("screen"), layer("zoom")]},
+                        {"start": 4, "end": 5}
+                    ],
+                    "vertical": {"layers": [layer("screen"), layer("camera")]}
+                }))
+                .unwrap(),
+            ],
+        };
+        let before: Vec<Vec<String>> = (0..3).map(|i| names(&list.items[0], i)).collect();
+        one_framing(&mut list);
+        let item = &list.items[0];
+        assert!(item.ranges.iter().all(|r| r.layers.is_empty()));
+        let after: Vec<Vec<String>> = (0..3).map(|i| names(item, i)).collect();
+        assert_eq!(before, after);
+        assert_eq!(after[1], ["screen", "zoom"]);
+        // The screen is in every stretch: it is not picked. The two others are.
+        let v = item.vertical.as_ref().unwrap();
+        let picked: Vec<_> = v
+            .layers
+            .iter()
+            .map(|l| (l.name.as_str(), l.picked))
+            .collect();
+        assert_eq!(
+            picked,
+            [("screen", false), ("camera", true), ("zoom", true)]
+        );
+    }
+
+    fn names(item: &Item, i: usize) -> Vec<String> {
+        let (_, shown) = item.framing(i).unwrap();
+        shown.into_iter().map(|l| l.name).collect()
     }
 
     fn item(id: &str, kind: Kind, ranges: &[(f64, f64, f64)]) -> Item {
@@ -835,13 +1964,23 @@ mod tests {
                     speed,
                     session: None,
                     label: None,
+                    layers: Vec::new(),
+                    with: Vec::new(),
+                    exact_start: false,
+                    exact_end: false,
                 })
                 .collect(),
             evidence: vec![],
             keys_overlay: true,
             captions: true,
+            caption_skin: None,
+            caption_highlight: None,
+            caption_place: None,
+            keys_skin: None,
+            keys_place: None,
             confidence: None,
             notes: None,
+            vertical: None,
         }
     }
 
@@ -878,6 +2017,12 @@ mod tests {
         )])[0];
         assert_eq!((c.cuts[0].end, c.cuts[1].start), (220.0, 220.0));
         assert_eq!((c.cuts[0].start, c.cuts[1].end), (199.75, 230.4));
+
+        // An edge set by ear stays where it was put; the other is still moved and padded.
+        let mut by_ear = item("3", Kind::Clip, &[(10.0, 20.0, 1.0)]);
+        by_ear.ranges[0].exact_end = true;
+        let c = &run_check(vec![by_ear])[0];
+        assert_eq!((c.cuts[0].start, c.cuts[0].end), (9.85, 20.0));
     }
 
     #[test]
