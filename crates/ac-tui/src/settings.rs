@@ -875,6 +875,16 @@ pub fn all() -> Vec<Setting> {
         s(
             6,
             "Screen",
+            "post.frames",
+            "Save frames",
+            "Save frames of the picture, for the index and for reading the screen.",
+            Bool,
+            NextPost,
+            |c| Value::Bool(c.post.frames),
+        ),
+        s(
+            6,
+            "Screen",
             "post.ocr",
             "Read screen text (OCR)",
             "Read the text on screen in sampled frames.",

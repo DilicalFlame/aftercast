@@ -392,7 +392,7 @@ fn manifest(
         ("master", master.path.as_str()),
         ("master_info", "media/master.json"),
         ("audio", "media/audio16k.wav"),
-        ("vod", "media/vod.mp4"),
+        ("vod", "media/vod.m4a"),
         ("calibration", "derived/calibration.json"),
         ("words", "derived/words.json"),
         ("transcript_srt", "derived/transcript.srt"),

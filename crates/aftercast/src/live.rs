@@ -1473,7 +1473,14 @@ impl Controller {
             }
             Command::EditCheckpoint { cid, title } => {
                 let title = title.trim().chars().take(100).collect();
-                self.emit_render("tui", EventKind::CheckpointEdit { cid, title });
+                self.emit_render(
+                    "tui",
+                    EventKind::CheckpointEdit {
+                        cid,
+                        title,
+                        pressed_at: None,
+                    },
+                );
             }
             Command::DeleteCheckpoint { cid } => {
                 self.emit_render("tui", EventKind::CheckpointDelete { cid })

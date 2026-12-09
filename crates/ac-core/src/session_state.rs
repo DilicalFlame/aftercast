@@ -123,9 +123,16 @@ impl SessionState {
                     by: *by,
                 });
             }
-            EventKind::CheckpointEdit { cid, title } => {
+            EventKind::CheckpointEdit {
+                cid,
+                title,
+                pressed_at,
+            } => {
                 if let Some(c) = self.checkpoints.iter_mut().find(|c| &c.cid == cid) {
                     c.title.clone_from(title);
+                    if let Some(at) = pressed_at {
+                        c.pressed_at = *at;
+                    }
                 }
             }
             EventKind::CheckpointDelete { cid } => self.checkpoints.retain(|c| &c.cid != cid),
@@ -293,6 +300,7 @@ mod tests {
             EventKind::CheckpointEdit {
                 cid: "2".into(),
                 title: "Parser with nom".into(),
+                pressed_at: None,
             },
             EventKind::CheckpointDelete { cid: "3".into() },
         ];

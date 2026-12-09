@@ -126,10 +126,11 @@ template vars` marks the values that come from `vars.toml`.
 ## Post steps per series
 
 `templates/<slug>/post.toml` sets steps and models for that series, over `[post]` in
-`aftercast.toml`. The keys are `use_vod`, `clean`, `correct`, `emotion`, `voice`, `ocr`,
-`transcriber` and `groq_text_model`; leave one out to follow `aftercast.toml`. The switches and
-models chosen in `aftercast editor` are written here, for the open project's series, and never
-to `aftercast.toml`.
+`aftercast.toml`. The keys are `use_vod`, `clean`, `correct`, `emotion`, `voice`, `frames`,
+`ocr`, `transcriber`, `groq_text_model`, `language` and `whisper_model`; leave one out to follow
+`aftercast.toml`. The switches, models and language chosen in `aftercast editor` are written
+here, for the open project's series, and never to `aftercast.toml`. The editor also keeps what a
+new edit of the series starts with: `pause_max_s`, `pause_speed`, `loudness` and `first_edit`.
 
 ```toml
 # templates/idd/post.toml

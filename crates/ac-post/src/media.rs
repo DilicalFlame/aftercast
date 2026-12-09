@@ -20,31 +20,56 @@ const MASTER_WINDOW_S: f64 = 900.0;
 /// Below this peak ratio the calibration is rejected.
 const MIN_PEAK_RATIO: f64 = 3.0;
 
-/// Stage 2: downloads the YouTube VOD with yt-dlp.
+/// The sound of the start of YouTube's copy: all that calibration compares.
+const VOD: &str = "vod.m4a";
+
+/// Stage 2: fetches the sound of the first minutes of the YouTube VOD. Not the whole video:
+/// nothing but calibration reads it. yt-dlp streams the sound and ffmpeg keeps the start,
+/// then the download is ended (yt-dlp's own `--download-sections` fails on a stream that
+/// has just ended).
 pub fn vod(ctx: &mut Ctx) -> Result<()> {
     tool::note_version(ctx, "yt-dlp");
     let url = format!(
         "https://www.youtube.com/watch?v={}",
         ctx.session.meta.video_id
     );
-    let out = ctx.media("vod.mp4");
+    // What an earlier run left: the whole video, or the parts of one that was stopped.
+    if let Ok(files) = fs::read_dir(ctx.media("")) {
+        for f in files.filter_map(|f| f.ok()) {
+            if f.file_name().to_string_lossy().starts_with("vod.") {
+                let _ = fs::remove_file(f.path());
+            }
+        }
+    }
+    let out = ctx.media(VOD);
+    let mut from = std::process::Command::new("yt-dlp");
+    from.args([
+        "-q",
+        "--no-warnings",
+        "-f",
+        "ba[ext=m4a]/ba/b",
+        "-o",
+        "-",
+        &url,
+    ]);
+    let mut to = std::process::Command::new("ffmpeg");
+    to.args(["-hide_banner", "-v", "error", "-y", "-i", "pipe:0", "-t"])
+        .arg(format!("{VOD_PROBE_S}"))
+        .args(["-vn", "-c:a", "copy"])
+        .arg(&out);
+    let got = tool::pipe(ctx, &mut from, &mut to);
+    if got.as_ref().is_err_and(|e| e == tool::STOPPED) {
+        return got;
+    }
     // ponytail: no waiting for YouTube's processing (spec: poll up to 6 h); if the VOD is
     // not ready the stage fails and a later `aftercast post` resumes here.
-    tool::run(
-        ctx,
-        "yt-dlp",
-        [
-            OsString::from("-f"),
-            "bv*[height<=1080]+ba/b".into(),
-            "--merge-output-format".into(),
-            "mp4".into(),
-            "--force-overwrites".into(),
-            "-o".into(),
-            out.into(),
-            url.into(),
-        ],
-    )
-    .map_err(|e| format!("{e} (VOD not ready yet, or private: see docs)"))?;
+    if got.is_err() || fs::metadata(&out).map_or(0, |m| m.len()) < 10_000 {
+        let _ = fs::remove_file(&out);
+        return Err(format!(
+            "could not fetch the start of the video from YouTube{} (not ready yet, or private: see docs)",
+            got.err().map(|e| format!(": {e}")).unwrap_or_default()
+        ));
+    }
     Ok(())
 }
 
@@ -73,7 +98,11 @@ pub fn calibrate(ctx: &mut Ctx) -> Result<()> {
     let from = (expected - MASTER_WINDOW_S / 2.0).max(0.0);
     let video = ctx.master_video()?;
     let reference = pcm(ctx, &video, from, MASTER_WINDOW_S, "cal-master.raw")?;
-    let probe = pcm(ctx, &ctx.media("vod.mp4"), 0.0, VOD_PROBE_S, "cal-vod.raw")?;
+    // Sessions from before only the start was fetched hold the whole video.
+    let copy = Some(ctx.media(VOD))
+        .filter(|p| p.exists())
+        .unwrap_or_else(|| ctx.media("vod.mp4"));
+    let probe = pcm(ctx, &copy, 0.0, VOD_PROBE_S, "cal-vod.raw")?;
     if reference.len() <= probe.len() {
         return Err(format!(
             "the master ({:.0} s) is too short to calibrate against the VOD",

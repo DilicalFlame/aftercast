@@ -433,6 +433,10 @@
               "title": {
                 "type": "string",
                 "maxLength": 100
+              },
+              "pressed_at": {
+                "type": "string",
+                "format": "date-time"
               }
             },
             "required": [

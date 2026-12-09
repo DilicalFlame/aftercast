@@ -321,7 +321,7 @@ viewer, and ideally a third account you made a moderator.
 ### Optional
 
 10. Set `post.use_vod = true` and post a public or unlisted stream after YouTube finished
-    processing it. Expect: `media/vod.mp4`, `derived/calibration.json` with `accepted: true`
+    processing it. Expect: `media/vod.m4a` (the sound of its first 10 minutes), `derived/calibration.json` with `accepted: true`
     and a peak ratio of at least 3, and `vod_offset_ms` in `session.toml`.
 11. Set `post.ocr = true`, `aftercast post --from ocr`. Expect: `ocr:` snippets after frame
     names in `index.md`.

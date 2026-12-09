@@ -207,6 +207,33 @@ where
 }
 
 fn spawn_logged(ctx: &Ctx, cmd: &mut Command) -> Result<std::process::Child> {
+    spawn_fed(ctx, cmd, Stdio::null())
+}
+
+/// Runs `from` with what it writes fed to `to`, until `to` is done. `to` may stop reading
+/// early (a download wanted only in part): `from` is ended then, and that is no failure.
+pub fn pipe(ctx: &Ctx, from: &mut Command, to: &mut Command) -> Result<()> {
+    let mut a = spawn_logged(ctx, from)?;
+    let _stop_a = watch(ctx, &a);
+    let fed = a.stdout.take().expect("piped stdout");
+    let name = to.get_program().to_string_lossy().into_owned();
+    let mut b = spawn_fed(ctx, to, Stdio::from(fed))?;
+    let _stop_b = watch(ctx, &b);
+    let status = b.wait().map_err(|e| format!("{name}: {e}"));
+    let _ = a.kill();
+    let _ = a.wait();
+    if ctx.stopping() {
+        return Err(STOPPED.into());
+    }
+    if !status?.success() {
+        let log = fs::read_to_string(ctx.log_file()).unwrap_or_default();
+        let last = log.lines().rev().find(|l| !l.trim().is_empty());
+        return Err(format!("{name} failed: {}", last.unwrap_or("")));
+    }
+    Ok(())
+}
+
+fn spawn_fed(ctx: &Ctx, cmd: &mut Command, stdin: Stdio) -> Result<std::process::Child> {
     let log_path = ctx.log_file();
     // A project that has run nothing yet has no log folder.
     if let Some(dir) = log_path.parent() {
@@ -223,7 +250,7 @@ fn spawn_logged(ctx: &Ctx, cmd: &mut Command) -> Result<std::process::Child> {
     let _ = log.flush();
     let program = cmd.get_program().to_string_lossy().into_owned();
     cmd.envs(ctx.env.iter().map(|(k, v)| (k, v)))
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::from(log))
         .spawn()

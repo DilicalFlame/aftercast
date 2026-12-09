@@ -173,7 +173,13 @@ pub enum EventKind {
         latency_corrected_s: Option<f64>,
     },
     #[serde(rename = "checkpoint.edit")]
-    CheckpointEdit { cid: String, title: String },
+    CheckpointEdit {
+        cid: String,
+        title: String,
+        /// Moved to this time; none: where it was.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pressed_at: Option<Timestamp>,
+    },
     #[serde(rename = "checkpoint.delete")]
     CheckpointDelete { cid: String },
     #[serde(rename = "mark")]

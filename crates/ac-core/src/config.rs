@@ -1554,9 +1554,20 @@ pub struct SeriesPost {
     pub correct: Option<bool>,
     pub emotion: Option<bool>,
     pub voice: Option<bool>,
+    pub frames: Option<bool>,
     pub ocr: Option<bool>,
     pub transcriber: Option<Transcriber>,
     pub groq_text_model: Option<String>,
+    /// The language its episodes are spoken in and the model that hears them; an episode
+    /// with its own in `session.toml` keeps that.
+    pub language: Option<String>,
+    pub whisper_model: Option<String>,
+    /// What the editor starts a new edit of this series with: the pause rule, the loudness
+    /// and whether Claude makes the first edit.
+    pub pause_max_s: Option<f64>,
+    pub pause_speed: Option<f64>,
+    pub loudness: Option<f64>,
+    pub first_edit: Option<bool>,
 }
 
 impl SeriesPost {
@@ -1598,9 +1609,18 @@ impl SeriesPost {
             (self.correct, &mut post.correct),
             (self.emotion, &mut post.emotion),
             (self.voice, &mut post.voice),
+            (self.frames, &mut post.frames),
             (self.ocr, &mut post.ocr),
         ] {
             *step = own.unwrap_or(*step);
+        }
+        for (own, value) in [
+            (&self.language, &mut post.language),
+            (&self.whisper_model, &mut post.whisper_model),
+        ] {
+            if let Some(own) = own {
+                value.clone_from(own);
+            }
         }
         post.transcriber = self.transcriber.unwrap_or(post.transcriber);
         if let Some(model) = &self.groq_text_model {
@@ -1625,6 +1645,9 @@ pub struct Post {
     pub silence_db: f64,
     pub silence_min_s: f64,
     pub focus_min_keys_per_10s: u32,
+    /// Save frames of the picture (stage `frames`); off, nothing of the screen is kept or
+    /// read.
+    pub frames: bool,
     pub ocr: bool,
     /// Which OCR reads the frames (`post.ocr`).
     pub ocr_engine: OcrEngine,
@@ -1679,6 +1702,7 @@ impl Default for Post {
             silence_db: -35.0,
             silence_min_s: 4.0,
             focus_min_keys_per_10s: 3,
+            frames: true,
             ocr: false,
             ocr_engine: OcrEngine::GlmOcr,
             ocr_parallel: 4,
@@ -1805,6 +1829,22 @@ mod tests {
         own.apply(&mut config.post);
         assert_eq!(config.post.transcriber, super::Transcriber::FasterWhisper);
         assert_eq!(own.voice, Some(false));
+        // The language and the model of a series, and what its edits start with.
+        let hindi = super::Value::Text("hi".into());
+        let pause = super::Value::Float(0.6);
+        SeriesPost::save(
+            &path,
+            [("language", Some(hindi)), ("pause_max_s", Some(pause))],
+        )
+        .unwrap();
+        SeriesPost::save(&path, [("frames", Some(super::Value::Bool(false)))]).unwrap();
+        let (_, own) = SeriesPost::of(&home, &config, "").unwrap();
+        own.apply(&mut config.post);
+        assert_eq!(
+            (config.post.language.as_str(), config.post.frames),
+            ("hi", false)
+        );
+        assert_eq!(own.pause_max_s, Some(0.6));
         let bad = super::Value::Text("nothing".into());
         assert!(SeriesPost::save(&path, [("transcriber", Some(bad))]).is_err());
     }

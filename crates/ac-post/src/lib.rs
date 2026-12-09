@@ -126,7 +126,8 @@ impl Stage {
         match self {
             Ingest | Vod | Git => &[],
             // The transcriber reads vocab.json through its config string (content, not runs).
-            Vocab => &[Git],
+            // Vocab reads git.jsonl itself (what it holds, whenever it was written).
+            Vocab => &[],
             Correct => &[Transcribe, Vocab],
             Emotion => &[Transcribe, Correct],
             Voice => &[Audio, Clean, Transcribe, Correct],
@@ -153,6 +154,7 @@ impl Stage {
                 Some("not a stream: no YouTube video")
             }
             Self::Vod | Self::Calibrate if !ctx.config.post.use_vod => Some("post.use_vod = false"),
+            Self::Frames | Self::Ocr if !ctx.config.post.frames => Some("post.frames = false"),
             Self::Ocr if !ctx.config.post.ocr => Some("post.ocr = false"),
             Self::Correct if !ctx.config.post.correct => Some("post.correct = false"),
             Self::Emotion if !ctx.config.post.emotion => Some("post.emotion = false"),
@@ -174,14 +176,20 @@ impl Stage {
                 (files, String::new())
             }
             Self::Vod => (vec![], ctx.session.meta.video_id.clone()),
-            Self::Calibrate => (vec![session], String::new()),
+            // What it reads of the session, and not the file: it writes its finding there,
+            // and would be out of date by its own hand.
+            Self::Calibrate => (
+                vec![],
+                format!("{:?}", ctx.session.meta.anchors.yt_actual_start),
+            ),
             Self::Audio => (vec![], String::new()),
             Self::Clean => (
                 vec![],
                 format!("{:?} {}", p.clean_models, p.clean_algorithm),
             ),
+            // Of the events it reads the chapter titles alone, which `context` holds.
             Self::Transcribe => (
-                vec![events],
+                vec![],
                 format!(
                     "{:?} {} {} {} {:?} {:?}",
                     p.transcriber,
@@ -194,6 +202,7 @@ impl Stage {
             ),
             Self::Vocab => (
                 vec![
+                    ctx.dir.join("git.jsonl"),
                     events.clone(),
                     session.clone(),
                     ctx.session.readme(),
@@ -385,14 +394,14 @@ pub fn run(ctx: &mut Ctx, opts: &Options) -> Result<Vec<(Stage, Outcome)>> {
         }
         let forced =
             opts.force || opts.only == Some(stage) || opts.from.is_some_and(|from| stage >= from);
-        let hash = inputs_hash(ctx, stage, &records);
+        let hash = inputs_hash(ctx, stage, &records, false);
         let started = Timestamp::now();
         if let Some(why) = stage.disabled(ctx) {
             report.push((stage, Outcome::Disabled(why)));
             // Keep an unchanged record, so stages depending on this one stay up to date.
             if records
                 .get(stage.name())
-                .is_some_and(|r| r.status == Status::Skipped && r.inputs_hash == hash)
+                .is_some_and(|r| r.status == Status::Skipped && current(ctx, stage, &records, r))
             {
                 continue;
             }
@@ -411,7 +420,7 @@ pub fn run(ctx: &mut Ctx, opts: &Options) -> Result<Vec<(Stage, Outcome)>> {
         }
         let up_to_date = records
             .get(stage.name())
-            .is_some_and(|r| r.status == Status::Done && r.inputs_hash == hash);
+            .is_some_and(|r| r.status == Status::Done && current(ctx, stage, &records, r));
         if up_to_date && !forced {
             report.push((stage, Outcome::UpToDate));
             continue;
@@ -458,9 +467,69 @@ pub fn run(ctx: &mut Ctx, opts: &Options) -> Result<Vec<(Stage, Outcome)>> {
     Ok(report)
 }
 
-/// Hash of a stage's session files (path, size, modification time), config, and when its
-/// dependencies last finished.
-fn inputs_hash(ctx: &Ctx, stage: Stage, records: &BTreeMap<String, StageRecord>) -> String {
+/// Takes these stages as up to date as they stand: what they made is kept though what they
+/// read has changed since, until it changes again. Only for a stage that has run.
+pub fn keep(ctx: &Ctx, stages: &[Stage]) -> Result<()> {
+    let path = ctx.derived(".stages.json");
+    let mut records: BTreeMap<String, StageRecord> = fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    for stage in STAGES.into_iter().filter(|s| stages.contains(s)) {
+        let hash = inputs_hash(ctx, stage, &records, false);
+        if let Some(r) = records
+            .get_mut(stage.name())
+            .filter(|r| r.status == Status::Done)
+        {
+            r.inputs_hash = hash;
+        }
+    }
+    let saved = serde_json::to_string_pretty(&records).expect("records serialize");
+    fs::write(&path, saved).map_err(|e| format!("writing {}: {e}", path.display()))
+}
+
+/// Where every stage stands, in the order they run: `off` (switched off, or not for this
+/// session), `done` (up to date), `failed`, `stale` (it ran, on what has changed since) or
+/// `new` (it never ran). The last two run at the next [`run`].
+pub fn steps(ctx: &Ctx) -> Vec<(Stage, &'static str)> {
+    let records: BTreeMap<String, StageRecord> = fs::read_to_string(ctx.derived(".stages.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    let state = |stage: Stage| match records.get(stage.name()) {
+        _ if stage.disabled(ctx).is_some() => "off",
+        Some(r) if r.status == Status::Failed => "failed",
+        Some(r) if r.status == Status::Done && current(ctx, stage, &records, r) => "done",
+        Some(r) if r.status == Status::Done => "stale",
+        _ => "new",
+    };
+    STAGES.into_iter().map(|s| (s, state(s))).collect()
+}
+
+/// Files up to this size are told apart by what they hold; larger ones by when they were written.
+const READ_WHOLE: u64 = 8 << 20;
+
+/// Whether a record was made from the stage's inputs as they are now. Records from before
+/// small files were read (told apart by their times alone) still count.
+fn current(
+    ctx: &Ctx,
+    stage: Stage,
+    records: &BTreeMap<String, StageRecord>,
+    r: &StageRecord,
+) -> bool {
+    r.inputs_hash == inputs_hash(ctx, stage, records, false)
+        || r.inputs_hash == inputs_hash(ctx, stage, records, true)
+}
+
+/// Hash of a stage's session files, config, and when its dependencies last finished. A
+/// small file by what it holds, so that one written again the same changes nothing; a
+/// large one (or every one, with `by_time`) by its size and modification time.
+fn inputs_hash(
+    ctx: &Ctx,
+    stage: Stage,
+    records: &BTreeMap<String, StageRecord>,
+    by_time: bool,
+) -> String {
     let (files, config) = stage.inputs(ctx);
     let mut h = Sha256::new();
     h.update(config.as_bytes());
@@ -468,6 +537,13 @@ fn inputs_hash(ctx: &Ctx, stage: Stage, records: &BTreeMap<String, StageRecord>)
         h.update(f.to_string_lossy().as_bytes());
         if let Ok(m) = fs::metadata(&f) {
             h.update(m.len().to_le_bytes());
+            if !by_time
+                && m.len() <= READ_WHOLE
+                && let Ok(bytes) = fs::read(&f)
+            {
+                h.update(Sha256::digest(&bytes));
+                continue;
+            }
             if let Ok(t) = m.modified().and_then(|t| {
                 t.duration_since(std::time::UNIX_EPOCH)
                     .map_err(std::io::Error::other)
