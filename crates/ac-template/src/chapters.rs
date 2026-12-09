@@ -70,9 +70,16 @@ pub fn build(
 ) -> Vec<Chapter> {
     let mut entries: Vec<_> = entries
         .into_iter()
-        .filter(|(t, ..)| (0.0..=vod_len).contains(t))
+        .filter(|(t, ..)| *t <= vod_len)
         .collect();
     entries.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // What began before the video did (the starting scene came on before YouTube went live)
+    // is the chapter on air at 0:00: the last such one, the ones before it are over.
+    let early = entries.iter().take_while(|e| e.0 < 0.0).count();
+    if early > 0 {
+        entries.drain(..early - 1);
+        entries[0].0 = 0.0;
+    }
 
     // Closer than 10 s to the previous one: the later title wins.
     let mut kept: Vec<(f64, String, ChapterKind)> = Vec::with_capacity(entries.len());
@@ -130,6 +137,18 @@ mod tests {
 
     fn cp(t: f64, title: &str) -> (f64, String, ChapterKind) {
         (t, title.to_owned(), ChapterKind::Checkpoint)
+    }
+
+    #[test]
+    fn a_chapter_from_before_the_video_began_is_its_first() {
+        // Starting Soon came on 26 s before YouTube went live, Start 41 s after.
+        let entries = vec![
+            cp(-30.0, "Old"),
+            cp(-26.0, "Starting Soon"),
+            cp(41.0, "Start"),
+        ];
+        let got = lines(entries, 600.0);
+        assert_eq!(got, ["0:00 Starting Soon", "0:41 Start"]);
     }
 
     fn lines(entries: Vec<(f64, String, ChapterKind)>, len: f64) -> Vec<String> {
