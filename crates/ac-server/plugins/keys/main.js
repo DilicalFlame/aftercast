@@ -68,8 +68,16 @@ const endLive = () => {
   if (live) live.el.classList.remove("live");
   live = null;
 };
+// A key held down types the same thing over and over: from the fourth on it is shown once,
+// with how many times.
+const HELD = 4;
 const draw = (b, text) =>
-  b.replaceChildren(...text.split(" ").flatMap((p, i) => (i ? [el("span", "space", "␣"), p] : [p])));
+  b.replaceChildren(...(text.match(/(.)*/gsu) || []).flatMap((run) => {
+    const one = run[0] === " " ? el("span", "space", "␣") : [...run][0];
+    const n = [...run].length;
+    return n < HELD ? Array.from({ length: n }, () => (typeof one === "string" ? one : one.cloneNode(true)))
+      : [one, el("span", "times", `×${n}`)];
+  }));
 // Whole bubble (padding, border and cursor) inside the frame. Layout widths, so neither
 // the entry animation's scale nor the overlay's size skews them.
 const fits = (b) => b.offsetWidth <= stack.clientWidth;
@@ -106,11 +114,17 @@ const wrap = (ch) => {
   }
 };
 // Both labels: Vim notation, and the plain one (Ctrl+S) for skins that show that.
+let last = null; // the newest chord, to count the same one pressed again or held
 const chord = (label, plain) => {
   endLive();
+  if (last && last.plain === plain && last.el === stack.lastElementChild && !last.el.leaving) {
+    last.times.textContent = `×${++last.n}`;
+    return keep(last.el);
+  }
   const b = bubble("chord");
+  last = { el: b, plain, n: 1, times: el("span", "times") };
   b.append(el("span", "angle", "<"), el("span", "name", label), el("span", "angle", ">"),
-    el("span", "plain", plain));
+    el("span", "plain", plain), last.times);
   overflow();
 };
 
@@ -135,7 +149,7 @@ ac.on("keys", (m) => { if (m.action === "hide") return; keys(m.data || {}); });
 
 // The editor's sample (and a skin thumbnail): someone typing, in a loop.
 if (ac.mode !== "live") {
-  const steps = ["c", "i", "w", 200, "Ctrl+S", "Esc", 400, ":", "w", "Enter", 500, "Ctrl+d", 300, "d", "d", "p", 600,
+  const steps = ["c", "i", "w", 200, "Ctrl+S", "Esc", 400, ":", "w", "Enter", 500, "Ctrl+d", "Ctrl+d", "Ctrl+d", 300, "d", "d", "p", 300, "j", "j", "j", "j", "j", "j", 600,
     "Ctrl+Shift+p", 400, "f", "n", " ", "m", "a", "i", "n", 900];
   let i = 0;
   const step = () => {

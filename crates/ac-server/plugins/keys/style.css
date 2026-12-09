@@ -37,6 +37,8 @@ body[data-overlay="keys"] { --v: flex-end; }
 .keys .key:nth-last-child(n + 5) { opacity: 0.35; }
 .keys .chord .name { color: var(--accent); }
 .keys .chord .angle, .keys .space { color: var(--muted); }
+.keys .times { color: var(--muted); font-size: 0.7em; margin-left: 0.25em; }
+.keys .times:empty { display: none; }
 /* Text wraps to a new bubble by measured width, so only a chord could be too wide. */
 .keys .chord {
   max-width: 100%;
