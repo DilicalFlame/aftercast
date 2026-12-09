@@ -12,6 +12,8 @@
 //! The assistant is the owner's own Claude Code (`claude -p`), run in the project folder
 //! with the aftercast-edit skill as its instructions and nothing but `aftercast` commands
 //! and reading allowed. What it cuts are ordinary edits: shown at once, each one undoable.
+//! Without Claude Code, a model at Groq can take its place (`agent`), with the same
+//! instructions and limits.
 
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
@@ -38,7 +40,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 
 use crate::error::{AppError, Result};
-use crate::{project_cmd, secret, sessions_view};
+use crate::{agent, project_cmd, secret, sessions_view};
 
 const PAGE: &str = include_str!("editor.html");
 /// The Hindi typefaces the page offers, each under the SIL Open Font License (`fonts/*-OFL.txt`).
@@ -92,6 +94,9 @@ const TEXT_MODELS: [&str; 3] = [
     "qwen/qwen3.8-27b",
     "openai/gpt-oss-20b",
 ];
+/// The models at Groq that can stand in for Claude Code (see `agent`). Tried 2026-12-09:
+/// qwen3.8-27b could not form a tool call with these instructions.
+const AGENT_MODELS: [&str; 2] = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
 /// Most bytes of a media file sent in answer to one range request.
 const PART: u64 = 4 << 20;
 
@@ -108,20 +113,28 @@ struct App {
     /// The assistant's turn in progress.
     turn: Mutex<Option<Turn>>,
     history: Mutex<History>,
+    /// The video open in the page, by id: the edit shown and changed is that video's. None,
+    /// or the full video: the edit of the whole recording.
+    scope: Mutex<Option<String>>,
 }
 
 /// The files the edit lives in: cuts and pause rules, marks, the lines, the spelling
 /// findings. The transcript files are written from the lines, so they follow.
-const EDIT_FILES: [&str; 4] = [
+const EDIT_FILES: [&str; 5] = [
     ".trash/cuts.json",
     MARKS,
     "derived/chunks.json",
     "derived/spelling.json",
+    VIDEOS,
 ];
+/// The videos cut from the recording (shorts, clips, topics): what `aftercast render` reads.
+pub(crate) const VIDEOS: &str = "ai/suggestions.json";
 /// Steps kept to go back through.
 const HISTORY_STEPS: usize = 100;
 /// Requests that change the edit at once: what stood before is a step to go back to.
-const EDITS: [&str; 8] = [
+const EDITS: [&str; 10] = [
+    "/api/line",
+    "/api/videos",
     "/api/cut",
     "/api/undo",
     "/api/mark",
@@ -135,7 +148,7 @@ const EDITS: [&str; 8] = [
 const EDIT_JOBS: [&str; 4] = ["split", "hear", "spelling", "assistant"];
 
 /// [`EDIT_FILES`] as they stand; none: no such file.
-type Snap = [Option<Arc<Vec<u8>>>; 4];
+type Snap = [Option<Arc<Vec<u8>>>; 5];
 
 /// The open project's edit as it was before each change, for Ctrl Z, and as it was before
 /// each step back, for Ctrl Shift Z.
@@ -264,6 +277,19 @@ impl App {
         self.dir().map_err(refuse)
     }
 
+    /// The video the edit is narrowed to: the open one, unless that is the full video.
+    fn scoped(&self, ctx: &Ctx) -> Option<ac_render::Item> {
+        let id = self
+            .scope
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()?;
+        load_videos(ctx)
+            .items
+            .into_iter()
+            .find(|i| i.id == id && i.kind != ac_render::Kind::Full)
+    }
+
     fn ctx(&self) -> std::result::Result<Ctx, String> {
         let config = Config::load(&self.config_path).map_err(|e| e.to_string())?;
         let mut ctx = Ctx::open(self.home.clone(), config, &self.dir()?)?;
@@ -369,7 +395,9 @@ pub fn run(
         claude,
         turn: Mutex::new(None),
         history: Mutex::new(History::default()),
+        scope: Mutex::new(None),
     });
+    seed_edit(&app);
     follow_lines(&app);
     let router = Router::new()
         .route("/", get(page))
@@ -383,6 +411,7 @@ pub fn run(
         .route("/api/clips/remove", post(remove_clip))
         .route("/api/hear", post(hear_again))
         .route("/api/assistant", get(chat).post(ask))
+        .route("/api/chats", get(chats).post(set_chats))
         .route("/api/project", get(project))
         .route("/api/peaks", get(peaks))
         .route("/api/job", get(job))
@@ -391,6 +420,7 @@ pub fn run(
         .route("/api/settings", get(settings).post(set_settings))
         .route("/api/keys", post(set_keys))
         .route("/api/cut", post(cut))
+        .route("/api/scope", post(set_scope))
         .route("/api/undo", post(undo))
         .route("/api/history", post(history))
         .route("/api/mark", post(mark))
@@ -401,7 +431,24 @@ pub fn run(
         .route("/api/spell", post(spell_word))
         .route("/api/spell/check", post(spell_check))
         .route("/api/prepare", post(prepare))
+        .route("/api/steps/keep", post(keep_steps))
         .route("/api/export", post(export))
+        .route("/api/videos", get(videos).post(set_video))
+        .route("/api/line", post(set_line))
+        .route("/api/prompts", get(prompts).post(set_prompts))
+        .route("/api/publish", get(publish))
+        .route("/api/publish/chapter", post(set_chapter))
+        .route("/api/publish/offset", post(set_offset))
+        .route("/api/publish/calibrate", post(calibrate))
+        .route("/api/publish/readme", post(set_readme))
+        .route("/api/publish/push", post(push_description))
+        .route("/api/videos/export", post(export_videos))
+        .route("/api/videos/burned", get(video_burned))
+        .route("/media/video", get(video))
+        .route("/media/scrub", get(scrub))
+        .route("/api/picture", post(make_picture))
+        .route("/media/video/{id}", get(video_out))
+        .route("/media/thumb/{id}", get(video_thumb))
         .route("/font/{name}", get(font))
         .route("/media/audio", get(audio))
         .route("/media/out", get(out_file))
@@ -549,8 +596,25 @@ fn state(app: &App) -> std::result::Result<Value, String> {
     let c = &lines.chunks;
     let duration = master.duration_s;
     let cuts = edit::load(&ctx.dir)?;
-    let removed = edit::removed(&cuts);
-    let plan = edit::plan(&cuts, c, duration);
+    // A video is open: what the page shows as the edit is that video, the rest of the
+    // recording cut away. Its stretches play at their own pace only in Videos.
+    let scope = app.scoped(&ctx);
+    let (removed, plan) = match &scope {
+        Some(item) => {
+            let keep = edit::merge(item.ranges.iter().map(|r| [r.start, r.end]).collect());
+            let plan = keep.iter().map(|k| edit::Seg {
+                start: k[0],
+                end: k[1],
+                speed: 1.0,
+            });
+            (edit::less(&[[0.0, duration]], &keep), plan.collect())
+        }
+        None => (edit::removed(&cuts), edit::plan(&cuts, c, duration)),
+    };
+    let span = scope.as_ref().map(|_| {
+        let first = plan.first().map_or(0.0, |s| s.start);
+        [first, plan.last().map_or(duration, |s| s.end)]
+    });
     let gone = |t: f64| removed.iter().any(|r| t >= r[0] && t < r[1]);
     let chunks: Vec<Value> = c
         .iter()
@@ -563,7 +627,12 @@ fn state(app: &App) -> std::result::Result<Value, String> {
                 "t": k.text.trim(),
                 "p": k.p,
                 "noise": k.is_noise(),
-                "cut": gone((k.start + k.end) / 2.0),
+                // A line is cut when all of it is: one with some words left shows them.
+                "cut": if k.words.is_empty() {
+                    gone((k.start + k.end) / 2.0)
+                } else {
+                    k.words.iter().all(|w| gone((w.s + w.e) / 2.0))
+                },
                 "w": k.words.iter().map(|w| json!([w.w, w.s, w.e, w.p])).collect::<Vec<_>>(),
             })
         })
@@ -591,7 +660,8 @@ fn state(app: &App) -> std::result::Result<Value, String> {
             "voice": ctx.config.post.clean && ctx.media("vocals.flac").exists(),
             "chunks": chunks,
             "removed": removed,
-            "muted": edit::muted(&cuts),
+            "muted": if scope.is_some() { Vec::new() } else { edit::muted(&cuts) },
+            "scope": scope.as_ref().map(|i| json!({ "id": i.id, "title": i.title, "span": span })),
             "marks": marks(&ctx.dir),
             "loudness": cuts.loudness,
             "plan": plan,
@@ -660,7 +730,101 @@ async fn cut(State(app): State<Arc<App>>, Json(req): Json<CutReq>) -> Api {
     {
         return Err(refuse("nothing to cut, or a range outside the recording"));
     }
+    if let Some(open) = app.scoped(&ctx) {
+        let ranges = edit::merge(ranges);
+        let mut list = load_videos(&ctx);
+        let item = list.items.iter_mut().find(|i| i.id == open.id);
+        let item = item.ok_or_else(|| refuse("the video is gone"))?;
+        item.ranges = match req.kind {
+            edit::Kind::Cut => cut_from(&item.ranges, &ranges),
+            edit::Kind::Restore => put_back(&item.ranges, &ranges),
+            edit::Kind::Mute => return Err(refuse("silencing is for the full video")),
+        };
+        if item.ranges.is_empty() {
+            return Err(refuse("that would leave nothing of the video"));
+        }
+        ac_post::write_json(&ctx.dir.join(VIDEOS), &list).map_err(refuse)?;
+        return project(State(app)).await;
+    }
     edit::push(&ctx.dir, req.why.trim(), ranges, req.kind).map_err(refuse)?;
+    project(State(app)).await
+}
+
+/// The stretches of a video less `gone` (sorted and merged). An edge a cut makes is taken as
+/// it is; a piece too short to be a stretch goes with the cut.
+fn cut_from(ranges: &[ac_render::Range], gone: &[[f64; 2]]) -> Vec<ac_render::Range> {
+    let mut out = Vec::new();
+    for r in ranges {
+        for [a, b] in edit::less(&[[r.start, r.end]], gone) {
+            if b - a < 0.05 {
+                continue;
+            }
+            out.push(ac_render::Range {
+                start: a,
+                end: b,
+                exact_start: a != r.start || r.exact_start,
+                exact_end: b != r.end || r.exact_end,
+                ..r.clone()
+            });
+        }
+    }
+    out
+}
+
+/// The stretches of a video with `back` (sorted and merged) in them again: the stretches it
+/// touches grow over it and become one, and where it touches none it is a stretch of its
+/// own, where it falls in time.
+fn put_back(ranges: &[ac_render::Range], back: &[[f64; 2]]) -> Vec<ac_render::Range> {
+    let mut out = ranges.to_vec();
+    for &[a, b] in back {
+        let near = |r: &ac_render::Range| r.end >= a - 0.011 && r.start <= b + 0.011;
+        let Some(at) = out.iter().position(near) else {
+            let at = out.iter().position(|r| r.start > a).unwrap_or(out.len());
+            out.insert(
+                at,
+                ac_render::Range {
+                    start: a,
+                    end: b,
+                    speed: 1.0,
+                    session: None,
+                    label: None,
+                    layers: Vec::new(),
+                    with: Vec::new(),
+                    exact_start: true,
+                    exact_end: true,
+                },
+            );
+            continue;
+        };
+        let mut one = out[at].clone();
+        for r in out.iter().filter(|r| near(r)) {
+            if r.start < one.start {
+                (one.start, one.exact_start) = (r.start, r.exact_start);
+            }
+            if r.end > one.end {
+                (one.end, one.exact_end) = (r.end, r.exact_end);
+            }
+        }
+        if a < one.start {
+            (one.start, one.exact_start) = (a, true);
+        }
+        if b > one.end {
+            (one.end, one.exact_end) = (b, true);
+        }
+        out.retain(|r| !near(r));
+        out.insert(at.min(out.len()), one);
+    }
+    out
+}
+
+#[derive(Deserialize)]
+struct ScopeReq {
+    id: Option<String>,
+}
+
+/// The video open in the page: from here on the edit is that video's.
+async fn set_scope(State(app): State<Arc<App>>, Json(req): Json<ScopeReq>) -> Api {
+    *app.scope.lock().unwrap_or_else(PoisonError::into_inner) = req.id;
     project(State(app)).await
 }
 
@@ -719,6 +883,8 @@ async fn loudness(State(app): State<Arc<App>>, Json(req): Json<LoudReq>) -> Api 
         return Err(refuse("loudness is -40 to -5 LUFS"));
     }
     edit::set_loudness(&app.edit_dir()?, req.lufs).map_err(refuse)?;
+    let lufs = req.lufs.map(config::Value::Float);
+    keep_for_series(&app, vec![("loudness", lufs)])?;
     project(State(app)).await
 }
 
@@ -768,8 +934,13 @@ impl PauseReq {
 
 async fn pauses(State(app): State<Arc<App>>, Json(req): Json<PauseReq>) -> Api {
     let req = req.checked()?;
-    edit::set_pauses(&app.edit_dir()?, req.max_s, req.speed.filter(|s| *s > 1.0))
-        .map_err(refuse)?;
+    let speed = req.speed.filter(|s| *s > 1.0);
+    edit::set_pauses(&app.edit_dir()?, req.max_s, speed).map_err(refuse)?;
+    let rule = vec![
+        ("pause_max_s", req.max_s.map(config::Value::Float)),
+        ("pause_speed", speed.map(config::Value::Float)),
+    ];
+    keep_for_series(&app, rule)?;
     project(State(app)).await
 }
 
@@ -876,12 +1047,42 @@ struct PrepareReq {
     /// Find the lines again even when they are up to date.
     #[serde(default)]
     redo: bool,
+    /// Run these steps again, whatever their state, and no others.
+    #[serde(default)]
+    only: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct KeepReq {
+    names: Vec<String>,
+}
+
+/// Steps taken as up to date as they stand: they do not run again at the next Begin.
+async fn keep_steps(State(app): State<Arc<App>>, Json(req): Json<KeepReq>) -> Api {
+    let ctx = app.ctx().map_err(refuse)?;
+    let stages: Vec<_> = ac_post::STAGES
+        .into_iter()
+        .filter(|s| req.names.iter().any(|n| n == s.name()))
+        .collect();
+    ac_post::keep(&ctx, &stages).map_err(refuse)?;
+    settings(State(app)).await
 }
 
 /// The pipeline (only the stages whose inputs changed run), then the lines.
 async fn prepare(State(app): State<Arc<App>>, Json(req): Json<PrepareReq>) -> Api {
     app.start("prepare", move |ctx| {
-        ac_post::run(ctx, &ac_post::Options::default())?;
+        if req.only.is_empty() {
+            ac_post::run(ctx, &ac_post::Options::default())?;
+        }
+        for only in ac_post::STAGES {
+            if req.only.iter().any(|n| n == only.name()) {
+                let opts = ac_post::Options {
+                    only: Some(only),
+                    ..Default::default()
+                };
+                ac_post::run(ctx, &opts)?;
+            }
+        }
         let redo = req.redo || edit::chunks_stale(ctx);
         keeping_lines(ctx, |ctx| {
             edit::chunks(ctx, redo)?;
@@ -896,8 +1097,850 @@ async fn prepare(State(app): State<Arc<App>>, Json(req): Json<PrepareReq>) -> Ap
     })
 }
 
+/// Whether the shift was measured against YouTube's copy, and the match was clear.
+fn measured(ctx: &Ctx) -> bool {
+    ac_post::read_json::<Value>(&ctx.derived("calibration.json"))
+        .is_ok_and(|c| c["accepted"] == true)
+}
+
+/// Measures the shift of the times on the video: fetches the start of YouTube's copy and
+/// finds it in the recording. Whatever `post.use_vod` says: it was asked for here.
+async fn calibrate(State(app): State<Arc<App>>) -> Api {
+    app.start("calibrate", |ctx| {
+        let was = std::mem::replace(&mut ctx.config.post.use_vod, true);
+        let ran = [ac_post::Stage::Vod, ac_post::Stage::Calibrate]
+            .into_iter()
+            .try_for_each(|only| {
+                let opts = ac_post::Options {
+                    only: Some(only),
+                    ..Default::default()
+                };
+                ac_post::run(ctx, &opts).map(drop)
+            });
+        ctx.config.post.use_vod = was;
+        ran?;
+        if measured(ctx) {
+            Ok(())
+        } else {
+            Err(
+                "YouTube's copy did not match the recording clearly. The shift stays as it was."
+                    .into(),
+            )
+        }
+    })
+}
+
 async fn export(State(app): State<Arc<App>>) -> Api {
     app.start("export", |ctx| edit::render(ctx).map(drop))
+}
+
+#[derive(Deserialize)]
+struct LineReq {
+    /// The line, counted from 1.
+    n: usize,
+    text: String,
+}
+
+/// A line written again by hand. Every transcript file follows.
+async fn set_line(State(app): State<Arc<App>>, Json(req): Json<LineReq>) -> Api {
+    app.edit_dir()?;
+    let mut ctx = app.ctx().map_err(refuse)?;
+    edit::rewrite_line(&mut ctx, req.n, &req.text).map_err(refuse)?;
+    project(State(app)).await
+}
+
+/// What a stream shows on YouTube: its chapters and its description.
+struct Published {
+    state: ac_core::session_state::SessionState,
+    chapters: Vec<ac_template::chapters::Chapter>,
+    readme: String,
+    /// The description the README renders to, or why it does not.
+    description: std::result::Result<String, String>,
+}
+
+fn published(ctx: &Ctx) -> std::result::Result<Published, String> {
+    let session = &ctx.session;
+    let events = ac_core::event::read_events(&session.events_file()).unwrap_or_default();
+    let state = ac_core::session_state::SessionState::from_events(&events);
+    let series = ac_template::series_ctx(&ctx.home, &ctx.config, &session.meta.series);
+    let (vars, chapters) = ac_template::context(&ac_template::ContextInput {
+        config: &ctx.config,
+        meta: &session.meta,
+        state: &state,
+        now: ac_core::time::Timestamp::now(),
+        series: Some(&series),
+    });
+    let readme = fs::read_to_string(session.readme()).unwrap_or_default();
+    let templates = ctx.home.path(&ctx.config.paths.templates);
+    let description = ac_template::Renderer::for_series(&templates, Some(&series.slug))
+        .render(&readme, &vars, &ctx.config.readme)
+        .map(|d| d.text)
+        .map_err(|e| e.to_string());
+    Ok(Published {
+        state,
+        chapters,
+        readme,
+        description,
+    })
+}
+
+fn pushed_file(ctx: &Ctx) -> PathBuf {
+    ctx.session.render_dir().join("description.pushed.txt")
+}
+
+async fn publish(State(app): State<Arc<App>>) -> Api {
+    let ctx = app.ctx().map_err(refuse)?;
+    let p = published(&ctx).map_err(refuse)?;
+    let anchors = &ctx.session.meta.anchors;
+    let offset = anchors.vod_offset_ms;
+    let vod = |t| {
+        anchors
+            .yt_actual_start
+            .map(|start| ac_core::time::vod_t(t, start, offset))
+    };
+    // Where 0:00 of the video lies in the recording, to show a chapter in the picture.
+    let zero = anchors.yt_actual_start.and_then(|start| {
+        let first = ctx.recordings.first()?;
+        Some(start.secs_since(first.start) - offset as f64 / 1000.0)
+    });
+    let own: Vec<Value> = p
+        .state
+        .checkpoints
+        .iter()
+        .map(|c| json!({ "cid": c.cid, "title": c.title, "vod_t": vod(c.pressed_at) }))
+        .collect();
+    let text = p.description.as_ref().ok();
+    Ok(Json(json!({
+        "stream": is_stream(&ctx.session),
+        "video_id": ctx.session.meta.video_id,
+        "live": ctx.session.meta.status == Status::Live,
+        "timed": anchors.yt_actual_start.is_some(),
+        "offset_ms": offset,
+        "calibrated": measured(&ctx),
+        "zero": zero,
+        "own": own,
+        "chapters": p.chapters,
+        "readme": p.readme,
+        "description": text,
+        "error": p.description.as_ref().err(),
+        "chars": text.map(|t| t.chars().count()),
+        "pushed": text.is_some_and(|t| fs::read_to_string(pushed_file(&ctx)).is_ok_and(|was| &was == t)),
+    })))
+}
+
+#[derive(Deserialize)]
+struct ChapterReq {
+    /// The chapter to change; none: a new one.
+    cid: Option<String>,
+    title: Option<String>,
+    /// Where it starts, in seconds of the video on YouTube.
+    vod_t: Option<f64>,
+    #[serde(default)]
+    delete: bool,
+}
+
+async fn set_chapter(State(app): State<Arc<App>>, Json(req): Json<ChapterReq>) -> Api {
+    let ctx = app.ctx().map_err(refuse)?;
+    let anchors = &ctx.session.meta.anchors;
+    let at = match (req.vod_t, anchors.yt_actual_start) {
+        (Some(t), Some(start)) => {
+            let ms = (t.max(0.0) * 1000.0).round() as i64 - anchors.vod_offset_ms;
+            Some(ac_core::time::Timestamp::from_unix_ms(start.unix_ms() + ms))
+        }
+        _ => None,
+    };
+    change_chapter(&ctx, req.cid, req.title, at, req.delete).map_err(refuse)?;
+    publish(State(app)).await
+}
+
+/// A chapter renamed, moved, added (no `cid`) or taken away: one more line in the stream's
+/// events, as the dashboard writes them.
+fn change_chapter(
+    ctx: &Ctx,
+    cid: Option<String>,
+    title: Option<String>,
+    at: Option<ac_core::time::Timestamp>,
+    delete: bool,
+) -> std::result::Result<(), String> {
+    use ac_core::event::{By, Event, EventKind, EventLog};
+    let meta = &ctx.session.meta;
+    if meta.status == Status::Live {
+        return Err("the stream is live: change its chapters in the dashboard".into());
+    }
+    if meta.anchors.yt_actual_start.is_none() {
+        return Err("chapters need a stream: this has no start time on YouTube".into());
+    }
+    let title = title
+        .map(|t| t.trim().chars().take(100).collect::<String>())
+        .filter(|t| !t.is_empty());
+    let kind = match cid {
+        Some(cid) if delete => EventKind::CheckpointDelete { cid },
+        Some(cid) => {
+            let old = published(ctx)?.state.checkpoints;
+            let was = old.iter().find(|c| c.cid == cid).ok_or("no such chapter")?;
+            EventKind::CheckpointEdit {
+                title: title.unwrap_or_else(|| was.title.clone()),
+                pressed_at: at,
+                cid,
+            }
+        }
+        None => EventKind::Checkpoint {
+            cid: ulid::Ulid::generate().to_string(),
+            title: title.ok_or("a chapter needs a title")?,
+            pressed_at: at.ok_or("a chapter needs a time")?,
+            by: By::Tui,
+            latency_corrected_s: None,
+        },
+    };
+    let mut log = EventLog::open(&ctx.session.events_file()).map_err(|e| e.to_string())?;
+    log.append(&Event::new(&ac_core::time::Clock::new(), "editor", kind))
+        .and_then(|()| log.flush())
+        .map_err(|e| e.to_string())
+}
+
+/// The wall time of a second of the recording.
+// ponytail: a recording paused and resumed in one file is not accounted for; the
+// recording anchors hold the pauses if that is ever needed.
+fn wall_of(ctx: &Ctx, t: f64) -> Option<ac_core::time::Timestamp> {
+    let files = ctx.master().ok()?.files;
+    let i = files.iter().rposition(|f| f.offset_s <= t + 1e-6)?;
+    if t > files[i].offset_s + files[i].duration_s + 1.0 {
+        return None;
+    }
+    let start = ctx.recordings.get(i)?.start;
+    let ms = ((t - files[i].offset_s) * 1000.0).round() as i64;
+    Some(ac_core::time::Timestamp::from_unix_ms(start.unix_ms() + ms))
+}
+
+/// `aftercast chapter`: what the Chapters panel does, for a terminal or a model. Times are
+/// seconds of the recording, as everywhere in a session's files.
+pub fn chapter_cmd(
+    home: &Home,
+    config_path: &Path,
+    session: Option<&str>,
+    action: Option<crate::cli::ChapterAction>,
+) -> Result<u8> {
+    use crate::cli::ChapterAction as A;
+    let config = Config::load(config_path)?;
+    let dir = crate::session_dir(home, &config, session)?;
+    let ctx = Ctx::open(home.clone(), config, &dir).map_err(AppError::Usage)?;
+    let at = |text: &str| -> Result<ac_core::time::Timestamp> {
+        let secs = text
+            .split(':')
+            .try_fold(0.0, |s, part| {
+                part.trim().parse::<f64>().map(|x| s * 60.0 + x)
+            })
+            .map_err(|_| AppError::Usage(format!("{text:?} is not a time: seconds, or 1:02:03")))?;
+        wall_of(&ctx, secs)
+            .ok_or_else(|| AppError::Usage(format!("{text} is outside the recording")))
+    };
+    let done = match action.unwrap_or(A::List) {
+        A::List => Ok(()),
+        A::Add { at: t, title } => change_chapter(&ctx, None, Some(title), Some(at(&t)?), false),
+        A::Move { id, at: t } => change_chapter(&ctx, Some(id), None, Some(at(&t)?), false),
+        A::Rename { id, title } => change_chapter(&ctx, Some(id), Some(title), None, false),
+        A::Rm { id } => change_chapter(&ctx, Some(id), None, None, true),
+    };
+    done.map_err(AppError::Usage)?;
+    let p = published(&ctx).map_err(AppError::Usage)?;
+    let mut own = p.state.checkpoints;
+    own.sort_by_key(|c| c.pressed_at.unix_ms());
+    for c in &own {
+        let rec = ctx
+            .rec(c.pressed_at)
+            .map_or("-".into(), |t| format!("{t:.1}"));
+        println!("{}  rec {rec}  {}", c.cid, c.title);
+    }
+    println!("as the description lists them:");
+    for c in &p.chapters {
+        println!("  {} {}", c.ts, c.title);
+    }
+    Ok(crate::exit::OK)
+}
+
+/// The prompts kept for the assistant: `state/prompts.json`, or these until one is saved.
+const PROMPTS: &str = "state/prompts.json";
+const FIRST_PROMPTS: [(&str, &str); 7] = [
+    (
+        "Find videos",
+        "Find the shorts, clips and topic videos in this recording. Frame every short with layers: look at a frame from inside it first.",
+    ),
+    (
+        "Five best shorts",
+        "Find the five best shorts in this recording and nothing else. Each must stand on its own and open on its hook in the first two seconds. Frame each with layers (look at a frame from inside it): the camera below, the part of the screen that matters above, and a closer look in a range of its own where one line is being talked about.",
+    ),
+    (
+        "Frame the shorts again",
+        "Look at a frame from inside every short in ai/suggestions.json and frame it again with layers, so the text that matters is readable on a phone and the camera is in. Change nothing else about them.",
+    ),
+    (
+        "Chapters from what happened",
+        "Rewrite the chapters of this stream from what happened in it. Read derived/index.md, and look at frames in derived/frames where the work seems to change. See the chapters with `aftercast chapter list`, then: add one wherever a new piece of work, topic or problem begins (`aftercast chapter add --at <recording seconds> \"title\"`), move one that starts early or late to the sentence where its topic begins (`aftercast chapter move <id> --at <seconds>`), and rename the vague ones (`aftercast chapter rename <id> \"title\"`). Titles say what was done, in under 50 characters. At most one about every five minutes, never closer than 10 seconds. Keep Starting Soon, Start and Ending. End with the list.",
+    ),
+    (
+        "Titles and a description",
+        "From what happened in this recording, suggest five titles (under 70 characters, no clickbait) and a description of three sentences. Change nothing.",
+    ),
+    (
+        "Edit the whole recording",
+        "Edit the whole recording: cut the retakes and false starts, keeping the later take.",
+    ),
+    (
+        "Check the joins",
+        "Read the joins of the cuts and tell me which may sound wrong.",
+    ),
+];
+
+#[derive(Serialize, Deserialize, Clone)]
+struct Prompt {
+    id: String,
+    title: String,
+    text: String,
+}
+
+fn load_prompts(home: &Home) -> Vec<Prompt> {
+    ac_post::read_json(&home.join(PROMPTS)).unwrap_or_else(|_| {
+        let first = |(n, (title, text)): (usize, &(&str, &str))| Prompt {
+            id: format!("first{n}"),
+            title: (*title).into(),
+            text: (*text).into(),
+        };
+        FIRST_PROMPTS.iter().enumerate().map(first).collect()
+    })
+}
+
+async fn prompts(State(app): State<Arc<App>>) -> Json<Value> {
+    Json(json!(load_prompts(&app.home)))
+}
+
+#[derive(Deserialize)]
+struct PromptReq {
+    /// Kept: with the id of one that is there it takes its place, else it is new.
+    save: Option<Prompt>,
+    remove: Option<String>,
+    /// The first ones again, in place of all that is kept.
+    #[serde(default)]
+    reset: bool,
+}
+
+async fn set_prompts(State(app): State<Arc<App>>, Json(req): Json<PromptReq>) -> Api {
+    let file = app.home.join(PROMPTS);
+    if req.reset {
+        let _ = fs::remove_file(&file);
+        return Ok(prompts(State(app)).await);
+    }
+    let mut list = load_prompts(&app.home);
+    if let Some(id) = req.remove {
+        list.retain(|p| p.id != id);
+    }
+    if let Some(mut p) = req.save {
+        p.title = p.title.trim().chars().take(60).collect();
+        if p.title.is_empty() || p.text.trim().is_empty() {
+            return Err(refuse("a prompt needs a name and its text"));
+        }
+        match list.iter_mut().find(|old| old.id == p.id) {
+            Some(old) => *old = p,
+            None => {
+                p.id = ulid::Ulid::generate().to_string();
+                list.insert(0, p);
+            }
+        }
+    }
+    ac_post::write_json(&file, &list).map_err(refuse)?;
+    Ok(prompts(State(app)).await)
+}
+
+#[derive(Deserialize)]
+struct OffsetReq {
+    offset_ms: i64,
+}
+
+/// Every time on the video moved by the same amount: what calibrating against YouTube's
+/// copy measures, set by hand.
+async fn set_offset(State(app): State<Arc<App>>, Json(req): Json<OffsetReq>) -> Api {
+    app.idle()?;
+    let mut ctx = app.ctx().map_err(refuse)?;
+    ctx.session.meta.anchors.vod_offset_ms = req.offset_ms.clamp(-600_000, 600_000);
+    ctx.session.save().map_err(refuse)?;
+    publish(State(app)).await
+}
+
+#[derive(Deserialize)]
+struct ReadmeReq {
+    text: String,
+}
+
+async fn set_readme(State(app): State<Arc<App>>, Json(req): Json<ReadmeReq>) -> Api {
+    let ctx = app.ctx().map_err(refuse)?;
+    ac_core::write_atomic(&ctx.session.readme(), &req.text).map_err(refuse)?;
+    publish(State(app)).await
+}
+
+/// Sends the description to the stream's video on YouTube.
+async fn push_description(State(app): State<Arc<App>>) -> Api {
+    let (text, video, file, yt) = {
+        let ctx = app.ctx().map_err(refuse)?;
+        let text = published(&ctx)
+            .map_err(refuse)?
+            .description
+            .map_err(refuse)?;
+        let video = ctx.session.meta.video_id.clone();
+        if video.is_empty() {
+            return Err(refuse("this project has no video on YouTube"));
+        }
+        let clock = Arc::new(ac_core::time::Clock::new());
+        let yt = crate::live::client(&ctx.home, &ctx.config, None, clock).map_err(refuse)?;
+        (text, video, pushed_file(&ctx), yt)
+    };
+    yt.update_description(&video, &text, false)
+        .await
+        .map_err(refuse)?;
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir).map_err(refuse)?;
+    }
+    fs::write(&file, &text).map_err(refuse)?;
+    publish(State(app)).await
+}
+
+pub(crate) fn load_videos(ctx: &Ctx) -> ac_render::Suggestions {
+    let mut list =
+        ac_post::read_json(&ctx.dir.join(VIDEOS)).unwrap_or_else(|_| ac_render::Suggestions {
+            schema_version: 1,
+            session: ctx.session.name(),
+            generated_by: None,
+            generated_at: None,
+            items: Vec::new(),
+        });
+    ac_render::with_full(ctx, &mut list);
+    ac_render::one_framing(&mut list);
+    list
+}
+
+/// The first file of a rendered video (the video itself), when it was rendered.
+fn rendered(dir: &Path) -> Option<(ac_render::Meta, PathBuf)> {
+    let meta: ac_render::Meta = ac_post::read_json(&dir.join("meta.json")).ok()?;
+    let file = dir.join(meta.outputs.first()?);
+    file.exists().then_some((meta, file))
+}
+
+/// The videos cut from the recording, each checked as the renderer checks it (its ranges
+/// moved to word edges and padded) and with where it stands: `new`, `exported`, or
+/// `changed` since it was exported.
+async fn videos(State(app): State<Arc<App>>) -> Api {
+    let ctx = app.ctx().map_err(refuse)?;
+    let list = load_videos(&ctx);
+    let tl = match ac_render::Timeline::load(&ctx) {
+        Ok(tl) => tl,
+        Err(why) => return Ok(Json(json!({ "ready": false, "why": why, "items": [] }))),
+    };
+    let items: Vec<Value> = ac_render::check(&list, &ctx.session.name(), &tl, &ctx.config.render)
+        .into_iter()
+        .map(|c| {
+            let dir = ac_render::out_dir(&ctx.dir, &c.item);
+            let done = rendered(&dir);
+            // Words fixed since: the captions it was exported with are no longer these.
+            let said = |m: &ac_render::Meta| {
+                !m.outputs.iter().any(|o| o == "captions.srt")
+                    || fs::read_to_string(dir.join("captions.srt"))
+                        .is_ok_and(|was| was == ac_render::captions_srt(&tl, &c.cuts))
+            };
+            let state = match &done {
+                Some((m, _))
+                    if json!(m.item) == json!(c.item)
+                        && json!(m.ranges) == json!(c.cuts)
+                        && said(m) =>
+                {
+                    "exported"
+                }
+                Some(_) => "changed",
+                None => "new",
+            };
+            json!({
+                "item": c.item,
+                "cuts": c.cuts,
+                "length": c.out_len(),
+                "warnings": c.warnings,
+                "errors": c.errors,
+                "state": state,
+                "folder": dir,
+                "file": done.as_ref().map(|(_, f)| f),
+                "thumb": dir.join("thumb.jpg").exists(),
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "ready": true,
+        "picture": ctx.master().is_ok_and(|m| m.width > 0),
+        "aspect": ctx
+            .master()
+            .ok()
+            .filter(|m| m.height > 0)
+            .map(|m| f64::from(m.width) / f64::from(m.height)),
+        "duration": tl.duration,
+        "short_max_s": ctx.config.render.short_max_s,
+        "by": list.generated_by,
+        "items": items,
+    })))
+}
+
+#[derive(Deserialize)]
+struct BurnedReq {
+    id: String,
+}
+
+/// What an export burns over the video `id`: its captions and the keys pressed, in the
+/// video's own time, for the preview to show.
+async fn video_burned(State(app): State<Arc<App>>, Query(req): Query<BurnedReq>) -> Api {
+    let ctx = app.ctx().map_err(refuse)?;
+    let tl = ac_render::Timeline::load(&ctx).map_err(refuse)?;
+    let list = load_videos(&ctx);
+    let c = ac_render::check(&list, &ctx.session.name(), &tl, &ctx.config.render)
+        .into_iter()
+        .find(|c| c.item.id == req.id)
+        .ok_or_else(|| refuse(format!("no video {}", req.id)))?;
+    Ok(Json(json!(ac_render::burned(&ctx, &c, &tl))))
+}
+
+#[derive(Deserialize)]
+struct VideoReq {
+    /// The video to keep: with an id it takes the place of the one that has it, without one
+    /// it is new. Its slug follows its title.
+    item: Option<ac_render::Item>,
+    /// The id of a video to take away; its exported files go to `.trash/videos`.
+    remove: Option<String>,
+}
+
+async fn set_video(State(app): State<Arc<App>>, Json(req): Json<VideoReq>) -> Api {
+    let ctx = app.ctx().map_err(refuse)?;
+    let mut list = load_videos(&ctx);
+    if req.remove.as_deref() == Some(ac_render::FULL) {
+        return Err(refuse("the full video is the project itself"));
+    }
+    if let Some(id) = req.remove {
+        let Some(at) = list.items.iter().position(|i| i.id == id) else {
+            return Err(refuse(format!("no video {id}")));
+        };
+        let gone = list.items.remove(at);
+        let dir = ac_render::out_dir(&ctx.dir, &gone);
+        if dir.exists() {
+            let keep = ctx.dir.join(".trash/videos");
+            fs::create_dir_all(&keep).map_err(refuse)?;
+            let to = keep.join(dir.file_name().unwrap_or_default());
+            let _ = fs::remove_dir_all(&to);
+            fs::rename(&dir, &to).map_err(refuse)?;
+        }
+    }
+    if let Some(mut item) = req.item {
+        if item.title.trim().is_empty() {
+            return Err(refuse("a video needs a title"));
+        }
+        let full = item.id == ac_render::FULL || item.kind == ac_render::Kind::Full;
+        if full {
+            // Its stretches are the edit's: what was cut from them, or put back, is an edit.
+            (item.id, item.kind) = (ac_render::FULL.into(), ac_render::Kind::Full);
+            let spans = |it: &mut dyn Iterator<Item = [f64; 2]>| edit::merge(it.collect());
+            if let Some(plan) = ac_render::full_plan(&ctx) {
+                let all = [[0.0, edit::duration(&ctx).map_err(refuse)?]];
+                let was = edit::less(&all, &spans(&mut plan.iter().map(|s| [s.start, s.end])));
+                let now = edit::less(
+                    &all,
+                    &spans(&mut item.ranges.iter().map(|r| [r.start, r.end])),
+                );
+                let (cut, back) = (edit::less(&now, &was), edit::less(&was, &now));
+                if !cut.is_empty() {
+                    edit::push(&ctx.dir, "Cut in Videos", cut, edit::Kind::Cut).map_err(refuse)?;
+                }
+                if !back.is_empty() {
+                    edit::push(&ctx.dir, "Put back in Videos", back, edit::Kind::Restore)
+                        .map_err(refuse)?;
+                }
+            }
+        }
+        let old = list.items.iter().position(|i| i.id == item.id);
+        if old.is_none() {
+            item.id = (1..)
+                .map(|n| format!("{n:03}"))
+                .find(|id| list.items.iter().all(|i| &i.id != id))
+                .expect("an endless range");
+        }
+        let taken = |slug: &str| list.items.iter().any(|i| i.id != item.id && i.slug == slug);
+        let mut base: String = ac_core::series::slugify(&item.title)
+            .chars()
+            .take(50)
+            .collect();
+        base = base.trim_matches('-').to_owned();
+        if base.is_empty() {
+            base = "video".into();
+        }
+        item.slug = (1..)
+            .map(|n| {
+                if n == 1 {
+                    base.clone()
+                } else {
+                    format!("{base}-{n}")
+                }
+            })
+            .find(|slug| !taken(slug))
+            .expect("an endless range");
+        match old {
+            Some(at) => {
+                // Its exported files follow it to the folder of its new name or kind.
+                let (was, now) = (
+                    ac_render::out_dir(&ctx.dir, &list.items[at]),
+                    ac_render::out_dir(&ctx.dir, &item),
+                );
+                if was != now && was.exists() && !now.exists() {
+                    if let Some(parent) = now.parent() {
+                        fs::create_dir_all(parent).map_err(refuse)?;
+                    }
+                    fs::rename(&was, &now).map_err(refuse)?;
+                }
+                list.items[at] = item;
+            }
+            None => list.items.push(item),
+        }
+    }
+    list.schema_version = 1;
+    list.session = ctx.session.name();
+    fs::create_dir_all(ctx.dir.join("ai")).map_err(refuse)?;
+    ac_post::write_json(&ctx.dir.join(VIDEOS), &list).map_err(refuse)?;
+    videos(State(app)).await
+}
+
+#[derive(Deserialize)]
+struct VideosExportReq {
+    /// Only these; none: every video that is new or changed.
+    #[serde(default)]
+    ids: Vec<String>,
+}
+
+/// Renders the videos, as `aftercast render` does. One that fails does not stop the others.
+async fn export_videos(State(app): State<Arc<App>>, Json(req): Json<VideosExportReq>) -> Api {
+    app.start("videos", move |ctx| {
+        let opts = ac_render::Options {
+            ids: req.ids,
+            dry_run: false,
+            force: false,
+            // As the page's preview shows them: on the picture. (`aftercast render` goes by
+            // `render.keys_overlay` and `render.captions`.)
+            keys: config::KeysOverlay::Burn,
+            captions: config::Captions::Burn,
+        };
+        let failed: Vec<String> = ac_render::run(ctx, &opts)?
+            .into_iter()
+            .filter_map(|(c, outcome)| match outcome {
+                ac_render::Outcome::Failed(why) => Some(format!("{}: {why}", c.item.title)),
+                _ => None,
+            })
+            .collect();
+        if failed.is_empty() {
+            Ok(())
+        } else {
+            Err(failed.join("\n"))
+        }
+    })
+}
+
+/// The recording as a copy the page can jump about in.
+const PREVIEW: &str = "media/preview.mp4";
+
+/// Whether a browser can seek in this file: an MP4 that is not fragmented. OBS writes
+/// fragmented ones (they survive a crash), and a browser plays those only from the start.
+fn seekable(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let mp4 = matches!(
+        path.extension().and_then(|e| e.to_str()),
+        Some("mp4" | "m4v" | "mov")
+    );
+    let Ok(mut f) = fs::File::open(path) else {
+        return false;
+    };
+    let mut at = 0u64;
+    // The boxes at the top: sound and picture (`mdat`) before any fragment (`moof`).
+    for _ in 0..16 {
+        let mut head = [0u8; 16];
+        if f.seek(SeekFrom::Start(at)).is_err() || f.read_exact(&mut head).is_err() {
+            break;
+        }
+        let size = match u32::from_be_bytes([head[0], head[1], head[2], head[3]]) {
+            1 => u64::from_be_bytes(head[8..16].try_into().expect("8 bytes")),
+            n => u64::from(n),
+        };
+        match &head[4..8] {
+            b"moof" => return false,
+            b"mdat" => return mp4,
+            _ if size < 8 => break,
+            _ => at += size,
+        }
+    }
+    mp4
+}
+
+/// The file the page shows the picture from: the recording, or its copy; none: the copy
+/// has to be made first.
+fn picture(ctx: &Ctx) -> std::result::Result<Option<PathBuf>, String> {
+    let master = ctx.master_video()?;
+    if seekable(&master) {
+        return Ok(Some(master));
+    }
+    let copy = ctx.dir.join(PREVIEW);
+    let changed = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+    Ok((copy.exists() && changed(&copy) >= changed(&master)).then_some(copy))
+}
+
+/// Makes the copy the page can jump about in. Nothing is encoded again.
+// ponytail: a second file as large as the recording; a small encoded proxy if disk matters.
+async fn make_picture(State(app): State<Arc<App>>) -> Api {
+    app.start("picture", |ctx| {
+        if picture(ctx)?.is_some() {
+            return Ok(());
+        }
+        let master = ctx.master_video()?;
+        let length = ctx.master()?.duration_s;
+        let (part, copy) = (
+            ctx.dir.join("media/preview.part.mp4"),
+            ctx.dir.join(PREVIEW),
+        );
+        ctx.begin_task("picture", ctx.derived("logs/picture.log"));
+        let args: Vec<std::ffi::OsString> = [
+            "-i".into(),
+            master.into_os_string(),
+            "-map".into(),
+            "0:v:0".into(),
+            "-map".into(),
+            "0:a:0?".into(),
+            "-c".into(),
+            "copy".into(),
+            "-movflags".into(),
+            "+faststart".into(),
+            part.clone().into_os_string(),
+        ]
+        .into();
+        let made = tool::ffmpeg(ctx, args, length);
+        ctx.end();
+        made?;
+        fs::rename(&part, &copy).map_err(|e| e.to_string())
+    })
+}
+
+/// The recording's picture, to look at: 409 while its copy has yet to be made, 404 for a
+/// recording without a picture.
+async fn video(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    let Ok(ctx) = app.ctx() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if !ctx.master().is_ok_and(|m| m.width > 0) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match picture(&ctx) {
+        Ok(Some(path)) => file(&path, &headers),
+        Ok(None) => StatusCode::CONFLICT.into_response(),
+        Err(e) => (StatusCode::NOT_FOUND, e).into_response(),
+    }
+}
+
+/// A small copy of the picture to look through fast: every few frames one that stands by
+/// itself, so that a place in it shows at once while the playhead is dragged.
+const SCRUB: &str = "media/scrub.mp4";
+
+/// The copies being made, and those that failed: not started twice.
+static SCRUBS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// `/media/scrub`: the copy; 409 while it is being made, which the asking starts.
+async fn scrub(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    let Ok(ctx) = app.ctx() else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let copy = ctx.dir.join(SCRUB);
+    if copy.exists() {
+        return file(&copy, &headers);
+    }
+    let Some(from) = ctx
+        .master()
+        .ok()
+        .filter(|m| m.width > 0)
+        .and(ctx.master_video().ok())
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mut making = SCRUBS.lock().unwrap_or_else(PoisonError::into_inner);
+    if !making.contains(&copy) {
+        making.push(copy.clone());
+        // ponytail: outside the jobs, so that it does not hold them up for minutes; it has
+        // no progress and no stop, and one that fails is not tried again until the editor
+        // starts again. A job of its own if that is missed.
+        std::thread::spawn(move || {
+            let part = copy.with_extension("part.mp4");
+            let made = std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-y", "-i"])
+                .arg(&from)
+                .args(["-an", "-vf", "fps=15,scale=-2:360", "-c:v", "libx264"])
+                .args([
+                    "-preset",
+                    "ultrafast",
+                    "-tune",
+                    "fastdecode",
+                    "-g",
+                    "3",
+                    "-bf",
+                    "0",
+                ])
+                .args([
+                    "-crf",
+                    "32",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-movflags",
+                    "+faststart",
+                ])
+                .arg(&part)
+                .stdin(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success());
+            if made && fs::rename(&part, &copy).is_ok() {
+                SCRUBS
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .retain(|p| *p != copy);
+            } else {
+                let _ = fs::remove_file(&part);
+            }
+        });
+    }
+    StatusCode::CONFLICT.into_response()
+}
+
+/// A file of the exported video `id`: the video, or its thumbnail.
+fn video_file(app: &App, id: &str, thumb: bool, headers: &HeaderMap) -> Response {
+    let found = app.ctx().ok().and_then(|ctx| {
+        let list = load_videos(&ctx);
+        let dir = ac_render::out_dir(&ctx.dir, list.items.iter().find(|i| i.id == id)?);
+        if thumb {
+            Some(dir.join("thumb.jpg"))
+        } else {
+            rendered(&dir).map(|(_, file)| file)
+        }
+    });
+    match found {
+        Some(path) => file(&path, headers),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn video_out(
+    State(app): State<Arc<App>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    video_file(&app, &id, false, &headers)
+}
+
+async fn video_thumb(
+    State(app): State<Arc<App>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    video_file(&app, &id, true, &headers)
 }
 
 /// The projects (every episode of every series, streams too, newest first) and the series,
@@ -986,6 +2029,7 @@ async fn new_project(State(app): State<Arc<App>>, Json(req): Json<NewReq>) -> Ap
     let session = project_cmd::new(&app.home, &app.config_path, series.as_deref(), meta, &[])
         .map_err(refuse)?;
     app.set_dir(Some(session.dir));
+    seed_edit(&app);
     project(State(app)).await
 }
 
@@ -1024,6 +2068,7 @@ async fn open_project(State(app): State<Arc<App>>, Json(req): Json<OpenReq>) -> 
         None => None,
     };
     app.set_dir(dir);
+    seed_edit(&app);
     follow_lines(&app);
     project(State(app)).await
 }
@@ -1213,9 +2258,14 @@ async fn hear_again(State(app): State<Arc<App>>, Json(req): Json<HearReq>) -> Ap
 const CHAT: &str = "ai/assistant.json";
 /// The skill the assistant works by, the same text Claude Code loads for `aftercast-edit`.
 const SKILL: &str = include_str!("../../../.claude/skills/aftercast-edit/SKILL.md");
-/// What Claude Code may use here: `aftercast` commands and reading, nothing else.
-const TOOLS: &str = "Bash,PowerShell,Read,Grep,Glob";
-const ALLOWED: &str = "Bash(aftercast *),PowerShell(aftercast *),Read,Grep,Glob";
+/// The skill for finding the videos in a recording, as Claude Code loads it for
+/// `aftercast-clips`.
+const CLIPS_SKILL: &str = include_str!("../../../.claude/skills/aftercast-clips/SKILL.md");
+/// What Claude Code may use here: `aftercast` commands, reading, and writing in the
+/// project's `ai` folder (the videos it suggests), nothing else.
+const TOOLS: &str = "Bash,PowerShell,Read,Grep,Glob,Write,Edit";
+const ALLOWED: &str =
+    "Bash(aftercast *),PowerShell(aftercast *),Read,Grep,Glob,Write(ai/**),Edit(ai/**)";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Chat {
@@ -1307,6 +2357,86 @@ fn heard(line: &str, turn: &mut Turn) -> Option<String> {
     v["session_id"].as_str().map(str::to_owned)
 }
 
+/// Earlier talks with Claude, one file each, named by when they were put away.
+const CHATS: &str = "ai/chats";
+
+/// Puts the talk away among the earlier ones, so that the next question starts a new one.
+fn shelve(dir: &Path) -> std::result::Result<(), String> {
+    let file = dir.join(CHAT);
+    let Ok(talk) = ac_post::read_json::<Chat>(&file) else {
+        return Ok(());
+    };
+    if talk.turns.is_empty() {
+        return fs::remove_file(&file).map_err(|e| e.to_string());
+    }
+    let to = dir.join(CHATS);
+    fs::create_dir_all(&to).map_err(|e| e.to_string())?;
+    let name = format!("{}.json", ac_core::time::Timestamp::now().unix_ms());
+    fs::rename(&file, to.join(name)).map_err(|e| e.to_string())
+}
+
+/// The earlier talks, the latest first: id, what was first asked, how many questions.
+fn chats_of(dir: &Path) -> Vec<Value> {
+    let mut ids: Vec<String> = fs::read_dir(dir.join(CHATS))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| Some(e.file_name().to_str()?.strip_suffix(".json")?.to_owned()))
+        .collect();
+    ids.sort();
+    ids.into_iter()
+        .rev()
+        .filter_map(|id| {
+            let talk: Chat =
+                ac_post::read_json(&dir.join(CHATS).join(format!("{id}.json"))).ok()?;
+            let first = talk.turns.first()?.prompt.clone();
+            Some(json!({ "id": id, "title": first, "turns": talk.turns.len() }))
+        })
+        .collect()
+}
+
+async fn chats(State(app): State<Arc<App>>) -> Api {
+    Ok(Json(json!(chats_of(&app.dir().map_err(refuse)?))))
+}
+
+#[derive(Deserialize)]
+struct ChatsReq {
+    /// Put the talk away and start a new one.
+    #[serde(default)]
+    new: bool,
+    /// Go on with an earlier talk: the present one is put away.
+    open: Option<String>,
+    /// Take an earlier talk away (to `.trash/chats`).
+    remove: Option<String>,
+}
+
+async fn set_chats(State(app): State<Arc<App>>, Json(req): Json<ChatsReq>) -> Api {
+    let dir = app.dir().map_err(refuse)?;
+    if app.turn().is_some() {
+        return Err(refuse("Claude is at work: wait for it, or stop it"));
+    }
+    let file = |id: &str| {
+        (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| dir.join(CHATS).join(format!("{id}.json")))
+            .filter(|p| p.exists())
+            .ok_or_else(|| refuse("no such chat"))
+    };
+    if let Some(id) = &req.remove {
+        let from = file(id)?;
+        let to = dir.join(".trash/chats");
+        fs::create_dir_all(&to).map_err(refuse)?;
+        fs::rename(&from, to.join(format!("{id}.json"))).map_err(refuse)?;
+    }
+    if let Some(id) = &req.open {
+        let from = file(id)?;
+        shelve(&dir).map_err(refuse)?;
+        fs::rename(&from, dir.join(CHAT)).map_err(refuse)?;
+    } else if req.new {
+        shelve(&dir).map_err(refuse)?;
+    }
+    Ok(Json(json!(chats_of(&dir))))
+}
+
 /// The talk so far, the turn in progress last, and whether Claude Code is there to ask.
 async fn chat(State(app): State<Arc<App>>) -> Json<Value> {
     let mut turns = app
@@ -1328,19 +2458,36 @@ async fn chat(State(app): State<Arc<App>>) -> Json<Value> {
 }
 
 #[derive(Deserialize)]
+struct AskVideo {
+    id: String,
+    at: f64,
+    layer: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct AskReq {
     prompt: String,
     range: Option<[f64; 2]>,
+    /// Asked from Videos: the video open there, the playhead in it, the layer in hand.
+    video: Option<AskVideo>,
+    /// Which Claude: sonnet (when none is named), opus or haiku. Or `groq:<model>`, one of
+    /// [`AGENT_MODELS`]: then Groq answers, with the tools of `agent`.
+    model: Option<String>,
     /// Start a new talk: what was said before is forgotten (the edits stay).
     #[serde(default)]
     fresh: bool,
 }
 
 async fn ask(State(app): State<Arc<App>>, Json(req): Json<AskReq>) -> Api {
-    if app.claude.is_none() {
-        return Err(refuse(
-            "Claude Code was not found on this computer: install it, then start the editor again",
-        ));
+    match req.model.as_deref().and_then(|m| m.strip_prefix("groq:")) {
+        Some(m) if !AGENT_MODELS.contains(&m) => return Err(refuse("no such model")),
+        Some(_) => {}
+        None if app.claude.is_none() => {
+            return Err(refuse(
+                "Claude Code was not found on this computer: install it, or choose a Groq model",
+            ));
+        }
+        None => {}
     }
     if req.prompt.trim().is_empty() {
         return Err(refuse("ask something"));
@@ -1359,10 +2506,10 @@ async fn ask(State(app): State<Arc<App>>, Json(req): Json<AskReq>) -> Api {
 /// (it runs `aftercast edit`), so the page shows them and each can be undone.
 fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), String> {
     let file = ctx.dir.join(CHAT);
-    let mut talk = ac_post::read_json::<Chat>(&file).unwrap_or_default();
     if req.fresh {
-        talk = Chat::default();
+        shelve(&ctx.dir)?;
     }
+    let mut talk = ac_post::read_json::<Chat>(&file).unwrap_or_default();
     let ids = |dir: &Path| -> std::result::Result<Vec<u32>, String> {
         Ok(edit::load(dir)?.ops.iter().map(|o| o.id).collect())
     };
@@ -1377,11 +2524,25 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
             edit::clock(b)
         );
     }
+    if let Some(v) = &req.video {
+        prompt = format!(
+            "The owner is in Videos, looking at the video `{}`, {:.1} s into it{}. This is about \
+             that video unless they say otherwise. Change it with `aftercast video` and look \
+             at a frame of what you made before you report.\n\n",
+            v.id,
+            v.at,
+            v.layer
+                .as_deref()
+                .map(|l| format!(", with the layer `{l}` in hand"))
+                .unwrap_or_default()
+        );
+    }
     prompt.push_str(req.prompt.trim());
     // The skill without its front matter, and where this run differs from a terminal.
-    let skill = SKILL.splitn(3, "---").nth(2).unwrap_or(SKILL).trim();
+    let body = |skill: &'static str| skill.splitn(3, "---").nth(2).unwrap_or(skill).trim();
+    let (skill, clips) = (body(SKILL), body(CLIPS_SKILL));
     let system = format!(
-        "{skill}\n\n## In the editor\n\n\
+        "{skill}\n\n{clips}\n\n## In the editor\n\n\
          The owner started you from the aftercast editor, on the project `{name}`. Pass \
          `--session {name}` to every aftercast command. The owner watches the edit in the \
          page: each cut shows there at once and can be undone there. Commands do not render \
@@ -1389,7 +2550,17 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
          Only aftercast commands and reading files are allowed. Do what was asked and no \
          more; a question is answered, not acted on. End with a short report in plain text \
          (no tables, no headings): what you cut and why, and what you left alone because you \
-         were unsure, with chunk numbers and times."
+         were unsure, with chunk numbers and times. \
+         When asked for shorts, clips or topic videos: you are in the project's folder and \
+         there is no MCP here; keep the videos already in `ai/suggestions.json` unless told to \
+         replace them, check with `aftercast render {name} --dry-run`, and never render: the \
+         owner looks at each one in the page's Videos view and exports from there. Report \
+         them as a plain list (title, length, where it starts, why), no table. \
+         Chapters of a stream are changed with `aftercast chapter --session {name}` \
+         (`list`, `add --at <recording seconds> \"title\"`, `move <id> --at <seconds>`, \
+         `rename <id> \"title\"`, `rm <id>`); the owner sends the description to YouTube \
+         from the page, you never do. To see what was on screen, read the frames in \
+         `derived/frames` (`derived/frames.json` says when each was taken)."
     );
     // The commands it runs are this very program, on this home and config.
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -1405,27 +2576,6 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
         ("AFTERCAST_CONFIG".into(), text(&app.config_path)),
         (edit::NO_RENDER_ENV.into(), "1".into()),
     ];
-    let mut args = vec![
-        "-p".to_owned(),
-        prompt,
-        "--output-format".into(),
-        "stream-json".into(),
-        "--verbose".into(),
-        // The owner's own Claude Code setup (plugins, hooks, memory) stays out of it: the
-        // same instructions and tools every time.
-        "--safe-mode".into(),
-        "--tools".into(),
-        TOOLS.into(),
-        "--allowedTools".into(),
-        ALLOWED.into(),
-        "--permission-mode".into(),
-        "dontAsk".into(),
-        "--append-system-prompt".into(),
-        system,
-    ];
-    if let Some(id) = &talk.session {
-        args.extend(["--resume".into(), id.clone()]);
-    }
     *app.turn() = Some(Turn {
         prompt: req.prompt.trim().to_owned(),
         range: req.range,
@@ -1434,14 +2584,91 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
     let dir = ctx.dir.clone();
     let mut session = None;
     ctx.begin_task("assistant", ctx.derived("logs/assistant.log"));
+    let groq = req.model.as_deref().and_then(|m| m.strip_prefix("groq:"));
     let run = keeping_lines(ctx, |ctx| {
-        tool::run_lines_in(ctx, Some(&dir), "claude", &args, |line| {
-            if let Some(turn) = app.turn().as_mut()
-                && let Some(id) = heard(line, turn)
-            {
-                session = Some(id);
+        let Some(model) = groq else {
+            let mut args = vec![
+                "-p".to_owned(),
+                prompt,
+                // Named every time: whatever the owner's own Claude Code is set to stays out of it.
+                "--model".into(),
+                match req.model.as_deref() {
+                    Some(m @ ("opus" | "haiku")) => m.into(),
+                    _ => "sonnet".into(),
+                },
+                "--output-format".into(),
+                "stream-json".into(),
+                "--verbose".into(),
+                // The owner's own Claude Code setup (plugins, hooks, memory) stays out of it: the
+                // same instructions and tools every time.
+                "--safe-mode".into(),
+                "--tools".into(),
+                TOOLS.into(),
+                "--allowedTools".into(),
+                ALLOWED.into(),
+                "--permission-mode".into(),
+                "dontAsk".into(),
+                "--append-system-prompt".into(),
+                system,
+            ];
+            if let Some(id) = &talk.session {
+                args.extend(["--resume".into(), id.clone()]);
             }
-        })
+            return tool::run_lines_in(ctx, Some(&dir), "claude", &args, |line| {
+                if let Some(turn) = app.turn().as_mut()
+                    && let Some(id) = heard(line, turn)
+                {
+                    session = Some(id);
+                }
+            });
+        };
+        // Groq: what was asked and answered before is told again, the steps between are not.
+        let past: Vec<(String, String)> = talk
+            .turns
+            .iter()
+            .filter(|t| !t.reply.is_empty())
+            .map(|t| (t.prompt.clone(), t.reply.clone()))
+            .collect();
+        // ponytail: one skill a question, picked by its words, since Groq's free allowance
+        // has no room for both. Send both when the allowance is known to be large.
+        let about_videos = req.video.is_some()
+            || ["short", "clip", "video", "topic", "highlight"]
+                .iter()
+                .any(|w| req.prompt.to_lowercase().contains(w));
+        let drop = if about_videos { skill } else { clips };
+        let keys = keys(&ctx.config)?;
+        let reply = agent::turn(
+            &keys,
+            model,
+            &format!("{}\n\n{}", system.replacen(drop, "", 1), agent::NOTE),
+            &past,
+            &prompt,
+            &dir,
+            |args| {
+                let mut out = String::new();
+                let ran = tool::run_lines_in(ctx, Some(&dir), &exe.to_string_lossy(), args, |l| {
+                    out.push_str(l);
+                    out.push('\n');
+                });
+                if let Err(e) = ran {
+                    out.push_str(&format!("failed: {e}"));
+                }
+                out
+            },
+            |kind: &str, text: &str| {
+                if let Some(turn) = app.turn().as_mut() {
+                    turn.steps.push(Step {
+                        kind: kind.into(),
+                        text: text.into(),
+                    });
+                }
+            },
+            || ctx.stopping(),
+        )?;
+        if let Some(turn) = app.turn().as_mut() {
+            turn.reply = reply;
+        }
+        Ok(())
     });
     ctx.end();
     let mut turn = app.turn().take().unwrap_or_default();
@@ -1460,15 +2687,11 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
     run
 }
 
-/// The switches of the pipeline, the stages' last runs and the Groq keys (their last four
+/// The switches of the pipeline, where every stage stands and the Groq keys (their last four
 /// characters only).
 async fn settings(State(app): State<Arc<App>>) -> Api {
     let ctx = app.ctx().map_err(refuse)?;
     let p = &ctx.config.post;
-    let stages: Value = fs::read_to_string(ctx.derived(".stages.json"))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_else(|| json!({}));
     let lines = ac_post::read_json::<edit::Chunks>(&ctx.derived("chunks.json")).ok();
     let cuts = edit::load(&ctx.dir).map_err(refuse)?;
     let keys: Vec<String> = keys(&ctx.config)
@@ -1485,8 +2708,34 @@ async fn settings(State(app): State<Arc<App>>) -> Api {
         })
         .collect();
     let (series, _) = ac_core::series::names(&app.home, &ctx.config, &ctx.session.meta.series);
+    let (_, own) =
+        SeriesPost::of(&app.home, &ctx.config, &ctx.session.meta.series).map_err(refuse)?;
+    let stream = is_stream(&ctx.session);
+    // Whether there is a picture to take frames of. Before the recording is taken in: a
+    // stream has one, a project when a file of its is not sound alone by its name.
+    let sound = |path: &str| {
+        let ext = Path::new(path).extension().unwrap_or_default();
+        ["mp3", "m4a", "wav", "flac", "opus", "ogg", "aac"]
+            .iter()
+            .any(|e| ext.eq_ignore_ascii_case(e))
+    };
+    let picture = ctx.master().map_or_else(
+        |_| stream || ctx.recordings.iter().any(|r| !sound(&r.path)),
+        |m| m.width > 0,
+    );
+    let steps: Vec<Value> = ac_post::steps(&ctx)
+        .into_iter()
+        .map(|(stage, state)| json!({ "name": stage.name(), "state": state }))
+        .collect();
     Ok(Json(json!({
         "series": series,
+        "stream": stream,
+        "picture": picture,
+        "steps": steps,
+        "use_vod": p.use_vod,
+        "frames": p.frames,
+        "ocr": p.ocr,
+        "first_edit": own.first_edit.unwrap_or(false),
         "clean": p.clean,
         "correct": p.correct,
         "emotion": p.emotion,
@@ -1497,9 +2746,9 @@ async fn settings(State(app): State<Arc<App>>) -> Api {
         "online_models": &MODELS[..GROQ_MODELS],
         "text_model": p.groq_text_model,
         "text_models": TEXT_MODELS,
+        "agent_models": AGENT_MODELS,
         "language": ctx.language(),
         "keys": keys,
-        "stages": stages,
         "pauses": { "max_s": cuts.pause_max_s, "speed": cuts.pause_speed },
         "loudness": cuts.loudness,
         "lines": lines.map(|l| json!({
@@ -1516,6 +2765,11 @@ struct SettingsReq {
     correct: Option<bool>,
     emotion: Option<bool>,
     voice: Option<bool>,
+    use_vod: Option<bool>,
+    frames: Option<bool>,
+    ocr: Option<bool>,
+    /// Claude makes the first edit once a project of the series is prepared.
+    first_edit: Option<bool>,
     online: Option<bool>,
     model: Option<String>,
     language: Option<String>,
@@ -1531,6 +2785,10 @@ async fn set_settings(State(app): State<Arc<App>>, Json(req): Json<SettingsReq>)
         ("correct", req.correct),
         ("emotion", req.emotion),
         ("voice", req.voice),
+        ("use_vod", req.use_vod),
+        ("frames", req.frames),
+        ("ocr", req.ocr),
+        ("first_edit", req.first_edit),
     ]
     .into_iter()
     .filter_map(|(key, on)| Some((key, Some(Bool(on?)))))
@@ -1545,27 +2803,61 @@ async fn set_settings(State(app): State<Arc<App>>, Json(req): Json<SettingsReq>)
         }
         values.push(("groq_text_model", Some(Text(model))));
     }
-    if !values.is_empty() {
-        let config = Config::load(&app.config_path).map_err(refuse)?;
-        let session = Session::open(&app.dir().map_err(refuse)?).map_err(refuse)?;
-        let (file, _) = SeriesPost::of(&app.home, &config, &session.meta.series).map_err(refuse)?;
-        SeriesPost::save(&file, values).map_err(refuse)?;
-    }
-    // The model and the language belong to the project.
-    if req.model.is_some() || req.language.is_some() {
-        let mut session = Session::open(&app.dir().map_err(refuse)?).map_err(refuse)?;
-        if let Some(model) = req.model {
-            if !MODELS.contains(&model.as_str()) {
-                return Err(refuse(format!("no model {model}")));
-            }
-            session.meta.whisper_model = Some(model);
+    // The model and the language are the series' too: a project that had its own follows
+    // its series from here on.
+    let mut session = Session::open(&app.dir().map_err(refuse)?).map_err(refuse)?;
+    let own = (
+        session.meta.whisper_model.take(),
+        session.meta.language.take(),
+    );
+    if let Some(model) = req.model {
+        if !MODELS.contains(&model.as_str()) {
+            return Err(refuse(format!("no model {model}")));
         }
-        if let Some(language) = req.language {
-            session.meta.language = Some(language_code(&language)?);
-        }
-        session.save().map_err(refuse)?;
+        values.push(("whisper_model", Some(Text(model))));
+    } else {
+        session.meta.whisper_model = own.0;
     }
+    if let Some(language) = req.language {
+        values.push(("language", Some(Text(language_code(&language)?))));
+    } else {
+        session.meta.language = own.1;
+    }
+    keep_for_series(&app, values)?;
+    session.save().map_err(refuse)?;
     settings(State(app)).await
+}
+
+/// Writes what was chosen in the open project to its series' `post.toml`.
+fn keep_for_series(
+    app: &App,
+    values: Vec<(&str, Option<config::Value>)>,
+) -> std::result::Result<(), (StatusCode, String)> {
+    if values.is_empty() {
+        return Ok(());
+    }
+    let config = Config::load(&app.config_path).map_err(refuse)?;
+    let session = Session::open(&app.dir().map_err(refuse)?).map_err(refuse)?;
+    let (file, _) = SeriesPost::of(&app.home, &config, &session.meta.series).map_err(refuse)?;
+    SeriesPost::save(&file, values).map_err(refuse)
+}
+
+/// A project with no edit yet starts with the pause rule and the loudness last chosen in
+/// its series.
+fn seed_edit(app: &App) {
+    let Ok(ctx) = app.ctx() else { return };
+    if ctx.dir.join(EDIT_FILES[0]).exists() {
+        return;
+    }
+    let Ok((_, own)) = SeriesPost::of(&app.home, &ctx.config, &ctx.session.meta.series) else {
+        return;
+    };
+    if own.pause_max_s.is_some() {
+        let _ = edit::set_pauses(&ctx.dir, own.pause_max_s, own.pause_speed);
+    }
+    if own.loudness.is_some() {
+        let _ = edit::set_loudness(&ctx.dir, own.loudness);
+    }
 }
 
 /// A language as the transcriber takes it: a code like `hi`, or `auto`.
@@ -1698,6 +2990,7 @@ fn file(path: &Path, headers: &HeaderMap) -> Response {
         Some("mp3") => "audio/mpeg",
         Some("m4a") => "audio/mp4",
         Some("mp4") => "video/mp4",
+        Some("jpg") => "image/jpeg",
         Some("wav") => "audio/wav",
         Some("ogg" | "opus") => "audio/ogg",
         _ => "application/octet-stream",
@@ -1751,6 +3044,24 @@ mod tests {
         assert_eq!(byte_range("bytes=4-99", 10), Some((4, 9)));
         assert_eq!(byte_range("bytes=12-", 10), None);
         assert_eq!(byte_range("lines=1-2", 10), None);
+        // An ordinary MP4 can be jumped about in, a fragmented one cannot.
+        let dir = tempfile::tempdir().unwrap();
+        let boxed = |name: &str, boxes: &[&[u8; 4]]| {
+            let path = dir.path().join(name);
+            let bytes: Vec<u8> = boxes
+                .iter()
+                .flat_map(|b| [&[0, 0, 0, 8][..], &b[..]].concat())
+                .collect();
+            fs::write(&path, bytes).unwrap();
+            path
+        };
+        assert!(seekable(&boxed("a.mp4", &[b"ftyp", b"moov", b"mdat"])));
+        assert!(seekable(&boxed("b.mp4", &[b"ftyp", b"mdat", b"moov"])));
+        assert!(!seekable(&boxed(
+            "c.mp4",
+            &[b"ftyp", b"moov", b"moof", b"mdat"]
+        )));
+        assert!(!seekable(&boxed("d.mkv", &[b"ftyp", b"moov", b"mdat"])));
         // A WAV with a chunk before the data: two blocks of two samples.
         let mut wav = b"RIFF\0\0\0\0WAVEfmt \x02\0\0\0\x01\0data\x08\0\0\0".to_vec();
         for s in [0i16, -8192, 100, 32767] {

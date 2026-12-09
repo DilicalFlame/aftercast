@@ -2,3 +2,7 @@
 specs/
 future-scope.md
 python/__pycache__/
+
+# The editor page is built from crates/aftercast/editor into crates/aftercast/src/editor.html
+crates/aftercast/editor/node_modules/
+crates/aftercast/editor/dist/

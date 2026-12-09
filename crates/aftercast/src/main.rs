@@ -1,3 +1,4 @@
+mod agent;
 mod cli;
 mod doctor;
 mod edit_cmd;
@@ -15,6 +16,7 @@ mod series_cmd;
 mod sessions_view;
 mod setup;
 mod template_cmd;
+mod video_cmd;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -104,6 +106,12 @@ fn run(cli: Cli) -> Result<u8> {
             below,
             json,
         }) => edit_cmd::words(&home, &config_path, session.as_deref(), below, json),
+        Some(Command::Video { session, action }) => {
+            video_cmd::run(&home, &config_path, session.as_deref(), action)
+        }
+        Some(Command::Chapter { session, action }) => {
+            editor::chapter_cmd(&home, &config_path, session.as_deref(), action)
+        }
         Some(Command::Edit { session, action }) => {
             edit_cmd::run(&home, &config_path, session.as_deref(), action)
         }

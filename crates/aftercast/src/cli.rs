@@ -192,6 +192,23 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// The videos cut from a recording (ai/suggestions.json): look at one, frame its layers,
+    /// set how they move, and make a frame of it to look at
+    Video {
+        /// Session folder, episode or `latest` (default: latest session)
+        #[arg(long, global = true)]
+        session: Option<String>,
+        #[command(subcommand)]
+        action: Option<VideoAction>,
+    },
+    /// The chapters of a stream: list them, add, move, rename or remove one
+    Chapter {
+        /// Session folder, episode or `latest` (default: latest session)
+        #[arg(long, global = true)]
+        session: Option<String>,
+        #[command(subcommand)]
+        action: Option<ChapterAction>,
+    },
     /// Edit a project into one file in out/: cuts undo, the source is never touched
     Edit {
         /// Session folder, episode or `latest` (default: latest session)
@@ -318,6 +335,129 @@ pub enum SeriesAction {
         /// Do not ask (for scripts)
         #[arg(long, short = 'y')]
         yes: bool,
+    },
+}
+
+/// Rectangles are `x,y,w,h` as fractions (0 to 1) of the picture or of the upright frame,
+/// x and y being the top left corner.
+#[derive(Debug, Subcommand)]
+pub enum VideoAction {
+    /// One line per video: its id, kind, length and title
+    List,
+    /// A video's stretches, and its layers with their keys, in the editor's own terms
+    Show { id: String },
+    /// Set a layer of an upright video; one that is not there is made (give --cut and --place)
+    Layer {
+        id: String,
+        /// The layer's name: screen, camera
+        name: String,
+        /// This stretch only (1 is the first), with layers of its own; without it, the video's layers
+        #[arg(long)]
+        range: Option<usize>,
+        /// The part of the picture it shows, as the stretch begins
+        #[arg(long)]
+        cut: Option<String>,
+        /// Where it sits in the upright frame
+        #[arg(long)]
+        place: Option<String>,
+        /// Painted over wherever another layer's cut covers it (for the camera): true or false
+        #[arg(long)]
+        hide_in_others: Option<bool>,
+        /// Seconds over which it appears as the stretch begins
+        #[arg(long)]
+        fade_in: Option<f64>,
+        /// Seconds over which it goes as the stretch ends
+        #[arg(long)]
+        fade_out: Option<f64>,
+        /// Blurred, in pixels of the 1080 wide frame
+        #[arg(long)]
+        blur: Option<f64>,
+        /// Take the layer out
+        #[arg(long)]
+        remove: bool,
+    },
+    /// Set a key of a layer: how it is at a moment of the stretch. The layer glides from key to key
+    Key {
+        id: String,
+        /// The layer's name
+        layer: String,
+        /// When: seconds into the stretch, or a share of it as 40%. 0 is the layer as it begins
+        #[arg(long)]
+        at: String,
+        /// This stretch only (1 is the first), with layers of its own
+        #[arg(long)]
+        range: Option<usize>,
+        /// How close, in percent of the layer as it begins: 100 the same, 200 twice as close
+        #[arg(long)]
+        zoom: Option<f64>,
+        /// The middle of the view across the picture, in percent
+        #[arg(long)]
+        x: Option<f64>,
+        /// The middle of the view down the picture, in percent
+        #[arg(long)]
+        y: Option<f64>,
+        /// The part of the picture then, in place of zoom, x and y
+        #[arg(long)]
+        cut: Option<String>,
+        /// Its place in the upright frame then: it slides or grows there
+        #[arg(long)]
+        place: Option<String>,
+        /// How it comes here from the key before: smooth, linear, in, out, cut
+        #[arg(long)]
+        ease: Option<String>,
+        /// Turned, in degrees
+        #[arg(long)]
+        turn: Option<f64>,
+        /// Darker or lighter: -1 to 1
+        #[arg(long, allow_hyphen_values = true)]
+        light: Option<f64>,
+        /// How much colour: 0 grey, 1 as it is
+        #[arg(long)]
+        colour: Option<f64>,
+        /// Take the key at this moment out
+        #[arg(long)]
+        remove: bool,
+    },
+    /// Make the layers fill the upright frame: each the full width, one under another, the cuts
+    /// reshaped to their places. A layer hidden in the others keeps its cut
+    Fill {
+        id: String,
+        #[arg(long)]
+        range: Option<usize>,
+    },
+    /// One frame of the video as it will export, as a picture to look at (ai/frames/)
+    Frame {
+        id: String,
+        /// Seconds into the video
+        #[arg(long)]
+        at: f64,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ChapterAction {
+    /// One line per chapter: its id, where it starts in the recording and on the video
+    List,
+    /// A new chapter
+    Add {
+        /// Where it starts in the recording: seconds, or 1:02:03
+        #[arg(long)]
+        at: String,
+        title: String,
+    },
+    /// Start a chapter somewhere else
+    Move {
+        id: String,
+        /// Where it starts in the recording: seconds, or 1:02:03
+        #[arg(long)]
+        at: String,
+    },
+    Rename {
+        id: String,
+        title: String,
+    },
+    Rm {
+        id: String,
     },
 }
 

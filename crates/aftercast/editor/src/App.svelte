@@ -1,0 +1,72 @@
+<script>
+  import { onMount, untrack } from "svelte";
+  import { app, ui, nr, clock, toast, fail, load, poll, stop, start, startAgain, show, openProject, onSelection, stepBack, loadVideos, scope, typingIn } from "./core.svelte.js";
+  import { menu, closePop, popOpen } from "./pop.js";
+  import { menuFor, editKey, palette, lookBox, newProject, helpPop } from "./menus.js";
+  import Home from "./Home.svelte";
+  import Prepare from "./Prepare.svelte";
+  import Edit from "./Edit.svelte";
+  import Videos from "./Videos.svelte";
+
+  let P = $derived(app.P), job = $derived(app.job);
+  let home = $derived(!P || P.open === false);
+  let on = $derived(!!job?.running), claude = $derived(on && job.kind === "assistant");
+  $effect(() => { document.title = (home ? "Projects" : P.title || "Project") + " · aftercast"; });
+  onMount(() => { load().then(poll, fail); });
+  $effect(() => { ui.video; ui.folder; untrack(() => { if (app.P?.ready && (app.P.scope?.id ?? "full") !== (ui.video ?? "full")) scope(); }); });
+
+  function tab(v) { if (v !== "prepare" && !P?.ready) return toast("Prepare the project first."); show(v); }
+  function keys(e) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); return palette(); }
+    // A slider or a button in focus is no place to type: Ctrl Z and Ctrl Y are the edit's.
+    if (ui.view === "videos" && (e.ctrlKey || e.metaKey) && ["z", "y"].includes(e.key.toLowerCase()) && !typingIn(e)) { e.preventDefault(); return stepBack(e.shiftKey || e.key.toLowerCase() === "y").then(loadVideos); }
+    editKey(e);
+  }
+  function context(e) { e.preventDefault(); const items = menuFor(e); if (items) menu(e, items); }
+</script>
+
+<svelte:document
+  onpointerdowncapture={e => (nr.pointer = { clientX: e.clientX, clientY: e.clientY })}
+  onselectionchange={onSelection} oncontextmenu={context} onkeydown={keys} />
+<!-- a file dropped beside the place for it does not replace the page -->
+<svelte:window onwheelcapture={() => popOpen("menu") && closePop()} ondragover={e => e.preventDefault()} ondrop={e => e.preventDefault()} />
+
+<header>
+  <div class="brand"><i class="mark"></i>
+    {#if !home}<button class="crumb" id="crumb" title="All projects" onclick={() => (on ? toast("Wait for the running job, or stop it.") : openProject(null))}>Projects</button><span class="sep">/</span>{/if}
+    <b id="title">{home ? "aftercast" : P.title || "Project"}</b><span id="sub">{P?.ready && P.voice ? "voice only" : ""}</span>
+  </div>
+  <div class="seg" role="tablist" aria-label="View" hidden={home}>
+    <button role="tab" aria-selected={ui.view === "prepare"} onclick={() => tab("prepare")}>Prepare{#if P?.lines_stale || P?.audio_stale}<i class="dot"></i>{/if}</button>
+    <button role="tab" aria-selected={ui.view === "edit"} onclick={() => tab("edit")}>Audio</button>
+    <button role="tab" aria-selected={ui.view === "videos"} onclick={() => tab("videos")}>Videos</button>
+  </div>
+  <div class="right">
+    {#if on}
+      <div class="pill" class:busy={claude} id="pill">
+        <span>{claude ? "Working" : job.kind === "export" ? "Exporting" : job.label || job.kind}</span>
+        <div class="bar"><i style:width="{job.fraction * 100}%"></i></div>
+        <span class="mono">{claude ? "" : Math.round(job.fraction * 100) + "%"}</span>
+        <button class="tx" id="stop" title="Stop here. What is done is kept." onclick={stop}>Stop</button>
+      </div>
+    {/if}
+    {#if P?.ready}<span class="len mono" title="Length of the edit, of the recording"><b>{clock(P.length, 0)}</b> of {clock(P.duration, 0)}</span>{/if}
+    <button class="btn small" id="look" title="Appearance" aria-label="Appearance" onclick={lookBox}>Aa</button>
+    <button class="btn small" id="goto" title="Go to a series, a project or a command" onclick={() => palette()}>Go to<kbd>Ctrl K</kbd></button>
+    {#if !home}<button class="btn small" id="help" aria-label="Keyboard shortcuts" onclick={helpPop}>?</button>{/if}
+    {#if P?.ready && ui.view !== "videos" && !P.scope}<button class="btn" class:primary={P.out.stale} id="export" title="Export the edit as one file" disabled={on} onclick={() => start("/api/export")}>{P.out.stale ? "Export" : "Exported"}</button>{/if}
+  </div>
+</header>
+
+{#if home}
+  {#if app.H}<Home />{:else}<section></section>{/if}
+{:else}
+  {#if P.ready}<Edit />{/if}
+  {#if P.ready && ui.view === "videos"}<Videos />{/if}
+  {#if app.S}<Prepare />{/if}
+{/if}
+
+{#if app.toast}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_element_interactions -->
+  <div id="toast" class:bad={app.toast.bad} role="status" onclick={e => { if (e.target.dataset.again) { app.toast = null; startAgain(); } }}>{@html app.toast.html}</div>
+{/if}

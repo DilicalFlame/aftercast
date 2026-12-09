@@ -1,0 +1,514 @@
+// What the page knows and does: the state every part reads, and the edit, the playback and
+// the jobs that change it. The parts (the .svelte files) draw from it and redraw by themselves.
+import { tick } from "svelte";
+import { SvelteSet } from "svelte/reactivity";
+import { paintDetail, paintPlayhead } from "./wave.js";
+
+export const q = (s, el = document) => el.querySelector(s);
+export const qa = (s, el = document) => [...el.querySelectorAll(s)];
+export const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+export const clock = (t, d = 1) => { t = Math.max(0, t); const m = Math.floor(t / 60); return m + ":" + (t % 60).toFixed(d).padStart(d ? 3 + d : 2, "0"); };
+export const secs = t => (t >= 60 ? clock(t, 0) : t.toFixed(1) + " s");
+
+/* ---- appearance: kept in this browser ---- */
+export const FONTS = [ // Hindi typefaces: the name, then its files and their weights
+  ["Mukta", { "Mukta-Regular": 400, "Mukta-SemiBold": 600 }],
+  ["Hind", { "Hind-Regular": 400, "Hind-SemiBold": 600 }],
+  ["Noto Sans Devanagari", { NotoSansDevanagari: "100 900" }],
+  ["Anek Devanagari", { AnekDevanagari: "100 800" }],
+  ["Tiro Devanagari Hindi", { "TiroDevanagariHindi-Regular": 400 }],
+  ["Nirmala UI", {}], // the one Windows has
+];
+for (const [name, files] of FONTS) for (const [file, weight] of Object.entries(files)) // fetched when first drawn
+  document.fonts.add(new FontFace(name, `url(/font/${file}.woff2)`, { weight: String(weight), unicodeRange: "U+0900-097F, U+1CD0-1CFF, U+200C-200D, U+25CC, U+A8E0-A8FF" }));
+export const ACCENTS = ["#ff5c5c", "#ff8f3f", "#f2649f", "#e0e3e8"];
+export const LOOK = { font: "Mukta", size: 16, gap: 1.8, accent: ACCENTS[0] };
+export const look = $state({ ...LOOK });
+try { Object.assign(look, JSON.parse(localStorage.getItem("look"))); } catch {}
+export const C = {}; // the theme's colours, for the canvases
+export function paintLook() {
+  const s = document.documentElement.style;
+  s.setProperty("--hindi", JSON.stringify(look.font)); s.setProperty("--script-size", look.size + "px");
+  s.setProperty("--script-gap", look.gap); s.setProperty("--accent", look.accent);
+  for (const k of ["bg", "panel", "line", "text", "dim", "faint", "accent", "blue", "amber", "violet", "teal", "green", "sans", "mono"])
+    C[k] = getComputedStyle(document.documentElement).getPropertyValue("--" + k).trim();
+  nr.rev++;
+}
+
+/* ---- state ---- */
+// What the server sent, each replaced whole when it changes: project, settings, assistant,
+// projects, job.
+class Store {
+  P = $state.raw(null); S = $state.raw(null); A = $state.raw(null); H = $state.raw(null);
+  V = $state.raw(null); // the videos cut from the recording
+  Prompts = $state.raw([]); // the prompts kept for Claude
+  Pub = $state.raw(null); // what the stream shows on YouTube: chapters, description
+  job = $state.raw(null); toast = $state.raw(null);
+}
+export const app = new Store();
+export const ui = $state({
+  view: "edit", tab: "review", sel: 0, original: false, rate: 1, pick: null, loop: false, review: 0, spell: -1,
+  folder: null, draft: "", fresh: false, steps: -1, noScope: false, // the open project; the talk with Claude
+  series: null, // the series the list of projects shows; none: all of them
+  playing: false, adding: false,
+  video: null, // the video open in Videos
+  model: "sonnet", // which Claude is asked: Sonnet whenever the page opens
+  scrub: false, // the small copy of the picture, for looking through it fast, is there
+  pic: "", // the picture to look at: "" not asked yet, ok, making (its copy), none (sound only)
+  monitor: "small", // the picture beside the lines: "" hidden, small, large
+  carry: false, // Videos goes on playing from where Edit was
+  rewrite: 0, // the line being written again by hand
+});
+export const unfolded = new SvelteSet(); // cut runs shown line by line, by their first line
+export const skipped = new SvelteSet(); // finds of Review passed over
+// What nothing draws from: `rev` grows whenever what the waveforms show has changed.
+export const nr = { rev: 0, span: null, scrolled: 0, peaks: null, sound: "", pointer: { clientX: 0, clientY: 0 } };
+export const tl = { start: 0, span: 30, hold: 0, set: false }; // seconds of the waveform's axis; hold: no page turns before this
+export const audio = new Audio(); audio.preload = "auto";
+audio.onplay = audio.onpause = () => (ui.playing = !audio.paused);
+export const KIND = {
+  mark: ["Marks", "green", "mark"], retake: ["Retakes", "amber", "retake"], false_start: ["False starts", "violet", "false start"],
+  cue: ["Cue words", "teal", "cue"], mumble: ["Mumbles", "teal", "mumble"], slow: ["Slow lines", "dim", "slow"],
+};
+paintLook();
+
+export async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {
+    method: "POST", headers: { "content-type": "application/json", "x-aftercast": "1" }, body: JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error((await r.text()) || r.statusText);
+  return r.json();
+}
+let toastTimer;
+export function toast(html, bad, ms = bad ? 9000 : 3000) {
+  app.toast = { html, bad }; clearTimeout(toastTimer); toastTimer = setTimeout(() => (app.toast = null), ms);
+}
+export const fail = e => toast(esc(e.message || e), true);
+export async function change(path, body) { try { apply(await api(path, body)); } catch (e) { fail(e); } }
+// One step back through the edit, or forward again.
+export async function stepBack(redo) { try { apply(await api("/api/history", { redo })); toast(redo ? "Redone" : "Undone", false, 1200); } catch (e) { toast(esc(e.message || e)); } }
+
+/* ---- time: the plan is what plays ---- */
+export function segAt(t) { // index of the stretch holding t, or ~(index of the next one)
+  const p = app.P.plan; let lo = 0, hi = p.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (p[m].end <= t) lo = m + 1; else hi = m; }
+  return lo < p.length && p[lo].start <= t ? lo : ~lo;
+}
+export function toEdit(t) { // source second to second of the edit
+  const P = app.P; let i = segAt(t); if (i < 0) { i = ~i; return i < P.cum.length ? P.cum[i] : P.length; }
+  return P.cum[i] + (t - P.plan[i].start) / P.plan[i].speed;
+}
+export function fromEdit(e) { // and back
+  const P = app.P, c = P.cum; if (!c.length) return 0;
+  let lo = 0, hi = c.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (c[m] <= e) lo = m + 1; else hi = m; }
+  const i = Math.max(0, lo - 1), s = P.plan[i];
+  return Math.min(s.end, s.start + (e - c[i]) * s.speed);
+}
+export function lineAt(t) { // the last line that starts at or before t
+  const c = app.P.chunks; let lo = 0, hi = c.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (c[m].s <= t) lo = m + 1; else hi = m; }
+  return lo; // chunk number (from 1), 0 before the first
+}
+export const overlap = (a, b, ranges) => ranges.reduce((s, r) => s + Math.max(0, Math.min(b, r[1]) - Math.max(a, r[0])), 0);
+export const inside = (t, ranges) => ranges.some(r => t >= r[0] && t < r[1]);
+export const total = () => (ui.original ? app.P.duration : app.P.length);
+export const ax = t => (ui.original ? t : toEdit(t)); // source second to axis second
+export const un = a => (ui.original ? a : fromEdit(a));
+export function view(start, span) {
+  const all = Math.max(total(), 0.5);
+  tl.span = Math.max(0.5, Math.min(span ?? tl.span, all));
+  tl.start = Math.max(0, Math.min(start ?? tl.start, all - tl.span));
+}
+export function zoom(f, frac) { // about the playhead when it shows, or the point at `frac` of the width
+  if (frac == null) { const p = (ax(audio.currentTime) - tl.start) / tl.span; frac = p >= 0 && p <= 1 ? p : 0.5; }
+  const a = tl.start + frac * tl.span; view(null, tl.span * f); view(a - frac * tl.span);
+}
+export function showTime(t) { const a = ax(t); if (a < tl.start || a > tl.start + tl.span) view(a - tl.span * 0.3); }
+
+/* ---- the project as the server sent it, and what the page works out from it ---- */
+function gapInfo(g) { // one pause: how long it is, and how long it plays
+  const P = app.P, quiet = g[1] - g[0] - overlap(g[0], g[1], P.removed);
+  const left = P.plan.reduce((s, r) => s + Math.max(0, Math.min(g[1], r.end) - Math.max(g[0], r.start)) / r.speed, 0);
+  return { g, quiet, left, alt: Math.abs(left - quiet) >= 0.05, own: P.pauses.own.some(o => o.at >= g[0] && o.at < g[1]) };
+}
+export function apply(p) {
+  nr.rev++;
+  app.P = p; // what follows is added before anything draws from it
+  if (p.open === false) { audio.pause(); ui.view = "home"; return; }
+  if (ui.folder !== p.folder) { // another project: nothing of the last one carries over
+    app.V = null; app.Pub = null;
+    Object.assign(ui, { folder: p.folder, video: null, pic: "", scrub: false, sel: 0, pick: null, review: 0, spell: -1, fresh: false, draft: "", steps: -1 });
+    unfolded.clear(); skipped.clear();
+    for (const k of JSON.parse(localStorage.getItem("skipped:" + p.folder) || "[]")) skipped.add(k);
+    tl.set = false; nr.peaks = null; nr.sound = ""; audio.pause();
+  }
+  if (!p.ready) { ui.view = "prepare"; return; }
+  p.cum = []; let at = 0;
+  for (const s of p.plan) { p.cum.push(at); at += (s.end - s.start) / s.speed; }
+  p.pz = p.gaps.map(gapInfo);
+  p.gapOf = new Map(p.pz.map(x => [x.g[0].toFixed(2), x]));
+  p.tags = new Map();
+  const tag = (n, k) => p.tags.set(n, [...(p.tags.get(n) || []), k]);
+  const found = [];
+  for (const r of p.found.retakes) { tag(r.first, r.kind); found.push({ kind: r.kind, first: r.first, last: r.last, keep: r.keep }); }
+  for (const [k, list] of [["cue", p.found.cues], ["mumble", p.found.mumbles], ["slow", p.found.slow]])
+    for (const n of list) { tag(n, k); found.push({ kind: k, first: n, last: n }); }
+  for (const it of found) { it.at = p.chunks[it.first - 1].s; it.key = it.kind + ":" + it.at.toFixed(2); }
+  p.items = [
+    ...p.marks.map(m => ({ kind: "mark", at: m.at, note: m.note, first: lineAt(m.at) || 1 })),
+    ...found.filter(it => !skipped.has(it.key)),
+  ];
+  ui.review = Math.max(0, Math.min(ui.review, p.items.length - 1));
+  p.spells = p.spelling.found.map((f, i) => ({ ...f, id: i })).filter(f => !p.chunks[f.n - 1].cut && !p.chunks[f.n - 1].noise);
+  p.spellOf = new Map(p.spells.map(f => [f.n + ":" + f.i, f]));
+  const snaps = [0, p.duration];
+  for (const c of p.chunks) { snaps.push(c.s, c.e); for (const w of c.w) snaps.push(w[1], w[2]); }
+  p.snaps = Float64Array.from(snaps).sort();
+  if (!tl.set) { tl.set = true; view(0, 30); } else view();
+  if (ui.view === "home") ui.view = "edit";
+}
+export function show(v) {
+  // A change of tab does not stop what plays: Videos takes it over, and hands it back.
+  if (v === "videos" && ui.view !== "videos") { ui.carry = !audio.paused; audio.pause(); }
+  ui.view = v;
+  if (v === "videos") loadVideos();
+  if (v === "edit") scope(); // what Videos changed of the open video shows
+  if (v !== "prepare") return;
+  api("/api/settings").then(got => (app.S = got), fail); // what the edit changed since shows
+}
+
+/* ---- transcript ---- */
+function whyOf(c) { // the edit that cut this line
+  const m = (c.s + c.e) / 2; let why = "";
+  for (const o of app.P.ops) if (!o.restore && !o.mute && inside(m, o.ranges)) why = o.why;
+  return why;
+}
+// The transcript's rows: a kept line, or a run of cut lines folded into one row (then its
+// lines, when unfolded).
+// ponytail: every row is in the page; a window of rows if a long stream makes it slow.
+export function scriptRows(P) {
+  // A video is open: the lines are its own, what lies before and after it left out.
+  const [from, to] = P.scope?.span ?? [0, Infinity];
+  const out = [], lines = P.chunks.filter(c => !c.noise && c.e > from && c.s < to);
+  for (let i = 0; i < lines.length; i++) {
+    const c = lines[i];
+    if (!c.cut) { out.push({ c }); continue; }
+    let j = i; while (j + 1 < lines.length && lines[j + 1].cut) j++;
+    const run = lines.slice(i, j + 1), open = unfolded.has(c.n);
+    out.push({ run, first: c.n, last: run[run.length - 1].n, open, len: run.reduce((s, x) => s + x.e - x.s, 0), why: whyOf(c) });
+    if (open) for (const x of run) out.push({ c: x });
+    i = j;
+  }
+  return out;
+}
+export const rowOf = n => q(`#script .line[data-n="${n}"]`);
+export async function reveal(n, smooth) {
+  const c = app.P.chunks[n - 1]; if (!c) return;
+  if (c.cut && !rowOf(n)) { // inside a folded run: unfold it
+    const run = scriptRows(app.P).find(r => r.run && r.first <= n && n <= r.last);
+    if (run) { unfolded.add(run.first); await tick(); }
+  }
+  const el = rowOf(n); if (!el) return;
+  const box = q("#script"), r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+  if (r.top < b.top + 40 || r.bottom > b.bottom - 60) { box.style.scrollBehavior = smooth ? "smooth" : "auto"; box.scrollTop += r.top - b.top - b.height * 0.35; }
+}
+export function select(n, seek) {
+  ui.sel = n;
+  if (seek && app.P.chunks[n - 1]) seekTo(app.P.chunks[n - 1].s);
+}
+export function cutLines(first, last, restore) {
+  return change("/api/cut", { chunks: [[first, last]], why: restore ? "restore" : "cut", kind: restore ? "restore" : "cut" });
+}
+// The line and the word being played, and the words of the selection, are marked on the
+// rows themselves: they change many times a second.
+let lastLine = 0, lastWord = null, picked = [];
+export function resetMarks() { // the rows were drawn again
+  for (const a of ["now", "on", "pk"]) for (const el of qa(`#script [data-${a}]`)) delete el.dataset[a];
+  lastLine = 0; lastWord = null; picked = [];
+  markPicked();
+}
+export function markPicked() { // the selection's words, in the transcript
+  for (const el of picked) delete el.dataset.pk;
+  picked = []; if (!pickOn()) return;
+  const [a, b] = ui.pick;
+  for (const c of app.P.chunks) {
+    const row = c.e > a && c.s < b && rowOf(c.n); if (!row) continue;
+    for (const el of qa(".w", row)) { const s = +el.dataset.s, e = +el.dataset.e; if (Math.min(b, e) - Math.max(a, s) > (e - s) / 2) { el.dataset.pk = ""; picked.push(el); } }
+  }
+}
+
+/* ---- Claude: the owner's own Claude Code, working through aftercast's commands ---- */
+export const SUGGEST = [
+  "Edit the whole recording: cut the retakes and false starts, keeping the later take.",
+  "Look for retakes that are still in the edit.",
+  "Read the joins of the cuts and tell me which may sound wrong.",
+];
+// Who answers: the Claude chosen, or a model at Groq (`groq:<model>`). Without Claude Code, Groq's first.
+export const groqModels = () => (app.S?.keys?.length ? app.S.agent_models : []);
+export const theModel = () => (ui.model.startsWith("groq:") || app.A?.claude || !groqModels().length ? ui.model : "groq:" + groqModels()[0]);
+// Keys go to the shortcuts wherever the focus is, except where text is typed. A control
+// that was clicked lets go of the focus, so Space does not press it again.
+export const typingIn = e => !!e.target.closest?.("textarea, [contenteditable], input:not([type=range], [type=checkbox], [type=radio])");
+export const letGo = e => e.target.closest?.("button, select, input")?.blur();
+export const canAsk = () => (theModel().startsWith("groq:") ? groqModels().length > 0 : !!app.A?.claude);
+export function sendAsk(text, video) {
+  const prompt = (text ?? ui.draft).trim();
+  if (!prompt || app.job?.running) return;
+  const body = { prompt, fresh: ui.fresh, model: theModel(), ...(video ? { video } : pickOn() && !ui.noScope ? { range: [...ui.pick] } : {}) };
+  if (ui.fresh && app.A) app.A = { ...app.A, turns: [] };
+  ui.fresh = false; ui.draft = ""; if (!video) ui.tab = "assistant";
+  start("/api/assistant", body);
+}
+export function askAbout(a, b) { setPick(a, b); ui.noScope = false; ui.tab = "assistant"; tick().then(() => q("#askbox")?.focus()); }
+async function chatTick() { // while Claude works: what it did so far, and its cuts as they come
+  app.A = await api("/api/assistant");
+  if (app.P?.ready && app.A.ops !== app.P.ops.length) apply(await api("/api/project"));
+  if (ui.view === "videos") await loadVideos(); // what it does to a video shows as it goes
+}
+export const kept = (a, b) => app.P.chunks.slice(a - 1, b).filter(c => !c.noise && !c.cut);
+
+/* ---- review ---- */
+export function reviewDo(what, it) {
+  const P = app.P; if (!it) return;
+  if (what === "at") return; // typing a note
+  select(it.first); reveal(it.first, true);
+  if (it.kind === "mark") {
+    if (what === "play") playSpan(Math.max(0, it.at - 2), Math.min(it.at + 3, P.duration));
+    else if (what === "remove") change("/api/mark", { at: it.at, remove: true });
+    else seekTo(it.at);
+    return;
+  }
+  const b = P.chunks[(it.keep || it.last) - 1];
+  if (what === "play") playSpan(it.at - 0.2, Math.min(b.e + 0.3, P.duration));
+  else if (what === "skip") {
+    skipped.add(it.key); localStorage.setItem("skipped:" + P.folder, JSON.stringify([...skipped]));
+    app.P = { ...P, items: P.items.filter(x => x !== it) }; nr.rev++;
+  }
+  else if (what === "cut") change("/api/cut", { chunks: [[it.first, it.last]], why: KIND[it.kind][2] });
+  else if (what === "split") start("/api/split", { chunk: it.first });
+  else seekTo(it.at);
+}
+export function mark(t = audio.currentTime) { const at = +t.toFixed(2); change("/api/mark", { at }); toast("Marked " + clock(toEdit(at))); }
+
+/* ---- the selection: a stretch of the source, picked on the waveform or over words ---- */
+export function setPick(a, b) {
+  ui.pick = a == null ? null : [Math.max(0, Math.min(a, b)), Math.min(app.P.duration, Math.max(a, b))];
+  markPicked();
+}
+export const pickOn = () => !!ui.pick && ui.pick[1] - ui.pick[0] >= 0.05;
+export function pickDo(what) {
+  if (!pickOn()) return;
+  const [a, b] = ui.pick, send = (kind, why) => { setPick(null); getSelection().removeAllRanges(); change("/api/cut", { ranges: [[a, b]], why, kind }); };
+  if (what === "play") playSpan(a, b, { loop: ui.loop });
+  else if (what === "loop") { ui.loop = !ui.loop; if (ui.loop) playSpan(a, b, { loop: true }); else if (nr.span) nr.span.loop = false; }
+  else if (what === "preview") playSpan(un(Math.max(0, ax(a) - 1.5)), un(Math.min(total(), ax(b) + 1.5)), { hole: [a, b] });
+  else if (what === "cut") send("cut", "cut");
+  else if (what === "mute") send("mute", "silence");
+  else if (what === "restore") send("restore", "restore");
+  else if (what === "zoom") { const len = ax(b) - ax(a); view(ax(a) - len * 0.1, len * 1.2); }
+  else if (what === "clear") { setPick(null); getSelection().removeAllRanges(); }
+}
+export function onSelection() { // words dragged over become the selection
+  const s = getSelection(); if (!s.rangeCount || s.isCollapsed || !app.P?.ready) return;
+  const got = qa("#script .line:not(.cut) .w").filter(w => s.containsNode(w, true));
+  if (!got.length) return;
+  setPick(+got[0].dataset.s, +got[got.length - 1].dataset.e); showTime(ui.pick[0]);
+}
+
+/* ---- playback ---- */
+export function seekTo(t) { audio.currentTime = Math.max(0, Math.min(t, app.P.duration)); nr.span = null; showTime(audio.currentTime); }
+export function play() { nr.span = null; const i = segAt(audio.currentTime); if (!ui.original && i < 0) skipTo(~i); audio.play(); }
+export function playSpan(a, b, opt = {}) { nr.span = { a, b, ...opt }; audio.currentTime = Math.max(0, a); showTime(a); audio.play(); } // a stretch, then stop
+function skipTo(n) { if (n < app.P.plan.length) audio.currentTime = app.P.plan[n].start; else audio.pause(); } // the next stretch that plays
+export function toggle() { if (!audio.paused) audio.pause(); else if (pickOn()) pickDo("play"); else play(); }
+export function setMode(orig) { // the waveform shows what plays: keep the playhead where it is on screen
+  const t = audio.currentTime, f = (ax(t) - tl.start) / tl.span;
+  ui.original = orig; nr.rev++; view(ax(t) - (f >= 0 && f <= 1 ? f : 0.3) * tl.span);
+}
+export function frame() { // every frame while the edit shows
+  const P = app.P; if (!P?.ready || ui.view === "videos" || ui.view === "home") return;
+  const t = audio.currentTime, sp = nr.span;
+  if (!audio.paused && !audio.seeking) {
+    if (sp?.hole && t >= sp.hole[0] && t < sp.hole[1]) audio.currentTime = sp.hole[1];
+    else if (sp && t >= sp.b) { if (sp.loop) audio.currentTime = sp.a; else { audio.pause(); nr.span = null; } }
+    else if (!ui.original && !sp?.raw) {
+      let i = segAt(t + 0.02);
+      if (i < 0) { i = ~i; skipTo(i); }
+      const want = (P.plan[i]?.speed || 1) * ui.rate;
+      if (Math.abs(audio.playbackRate - want) > 0.01) audio.playbackRate = want;
+    } else if (Math.abs(audio.playbackRate - ui.rate) > 0.01) audio.playbackRate = ui.rate;
+    audio.muted = !ui.original && !sp?.raw && inside(t, P.muted);
+    // The waveform turns its page when the playhead runs off it.
+    const a = ax(t);
+    if (performance.now() > tl.hold && (a < tl.start || a > tl.start + tl.span * 0.97)) view(a - tl.span * 0.06);
+  }
+  q("#now").textContent = clock(toEdit(t));
+  q("#src").textContent = "source " + clock(t);
+  const n = lineAt(t), c = P.chunks[n - 1], here = c && t < c.e + 0.05 && !c.noise ? n : 0;
+  if (here !== lastLine) {
+    const was = rowOf(lastLine), row = rowOf(here);
+    if (was) delete was.dataset.now;
+    if (row) row.dataset.now = "";
+    lastLine = here;
+    if (here && !audio.paused && performance.now() - nr.scrolled > 2500) { reveal(here, true); nr.scrolled = 0; }
+  }
+  const row = here && rowOf(here), word = row && qa(".w", row).find(w => +w.dataset.s <= t && t < +w.dataset.e);
+  if (word !== lastWord) { if (lastWord) delete lastWord.dataset.on; if (word) word.dataset.on = ""; lastWord = word; }
+  paintPlayhead(t); paintDetail(t);
+}
+
+/* ---- jobs ---- */
+let again = null, watching = false, polling = false, label = ""; // the last job asked for; whether this page saw a job run
+export async function start(path, body) { try { again = [path, body || {}]; label = ""; app.job = await api(...again); watching = true; poll(); } catch (e) { fail(e); } }
+export const canContinue = path => !!again && again[0] === path;
+export const startAgain = () => again && start(...again);
+export async function poll() {
+  if (polling) return; polling = true;
+  try {
+    for (;;) {
+      const job = await api("/api/job");
+      // A step of Prepare ended and the next began: where the steps stand is read again.
+      if (job.kind === "prepare" && job.label !== label && app.P?.open) { label = job.label; app.S = await api("/api/settings"); }
+      app.job = job;
+      if (job.running && job.kind === "assistant") await chatTick();
+      // Videos export one after another: each shows as exported, and plays, once it is.
+      if (job.running && job.kind === "videos" && app.V && job.label !== label) { label = job.label; await loadVideos(); }
+      if (!job.running) break;
+      watching = true; await new Promise(r => setTimeout(r, 400));
+    }
+  } catch (e) { return fail(e); } finally { polling = false; }
+  // After the watch is over: a job started while the page loads again is followed too.
+  try {
+    if (watching) {
+      watching = false;
+      const job = app.job, claude = job.kind === "assistant", first = job.kind === "prepare" && !job.error && !job.stopped && !app.P?.ready;
+      if (job.stopped) toast(`${job.kind === "export" ? "Export stopped. The last file is kept." : claude ? "Stopped. The cuts so far are kept." : `Stopped${job.label ? " at " + esc(job.label) : ""}. What was done is kept.`}${again && !claude ? '<button class="tx go" data-again="1">Continue</button>' : ""}`, false, 12000);
+      else if (job.error) toast(esc(job.error.split("\n")[0]), true);
+      else if (job.kind === "export") toast(`Exported. <a href="/media/out" target="_blank">Play the file</a>`);
+      else if (job.kind === "videos") toast("Exported.");
+      else if (job.kind !== "picture" && job.kind !== "calibrate") toast("Done.");
+      if (job.kind === "calibrate") { await loadPublish(); if (!job.error && !job.stopped) toast(`Measured: the video runs ${(app.Pub.offset_ms / 1000).toFixed(1)} s behind. The chapters are moved.`); }
+      if (job.kind === "picture") { ui.pic = job.error || job.stopped ? "" : "ok"; if (ui.pic) wantScrub(); }
+      await load();
+      if (claude && app.V) await loadVideos();
+      if (first && app.P.ready) { // prepared for the first time: on to the edit, by Claude first if asked
+        show("edit");
+        if (app.S.first_edit && canAsk() && !app.A.turns.length && !app.P.ops.length) sendAsk(SUGGEST[0]);
+      }
+    }
+  } catch (e) { fail(e); }
+}
+export const stop = () => api("/api/stop", {}).catch(fail);
+export async function setting(body) { try { app.S = await api("/api/settings", body); } catch (e) { fail(e); } }
+
+/* ---- the projects ---- */
+export const RECENT = 4; // series shown beside the list; the rest are found by name
+export function seriesByUse() { // the ones with the newest projects first, then the ones with none
+  const H = app.H, used = [...new Set(H.projects.map(p => p.series))].map(slug => H.series.find(x => x.slug === slug)).filter(Boolean);
+  return [...used, ...H.series.filter(x => !used.includes(x))];
+}
+export const projState = p => (p.live ? ["stale", "Live now"] : !p.clips ? ["stale", p.stream ? "No recording" : "No audio yet"] : !p.lines ? ["stale", "Not prepared"] : p.exported ? ["done", "Exported"] : p.cuts ? ["", p.cuts + (p.cuts > 1 ? " edits" : " edit")] : ["", "Ready to edit"]);
+export async function openProject(name) { try { audio.pause(); app.toast = null; await api("/api/open", { name }); await load(); } catch (e) { fail(e); } }
+export async function goSeries(slug) { // the list of projects, of one series or of all
+  if (app.P?.open !== false) {
+    if (app.job?.running) return toast("Wait for the running job, or stop it.");
+    ui.series = slug; await openProject(null);
+  } else ui.series = slug;
+}
+
+/* ---- the panels beside the lines: which, in what order, in one row of tabs or two ---- */
+export const PANELS = { review: "Review", pauses: "Pauses", spelling: "Spelling", history: "History", assistant: "Claude", chapters: "Chapters", description: "Description" };
+export const dock = $state({ top: Object.keys(PANELS), bottom: [], hidden: [], at: { top: "review", bottom: "" }, width: 372, split: 0.55, left: false });
+try { Object.assign(dock, JSON.parse(localStorage.getItem("dock"))); } catch {}
+function tidy() { // every panel in one place, and each row showing one of its own
+  const seen = new Set();
+  for (const k of ["top", "bottom", "hidden"]) dock[k] = (dock[k] || []).filter(id => id in PANELS && !seen.has(id) && seen.add(id));
+  for (const id in PANELS) if (!seen.has(id)) dock.top.push(id);
+  if (!dock.top.length && dock.bottom.length) { dock.top = dock.bottom; dock.bottom = []; dock.at.top = dock.at.bottom; }
+  for (const k of ["top", "bottom"]) if (!dock[k].includes(dock.at[k])) dock.at[k] = dock[k][0] || "";
+  localStorage.setItem("dock", JSON.stringify(dock));
+}
+tidy();
+export const rowOfPanel = id => (dock.bottom.includes(id) ? "bottom" : dock.top.includes(id) ? "top" : "hidden");
+export const panelShown = id => dock.at.top === id || dock.at.bottom === id;
+export function openPanel(id) { // wherever it lives; a hidden one comes back
+  if (!(id in PANELS)) return;
+  if (rowOfPanel(id) === "hidden") { dock.hidden = dock.hidden.filter(x => x !== id); dock.top.push(id); }
+  dock.at[rowOfPanel(id)] = id; ui.tab = id; tidy();
+}
+export function movePanel(id, to, before) { // to: top, bottom or hidden; before: the panel it lands in front of
+  if (id === before) return;
+  for (const k of ["top", "bottom", "hidden"]) dock[k] = dock[k].filter(x => x !== id);
+  const i = before ? dock[to].indexOf(before) : -1;
+  dock[to].splice(i < 0 ? dock[to].length : i, 0, id);
+  if (to !== "hidden") dock.at[to] = id;
+  tidy();
+}
+export function setDock(change) { Object.assign(dock, change); tidy(); }
+
+/* ---- the prompts kept for Claude ---- */
+export async function prompts(body) { try { app.Prompts = await api("/api/prompts", body); return true; } catch (e) { fail(e); return false; } }
+export const keepPrompt = text => prompts({ save: { id: "", title: text.trim().split(/\s+/).slice(0, 6).join(" ").slice(0, 60), text: text.trim() } }).then(ok => ok && toast("Kept in Prompts."));
+prompts();
+
+/* ---- what the stream shows on YouTube ---- */
+export async function loadPublish() { try { app.Pub = await api("/api/publish"); } catch (e) { fail(e); } }
+export async function publish(path, body) { try { app.Pub = await api("/api/publish/" + path, body); return true; } catch (e) { fail(e); return false; } }
+export const readClock = text => String(text).trim().split(":").reduce((s, x) => s * 60 + parseFloat(x), 0); // 1:22:05.2, or 82:05
+
+/* ---- the picture: the recording itself, or a copy of it the page can jump about in ---- */
+// The small copy to drag the playhead through: asked for once the picture is there. Asking starts its making.
+async function wantScrub(name = app.P?.name) {
+  if (ui.scrub || name !== app.P?.name) return;
+  const got = await fetch("/media/scrub", { headers: { Range: "bytes=0-0" } }).catch(() => null);
+  if (got?.ok) ui.scrub = true;
+  else if (got?.status === 409) setTimeout(() => wantScrub(name), 15000);
+}
+export async function wantPicture() {
+  if (ui.pic || !app.P?.ready) return;
+  const got = await fetch("/media/video", { headers: { Range: "bytes=0-0" } }).catch(() => null);
+  if (!got) return;
+  if (got.ok) { ui.pic = "ok"; wantScrub(); }
+  else if (got.status !== 409) ui.pic = "none";
+  else if (!app.job?.running) { ui.pic = "making"; start("/api/picture"); }
+}
+export const short = it => (it.kind === "short" && !it.vertical ? { ...it, vertical: { x: 0.5 } } : it); // shorts are upright
+
+/* ---- the videos cut from the recording ---- */
+// Audio is the open video's: its stretches are what is left, and a cut there is a cut in it.
+// The full video is the edit of the whole recording.
+export const scope = () => change("/api/scope", { id: ui.video });
+export async function loadVideos() { try { app.V = await api("/api/videos"); } catch (e) { fail(e); } }
+export async function keepVideo(item) { try { return (app.V = await api("/api/videos", { item })); } catch (e) { fail(e); } }
+export async function videoFrom(a, b, into) { // the selection: a video of its own, or one more stretch of the open one
+  const range = { start: +a.toFixed(2), end: +b.toFixed(2), speed: 1 };
+  if (!app.V) await loadVideos();
+  const open = into && app.V?.items.find(x => x.item.id === ui.video)?.item;
+  const title = kept(lineAt(a) || 1, lineAt(b)).map(c => c.t).join(" ").slice(0, 60).trim() || "Untitled";
+  const got = await keepVideo(open ? { ...open, ranges: [...open.ranges, range] }
+    : short({ id: "", kind: b - a <= (app.V?.short_max_s ?? 60) ? "short" : "clip", title, slug: "", ranges: [range], keys_overlay: true, captions: true }));
+  if (!got) return;
+  if (!open) ui.video = got.items[got.items.length - 1].item.id;
+  setPick(null); show("videos");
+}
+
+export async function load() {
+  const p = await api("/api/project");
+  if (!p.open) { apply(p); app.H = await api("/api/projects"); return; }
+  [app.S, app.A] = await Promise.all([api("/api/settings"), api("/api/assistant")]);
+  apply(p);
+  if (p.ready && ui.view === "videos") loadVideos();
+  if (p.ready) {
+    const v = p.name + " " + p.duration; // another project, or more audio in this one: the player loads it
+    if (nr.sound !== v) { nr.sound = v; audio.src = "/media/audio?v=" + encodeURIComponent(v); }
+    const r = await fetch("/api/peaks");
+    if (r.ok) {
+      const peaks = new Uint8Array(await r.arrayBuffer());
+      // Against the recording's own loud parts (its 99th percentile), so speech fills the height.
+      const sorted = Uint8Array.from(peaks).sort(), top = sorted[Math.floor(sorted.length * 0.99)] || 255;
+      for (let i = 0; i < peaks.length; i++) peaks[i] = Math.min(255, (peaks[i] * 255) / top);
+      nr.peaks = peaks; nr.rev++;
+    }
+  }
+}
