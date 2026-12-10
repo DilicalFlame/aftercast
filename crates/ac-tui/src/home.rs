@@ -476,7 +476,11 @@ impl Ctx<'_> {
                     Span::styled(title, Style::new().fg(TEXT).bold()),
                 ]),
                 Line::styled(
-                    format!("youtu.be/{}", view.meta.video_id),
+                    if view.meta.video_id.is_empty() {
+                        "recording only, nothing is streamed".into()
+                    } else {
+                        format!("youtu.be/{}", view.meta.video_id)
+                    },
                     Style::new().fg(INFO),
                 ),
                 Line::from(vec![
@@ -503,6 +507,8 @@ impl Ctx<'_> {
         } else {
             let start = if go_live(view) {
                 "Go Live"
+            } else if view.meta.video_id.is_empty() {
+                "Record"
             } else if view.fresh {
                 "Start"
             } else {
@@ -881,6 +887,9 @@ impl Ctx<'_> {
             crate::truncate(Line::from(spans), usize::from(width))
         };
         let dot = |color: Color, text: String| Span::styled(text, Style::new().fg(color));
+        if self.view.meta.video_id.is_empty() {
+            return vec![row("Broadcast", vec![dot(MUTED, "none: recording".into())])];
+        }
         let Some(yt) = &self.view.youtube else {
             return vec![row(
                 "Broadcast",
@@ -1049,6 +1058,12 @@ impl Ctx<'_> {
                 ],
             ),
         ];
+        if view.meta.video_id.is_empty() {
+            lines.retain(|l| {
+                let label = l.spans.first().map_or("", |s| s.content.trim());
+                !["YouTube", "Quota"].contains(&label)
+            });
+        }
         let modes: Vec<&str> = [(state.brb, "BRB"), (state.privacy, "PRIVACY")]
             .into_iter()
             .filter_map(|(on, name)| on.then_some(name))

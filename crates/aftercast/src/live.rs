@@ -77,6 +77,8 @@ pub enum Msg {
     LatencyTick,
     /// An automatic latency measurement finished.
     LatencyAuto(std::result::Result<f64, String>),
+    /// A recording asks OBS for its disk space, dropped frames and file size.
+    StatsTick,
 }
 
 /// Where OBS shows the facecam: scene, item, left/top/width/height, canvas size.
@@ -102,6 +104,9 @@ pub struct Options<'a> {
     /// `aftercast rehearse`: real OBS and overlays; simulated YouTube and chat; a throwaway
     /// session under `<home>/rehearse/`; overlay files reload in OBS when saved.
     pub rehearse: bool,
+    /// `aftercast record`: OBS records into a session of the series; no YouTube at all. Such a
+    /// session has no `video_id`.
+    pub record: bool,
     /// Start the session at once (headless, scripts). Otherwise the TUI's Home starts it;
     /// until then a new session is a draft that quitting deletes.
     pub begin: bool,
@@ -195,13 +200,23 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
     }
 
     let video_id = match opts.link {
+        _ if opts.record => String::new(),
         _ if opts.rehearse => REHEARSE_VIDEO.to_owned(),
         Some(link) => ac_youtube::video_id(link)
             .ok_or_else(|| AppError::Usage(format!("not a YouTube link or video id: {link}")))?,
         None => String::new(), // found below, once the client exists
     };
 
-    let mut yt = if opts.rehearse {
+    let mut yt = if opts.record {
+        // Never called: every use of it is off while the session has no video.
+        let quota = QuotaGuard::open(
+            &home.join("state/quota.json"),
+            config.youtube.daily_quota_reserve,
+            config.youtube.costs.clone(),
+        )?;
+        let none = home.join("state/no-youtube");
+        Client::mock(&none, &none, quota, clock.clone())
+    } else if opts.rehearse {
         // Its own quota file: a rehearse never touches today's real quota.
         let quota = QuotaGuard::open(
             &rehearse_dir.join("quota.json"),
@@ -222,28 +237,43 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         let _ = spent_tx.send(Msg::Spent(spent));
     });
 
-    let video_id = if video_id.is_empty() {
-        find_stream(&yt, home).await?
+    let broadcast = if opts.record {
+        Broadcast {
+            video_id: String::new(),
+            title: String::new(),
+            channel_id: String::new(),
+            content: LiveContent::None,
+            chat_id: None,
+            actual_start: None,
+            actual_end: None,
+        }
     } else {
-        video_id
+        let video_id = if video_id.is_empty() {
+            find_stream(&yt, home).await?
+        } else {
+            video_id.clone()
+        };
+        let broadcast = yt.video(&video_id).await?;
+        if broadcast.content == LiveContent::None && !opts.allow_ended {
+            return Err(AppError::Usage(format!(
+                "{video_id} is not a live or upcoming broadcast (pass --allow-ended to finalize an ended stream)"
+            )));
+        }
+        let channel = yt.my_channel().await?;
+        if channel.id != broadcast.channel_id {
+            return Err(AppError::Usage(format!(
+                "{video_id} belongs to another channel; signed in as {} ({})",
+                channel.title, channel.id
+            )));
+        }
+        broadcast
     };
-    let broadcast = yt.video(&video_id).await?;
-    if broadcast.content == LiveContent::None && !opts.allow_ended {
-        return Err(AppError::Usage(format!(
-            "{video_id} is not a live or upcoming broadcast (pass --allow-ended to finalize an ended stream)"
-        )));
-    }
-    let channel = yt.my_channel().await?;
-    if channel.id != broadcast.channel_id {
-        return Err(AppError::Usage(format!(
-            "{video_id} belongs to another channel; signed in as {} ({})",
-            channel.title, channel.id
-        )));
-    }
+    // The link's id, the one found, or none for a recording.
+    let video_id = broadcast.video_id.clone();
 
     // A rehearse always starts a new episode of the rehearse series (its demo broadcast has
     // one fixed id).
-    let existing = if opts.rehearse {
+    let existing = if opts.rehearse || opts.record {
         None
     } else {
         Session::find(home, &config, &video_id)?
@@ -254,7 +284,7 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
             let new = NewSession {
                 video_id: video_id.clone(),
                 live_chat_id: broadcast.chat_id.clone(),
-                title: Some(broadcast.title.clone()),
+                title: Some(broadcast.title.clone()).filter(|t| !t.is_empty()),
                 series: opts.series.map(str::to_owned),
             };
             // A draft until the session starts: no episode number used, not the last session.
@@ -321,7 +351,7 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         broadcast.actual_start = None;
     }
     let mut on_air: Vec<Box<dyn FnOnce() + Send>> = Vec::new();
-    if broadcast.actual_end.is_none() {
+    if broadcast.actual_end.is_none() && !opts.record {
         let (yt, id, tx) = (yt.clone(), video_id.clone(), msg_tx.clone());
         let content = rehearse_live
             .as_ref()
@@ -374,7 +404,7 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
             Ok(fake_status(started, "ready", "inactive", None)),
             None,
         ));
-    } else {
+    } else if !opts.record {
         on_air.drain(..).for_each(|start| start());
         // The pre-flight shows YouTube's side from the start.
         tokio::spawn(watch_status(
@@ -426,7 +456,15 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
             }
         });
     }
-    if !opts.rehearse {
+    if opts.record {
+        let tx = msg_tx.clone();
+        tokio::spawn(async move {
+            let mut every = interval(Duration::from_secs(2));
+            while tx.send(Msg::StatsTick).is_ok() {
+                every.tick().await;
+            }
+        });
+    } else if !opts.rehearse {
         let tx = msg_tx.clone();
         tokio::spawn(async move {
             let mut every = interval(Duration::from_secs(5));
@@ -501,6 +539,7 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         facecam_screen: None,
         screens: None,
         recordings,
+        rec_stats: None,
         privacy_return: None,
         bot,
         overlays,
@@ -535,7 +574,9 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
     let (view_tx, view_rx) = watch::channel(controller.snapshot());
     controller.view = Some(view_tx);
 
-    controller.on_broadcast(Ok(broadcast));
+    if !opts.record {
+        controller.on_broadcast(Ok(broadcast));
+    }
     controller.render();
     let begin = opts.begin;
     let handle = tokio::spawn(async move {
@@ -810,7 +851,9 @@ fn last_session_video(home: &Home) -> Result<String> {
     let rel = state
         .last_session
         .ok_or_else(|| AppError::Usage("no previous session; pass the stream link".into()))?;
-    Ok(Session::open(&home.root().join(rel))?.meta.video_id)
+    Some(Session::open(&home.root().join(rel))?.meta.video_id)
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| AppError::Usage("the last session is not a stream; pass the link".into()))
 }
 
 /// What a rehearse shows for YouTube: an unlisted test broadcast whose stream arrives.
@@ -1043,6 +1086,8 @@ struct Controller {
     /// The screens, listed again every few seconds (monitors come and go).
     screens: Option<(Instant, Vec<ac_capture::pointer::Screen>)>,
     recordings: Recordings,
+    /// What OBS last said about the recording (`aftercast record`).
+    rec_stats: Option<ac_core::obs::RecStats>,
     /// Scene to restore when privacy ends.
     privacy_return: Option<String>,
     /// `None` when `[bot].enabled = false`.
@@ -1101,6 +1146,92 @@ struct Controller {
 }
 
 impl Controller {
+    /// A recording (`aftercast record`): no video on YouTube.
+    fn local(&self) -> bool {
+        self.session.meta.video_id.is_empty()
+    }
+
+    fn recording(&self) -> bool {
+        matches!(
+            self.state.obs_record,
+            Some(OutputState::Started | OutputState::Resumed | OutputState::Paused)
+        )
+    }
+
+    /// The labels of the checks that keep the session from starting.
+    fn blockers(&self) -> Vec<String> {
+        self.preflight()
+            .into_iter()
+            .filter(|c| c.state == CheckState::Fail && c.label != "OBS streaming")
+            // A recording is made without the overlays too (their port may be taken).
+            .filter(|c| !(self.local() && c.label == "Overlay server listening"))
+            .map(|c| c.label)
+            .collect()
+    }
+
+    /// Start on a recording's Home: the session and the OBS recording together.
+    async fn start_recording(&mut self) {
+        if self.begun {
+            return;
+        }
+        let blockers = self.blockers();
+        if !blockers.is_empty() {
+            self.notice = Some(format!("not ready to record: {}", blockers.join(", ")));
+            return;
+        }
+        self.begin().await;
+        if !self.recording() {
+            self.record(ac_core::command::OutputAction::Start);
+        }
+    }
+
+    /// Marks the last take as bad: from the last mark, chapter or retake (or the
+    /// recording's start) with `since_mark`, else the last `[record] retake_s` seconds.
+    /// Never from before the file being recorded began.
+    fn retake(&mut self, since_mark: bool, to: Timestamp, by: ac_core::event::By) {
+        let Some(start) = self.recordings.open().map(|r| r.start) else {
+            self.notice = Some("not recording: nothing to retake".into());
+            return;
+        };
+        let s = &self.state;
+        let from = if since_mark {
+            s.checkpoints
+                .iter()
+                .map(|c| c.pressed_at)
+                .chain(s.marks.iter().map(|m| m.0))
+                .chain(s.retakes.iter().map(|r| r.1))
+                .filter(|t| *t < to)
+                .max()
+                .unwrap_or(start)
+        } else {
+            to.add_secs(-f64::from(self.config.record.retake_s))
+        }
+        .max(start);
+        let secs = to.secs_since(from);
+        if secs < 0.5 {
+            self.notice = Some("nothing recorded since the last mark".into());
+            return;
+        }
+        self.emit(by_src(by), EventKind::Retake { from, to, by });
+        self.notice = Some(format!("retake: the last {secs:.0} s are cut in the edit"));
+    }
+
+    /// Ends the run. A recording is stopped first and waited for: nothing else would end it.
+    fn leave(&mut self) {
+        if self.local() {
+            self.set_status(Status::Ended);
+            if self.recording() {
+                self.obs_request(ac_obs::Request::Record(
+                    ac_core::command::OutputAction::Stop,
+                ));
+                self.quit_by = Some(Instant::now() + Duration::from_secs(8));
+                self.notice = Some("stopping OBS, then quitting".into());
+                return;
+            }
+        }
+        self.done = true;
+    }
+
     /// Starts the session prepared on Home: the episode number is used up and it becomes
     /// the last session, `session.start` is logged, key capture starts, the bot answers and
     /// the description is pushed if `push_on_start`.
@@ -1124,7 +1255,7 @@ impl Controller {
         {
             tracing::error!("saving state.toml: {e}");
         }
-        if !self.rehearse && !self.resumed {
+        if !self.rehearse && !self.resumed && !self.local() {
             self.apply_title_format().await;
         }
         self.emit(
@@ -1156,12 +1287,7 @@ impl Controller {
         if self.begun || self.going_live {
             return;
         }
-        let blockers: Vec<String> = self
-            .preflight()
-            .into_iter()
-            .filter(|c| c.state == CheckState::Fail && c.label != "OBS streaming")
-            .map(|c| c.label)
-            .collect();
+        let blockers = self.blockers();
         if !blockers.is_empty() {
             self.notice = Some(format!("not ready to go live: {}", blockers.join(", ")));
             return;
@@ -1229,6 +1355,7 @@ impl Controller {
         if !self.config.obs.auto_stream
             || self.auto_streamed
             || self.begun
+            || self.local()
             || self.obs_scenes.is_none()
         {
             return;
@@ -1300,6 +1427,10 @@ impl Controller {
                     Msg::EndDue => self.end_due(),
                     Msg::LatencyTick => self.latency_tick(),
                     Msg::LatencyAuto(r) => self.latency_auto_done(r),
+                    Msg::StatsTick if self.obs_scenes.is_some() => {
+                        self.obs_request(ac_obs::Request::Stats);
+                    }
+                    Msg::StatsTick => {}
                 },
                 () = quit_due => self.done = true,
                 () = render_due => {
@@ -1504,6 +1635,11 @@ impl Controller {
             Command::Note { text, pressed_at } => {
                 self.emit("tui", EventKind::Note { text, pressed_at })
             }
+            Command::Retake {
+                since_mark,
+                pressed_at,
+                by,
+            } => self.retake(since_mark, pressed_at, by),
             Command::Brb { on, by } => self.brb(on, by),
             Command::Privacy { on, by } => self.privacy(on, by),
             Command::Scene { name } => {
@@ -1643,8 +1779,9 @@ impl Controller {
                         reason: Some(EndReason::Quit),
                     },
                 );
-                self.done = true;
+                self.leave();
             }
+            Command::Begin if self.local() => self.start_recording().await,
             Command::Begin => self.begin().await,
             Command::GoLive => self.go_live().await,
             Command::Question { qid, action } => self.question(qid, action),
@@ -1765,6 +1902,11 @@ impl Controller {
 
     /// Renders and pushes the description unless it equals the last pushed one.
     async fn push(&mut self, trigger: PushTrigger, critical: bool) {
+        if self.local() {
+            self.render();
+            self.notice = Some("a recording: there is no YouTube description to push".into());
+            return;
+        }
         let Some(desc) = self.render() else {
             let error = self.render_error.clone();
             self.notice = Some(format!(
@@ -1824,7 +1966,7 @@ impl Controller {
                 reason: Some(EndReason::Finalized),
             },
         );
-        self.done = true;
+        self.leave();
     }
 
     /// `:reload`: re-read config and templates; an invalid config keeps the old one.
@@ -1988,6 +2130,8 @@ impl Controller {
             keys_per_min: self.keys_per_min(),
             series: self.series.clone(),
             restart_series: self.restart_series.clone(),
+            rec: self.rec_stats,
+            rec_s: self.recordings.recorded(self.clock.now_ts()),
         }
     }
 
@@ -2000,6 +2144,7 @@ impl Controller {
             fix: String::new(),
         };
         let ok_if = |ok: bool| if ok { CheckState::Ok } else { CheckState::Fail };
+        let local = self.local();
         let meta = &self.session.meta;
         let mut list = vec![
             check(
@@ -2056,7 +2201,7 @@ impl Controller {
         };
         // Streaming may start early (a connection costs nothing until the broadcast goes
         // live), so it is only a warning. The recording starts together with Go Live.
-        let armed = self.go_live_armed();
+        let armed = self.go_live_armed() || (local && !self.begun);
         let streaming = self.state.obs_stream == Some(OutputState::Started);
         list.push(check(
             "OBS streaming",
@@ -2073,7 +2218,11 @@ impl Controller {
         };
         let note = |active: bool| {
             if armed && !active {
-                "starts with Go Live".to_owned()
+                if local {
+                    "starts with Record".to_owned()
+                } else {
+                    "starts with Go Live".to_owned()
+                }
             } else {
                 String::new()
             }
@@ -2204,6 +2353,17 @@ impl Controller {
                     CheckState::Pending,
                     "optional".into(),
                 )
+            });
+        }
+        if local {
+            list.retain(|c| {
+                !c.label.starts_with("YouTube")
+                    && ![
+                        "liveChatId present",
+                        "OBS streaming",
+                        "Quota remaining >= reserve",
+                    ]
+                    .contains(&c.label.as_str())
             });
         }
         // How to fix what is not fine yet. A check the TUI fixes with a key (R, S, M)

@@ -99,7 +99,7 @@ fn embers(width: usize, t: f64, motion: bool, shift: f64) -> Line<'static> {
 }
 
 /// The key that ends the session, filled and pulsing; the others quiet beside it.
-fn keys(t: f64, motion: bool) -> Line<'static> {
+fn keys(t: f64, motion: bool, recording: bool) -> Line<'static> {
     let beat = if motion {
         (t * 3.0).sin() * 0.5 + 0.5
     } else {
@@ -124,11 +124,15 @@ fn keys(t: f64, motion: bool) -> Line<'static> {
     ];
     spans.extend(hint("k", "keep open"));
     spans.extend(hint("p", "finalize + post-process"));
+    if recording {
+        spans.extend(hint("e", "finalize + editor"));
+    }
     Line::from(spans)
 }
 
 /// Draws the prompt centered in `area`. `on_air` is how long the stream ran, `t` the animation
 /// clock.
+#[allow(clippy::too_many_arguments)]
 pub fn draw(
     frame: &mut Frame,
     area: Rect,
@@ -137,19 +141,26 @@ pub fn draw(
     motion: bool,
     spin: &str,
     steps: &[Step],
+    recording: bool,
 ) {
     let t = t.as_secs_f64();
-    let one = letters("STREAM ENDED");
+    let (first, second) = if recording {
+        ("RECORDING", "SAVED")
+    } else {
+        ("STREAM", "ENDED")
+    };
+    let both = format!("{first} {second}");
+    let one = letters(&both);
     let wide = one[0].chars().count() as u16 + 8;
     let art: Vec<Line<'static>> = if area.width >= wide {
         glow(&one, t, motion)
-    } else if area.width >= 44 {
-        let mut lines = glow(&letters("STREAM"), t, motion);
+    } else if area.width >= 60 {
+        let mut lines = glow(&letters(first), t, motion);
         lines.push(Line::raw(""));
-        lines.extend(glow(&letters("ENDED"), t + 0.4, motion));
+        lines.extend(glow(&letters(second), t + 0.4, motion));
         lines
     } else {
-        vec![Line::styled("STREAM ENDED", Style::new().fg(AMBER).bold())]
+        vec![Line::styled(both, Style::new().fg(AMBER).bold())]
     };
     let art_width = art.iter().map(Line::width).max().unwrap_or(12) as u16;
     let secs = on_air.map_or(0, |d| d.as_secs());
@@ -158,7 +169,12 @@ pub fn draw(
     } else {
         format!("{:02}:{:02}", secs / 60, secs % 60)
     };
-    let mut info = vec![Span::styled("You were on air  ", Style::new().fg(MUTED))];
+    let ran = if recording {
+        "You recorded for  "
+    } else {
+        "You were on air  "
+    };
+    let mut info = vec![Span::styled(ran, Style::new().fg(MUTED))];
     if on_air.is_some() {
         info.push(Span::styled(clock, Style::new().fg(AMBER).bold()));
     }
@@ -177,7 +193,11 @@ pub fn draw(
     }
     lines.push(Line::from(info));
     lines.push(Line::styled(
-        "Finalize pushes the last description and ends the session",
+        if recording {
+            "Finalize ends the session"
+        } else {
+            "Finalize pushes the last description and ends the session"
+        },
         Style::new().fg(FAINT),
     ));
     lines.push(Line::raw(""));
@@ -186,7 +206,7 @@ pub fn draw(
         lines.extend(steps.iter().map(|s| step_line(s, spin)));
         lines.push(Line::raw(""));
     }
-    lines.push(keys(t, motion));
+    lines.push(keys(t, motion, recording));
 
     let width = (art_width + 10).max(70).min(area.width);
     let height = (lines.len() as u16 + 2).min(area.height);
@@ -210,7 +230,13 @@ pub fn draw(
     let block = Block::bordered()
         .border_type(BorderType::Double)
         .border_style(Style::new().fg(mix(DEEP, AMBER, breath)))
-        .title(Line::styled(format!(" {dot} Off air "), Style::new().fg(AMBER).bold()).centered());
+        .title(
+            Line::styled(
+                format!(" {dot} {} ", if recording { "Saved" } else { "Off air" }),
+                Style::new().fg(AMBER).bold(),
+            )
+            .centered(),
+        );
     frame.render_widget(Clear, rect);
     frame.render_widget(
         Paragraph::new(lines)

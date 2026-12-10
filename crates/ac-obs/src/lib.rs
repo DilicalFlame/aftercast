@@ -85,6 +85,7 @@ pub enum Update {
     Items(ac_core::obs::SceneDetail),
     /// Audio peaks in dBFS per input (only while meters are on).
     Levels(Vec<(String, f32)>),
+    Stats(ac_core::obs::RecStats),
     /// Where OBS records now (after aftercast set it).
     RecordDirectory(String),
     Stream(OutputState),
@@ -180,6 +181,9 @@ pub enum Request {
     Stream(bool),
     /// Receive audio levels (a high-volume event OBS only sends on request).
     Meters(bool),
+    /// Free disk space, dropped frames and the recording's size; answered with
+    /// [`Update::Stats`] (nothing when OBS refuses).
+    Stats,
     /// Record into this folder from now on, and after every reconnect. The folder OBS had
     /// before is put back when the request channel closes (aftercast exits).
     RecordDirectory(String),
@@ -665,6 +669,17 @@ async fn serve(
                     *meters = on;
                     if let Err(e) = subscribe_meters(client, on).await {
                         send(Update::Failed(format!("audio meters: {}", error_chain(&e))));
+                    }
+                }
+                Some(Request::Stats) => {
+                    if let Ok(s) = client.general().stats().await {
+                        let bytes = client.recording().status().await.map_or(0, |r| r.bytes);
+                        send(Update::Stats(ac_core::obs::RecStats {
+                            disk_mb: s.available_disk_space,
+                            dropped: s.render_skipped_frames + s.output_skipped_frames,
+                            frames: s.render_total_frames + s.output_total_frames,
+                            bytes,
+                        }));
                     }
                 }
                 Some(Request::Record(action)) => {

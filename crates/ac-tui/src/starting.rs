@@ -29,6 +29,19 @@ fn glyph(c: char) -> [&'static str; 5] {
         'D' => ["#### ", "#   #", "#   #", "#   #", "#### "],
         'G' => [" ####", "#    ", "#  ##", "#   #", " ####"],
         'O' => [" ### ", "#   #", "#   #", "#   #", " ### "],
+        'C' => [" ####", "#    ", "#    ", "#    ", " ####"],
+        'V' => ["#   #", "#   #", "#   #", " # # ", "  #  "],
+        'L' => ["#    ", "#    ", "#    ", "#    ", "#####"],
+        '0' => [" ### ", "#  ##", "# # #", "##  #", " ### "],
+        '1' => [" # ", "## ", " # ", " # ", "###"],
+        '2' => [" ### ", "#   #", "  ## ", " #   ", "#####"],
+        '3' => ["#### ", "    #", " ### ", "    #", "#### "],
+        '4' => ["#   #", "#   #", "#####", "    #", "    #"],
+        '5' => ["#####", "#    ", "#### ", "    #", "#### "],
+        '6' => [" ### ", "#    ", "#### ", "#   #", " ### "],
+        '7' => ["#####", "    #", "   # ", "  #  ", "  #  "],
+        '8' => [" ### ", "#   #", " ### ", "#   #", " ### "],
+        '9' => [" ### ", "#   #", " ####", "    #", " ### "],
         _ => ["  ", "  ", "  ", "  ", "  "],
     }
 }
@@ -165,6 +178,37 @@ pub fn draw(frame: &mut Frame, area: Rect, up: Duration, t: Duration, motion: bo
         .border_type(BorderType::Rounded)
         .border_style(Style::new().fg(mix(VIOLET, PINK, glow)))
         .title(Line::styled(" On air soon ", Style::new().fg(PINK).bold()).centered());
+    frame.render_widget(Clear, rect);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .alignment(Alignment::Center)
+            .block(block),
+        rect,
+    );
+}
+
+/// A recording's countdown: the seconds left before it starts, big; any key stops it.
+pub fn draw_countdown(frame: &mut Frame, area: Rect, left: u64, t: Duration, motion: bool) {
+    let t = t.as_secs_f64();
+    let mut lines = vec![Line::raw("")];
+    lines.extend(shimmer(&letters(&left.to_string()), t, motion));
+    lines.extend([
+        Line::raw(""),
+        Line::styled("Recording starts", Style::new().fg(MUTED)),
+        Line::from(hint("any key", "stop").to_vec()),
+    ]);
+    let width = 34.min(area.width);
+    let height = (lines.len() as u16 + 2).min(area.height);
+    let rect = Rect {
+        x: area.x + (area.width - width) / 2,
+        y: area.y + (area.height - height) / 2,
+        width,
+        height,
+    };
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(PINK))
+        .title(Line::styled(" Get ready ", Style::new().fg(PINK).bold()).centered());
     frame.render_widget(Clear, rect);
     frame.render_widget(
         Paragraph::new(lines)

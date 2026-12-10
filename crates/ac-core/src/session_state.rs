@@ -61,6 +61,8 @@ pub struct SessionState {
     pub checkpoints: Vec<Checkpoint>,
     pub marks: Vec<(Timestamp, Option<String>)>,
     pub notes: Vec<(Timestamp, String)>,
+    /// Takes marked bad while recording: from, to.
+    pub retakes: Vec<(Timestamp, Timestamp)>,
     /// Quest changes in order; the last one is current.
     pub quests: Vec<Quest>,
     pub questions: Vec<Question>,
@@ -140,6 +142,7 @@ impl SessionState {
                 label, pressed_at, ..
             } => self.marks.push((*pressed_at, label.clone())),
             EventKind::Note { text, pressed_at } => self.notes.push((*pressed_at, text.clone())),
+            EventKind::Retake { from, to, .. } => self.retakes.push((*from, *to)),
             EventKind::QuestSet {
                 id, title, source, ..
             } => self.quests.push(Quest {

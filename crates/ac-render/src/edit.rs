@@ -73,6 +73,9 @@ pub struct Cuts {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loudness: Option<f64>,
     pub ops: Vec<Op>,
+    /// The `retake` events already made into edits, so one undone stays undone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub marked: Vec<String>,
 }
 
 /// The rule of one pause: the one that holds source second `at`.
@@ -406,6 +409,41 @@ pub fn push(dir: &Path, why: &str, ranges: Vec<[f64; 2]>, kind: Kind) -> Result<
     cuts.ops.push(op.clone());
     save(dir, &cuts)?;
     Ok(op)
+}
+
+/// Takes marked bad while recording (`retake` events) become cuts, each once. Returns how
+/// many were added.
+pub fn marked_retakes(ctx: &Ctx) -> Result<usize> {
+    let mut cuts = load(&ctx.dir)?;
+    let mut added = 0;
+    for e in &ctx.events {
+        let ac_core::event::EventKind::Retake { from, to, .. } = &e.kind else {
+            continue;
+        };
+        if cuts.marked.contains(&e.id) {
+            continue;
+        }
+        cuts.marked.push(e.id.clone());
+        let at = |t| ac_core::time::rec_t(&ctx.recordings, t);
+        let (Some(a), Some(b)) = (at(*from), at(*to)) else {
+            continue;
+        };
+        if b - a < 0.1 {
+            continue;
+        }
+        cuts.ops.push(Op {
+            id: cuts.ops.iter().map(|o| o.id).max().unwrap_or(0) + 1,
+            why: "retake marked while recording".into(),
+            ranges: vec![[a, b]],
+            restore: false,
+            mute: false,
+        });
+        added += 1;
+    }
+    if !cuts.marked.is_empty() {
+        save(&ctx.dir, &cuts)?;
+    }
+    Ok(added)
 }
 
 /// Removes an operation (the last one when `id` is none) without rendering.

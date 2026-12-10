@@ -102,6 +102,12 @@ impl SessionMeta {
     pub fn is_rehearse(&self) -> bool {
         self.series == REHEARSE_SERIES || self.episode == REHEARSE_EPISODE
     }
+
+    /// Made by `aftercast record`: OBS recorded, nothing was streamed (a project is
+    /// `local`). Its times run on the recording, whose pauses OBS never wrote.
+    pub fn is_recording(&self) -> bool {
+        self.video_id.is_empty() && self.platform != "local"
+    }
 }
 
 impl Session {

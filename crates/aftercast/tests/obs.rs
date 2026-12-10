@@ -417,3 +417,76 @@ quit
     assert!(toml.contains("obs_stream_start"), "{toml}");
     assert!(toml.contains("[[anchors.recordings]]"), "{toml}");
 }
+
+#[test]
+fn a_recording_starts_obs_recording_and_never_streams() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("Streams");
+    let bin = env!("CARGO_BIN_EXE_aftercast");
+    let init = Command::new(bin)
+        .arg("--home")
+        .arg(&home)
+        .arg("init")
+        .output();
+    assert!(init.unwrap().status.success());
+    let script = tmp.path().join("record.txt");
+    fs::write(
+        &script,
+        "+1s begin\n+5s stream start\n+5s checkpoint \"Parser\"\n+5s mark\n+5s retake mark\n+20s retake\n+5s brb\n+30s back\n+5s end 0\n+1s quit\n",
+    )
+    .unwrap();
+    let fixture: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/basic");
+    let out = Command::new(bin)
+        .arg("--home")
+        .arg(&home)
+        .arg("--mock")
+        .arg(&fixture)
+        .args(["--no-tui", "--draft", "--script"])
+        .arg(&script)
+        .arg("record")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let year = fs::read_dir(home.join("sessions")).unwrap().next().unwrap();
+    let dir = fs::read_dir(year.unwrap().path()).unwrap().next().unwrap();
+    let dir = dir.unwrap().path();
+    let events = fs::read_to_string(dir.join("events.jsonl")).unwrap();
+    assert!(!events.contains("\"obs.stream\""), "{events}");
+    let of = |ty: &str| -> Vec<Value> {
+        events
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .filter(|e| e["type"] == ty)
+            .collect()
+    };
+    // BRB pauses the recording and back resumes it; the end stops it.
+    let states: Vec<String> = of("obs.record")
+        .iter()
+        .map(|e| e["data"]["state"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        states,
+        ["started", "paused", "resumed", "stopped"],
+        "{events}"
+    );
+    // Back to the mark (5 s), then the last retake_s (10 s).
+    let secs: Vec<i64> = of("retake")
+        .iter()
+        .map(|e| {
+            let t = |k: &str| {
+                chrono::DateTime::parse_from_rfc3339(e["data"][k].as_str().unwrap()).unwrap()
+            };
+            (t("to") - t("from")).num_seconds()
+        })
+        .collect();
+    assert_eq!(secs, [5, 10], "{events}");
+    assert_eq!(of("stream.ended").len(), 1, "{events}");
+    let toml = fs::read_to_string(dir.join("session.toml")).unwrap();
+    assert!(toml.contains("video_id = \"\""), "{toml}");
+    assert!(toml.contains("yt_actual_start"), "{toml}");
+    assert!(toml.contains("status = \"ended\""), "{toml}");
+}

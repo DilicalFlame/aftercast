@@ -208,12 +208,22 @@ pub fn context(input: &ContextInput<'_>) -> (Value, Vec<Chapter>) {
         series,
     } = *input;
     let anchors = &meta.anchors;
+    // A recording (no video): times run on the recording, its pauses left out.
+    let recording = meta.is_recording() && !anchors.recordings.is_empty();
     let to_vod = |t: Timestamp| {
+        if recording {
+            return ac_core::time::rec_t(&anchors.recordings, t);
+        }
         anchors
             .yt_actual_start
             .map(|start| vod_t(t, start, anchors.vod_offset_ms))
     };
-    let vod_len = to_vod(anchors.yt_actual_end.unwrap_or(now)).unwrap_or(0.0);
+    let vod_len = if recording {
+        let last = anchors.recordings.iter().filter_map(|r| r.stop).max();
+        to_vod(now).or_else(|| to_vod(last?)).unwrap_or(0.0)
+    } else {
+        to_vod(anchors.yt_actual_end.unwrap_or(now)).unwrap_or(0.0)
+    };
     let long = vod_len >= 3600.0;
     let ts = |t: Timestamp| to_vod(t).map(|v| chapter_ts(v, long)).unwrap_or_default();
 

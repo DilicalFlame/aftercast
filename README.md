@@ -151,9 +151,26 @@ In the TUI, `:series` lists the series and `:series rdd` starts the session over
 
 `aftercast rehearse` makes its episodes in the `rehearse` series, so they never touch your real numbering. Deleting is local only: videos on YouTube stay.
 
+## Recordings
+
+Plain `aftercast` also offers a recording (or `aftercast --series rdd record`): the same TUI, scenes, chapters, key capture and `post` as a stream, with OBS only recording. Nothing is streamed and YouTube is not used. `s` on Home counts down (`[record] countdown_s`), then starts the session and the recording together.
+
+While recording, the stream's parts make way for the recording's own:
+
+| Key | What it does |
+|---|---|
+| `space` | pause or resume the recording |
+| `x` | the last `[record] retake_s` seconds (10) were a bad take |
+| `X` | bad take since the last mark or chapter |
+| `b` / `p` | BRB / privacy: the recording pauses until both are off |
+| `o` | edit `outline.md`, the planned chapters; Enter on one in the Outline pane starts it |
+| `s` | stop recording; the saved screen then offers `p` (post) and `e` (the editor) |
+
+The status bar shows the recorded time (pauses left out), the file size, free disk space and dropped frames, and warns when the mic is muted or silent for `[record] silent_mic_s`. The Takes pane lists marks, notes and retakes; `post` cuts every retake from the edit (`aftercast edit undo` puts one back). Chapter times count the recording, pauses left out.
+
 ## Projects
 
-Not everything is a stream. A project is a video or audio made from your own files, numbered as the next episode of a series, in an ordinary session folder: `post`, `render`, `find` and the MCP tools work on it as on a stream (no VOD, and no frames for audio). Plain `aftercast` asks for a livestream or a project, then the series: the one used last is selected, typing searches the rest and Tab completes.
+Not everything is a stream. A project is a video or audio made from your own files, numbered as the next episode of a series, in an ordinary session folder: `post`, `render`, `find` and the MCP tools work on it as on a stream (no VOD, and no frames for audio). Plain `aftercast` asks for a livestream, a recording or a project, then the series: the one used last is selected, typing searches the rest and Tab completes.
 
 ```powershell
 aftercast project new P:\Raw\take1.mp4 P:\Raw\take2.mp4 --title "Borrowing explained" --series rdd

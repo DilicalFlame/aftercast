@@ -36,6 +36,14 @@ pub enum Command {
         text: String,
         pressed_at: Timestamp,
     },
+    /// Recording: the last take is bad. `since_mark` cuts from the last mark, chapter or
+    /// retake (or the recording's start); otherwise the last `[record] retake_s` seconds.
+    Retake {
+        #[serde(default)]
+        since_mark: bool,
+        pressed_at: Timestamp,
+        by: By,
+    },
     /// BRB on/off; `None` toggles.
     Brb {
         #[serde(default)]

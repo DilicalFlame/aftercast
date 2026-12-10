@@ -45,6 +45,7 @@
         "checkpoint.delete",
         "mark",
         "note",
+        "retake",
         "brb.start",
         "brb.end",
         "privacy.start",
@@ -546,6 +547,46 @@
             "required": [
               "text",
               "pressed_at"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "retake"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "to": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "by": {
+                "enum": [
+                  "tui",
+                  "hotkey",
+                  "palette",
+                  "mod"
+                ]
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "by"
             ],
             "additionalProperties": false
           }

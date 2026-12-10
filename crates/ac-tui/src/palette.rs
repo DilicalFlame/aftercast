@@ -268,7 +268,12 @@ pub struct World<'a> {
     pub config: &'a Config,
     /// Lines run before, oldest first: offered first while a command name is typed.
     pub recent: &'a [String],
+    /// A recording: commands for the stream, chat and YouTube are not offered.
+    pub local: bool,
 }
+
+/// Commands that only mean something on a stream.
+const STREAM_ONLY: [&str; 5] = ["stream", "say", "latency", "lat", "sync"];
 
 /// The command being typed (if its name is complete) and suggestions for the line.
 pub fn suggest(line: &str, world: &World) -> (Option<&'static Spec>, Vec<Suggestion>) {
@@ -287,7 +292,11 @@ pub fn suggest(line: &str, world: &World) -> (Option<&'static Spec>, Vec<Suggest
                 detail: "recent".into(),
             })
             .collect();
-        out.extend(command_names(line));
+        out.extend(
+            command_names(line)
+                .into_iter()
+                .filter(|s| !world.local || !STREAM_ONLY.contains(&s.line.trim_end())),
+        );
         return (find(line), out);
     };
     let Some(spec) = find(name) else {
@@ -553,6 +562,7 @@ mod tests {
             scene: Some("Code"),
             config: &config,
             recent: &recent,
+            local: false,
         };
         suggest(line, &world)
             .1

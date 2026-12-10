@@ -193,6 +193,13 @@ pub enum EventKind {
     },
     #[serde(rename = "note")]
     Note { text: String, pressed_at: Timestamp },
+    /// While recording: the take from `from` to `to` is bad; `post` cuts it from the edit.
+    #[serde(rename = "retake")]
+    Retake {
+        from: Timestamp,
+        to: Timestamp,
+        by: By,
+    },
     #[serde(rename = "brb.start")]
     BrbStart {
         #[serde(default)]

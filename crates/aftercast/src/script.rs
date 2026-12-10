@@ -31,6 +31,8 @@ pub enum Action {
     Checkpoint(String),
     Mark(Option<String>),
     Note(String),
+    /// `retake`: the last `[record] retake_s` seconds; `retake mark`: since the last mark.
+    Retake(bool),
     Quest(String),
     Render,
     Sync,
@@ -104,6 +106,7 @@ pub fn parse(line: &str) -> Result<Option<Line>, String> {
         "checkpoint" | "cp" => Action::Checkpoint(required("title")?),
         "mark" => Action::Mark((!args.is_empty()).then(|| args.clone())),
         "note" => Action::Note(required("text")?),
+        "retake" => Action::Retake(args == "mark"),
         "quest" => Action::Quest(required("title")?),
         "render" => Action::Render,
         "sync" => Action::Sync,
@@ -363,6 +366,11 @@ impl Action {
                 by: By::Palette,
             },
             Self::Note(text) => Command::Note { text, pressed_at },
+            Self::Retake(since_mark) => Command::Retake {
+                since_mark,
+                pressed_at,
+                by: By::Palette,
+            },
             Self::Quest(title) => Command::Quest { title },
             Self::Render => Command::Render,
             Self::Sync => Command::Sync,

@@ -204,6 +204,7 @@ impl Controller {
             } => self.facecam_place = Some((scene, id, rect, canvas)),
             Update::Screen { scene, id, index } => self.facecam_screen = Some((scene, id, index)),
             Update::RecordDirectory(dir) => self.record_dir = Some(dir),
+            Update::Stats(s) => self.rec_stats = Some(s),
             Update::Levels(levels) => {
                 if let Ok(mut map) = self.obs_levels.lock() {
                     map.clear();
@@ -306,6 +307,7 @@ impl Controller {
                 let start = self.recordings.open().map(|r| r.start);
                 let anchors = &mut self.session.meta.anchors;
                 anchors.obs_record_start = anchors.obs_record_start.or(start);
+                self.time_from_recording(start);
             }
             Reconciled::Stopped => tracing::warn!("recording stopped while OBS was unreachable"),
             Reconciled::Unchanged => {}
@@ -333,6 +335,30 @@ impl Controller {
             );
         }
         self.save_recordings();
+    }
+
+    /// A recording has no broadcast: chapters are timed from the recording's start.
+    // ponytail: a paused recording shifts later chapter times; map through the recordings if
+    // that is ever used.
+    fn time_from_recording(&mut self, start: Option<ac_core::time::Timestamp>) {
+        if self.local() {
+            let anchors = &mut self.session.meta.anchors;
+            anchors.yt_actual_start = anchors.yt_actual_start.or(start);
+            self.save_session();
+        }
+    }
+
+    /// A recording pauses while BRB or privacy is on and goes on once both are off.
+    fn break_pause(&mut self) {
+        use ac_core::command::OutputAction as A;
+        if !self.local() || !self.begun {
+            return;
+        }
+        match (self.state.brb || self.state.privacy, self.state.obs_record) {
+            (true, Some(OutputState::Started | OutputState::Resumed)) => self.record(A::Pause),
+            (false, Some(OutputState::Paused)) => self.record(A::Resume),
+            _ => {}
+        }
     }
 
     /// BRB is a chapter of its own: "Break" from its start, then back to the chapter before it
@@ -416,6 +442,7 @@ impl Controller {
         } else if left(&privacy) && self.state.privacy {
             self.emit("obs", EventKind::PrivacyEnd {});
         }
+        self.break_pause();
     }
 
     fn stream_changed(&mut self, state: OutputState) {
@@ -482,8 +509,24 @@ impl Controller {
                 r.start(path.clone(), now);
                 let anchors = &mut self.session.meta.anchors;
                 anchors.obs_record_start = anchors.obs_record_start.or(Some(now));
+                self.time_from_recording(Some(now));
             }
-            OutputState::Stopped => r.stop(path.clone(), now),
+            OutputState::Stopped => {
+                r.stop(path.clone(), now);
+                // A recording is over once its file is closed, however that happened.
+                if self.local() && self.begun && !self.state.ended {
+                    self.emit("obs", EventKind::ObsRecord { state, path });
+                    self.save_recordings();
+                    self.emit(
+                        "obs",
+                        EventKind::StreamEnded {
+                            source: Source::Obs,
+                        },
+                    );
+                    self.set_status(Status::Ended);
+                    return;
+                }
+            }
             OutputState::Paused => r.pause(now),
             OutputState::Resumed => r.resume(now),
             OutputState::FileChanged => match path.clone() {
@@ -525,6 +568,7 @@ impl Controller {
             self.brb_chapter(false);
             self.switch_scene(back);
         }
+        self.break_pause();
     }
 
     /// `p`, `:privacy on|off`, the privacy hotkey. `on: None` toggles.
@@ -552,6 +596,7 @@ impl Controller {
             self.emit(by_src(by), EventKind::PrivacyEnd {});
             self.switch_scene(back);
         }
+        self.break_pause();
     }
 
     /// `:end`: the end screen (the `ending` scene) for `screen_s` seconds, then
@@ -729,6 +774,10 @@ impl Controller {
 
     /// `:stream start|stop`.
     pub(super) fn stream(&mut self, on: bool) {
+        if on && self.local() {
+            self.notice = Some("a recording: nothing is streamed".into());
+            return;
+        }
         if self.obs_scenes.is_none() {
             self.notice = Some("OBS is not connected".into());
             return;

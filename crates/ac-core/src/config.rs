@@ -38,6 +38,29 @@ pub struct Config {
     pub external: External,
     pub tui: Tui,
     pub notify: Notify,
+    pub record: Record,
+}
+
+/// `[record]`: recording without streaming (`aftercast record`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Record {
+    /// What the retake key `x` cuts: the last this many seconds (1 to 120).
+    pub retake_s: u32,
+    /// Seconds counted down before the recording starts (0 starts at once).
+    pub countdown_s: u32,
+    /// Warn when the mic stays silent this many seconds while recording (0 is off).
+    pub silent_mic_s: u32,
+}
+
+impl Default for Record {
+    fn default() -> Self {
+        Self {
+            retake_s: 10,
+            countdown_s: 3,
+            silent_mic_s: 10,
+        }
+    }
 }
 
 /// `[plugin_registry]`.

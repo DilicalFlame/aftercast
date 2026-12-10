@@ -44,7 +44,10 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<u8> {
     let home = Home::resolve(cli.home.clone())?;
-    let tui = matches!(cli.command, None | Some(Command::Rehearse)) && !cli.no_tui;
+    let tui = matches!(
+        cli.command,
+        None | Some(Command::Rehearse | Command::Record)
+    ) && !cli.no_tui;
     ac_core::logging::init(&home.logs_dir(), cli.verbose, !tui);
     // AFTERCAST_CONFIG: how the editor hands its --config to the commands a model runs in it.
     let config_path = cli
@@ -242,6 +245,9 @@ fn run(cli: Cli) -> Result<u8> {
         Some(Command::Rehearse) => {
             runtime()?.block_on(live_session(&home, &config_path, &cli, true))
         }
+        Some(Command::Record) => {
+            runtime()?.block_on(live_session(&home, &config_path, &cli, false))
+        }
         None if start_menu_wanted(&cli) => start_menu(&home, &config_path, cli),
         None => runtime()?.block_on(live_session(&home, &config_path, &cli, false)),
     }
@@ -258,12 +264,13 @@ fn start_menu_wanted(cli: &Cli) -> bool {
         && std::io::stdout().is_terminal()
 }
 
-/// Asks: a livestream or a project, then in which series (the one used last is selected;
-/// typing searches). A livestream then starts as with `--series`; a project asks its title
-/// and files.
+/// Asks: a livestream, a recording or a project, then in which series (the one used last is
+/// selected; typing searches). A livestream or recording then starts as with `--series`; a
+/// project asks its title and files.
 fn start_menu(home: &Home, config_path: &std::path::Path, mut cli: Cli) -> Result<u8> {
     let what = [
         ("Start a livestream", "go live on YouTube with the TUI"),
+        ("Start a recording", "record with OBS, nothing is streamed"),
         (
             "Create a project",
             "a video or audio episode from your own files",
@@ -279,8 +286,9 @@ fn start_menu(home: &Home, config_path: &std::path::Path, mut cli: Cli) -> Resul
         return Ok(exit::OK);
     };
     let series = slugs[i].clone();
-    if choice == 0 {
+    if choice < 2 {
         cli.series = Some(series);
+        cli.command = (choice == 1).then_some(Command::Record);
         return runtime()?.block_on(live_session(home, config_path, &cli, false));
     }
     match project_cmd::ask(home, config_path, &series)? {
@@ -425,6 +433,7 @@ async fn live_session(
             allow_ended: cli.allow_ended,
             series: cli.series.as_deref(),
             rehearse,
+            record: matches!(cli.command, Some(Command::Record)),
             // Headless runs start at once; the TUI starts the session from Home.
             begin: cli.no_tui && !cli.draft,
         },
@@ -486,7 +495,7 @@ async fn live_session(
         .map_err(|e| error::AppError::Usage(format!("session task failed: {e}")))?;
     let last = view.borrow_and_update().clone();
     if let Some(slug) = last.restart_series {
-        return restart_in_series(&slug);
+        return restart_in_series(&slug, matches!(cli.command, Some(Command::Record)));
     }
     if !last.begun && last.fresh {
         println!("Quit before starting: nothing was kept.");
@@ -496,8 +505,11 @@ async fn live_session(
     if let Some(notice) = last.notice {
         println!("{notice}");
     }
-    let post_after = ui.map_err(|e| error::AppError::Usage(format!("TUI task failed: {e}")))??;
-    if post_after {
+    let then = ui.map_err(|e| error::AppError::Usage(format!("TUI task failed: {e}")))??;
+    if then == ac_tui::Then::Editor {
+        return editor::run(home, config_path, Some(&last.session), 7979, true);
+    }
+    if then == ac_tui::Then::Post {
         // The terminal is plain again: the pipeline's progress bars print here.
         return post(
             home,
@@ -513,8 +525,9 @@ async fn live_session(
 }
 
 /// Runs this same command line again in series `slug` (the TUI is closed and the draft gone).
-fn restart_in_series(slug: &str) -> Result<u8> {
-    let mut args: Vec<String> = Vec::new();
+fn restart_in_series(slug: &str, record: bool) -> Result<u8> {
+    // Before any subcommand, where `--series` belongs.
+    let mut args: Vec<String> = vec!["--series".into(), slug.into()];
     let mut skip = false;
     for a in std::env::args().skip(1) {
         match (skip, a.as_str()) {
@@ -524,9 +537,12 @@ fn restart_in_series(slug: &str) -> Result<u8> {
             _ => args.push(a),
         }
     }
+    // Picked from the start menu: the command line does not say it.
+    if record && !args.iter().any(|a| a == "record") {
+        args.push("record".into());
+    }
     let status = std::process::Command::new(std::env::current_exe()?)
         .args(args)
-        .args(["--series", slug])
         .status()?;
     Ok(status.code().map_or(exit::GENERIC, |c| c as u8))
 }
@@ -608,6 +624,14 @@ fn post(
         && ac_render::edit::transcript(&mut ctx).map_err(AppError::Usage)?
     {
         println!("  {:<11} written from the lines", "transcript");
+    }
+    match ac_render::edit::marked_retakes(&ctx) {
+        Ok(0) => {}
+        Ok(n) => println!(
+            "  {:<11} {n} marked while recording, cut in the edit",
+            "retakes"
+        ),
+        Err(e) => println!("warning: retakes not cut: {e}"),
     }
     for note in &ctx.notes {
         println!("warning: {note}");

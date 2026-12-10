@@ -146,6 +146,12 @@ avatar = "logo.jpg"             # starting screen picture, a file in <home>/over
 # An overlay can wear its own skin (skin = "clean"); your own skins are stylesheets in
 # <home>/overlays/skins/<overlay>/<name>.css and show up in the editor's skins strip.
 
+[record]
+# `aftercast record`: OBS records, nothing is streamed.
+retake_s = 10                   # x marks the last this many seconds as a bad take (X: since the last mark or chapter)
+countdown_s = 3                 # counted down before the recording starts (0 starts at once)
+silent_mic_s = 10               # warn when the mic is silent this long while recording (0 is off)
+
 [notify]
 supporters = true               # a Super Chat or membership pops up a desktop notification
 sound = true                    # with Windows' notification sound

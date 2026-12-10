@@ -11,7 +11,7 @@ use clap::{ArgAction, Parser, Subcommand, ValueEnum};
     about = "TUI companion for live coding streams on YouTube, and an assistant for editing videos"
 )]
 pub struct Cli {
-    /// Stream link or 11-char video id; omit to choose between a livestream and a project
+    /// Stream link or 11-char video id; omit to choose between a livestream, a recording and a project
     pub link: Option<String>,
 
     /// Home folder (overrides AFTERCAST_HOME)
@@ -69,6 +69,8 @@ pub enum Command {
     /// Practice with real OBS and overlays: no YouTube broadcast, a demo chat, and overlay
     /// files reload in OBS when saved
     Rehearse,
+    /// Record with OBS into a series, with the TUI: nothing is streamed, no YouTube
+    Record,
     /// Install the transcriber (Python, faster-whisper, CUDA libraries, model) under <home>/tools with uv
     Setup,
     /// List sessions: series, status, length and how far the after-stream steps got

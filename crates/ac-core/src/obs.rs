@@ -12,6 +12,18 @@ use serde::{Deserialize, Serialize};
 /// frame. Shared rather than published, so meters never rebuild the whole view.
 pub type Levels = Arc<Mutex<HashMap<String, f32>>>;
 
+/// The recording as OBS last reported it (`aftercast record` asks every few seconds).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct RecStats {
+    /// Free space where OBS records, in MB.
+    pub disk_mb: f64,
+    /// Frames OBS skipped (rendering and encoding), of the frames it made.
+    pub dropped: u32,
+    pub frames: u32,
+    /// Size of the file being written.
+    pub bytes: u64,
+}
+
 /// dBFS of a linear amplitude, floored at -60.
 pub fn db(mul: f32) -> f32 {
     if mul <= 0.001 {

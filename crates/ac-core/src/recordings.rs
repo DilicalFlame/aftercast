@@ -56,6 +56,15 @@ impl Recordings {
         self.open().is_some()
     }
 
+    /// Seconds recorded in every file up to `now`; a pause still running does not count.
+    pub fn recorded(&self, now: Timestamp) -> f64 {
+        let at = self.paused_at.unwrap_or(now);
+        crate::time::rec_t(&self.files, at).unwrap_or_else(|| {
+            let last = self.files.last().and_then(|f| f.stop).unwrap_or(at);
+            crate::time::rec_t(&self.files, last).unwrap_or(0.0)
+        })
+    }
+
     /// `OBS_WEBSOCKET_OUTPUT_STARTED`. A file still open from a missed stop is closed first.
     pub fn start(&mut self, path: Option<String>, at: Timestamp) {
         self.close(None, at);

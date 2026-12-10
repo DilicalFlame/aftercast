@@ -110,6 +110,10 @@ pub struct View {
     pub series: SeriesInfo,
     /// Set when `:series` quit this run so that a new one starts in that series.
     pub restart_series: Option<String>,
+    /// A recording: disk space, dropped frames and file size as OBS last said.
+    pub rec: Option<ac_core::obs::RecStats>,
+    /// Seconds recorded so far, pauses left out.
+    pub rec_s: f64,
 }
 
 /// What Home shows about the session's series.
@@ -163,22 +167,107 @@ pub enum External {
 /// A hotkey checkpoint without a title after this long is saved as "Checkpoint N".
 const HOTKEY_TITLE_TIMEOUT_S: f64 = 600.0;
 
+/// What the end prompt asked for, done by the caller once the terminal is back to normal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Then {
+    #[default]
+    Nothing,
+    /// `p`: post-process.
+    Post,
+    /// `e` (a recording): open the editor.
+    Editor,
+}
+
 /// Runs the TUI until the user quits or finalizes. Blocking: call from a dedicated thread.
-/// Returns whether post-processing was asked for (`p` on the end prompt): the caller runs it
-/// once the terminal is back to normal.
 pub fn run(
     clock: Arc<Clock>,
     view: watch::Receiver<View>,
     commands: mpsc::UnboundedSender<Command>,
     external: std::sync::mpsc::Receiver<External>,
-) -> io::Result<bool> {
+) -> io::Result<Then> {
     let mut terminal = ratatui::init();
     let mut app = App::new(clock, view, commands);
     app.external = Some(external);
     let result = app.run(&mut terminal);
     ratatui::restore();
-    result.map(|()| app.post_after)
+    result.map(|()| app.then)
 }
+
+/// A recording (`aftercast record`): no broadcast, no chat.
+fn local(view: &View) -> bool {
+    view.meta.is_recording()
+}
+
+/// Seconds into the video for wall time `t`: the recording (pauses left out) for a
+/// recording, the VOD for a stream.
+fn video_t(view: &View, t: Timestamp) -> Option<f64> {
+    let anchors = &view.meta.anchors;
+    if local(view) {
+        ac_core::time::rec_t(&anchors.recordings, t)
+    } else {
+        anchors
+            .yt_actual_start
+            .map(|start| vod_t(t, start, anchors.vod_offset_ms))
+    }
+}
+
+/// A recording's outline: `outline.md` next to the README, one planned chapter a line
+/// (`#` lines are comments, list marks are dropped).
+fn outline_path(view: &View) -> std::path::PathBuf {
+    view.readme.with_file_name("outline.md")
+}
+
+fn outline(view: &View) -> Vec<String> {
+    std::fs::read_to_string(outline_path(view))
+        .unwrap_or_default()
+        .lines()
+        .map(|l| {
+            l.trim()
+                .trim_start_matches(['-', '*', '+'])
+                .trim_start_matches(|c: char| c.is_ascii_digit())
+                .trim_start_matches(['.', ')'])
+                .trim()
+        })
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A recording's Takes pane: (time in the recording, icon, color, text), oldest first.
+fn takes(view: &View) -> Vec<(String, &'static str, Color, String)> {
+    let long = view.rec_s >= 3600.0;
+    let ts =
+        |t: Timestamp| video_t(view, t).map_or_else(|| "--:--".into(), |s| chapter_ts(s, long));
+    let s = &view.state;
+    let mut all: Vec<(Timestamp, &'static str, Color, String)> = s
+        .marks
+        .iter()
+        .map(|(t, label)| {
+            (
+                *t,
+                "★",
+                WARN,
+                label.clone().unwrap_or_else(|| "good moment".into()),
+            )
+        })
+        .chain(
+            s.notes
+                .iter()
+                .map(|(t, text)| (*t, "✎", MUTED, text.clone())),
+        )
+        .chain(s.retakes.iter().map(|(from, to)| {
+            let len = to.secs_since(*from);
+            (*from, "✂", ACCENT, format!("bad take, {len:.0} s cut"))
+        }))
+        .collect();
+    all.sort_by_key(|a| a.0);
+    all.into_iter()
+        .map(|(t, icon, color, text)| (ts(t), icon, color, text))
+        .collect()
+}
+
+/// Below this (dBFS) the mic counts as silent.
+const SILENT_DB: f32 = -50.0;
 
 #[derive(Debug, Clone, PartialEq)]
 enum Prompt {
@@ -356,8 +445,14 @@ fn pane_areas(body: Rect, split: Split) -> [Rect; 4] {
 
 struct App {
     clock: Arc<Clock>,
-    /// `p` on the end prompt: post-process once the TUI is gone.
-    post_after: bool,
+    /// What the end prompt asked for, once the TUI is gone.
+    then: Then,
+    /// Record was pressed on a recording's Home: the countdown started then.
+    countdown: Option<Instant>,
+    /// Since when the mic has been silent while recording.
+    silent_since: Option<Instant>,
+    /// The selected line of a recording's Outline.
+    outline: ListState,
     view: watch::Receiver<View>,
     commands: mpsc::UnboundedSender<Command>,
     mode: Mode,
@@ -431,7 +526,10 @@ impl App {
             message: None,
             end_prompted: false,
             starting_at: None,
-            post_after: false,
+            then: Then::Nothing,
+            countdown: None,
+            silent_since: None,
+            outline: ListState::default(),
             exit: false,
             external: None,
             pending: VecDeque::new(),
@@ -545,7 +643,7 @@ impl App {
     /// The Starting Soon banner shows: OBS is on the starting scene, or Go Live was pressed a
     /// moment ago and OBS is about to be.
     fn banner_up(&self, view: &View) -> bool {
-        on_starting(view)
+        !local(view) && on_starting(view)
             || self
                 .banner_hold
                 .is_some_and(|t| t.elapsed() < Duration::from_secs(6))
@@ -593,6 +691,29 @@ impl App {
         steps
     }
 
+    /// What the saved prompt lists for a recording: OBS closing the file, then each file
+    /// with its size.
+    fn saved_steps(&self, view: &View) -> Vec<ended::Step> {
+        use ended::Step::{Done, Working};
+        if matches!(
+            view.state.obs_record,
+            Some(OutputState::Started | OutputState::Resumed | OutputState::Paused)
+        ) {
+            return vec![Working("OBS is closing the recording".into())];
+        }
+        view.meta
+            .anchors
+            .recordings
+            .iter()
+            .map(|r| {
+                let size = std::fs::metadata(&r.path)
+                    .map(|m| format!("  {:.1} GB", m.len() as f64 / 1e9))
+                    .unwrap_or_default();
+                Done(format!("{}{size}", r.path))
+            })
+            .collect()
+    }
+
     fn resizing(&self) -> bool {
         self.split != self.split_target
     }
@@ -638,6 +759,15 @@ impl App {
             {
                 self.mode = Mode::ConfirmTitle(title.clone());
             }
+            if let Some(at) = self.countdown
+                && at.elapsed().as_secs() >= u64::from(view.config.record.countdown_s)
+            {
+                self.countdown = None;
+                self.send(Command::Begin);
+                self.starting_at = Some(Instant::now());
+                self.mode = Mode::Normal;
+            }
+            self.silence(&view);
             if let Some(path) = self.edit_readme.take() {
                 self.edit(terminal, &path);
             }
@@ -646,7 +776,9 @@ impl App {
             // writes the cells that changed.
             // While panes resize, draw at 60 frames a second.
             // OBS sends audio levels only while the Home page shows them.
-            let want = self.mode == Mode::Preflight;
+            // A recording watches its mic all along: nobody else would notice it silent.
+            let want = self.mode == Mode::Preflight
+                || (local(&view) && view.begun && view.config.record.silent_mic_s > 0);
             if want != self.meters {
                 self.meters = want;
                 self.send(Command::Meters { on: want });
@@ -655,8 +787,8 @@ impl App {
                 16
             } else if self.mode == Mode::Preflight {
                 home::FRAME.as_millis() as u64
-            } else if self.mode == Mode::Ended {
-                // The end prompt animates: smooth.
+            } else if self.mode == Mode::Ended || self.countdown.is_some() {
+                // The end prompt and the countdown animate: smooth.
                 50
             } else {
                 100
@@ -671,6 +803,39 @@ impl App {
         Ok(())
     }
 
+    /// While a recording runs (not paused, no break), notes how long the mic has been
+    /// silent or muted; past `[record] silent_mic_s` the status bar says so (no bell: the
+    /// recording would hear it).
+    fn silence(&mut self, view: &View) {
+        let secs = view.config.record.silent_mic_s;
+        let rolling = matches!(
+            view.state.obs_record,
+            Some(OutputState::Started | OutputState::Resumed)
+        );
+        let watch = local(view) && secs > 0 && rolling && !view.state.brb && !view.state.privacy;
+        let silent = watch
+            && home::mic(&view.obs).is_none_or(|mic| {
+                mic.muted
+                    || view
+                        .levels
+                        .lock()
+                        .ok()
+                        .and_then(|l| l.get(&mic.name).copied())
+                        .is_none_or(|db| db < SILENT_DB)
+            });
+        if !silent {
+            self.silent_since = None;
+        } else if self.silent_since.is_none() {
+            self.silent_since = Some(Instant::now());
+        }
+    }
+
+    /// The mic has been silent past `[record] silent_mic_s`.
+    fn mic_silent(&self, view: &View) -> bool {
+        self.silent_since
+            .is_some_and(|t| t.elapsed().as_secs() >= u64::from(view.config.record.silent_mic_s))
+    }
+
     /// Hands the terminal to Neovim (`--clean`: none of the user's config) on the README and
     /// takes it back when Neovim exits. Saving re-renders the description (the README is
     /// watched); nothing is pushed until `s`.
@@ -682,7 +847,9 @@ impl App {
             .status();
         *terminal = ratatui::init();
         let _ = terminal.clear();
+        let outline = path.file_name().is_some_and(|n| n == "outline.md");
         self.message = Some(match status {
+            Ok(s) if s.success() && outline => "outline saved".into(),
             Ok(s) if s.success() => "README closed; s previews and pushes the description".into(),
             Ok(s) => format!("{EDITOR} exited with {s}"),
             Err(e) => format!("could not start {EDITOR}: {e} (is Neovim installed and on PATH?)"),
@@ -876,6 +1043,12 @@ impl App {
             },
             Mode::Help => {}
             // Home: j/k move through everything on it, Enter acts on what is focused.
+            // Any key stops a countdown.
+            Mode::Preflight if self.countdown.is_some() => {
+                self.mode = Mode::Preflight;
+                self.countdown = None;
+                self.message = Some("countdown stopped".into());
+            }
             Mode::Preflight => {
                 self.mode = Mode::Preflight;
                 self.home_input(key, view);
@@ -925,7 +1098,11 @@ impl App {
                 // The final description goes up, the session ends, the TUI closes; then the
                 // pipeline runs in the plain terminal.
                 KeyCode::Char('p') => {
-                    self.post_after = true;
+                    self.then = Then::Post;
+                    self.finish(Command::Finalize);
+                }
+                KeyCode::Char('e') if local(view) => {
+                    self.then = Then::Editor;
                     self.finish(Command::Finalize);
                 }
                 _ => self.mode = Mode::Ended,
@@ -947,6 +1124,9 @@ impl App {
             text: String::new(),
             pressed_at,
         };
+        if local(view) && self.recording_key(code, view, pressed_at) {
+            return;
+        }
         match code {
             KeyCode::Char('c') => self.mode = input(Prompt::Checkpoint { by: By::Tui }),
             KeyCode::Char('m') => self.mode = input(Prompt::Mark),
@@ -1043,7 +1223,61 @@ impl App {
         }
     }
 
+    /// A recording's own keys: pause, retakes, stop, the outline. True when `code` was one.
+    fn recording_key(&mut self, code: KeyCode, view: &View, pressed_at: Timestamp) -> bool {
+        use ac_core::command::OutputAction as A;
+        match code {
+            KeyCode::Char(' ') => self.send(Command::Record {
+                action: if view.state.obs_record == Some(OutputState::Paused) {
+                    A::Resume
+                } else {
+                    A::Pause
+                },
+            }),
+            KeyCode::Char(c @ ('x' | 'X')) => self.send(Command::Retake {
+                since_mark: c == 'X',
+                pressed_at,
+                by: By::Tui,
+            }),
+            KeyCode::Char('s') => self.mode = Mode::ConfirmEnd,
+            KeyCode::Char('o') => {
+                let path = outline_path(view);
+                if !path.exists() {
+                    let seed = "# One planned chapter a line. Enter on one in the Outline pane starts it.\n\n";
+                    let _ = std::fs::write(&path, seed);
+                }
+                self.edit_readme = Some(path);
+            }
+            KeyCode::Enter if self.focus == Pane::Questions => {
+                let items = outline(view);
+                if let Some(title) = self.outline.selected().and_then(|i| items.get(i)) {
+                    self.send(Command::Checkpoint {
+                        title: title.clone(),
+                        pressed_at,
+                        by: By::Tui,
+                    });
+                    // On to the next one, ready for its turn.
+                    self.outline.select_next();
+                }
+            }
+            // The Inbox's keys mean nothing in the Outline.
+            KeyCode::Char('t' | 'u' | '[' | ']') if self.focus == Pane::Questions => {}
+            KeyCode::Enter => {}
+            _ => return false,
+        }
+        true
+    }
+
     fn move_selection(&mut self, delta: isize, view: &View) {
+        if local(view) && self.focus == Pane::Questions {
+            let len = outline(view).len();
+            if len > 0 {
+                let current = self.outline.selected().unwrap_or(0) as isize;
+                self.outline
+                    .select(Some((current + delta).clamp(0, len as isize - 1) as usize));
+            }
+            return;
+        }
         match self.focus {
             Pane::Chapters => {
                 let len = view.state.checkpoints.len();
@@ -1221,6 +1455,12 @@ impl App {
             KeyCode::Char('q') if view.begun => self.mode = Mode::ConfirmQuit,
             KeyCode::Char('q') => self.finish(Command::Quit),
             // The Start (or Resume) button's key; started, on to the dashboard.
+            // A recording counts down first, so the first words are not cut off.
+            KeyCode::Char('s')
+                if !view.begun && local(view) && view.config.record.countdown_s > 0 =>
+            {
+                self.countdown = Some(Instant::now());
+            }
             KeyCode::Char('s') if !view.begun => {
                 self.send(if home::go_live(view) {
                     Command::GoLive
@@ -1287,6 +1527,7 @@ impl App {
             scene: view.state.scene.as_deref(),
             config: &view.config,
             recent: self.history.as_deref().unwrap_or_default(),
+            local: local(view),
         };
         palette::suggest(text, &world).1
     }
@@ -1417,7 +1658,7 @@ impl App {
                 Ok(Palette::Help) => self.mode = Mode::Help,
                 Ok(Palette::Preflight) => self.mode = Mode::Preflight,
                 Ok(Palette::StopStream) => self.mode = Mode::ConfirmStreamStop,
-                Ok(Palette::End) if view.config.stream.end_screen => {
+                Ok(Palette::End) if view.config.stream.end_screen && !local(view) => {
                     self.mode = Mode::Input {
                         prompt: Prompt::EndScreen,
                         text: view
@@ -1498,9 +1739,18 @@ impl App {
         ])
         .areas(frame.area());
         let rows = |n: usize| (n.max(2) + 2).min(usize::from(u16::MAX)) as u16;
+        let local = local(view);
         let want = [
-            rows(view.chat.len()),
-            rows(self.inbox(&view.state).len()),
+            rows(if local {
+                takes(view).len()
+            } else {
+                view.chat.len()
+            }),
+            rows(if local {
+                outline(view).len()
+            } else {
+                self.inbox(&view.state).len()
+            }),
             rows(view.state.checkpoints.len()),
             rows(view.state.log.len()),
         ];
@@ -1521,8 +1771,13 @@ impl App {
             frame.render_widget(session.alignment(Alignment::Right), b);
         }
 
-        self.draw_chat(frame, chat, view);
-        self.draw_questions(frame, questions, view);
+        if local {
+            self.draw_takes(frame, chat, view);
+            self.draw_outline(frame, questions, view);
+        } else {
+            self.draw_chat(frame, chat, view);
+            self.draw_questions(frame, questions, view);
+        }
         self.draw_chapters(frame, chapters, view);
         self.draw_log(frame, log, view);
         let banner = self.banner_up(view);
@@ -1550,7 +1805,7 @@ impl App {
         .areas(info);
         frame.render_widget(readme_line(view), a);
         frame.render_widget(notice, b);
-        frame.render_widget(Line::from(self.keys_line()), keys);
+        frame.render_widget(Line::from(self.keys_line(view)), keys);
         self.draw_modal(frame, view);
     }
 
@@ -1572,7 +1827,100 @@ impl App {
         ])
     }
 
+    /// A recording's status bar: how long it has recorded, breaks, the mic, what OBS
+    /// says about the file and the disk, and key capture.
+    fn rec_status_line(&self, view: &View) -> Line<'static> {
+        let state = &view.state;
+        let breathing = mix(ACCENT, ACCENT_DIM, self.pulse(Duration::from_secs(2)));
+        let (dot, label, color) = match state.obs_record {
+            _ if state.ended => ("■", "SAVED", MUTED),
+            Some(OutputState::Started | OutputState::Resumed) => ("●", "REC", breathing),
+            Some(OutputState::Paused) => ("‖", "PAUSED", WARN),
+            _ => ("○", "READY", MUTED),
+        };
+        let chip = |text: String, bg: Color| {
+            [
+                Span::styled(text, Style::new().fg(Color::Black).bg(bg).bold()),
+                Span::raw(" "),
+            ]
+        };
+        let label_span = |text: &str| Span::styled(format!("{text} "), Style::new().fg(MUTED));
+        let dot_sep = || Span::styled(" · ", Style::new().fg(FAINT));
+        let mut spans = vec![
+            Span::styled(
+                format!(" ◉ #{:03} ", view.meta.episode),
+                Style::new().fg(Color::Black).bg(ACCENT).bold(),
+            ),
+            Span::styled(format!(" {dot} "), Style::new().fg(color).bold()),
+            Span::styled(
+                format!("{label} {} ", hms(view.rec_s)),
+                Style::new().fg(color).bold(),
+            ),
+        ];
+        for (on, text) in [(state.brb, "BRB"), (state.privacy, "PRIVACY")] {
+            if on {
+                spans.extend(chip(format!(" {text} "), WARN));
+            }
+        }
+        let mic = home::mic(&view.obs);
+        if mic.is_some_and(|m| m.muted) {
+            spans.extend(chip(" MIC MUTED ".into(), ACCENT));
+        } else if self.mic_silent(view) {
+            let name = mic.map_or("the mic", |m| m.name.as_str());
+            spans.extend(chip(format!(" NO SOUND FROM {name} "), ACCENT));
+        }
+        spans.push(label_span(" OBS"));
+        spans.push(Span::styled(
+            state.scene.clone().unwrap_or_else(|| "?".into()),
+            Style::new().fg(TEXT),
+        ));
+        if let Some(rec) = view.rec {
+            let gb = |b: f64| format!("{:.1} GB", b / 1e9);
+            if rec.bytes > 0 {
+                spans.extend([
+                    dot_sep(),
+                    label_span("file"),
+                    Span::styled(gb(rec.bytes as f64), Style::new().fg(TEXT)),
+                ]);
+            }
+            let disk = match rec.disk_mb {
+                mb if mb < 1024.0 => ACCENT,
+                mb if mb < 5120.0 => WARN,
+                _ => TEXT,
+            };
+            spans.extend([
+                dot_sep(),
+                label_span("free"),
+                Span::styled(gb(rec.disk_mb * 1e6), Style::new().fg(disk)),
+            ]);
+            let pct = f64::from(rec.dropped) * 100.0 / f64::from(rec.frames.max(1));
+            let drop = match pct {
+                p if p >= 5.0 => ACCENT,
+                p if p >= 1.0 => WARN,
+                _ => TEXT,
+            };
+            spans.extend([
+                dot_sep(),
+                label_span("dropped"),
+                Span::styled(format!("{pct:.1}%"), Style::new().fg(drop)),
+            ]);
+        }
+        spans.extend([dot_sep(), label_span("keys")]);
+        spans.push(match view.keys {
+            KeysStatus::Off => Span::styled("off", Style::new().fg(FAINT)),
+            KeysStatus::Error => Span::styled("✖", Style::new().fg(ACCENT).bold()),
+            _ if state.privacy => Span::styled("✖ privacy", Style::new().fg(WARN)),
+            KeysStatus::Starting => Span::styled(self.spin(), Style::new().fg(MUTED)),
+            KeysStatus::On => Span::styled(sparkline(&view.keys_per_min), Style::new().fg(INFO)),
+        });
+        spans.push(Span::raw(" "));
+        Line::from(spans)
+    }
+
     fn status_line(&self, view: &View) -> Line<'static> {
+        if local(view) {
+            return self.rec_status_line(view);
+        }
         let now = self.clock.now_ts();
         let anchors = &view.meta.anchors;
         let state = &view.state;
@@ -1701,22 +2049,23 @@ impl App {
 
     fn draw_chapters(&mut self, frame: &mut Frame, area: Rect, view: &View) {
         let anchors = &view.meta.anchors;
-        // Same format rule as the description: H:MM:SS once the VOD reaches an hour.
+        // Same format rule as the description: H:MM:SS once the video reaches an hour.
         let now = self.clock.now_ts();
-        let long = anchors.yt_actual_start.is_some_and(|start| {
-            let end = anchors.yt_actual_end.unwrap_or(now);
-            vod_t(end, start, anchors.vod_offset_ms) >= 3600.0
-        });
+        let long = if local(view) {
+            view.rec_s >= 3600.0
+        } else {
+            anchors.yt_actual_start.is_some_and(|start| {
+                let end = anchors.yt_actual_end.unwrap_or(now);
+                vod_t(end, start, anchors.vod_offset_ms) >= 3600.0
+            })
+        };
         let checkpoints = sorted_checkpoints(&view.state);
         let items: Vec<ListItem> = checkpoints
             .iter()
             .enumerate()
             .map(|(i, c)| {
-                let ts = anchors
-                    .yt_actual_start
-                    .map(|start| {
-                        chapter_ts(vod_t(c.pressed_at, start, anchors.vod_offset_ms), long)
-                    })
+                let ts = video_t(view, c.pressed_at)
+                    .map(|t| chapter_ts(t, long))
                     .unwrap_or_else(|| "--:--".into());
                 ListItem::new(Line::from(vec![
                     Span::styled(format!("{:>2} ", i + 1), Style::new().fg(FAINT)),
@@ -1813,6 +2162,109 @@ impl App {
             return;
         }
         frame.render_widget(Paragraph::new(rows).block(block), area);
+    }
+
+    /// A recording's Takes: marks, retakes and notes at their time in the recording,
+    /// newest at the bottom.
+    fn draw_takes(&self, frame: &mut Frame, area: Rect, view: &View) {
+        let focused = self.focus == Pane::Chat;
+        let all = takes(view);
+        let retakes = all.iter().filter(|t| t.1 == "✂").count();
+        let extra = vec![Span::styled(
+            format!("· {retakes} to cut "),
+            Style::new().fg(MUTED),
+        )];
+        let block = pane_block(Pane::Chat, "Takes", extra, focused);
+        if all.is_empty() {
+            let hint = empty_state(&[
+                "x: the last seconds were a bad take, cut them.",
+                "X: cut back to the last mark or chapter. m marks a good moment.",
+            ]);
+            frame.render_widget(hint.block(block), area);
+            return;
+        }
+        let (width, height) = inner(area);
+        let rows: Vec<Line> = all
+            .iter()
+            .skip(all.len().saturating_sub(height))
+            .map(|(ts, icon, color, text)| {
+                truncate(
+                    Line::from(vec![
+                        Span::styled(format!("{ts:>8} "), Style::new().fg(INFO)),
+                        Span::styled(format!("{icon} "), Style::new().fg(*color)),
+                        Span::styled(text.clone(), Style::new().fg(TEXT)),
+                    ]),
+                    width,
+                )
+            })
+            .collect();
+        frame.render_widget(Paragraph::new(rows).block(block), area);
+    }
+
+    /// A recording's Outline: the planned chapters, those done ticked, the one running lit.
+    fn draw_outline(&mut self, frame: &mut Frame, area: Rect, view: &View) {
+        let focused = self.focus == Pane::Questions;
+        let plan = outline(view);
+        let titles: Vec<String> = sorted_checkpoints(&view.state)
+            .iter()
+            .map(|c| c.title.to_lowercase())
+            .collect();
+        let current = titles.last();
+        let done = plan
+            .iter()
+            .filter(|p| titles.contains(&p.to_lowercase()))
+            .count();
+        let extra = vec![Span::styled(
+            format!("· {done}/{} done ", plan.len()),
+            Style::new().fg(MUTED),
+        )];
+        let mut block = pane_block(Pane::Questions, "Outline", extra, focused);
+        if focused {
+            block = block.title_bottom(Line::from(vec![
+                Span::raw(" "),
+                Span::styled("Enter", Style::new().fg(MUTED)),
+                Span::styled(" start this chapter", Style::new().fg(FAINT)),
+                Span::styled(" · ", Style::new().fg(FAINT)),
+                Span::styled("o", Style::new().fg(MUTED)),
+                Span::styled(" edit ", Style::new().fg(FAINT)),
+            ]));
+        }
+        if plan.is_empty() {
+            let hint = empty_state(&[
+                "No outline. o writes one: a planned chapter a line.",
+                "Enter on one starts it as a chapter.",
+            ]);
+            frame.render_widget(hint.block(block), area);
+            return;
+        }
+        let items: Vec<ListItem> = plan
+            .iter()
+            .map(|p| {
+                let key = p.to_lowercase();
+                let (mark, style) = if current == Some(&key) {
+                    ("● ", Style::new().fg(ACCENT).bold())
+                } else if titles.contains(&key) {
+                    ("✔ ", Style::new().fg(MUTED))
+                } else {
+                    ("  ", Style::new().fg(TEXT))
+                };
+                ListItem::new(Line::from(vec![
+                    Span::styled(mark, style),
+                    Span::styled(p.clone(), style),
+                ]))
+            })
+            .collect();
+        match self.outline.selected() {
+            None => self.outline.select(Some(done.min(plan.len() - 1))),
+            Some(i) if i >= plan.len() => self.outline.select(Some(plan.len() - 1)),
+            _ => {}
+        }
+        let list = List::new(items)
+            .block(block)
+            .highlight_symbol("▍")
+            .highlight_spacing(ratatui::widgets::HighlightSpacing::Always)
+            .highlight_style(selected_style(focused));
+        frame.render_stateful_widget(list, area, &mut self.outline);
     }
 
     fn draw_questions(&mut self, frame: &mut Frame, area: Rect, view: &View) {
@@ -2078,7 +2530,7 @@ impl App {
         Some(Line::from(spans))
     }
 
-    fn keys_line(&self) -> Vec<Span<'static>> {
+    fn keys_line(&self, view: &View) -> Vec<Span<'static>> {
         if self.mode == Mode::Preflight {
             let mut spans = vec![Span::raw(" ")];
             for (k, label) in home::hints() {
@@ -2101,6 +2553,30 @@ impl App {
             Mode::Preview { .. } => &[("Enter", "push"), ("j/k", "scroll"), ("Esc", "close")],
             // Global keys only, so this line never shifts; each pane shows its own keys
             // in its bottom border.
+            _ if local(view) => {
+                let global: &[(&str, &str)] = &[
+                    ("c", "chapter"),
+                    ("m", "mark"),
+                    ("x", "retake"),
+                    ("X", "retake to mark"),
+                    ("space", "pause"),
+                    ("b", "brb"),
+                    ("p", "privacy"),
+                    ("o", "outline"),
+                    ("s", "stop"),
+                    ("1-4", "pane"),
+                    ("?", "help"),
+                    ("n", "note"),
+                    (",", "settings"),
+                    (":", "command"),
+                    ("q", "quit"),
+                ];
+                let mut spans = vec![Span::raw(" ")];
+                for (k, label) in global {
+                    spans.extend(hint(k, label));
+                }
+                return spans;
+            }
             _ => {
                 let global: &[(&str, &str)] = &[
                     ("c", "checkpoint"),
@@ -2132,6 +2608,11 @@ impl App {
 
     fn draw_home(&self, frame: &mut Frame, view: &View) {
         home::draw(frame, view, self.clock.now_ts(), self.spin(), &self.home);
+        if let Some(at) = self.countdown {
+            let total = u64::from(view.config.record.countdown_s);
+            let left = total.saturating_sub(at.elapsed().as_secs()).max(1);
+            starting::draw_countdown(frame, frame.area(), left, self.tick(), self.motion);
+        }
     }
 
     /// The command palette: the line being typed, what the command does, and a list of
@@ -2142,6 +2623,7 @@ impl App {
             scene: view.state.scene.as_deref(),
             config: &view.config,
             recent: self.history.as_deref().unwrap_or_default(),
+            local: local(view),
         };
         let (spec, suggestions) = palette::suggest(text, &world);
         const ROWS: usize = 9;
@@ -2341,7 +2823,7 @@ impl App {
                 return;
             }
             Mode::Help => {
-                let lines = help_lines();
+                let lines = help_lines(local(view));
                 let height = lines.len() as u16 + 2;
                 (" Help · any key closes ".into(), lines, 84, height)
             }
@@ -2359,6 +2841,16 @@ impl App {
                 76,
                 5,
             ),
+            Mode::ConfirmEnd if local(view) => (
+                " Stop recording ".into(),
+                vec![
+                    Line::raw("Stop now? OBS closes the recording."),
+                    Line::raw(""),
+                    chips(&[("y", "stop recording"), ("any key", "keep recording")]),
+                ],
+                76,
+                5,
+            ),
             Mode::ConfirmEnd => (
                 " End the stream ".into(),
                 vec![
@@ -2372,11 +2864,22 @@ impl App {
             Mode::ConfirmQuit => (
                 " Quit ".into(),
                 vec![
-                    Line::raw("Quit aftercast? The session can be resumed later."),
+                    Line::raw(if view.meta.video_id.is_empty() {
+                        "Quit aftercast? The recording stops."
+                    } else {
+                        "Quit aftercast? The session can be resumed later."
+                    }),
                     Line::raw(""),
                     chips(&[
                         ("y", "quit"),
-                        ("f", "finalize (final description push) and quit"),
+                        (
+                            "f",
+                            if view.meta.video_id.is_empty() {
+                                "finalize and quit"
+                            } else {
+                                "finalize (final description push) and quit"
+                            },
+                        ),
                         ("n", "cancel"),
                     ]),
                 ],
@@ -2403,6 +2906,20 @@ impl App {
                 84,
                 5,
             ),
+            Mode::Ended if local(view) => {
+                let steps = self.saved_steps(view);
+                ended::draw(
+                    frame,
+                    frame.area(),
+                    Some(Duration::from_secs_f64(view.rec_s)),
+                    t,
+                    self.motion,
+                    self.spin(),
+                    &steps,
+                    true,
+                );
+                return;
+            }
             Mode::Ended => {
                 let anchors = &view.meta.anchors;
                 let on_air = anchors.yt_actual_start.map(|start| {
@@ -2421,6 +2938,7 @@ impl App {
                     self.motion,
                     self.spin(),
                     &steps,
+                    view.meta.video_id.is_empty(),
                 );
                 return;
             }
@@ -3014,6 +3532,9 @@ fn summary(e: &Event) -> (String, bool) {
         EventKind::Mark { label: Some(l), .. } => (format!("mark {l:?}"), false),
         EventKind::Mark { label: None, .. } => ("mark".into(), false),
         EventKind::Note { .. } => ("note".into(), false),
+        EventKind::Retake { from, to, .. } => {
+            (format!("retake, {:.0} s cut", to.secs_since(*from)), false)
+        }
         EventKind::QuestSet { title, .. } => (format!("quest {title:?}"), false),
         EventKind::DescRendered {
             ok: true,
@@ -3115,6 +3636,7 @@ fn event_icon(e: &Event) -> (&'static str, Color) {
         | EventKind::CheckpointDelete { .. } => ("◆", ACCENT),
         EventKind::Mark { .. } => ("★", WARN),
         EventKind::Note { .. } => ("✎", MUTED),
+        EventKind::Retake { .. } => ("✂", ACCENT),
         EventKind::QuestSet { .. } => ("⚑", INFO),
         EventKind::DescRendered { ok: true, .. } => ("↻", FAINT),
         EventKind::DescPushed { .. } | EventKind::TitlePushed { .. } => ("⇡", OK),
@@ -3145,7 +3667,24 @@ fn event_icon(e: &Event) -> (&'static str, Color) {
     }
 }
 
-fn help_lines() -> Vec<Line<'static>> {
+fn help_lines(local: bool) -> Vec<Line<'static>> {
+    let recording: (&str, &[(&str, &str)]) = (
+        "Recording",
+        &[
+            ("space", "pause / resume the recording"),
+            (
+                "x",
+                "the last seconds were a bad take: cut them ([record] retake_s)",
+            ),
+            ("X", "bad take since the last mark or chapter: cut it"),
+            (
+                "b / p",
+                "BRB / privacy: the recording pauses until both are off",
+            ),
+            ("o", "edit the outline; Enter in Outline starts its chapter"),
+            ("s", "stop recording"),
+        ],
+    );
     let sections: &[(&str, &[(&str, &str)])] = &[
         (
             "Moments (time is taken when the key is pressed)",
@@ -3248,7 +3787,8 @@ fn help_lines() -> Vec<Line<'static>> {
         ),
     ];
     let mut lines = Vec::new();
-    for (i, (heading, rows)) in sections.iter().enumerate() {
+    let sections = local.then_some(&recording).into_iter().chain(sections);
+    for (i, (heading, rows)) in sections.enumerate() {
         if i > 0 {
             lines.push(Line::raw(""));
         }
@@ -3493,6 +4033,8 @@ mod tests {
             keys: KeysStatus::On,
             keys_per_min: vec![0, 10, 40],
             restart_series: None,
+            rec: None,
+            rec_s: 0.0,
             series: SeriesInfo {
                 name: "Insomnia Driven Development".into(),
                 short: "IDD".into(),
@@ -3537,6 +4079,70 @@ mod tests {
                 "
 ",
             )
+    }
+
+    #[test]
+    fn a_recording_shows_takes_and_outline_and_has_its_own_keys() {
+        use ac_core::command::OutputAction;
+        let clock = Arc::new(Clock::new());
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("outline.md"), "# plan\n- Intro\n- Parser\n").unwrap();
+        let mut view = sample_view(&clock);
+        view.meta.video_id.clear();
+        view.readme = dir.path().join("README.md");
+        view.state.obs_record = Some(OutputState::Started);
+        view.rec_s = 125.0;
+        let now = clock.now_ts();
+        view.state
+            .retakes
+            .push((now.add_secs(-12.0), now.add_secs(-2.0)));
+        let (_tx, rx) = watch::channel(view.clone());
+        let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
+        let mut app = App::new(clock.clone(), rx, cmd_tx);
+        let press = |app: &mut App, code| app.key(KeyEvent::new(code, KeyModifiers::NONE), &view);
+        press(&mut app, KeyCode::Esc);
+
+        let text = screen_sized(&mut app, &view, 140, 20);
+        assert!(text.contains("REC 00:02:05"), "{text}");
+        assert!(text.contains("Takes"), "{text}");
+        assert!(text.contains("bad take, 10 s cut"), "{text}");
+        assert!(text.contains("Outline"), "{text}");
+        assert!(text.contains("Intro"), "{text}");
+        assert!(!text.contains("quota"), "{text}");
+        assert!(!text.contains("Chat"), "{text}");
+
+        press(&mut app, KeyCode::Char('x'));
+        assert!(matches!(
+            cmd_rx.try_recv().unwrap(),
+            Command::Retake {
+                since_mark: false,
+                ..
+            }
+        ));
+        press(&mut app, KeyCode::Char('X'));
+        assert!(matches!(
+            cmd_rx.try_recv().unwrap(),
+            Command::Retake {
+                since_mark: true,
+                ..
+            }
+        ));
+        press(&mut app, KeyCode::Char(' '));
+        assert_eq!(
+            cmd_rx.try_recv().unwrap(),
+            Command::Record {
+                action: OutputAction::Pause
+            }
+        );
+        // Enter on the Outline starts its chapter.
+        press(&mut app, KeyCode::Char('2'));
+        press(&mut app, KeyCode::Enter);
+        assert!(matches!(
+            cmd_rx.try_recv().unwrap(),
+            Command::Checkpoint { title, .. } if title == "Intro"
+        ));
+        press(&mut app, KeyCode::Char('s'));
+        assert!(screen(&mut app, &view).contains("Stop recording"));
     }
 
     #[test]
