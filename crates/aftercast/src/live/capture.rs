@@ -107,13 +107,18 @@ impl Controller {
     }
 
     pub(super) fn on_key(&mut self, raw: RawKey) {
-        // Nothing typed is recorded before the session starts.
-        if !self.config.capture.keys || !self.begun {
+        if !self.config.capture.keys {
             return;
         }
         let Some(rec) = self.capture.filter.check(&raw, self.state.privacy) else {
             return;
         };
+        self.show_key(&rec);
+        // Nothing typed is kept before the session starts; the overlay shows it all the same,
+        // so OBS's preview is live while setting up.
+        if !self.begun {
+            return;
+        }
         let minute = rec.t.unix_ms().div_euclid(60_000);
         match self.capture.minutes.back_mut() {
             Some((m, n)) if *m == minute => *n += 1,
@@ -124,20 +129,6 @@ impl Controller {
                 }
             }
         }
-        if !self.overlays_off.contains("keys") {
-            // Enter and Tab both edit the typed text and show as a chip.
-            let data = match (rec.chip(), &rec.ch) {
-                (Some(chip), Some(ch)) => json!({ "ch": ch, "combo": chip }),
-                (Some(chip), None) => json!({ "combo": chip }),
-                (None, Some(ch)) => json!({ "ch": ch }),
-                (None, None) => json!({ "back": true }),
-            };
-            self.overlays.send(OverlayMsg {
-                overlay: "keys".into(),
-                action: Action::Update,
-                data,
-            });
-        }
         if self.capture.guard.push(rec) {
             self.emit(
                 "capture",
@@ -146,6 +137,25 @@ impl Controller {
                 },
             );
         }
+    }
+
+    /// Sends a key to the keys overlay (unless `:overlay keys off`).
+    fn show_key(&self, rec: &keys::KeyRecord) {
+        if self.overlays_off.contains("keys") {
+            return;
+        }
+        // Enter and Tab both edit the typed text and show as a chip.
+        let data = match (rec.chip(), &rec.ch) {
+            (Some(chip), Some(ch)) => json!({ "ch": ch, "combo": chip }),
+            (Some(chip), None) => json!({ "combo": chip }),
+            (None, Some(ch)) => json!({ "ch": ch }),
+            (None, None) => json!({ "back": true }),
+        };
+        self.overlays.send(OverlayMsg {
+            overlay: "keys".into(),
+            action: Action::Update,
+            data,
+        });
     }
 
     /// Writes keys that can no longer be part of a secret (every 2 s), or all at the end.

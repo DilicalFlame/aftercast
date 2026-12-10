@@ -219,3 +219,71 @@ async fn chat_questions_overlay_chapter_cap_and_latency() {
         assert!(errors.is_empty(), "{e}: {errors:?}");
     }
 }
+
+/// Keys typed before the session starts reach the keys overlay, so OBS's preview is live
+/// while setting up; the draft keeps nothing of them.
+#[tokio::test(flavor = "multi_thread")]
+async fn keys_show_before_the_session_starts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("Streams");
+    let bin = env!("CARGO_BIN_EXE_aftercast");
+    let init = Command::new(bin)
+        .arg("--home")
+        .arg(&home)
+        .arg("init")
+        .output();
+    assert!(init.unwrap().status.success());
+    let port = free_port();
+    let config = home.join("aftercast.toml");
+    let toml = fs::read_to_string(&config)
+        .unwrap()
+        .replace("port = 7878", &format!("port = {port}"));
+    fs::write(&config, toml).unwrap();
+
+    let fixture: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/basic");
+    let mut child = Command::new(bin)
+        .arg("--home")
+        .arg(&home)
+        .arg("--mock")
+        .arg(&fixture)
+        .args(["abcdefghijk", "--no-tui", "--draft"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let url = format!("ws://127.0.0.1:{port}/ws");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut ws = loop {
+        match tokio_tungstenite::connect_async(&url).await {
+            Ok((ws, _)) => break ws,
+            Err(_) if Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(50)).await
+            }
+            Err(e) => panic!("overlay server not reachable: {e}"),
+        }
+    };
+    stdin.write_all(b"type Code.exe a\n").unwrap();
+    stdin.flush().unwrap();
+    let key = loop {
+        let msg = tokio::time::timeout(Duration::from_secs(5), ws.next())
+            .await
+            .expect("a key on the overlay")
+            .unwrap()
+            .unwrap();
+        let msg: Value = serde_json::from_str(&msg.into_text().unwrap()).unwrap();
+        if msg["overlay"] == "keys" {
+            break msg;
+        }
+    };
+    assert_eq!(key["data"]["ch"], "a");
+    stdin.write_all(b"quit\n").unwrap();
+    drop(stdin);
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
