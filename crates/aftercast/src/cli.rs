@@ -59,6 +59,9 @@ pub struct Cli {
 pub enum Command {
     /// Create the home folder with default config and templates
     Init,
+    /// Rename or move the home folder (a bare name renames it in place) and update the
+    /// paths that name it: files inside, AFTERCAST_HOME, the PowerShell shell hook
+    MoveHome { to: PathBuf },
     /// YouTube OAuth
     Auth {
         #[command(subcommand)]

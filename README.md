@@ -99,6 +99,7 @@ cd aftercast
 cargo install --path crates/aftercast
 
 aftercast init --home P:\Streams       # then: setx AFTERCAST_HOME P:\Streams
+aftercast move-home Aftercast          # later: rename it; paths inside, AFTERCAST_HOME and the shell hook follow
 aftercast doctor                       # config, tools, clock, keyring, OBS
 aftercast rehearse                     # try everything without going live
 aftercast https://www.youtube.com/live/VIDEO_ID

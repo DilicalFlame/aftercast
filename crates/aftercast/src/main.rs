@@ -5,6 +5,7 @@ mod edit_cmd;
 mod editor;
 mod error;
 mod live;
+mod move_home;
 mod plugin_cmd;
 mod plugin_pkg;
 mod project_cmd;
@@ -48,7 +49,10 @@ fn run(cli: Cli) -> Result<u8> {
         cli.command,
         None | Some(Command::Rehearse | Command::Record)
     ) && !cli.no_tui;
-    ac_core::logging::init(&home.logs_dir(), cli.verbose, !tui);
+    // Moving the home logs nowhere: an open log file inside it would block the rename.
+    if !matches!(cli.command, Some(Command::MoveHome { .. })) {
+        ac_core::logging::init(&home.logs_dir(), cli.verbose, !tui);
+    }
     // AFTERCAST_CONFIG: how the editor hands its --config to the commands a model runs in it.
     let config_path = cli
         .config
@@ -57,6 +61,7 @@ fn run(cli: Cli) -> Result<u8> {
         .unwrap_or_else(|| home.config_file());
     match cli.command {
         Some(Command::Init) => init(&home),
+        Some(Command::MoveHome { to }) => move_home::run(&home, &to),
         Some(Command::Doctor) => Ok(doctor::run(&home, cli.config)),
         Some(Command::Setup) => setup::run(&home, &config_path),
         Some(Command::Auth { action }) => runtime()?.block_on(auth(&home, &config_path, action)),

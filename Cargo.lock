@@ -225,6 +225,7 @@ dependencies = [
  "keyring",
  "notify",
  "open",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",
