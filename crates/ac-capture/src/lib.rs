@@ -5,6 +5,8 @@
 pub mod hook;
 pub mod keys;
 pub mod pointer;
+#[cfg(windows)]
+mod raw;
 pub mod shell;
 pub mod toast;
 

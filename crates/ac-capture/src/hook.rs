@@ -1,4 +1,4 @@
-//! The global keyboard hook (`rdev`, a `WH_KEYBOARD_LL` hook on Windows) and the
+//! The global key listener (Raw Input on Windows, see `raw.rs`; `rdev` elsewhere) and the
 //! foreground app lookup. Raw presses leave here unfiltered; [`crate::keys::Filter`]
 //! decides what is kept.
 
@@ -25,19 +25,19 @@ pub fn spawn(
         .name("key-hook".into())
         .spawn(move || {
             let mut held: Vec<Key> = Vec::new();
-            // The callback runs inside the OS hook: only bookkeeping and a channel send.
-            let result = rdev::listen(move |event| match event.event_type {
+            // Runs on the listening thread: only bookkeeping and a channel send.
+            let result = listen(move |event, name| match event {
                 EventType::KeyPress(key) => {
                     if !held.contains(&key) {
                         held.push(key);
                     }
-                    let _ = tx.send((clock.now_ts(), key, event.name, mods(&held)));
+                    let _ = tx.send((clock.now_ts(), key, name, mods(&held)));
                 }
                 EventType::KeyRelease(key) => held.retain(|k| *k != key),
                 _ => {}
             });
             if let Err(e) = result {
-                on_error(format!("keyboard hook: {e:?}"));
+                on_error(format!("keyboard hook: {e}"));
             }
         })
         .map_err(|e| e.to_string())?;
@@ -78,6 +78,14 @@ pub fn spawn(
         })
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[cfg(windows)]
+use crate::raw::listen;
+
+#[cfg(not(windows))]
+fn listen(mut on_event: impl FnMut(EventType, Option<String>) + 'static) -> Result<(), String> {
+    rdev::listen(move |event| on_event(event.event_type, event.name)).map_err(|e| format!("{e:?}"))
 }
 
 fn mods(held: &[Key]) -> Vec<&'static str> {
