@@ -249,7 +249,7 @@ impl Guard {
                 self.hot.remove(&old);
                 self.dropped.remove(&old);
             }
-        } else if rec.k == "BackSpace"
+        } else if rec.k == "Backspace"
             && rec.mods.is_empty()
             && let Some((gone, _, _)) = typed.pop_back()
         {
@@ -581,7 +581,7 @@ mod tests {
         let mut dropped = false;
         let mut recs = typed("Code.exe", "AKIAX", 0.0);
         recs.push(KeyRecord {
-            k: "BackSpace".into(),
+            k: "Backspace".into(),
             ch: None,
             ..recs[0].clone()
         });
