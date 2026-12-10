@@ -175,6 +175,30 @@ pub fn rec_t(recordings: &[Recording], t: Timestamp) -> Option<f64> {
     None
 }
 
+/// The wall time at `rec` seconds into the concatenated master recording: the inverse of
+/// [`rec_t`]. Past the end of the last file, `None` (an open file goes on for ever).
+pub fn wall_t(recordings: &[Recording], rec: f64) -> Option<Timestamp> {
+    let mut before = 0.0;
+    for r in recordings {
+        // The stretches OBS wrote: from the start to the first pause, between pauses, then
+        // from the last pause to the stop.
+        let mut from = r.start;
+        let ends = r.pauses.iter().map(|p| (Some(p.from), Some(p.to)));
+        for (until, next) in ends.chain(std::iter::once((r.stop, None))) {
+            let len = until.map_or(f64::INFINITY, |u| u.secs_since(from));
+            if rec <= before + len {
+                return Some(from.add_secs(rec - before));
+            }
+            before += len;
+            match next {
+                Some(next) => from = next,
+                None => break,
+            }
+        }
+    }
+    None
+}
+
 /// Offset of wall time `t` in the YouTube VOD (`vod_t`).
 pub fn vod_t(t: Timestamp, yt_actual_start: Timestamp, vod_offset_ms: i64) -> f64 {
     t.secs_since(yt_actual_start) + vod_offset_ms as f64 / 1000.0
@@ -313,6 +337,27 @@ mod tests {
         assert_eq!(rec_t(&r, ts("2026-11-19T09:59:59Z")), None);
         assert_eq!(rec_t(&r, ts("2026-11-19T10:10:00.200Z")), None);
         assert_eq!(rec_t(&[], ts("2026-11-19T10:00:00Z")), None);
+    }
+
+    #[test]
+    fn wall_t_undoes_rec_t_and_skips_pauses() {
+        let r = two_files_one_pause();
+        for t in [
+            "2026-11-19T10:00:30Z",
+            "2026-11-19T10:05:00Z",
+            "2026-11-19T10:10:10.500Z",
+        ] {
+            assert_eq!(wall_t(&r, rec_t(&r, ts(t)).unwrap()), Some(ts(t)), "{t}");
+        }
+        // The moment the pause began, not a time inside it.
+        assert_eq!(
+            wall_t(&r, 120.0),
+            rec_t(&r, ts("2026-11-19T10:02:40Z")).and_then(|s| wall_t(&r, s))
+        );
+        // Past the end of the last file once it is closed.
+        let mut closed = r.clone();
+        closed[1].stop = Some(ts("2026-11-19T10:11:00Z"));
+        assert_eq!(wall_t(&closed, 1e9), None);
     }
 
     #[test]

@@ -1193,16 +1193,17 @@ async fn publish(State(app): State<Arc<App>>) -> Api {
     let p = published(&ctx).map_err(refuse)?;
     let anchors = &ctx.session.meta.anchors;
     let offset = anchors.vod_offset_ms;
-    let vod = |t| {
-        anchors
-            .yt_actual_start
-            .map(|start| ac_core::time::vod_t(t, start, offset))
+    let vod = |t| video_t(&ctx, t);
+    // Where 0:00 of the video lies in the recording, to show a chapter in the picture (a
+    // recording's video is the recording itself).
+    let zero = if recorded(&ctx) {
+        Some(0.0)
+    } else {
+        anchors.yt_actual_start.and_then(|start| {
+            let first = ctx.recordings.first()?;
+            Some(start.secs_since(first.start) - offset as f64 / 1000.0)
+        })
     };
-    // Where 0:00 of the video lies in the recording, to show a chapter in the picture.
-    let zero = anchors.yt_actual_start.and_then(|start| {
-        let first = ctx.recordings.first()?;
-        Some(start.secs_since(first.start) - offset as f64 / 1000.0)
-    });
     let own: Vec<Value> = p
         .state
         .checkpoints
@@ -1214,7 +1215,7 @@ async fn publish(State(app): State<Arc<App>>) -> Api {
         "stream": is_stream(&ctx.session),
         "video_id": ctx.session.meta.video_id,
         "live": ctx.session.meta.status == Status::Live,
-        "timed": anchors.yt_actual_start.is_some(),
+        "timed": timed(&ctx),
         "offset_ms": offset,
         "calibrated": measured(&ctx),
         "zero": zero,
@@ -1243,6 +1244,7 @@ async fn set_chapter(State(app): State<Arc<App>>, Json(req): Json<ChapterReq>) -
     let ctx = app.ctx().map_err(refuse)?;
     let anchors = &ctx.session.meta.anchors;
     let at = match (req.vod_t, anchors.yt_actual_start) {
+        (Some(t), _) if recorded(&ctx) => ac_core::time::wall_t(&ctx.recordings, t.max(0.0)),
         (Some(t), Some(start)) => {
             let ms = (t.max(0.0) * 1000.0).round() as i64 - anchors.vod_offset_ms;
             Some(ac_core::time::Timestamp::from_unix_ms(start.unix_ms() + ms))
@@ -1267,7 +1269,7 @@ fn change_chapter(
     if meta.status == Status::Live {
         return Err("the stream is live: change its chapters in the dashboard".into());
     }
-    if meta.anchors.yt_actual_start.is_none() {
+    if !timed(ctx) {
         return Err("chapters need a stream: this has no start time on YouTube".into());
     }
     let title = title
@@ -2049,6 +2051,28 @@ fn project_dir(app: &App, name: &str) -> std::result::Result<PathBuf, (StatusCod
 }
 
 /// A stream's session: its media are OBS recordings, not clips brought to a project.
+/// A recording (`aftercast record`) with its files: its chapters run on the recording,
+/// pauses left out, as OBS wrote it.
+fn recorded(ctx: &Ctx) -> bool {
+    ctx.session.meta.is_recording() && !ctx.recordings.is_empty()
+}
+
+/// Chapters can be placed: on the recording, or on the VOD once YouTube said when it began.
+fn timed(ctx: &Ctx) -> bool {
+    recorded(ctx) || ctx.session.meta.anchors.yt_actual_start.is_some()
+}
+
+/// Seconds into the video for wall time `t`: the recording's for a recording, else the VOD's.
+fn video_t(ctx: &Ctx, t: ac_core::time::Timestamp) -> Option<f64> {
+    if recorded(ctx) {
+        return ac_core::time::rec_t(&ctx.recordings, t);
+    }
+    let anchors = &ctx.session.meta.anchors;
+    anchors
+        .yt_actual_start
+        .map(|start| ac_core::time::vod_t(t, start, anchors.vod_offset_ms))
+}
+
 fn is_stream(session: &Session) -> bool {
     session.meta.platform != "local"
 }
