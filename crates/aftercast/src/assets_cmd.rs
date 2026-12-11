@@ -231,16 +231,7 @@ pub fn run(home: &Home, config_path: &Path, action: AssetsAction) -> Result<u8> 
             show(home, &a);
         }
         AssetsAction::Clean { min, delete, kind } => {
-            let config = Config::load(config_path)?;
-            clean(
-                home,
-                &mut cat,
-                &config.paths.ffmpeg,
-                min,
-                delete,
-                kind.as_deref(),
-            )
-            .map_err(usage)?;
+            clean(home, &mut cat, min, delete, kind.as_deref()).map_err(usage)?;
         }
         AssetsAction::Rm { id } => {
             let id = asset_id(&id)?;
@@ -383,32 +374,42 @@ pub struct Found {
 /// and videos, a sound's shape for sounds), and videos and pictures under `min` pixels on
 /// their short side. Of each set the copy with its credit, then the largest picture, then
 /// the longest, is kept.
-pub fn find_clean(
-    home: &Home,
-    cat: &Catalog,
-    ffmpeg: &Path,
-    min: i64,
-    stop: &AtomicBool,
-) -> Res<Found> {
-    let all: Vec<Asset> = cat
-        .list()?
-        .into_iter()
-        .filter(|a| a.parent.is_none())
-        .collect();
+pub fn find_clean(home: &Home, cat: &Catalog, min: i64, stop: &AtomicBool) -> Res<Found> {
+    let every = cat.files()?;
+    let all: Vec<&Asset> = every.iter().filter(|a| a.parent.is_none()).collect();
+    // A split video is seen by the thumbnails of its parts; any other by its own.
+    let mut parts: std::collections::HashMap<i64, Vec<&Asset>> = std::collections::HashMap::new();
+    for a in every.iter().filter(|a| a.parent.is_some()) {
+        parts.entry(a.parent.unwrap_or(0)).or_default().push(a);
+    }
     let pictures: Vec<Value> = all
         .iter()
-        .filter(|a| a.kind != "audio" && thumb(home, a.id).exists())
-        .map(|a| {
-            serde_json::json!({ "id": a.id, "image": thumb(home, a.id), "tiles": tiles(a), "dur": a.duration })
+        .filter(|a| a.kind != "audio")
+        .filter_map(|a| {
+            let (w, h) = (a.width?, a.height?);
+            let frames: Vec<Value> = parts
+                .get(&a.id)
+                .map(|p| p.to_vec())
+                .unwrap_or_else(|| vec![*a])
+                .into_iter()
+                .filter(|p| thumb(home, p.id).exists())
+                .map(|p| serde_json::json!({ "image": thumb(home, p.id), "tiles": tiles(p) }))
+                .collect();
+            (h > 0 && !frames.is_empty()).then(|| {
+                serde_json::json!({ "id": a.id, "aspect": w as f64 / h as f64,
+                    "video": a.kind == "video", "frames": frames })
+            })
         })
         .collect();
     let sounds: Vec<Value> = all
         .iter()
         .filter(|a| a.kind == "audio")
-        .map(|a| serde_json::json!({ "id": a.id, "path": a.path, "dur": a.duration }))
+        .map(|a| serde_json::json!({ "id": a.id, "path": a.path }))
         .collect();
-    let job = serde_json::json!({ "pictures": pictures, "sounds": sounds, "ffmpeg": ffmpeg });
-    // Sets of one thing, joined pair by pair.
+    let job = serde_json::json!({ "pictures": pictures, "sounds": sounds });
+    // Sets of one thing, joined pair by pair; a copy is only dropped for the one kept when the
+    // two matched each other (a chain through a third proves nothing).
+    let mut pairs: std::collections::HashSet<(i64, i64)> = std::collections::HashSet::new();
     let mut set: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
     fn top(set: &mut std::collections::HashMap<i64, i64>, id: i64) -> i64 {
         let up = *set.get(&id).unwrap_or(&id);
@@ -424,10 +425,9 @@ pub fn find_clean(
             .as_array()
             .and_then(|p| <[Value; 2]>::try_from(p.clone()).ok())
         {
-            let (a, b) = (
-                top(&mut set, a.as_i64().unwrap_or(0)),
-                top(&mut set, b.as_i64().unwrap_or(0)),
-            );
+            let (a, b) = (a.as_i64().unwrap_or(0), b.as_i64().unwrap_or(0));
+            pairs.insert((a.min(b), a.max(b)));
+            let (a, b) = (top(&mut set, a), top(&mut set, b));
             if a != b {
                 set.insert(b, a);
             }
@@ -438,7 +438,7 @@ pub fn find_clean(
     for id in ids {
         let t = top(&mut set, id);
         if let Some(a) = all.iter().find(|a| a.id == id) {
-            groups.entry(t).or_default().push(a.clone());
+            groups.entry(t).or_default().push((*a).clone());
         }
     }
     let mut twice = Vec::new();
@@ -446,7 +446,7 @@ pub fn find_clean(
         if let Some(a) = all.iter().find(|a| a.id == t)
             && !v.iter().any(|x| x.id == t)
         {
-            v.push(a.clone());
+            v.push((*a).clone());
         }
         // The copy that carries its credit first (a file found on disk has none), then the
         // largest picture, then the longest.
@@ -460,7 +460,10 @@ pub fn find_clean(
         };
         v.sort_by_key(|a| std::cmp::Reverse(best(a)));
         let keep = v.remove(0);
-        twice.push((keep, v));
+        v.retain(|a| pairs.contains(&(keep.id.min(a.id), keep.id.max(a.id))));
+        if !v.is_empty() {
+            twice.push((keep, v));
+        }
     }
     let dropped: std::collections::HashSet<i64> = twice
         .iter()
@@ -470,7 +473,7 @@ pub fn find_clean(
         .iter()
         .filter(|a| a.kind != "audio" && !dropped.contains(&a.id))
         .filter(|a| matches!((a.width, a.height), (Some(w), Some(h)) if w.min(h) < min))
-        .cloned()
+        .map(|a| (*a).clone())
         .collect();
     Ok(Found { twice, small })
 }
@@ -500,14 +503,7 @@ pub fn trash(home: &Home, cat: &mut Catalog, id: i64) -> Res<PathBuf> {
     Ok(to)
 }
 
-fn clean(
-    home: &Home,
-    cat: &mut Catalog,
-    ffmpeg: &Path,
-    min: i64,
-    delete: bool,
-    kind: Option<&str>,
-) -> Res<()> {
+fn clean(home: &Home, cat: &mut Catalog, min: i64, delete: bool, kind: Option<&str>) -> Res<()> {
     let stop = AtomicBool::new(false);
     let found = match kind {
         // A whole kind: no looking for twins or sizes.
@@ -519,7 +515,7 @@ fn clean(
                 .filter(|a| a.parent.is_none() && a.kind == k)
                 .collect(),
         },
-        None => find_clean(home, cat, ffmpeg, min, &stop)?,
+        None => find_clean(home, cat, min, &stop)?,
     };
     let size = |a: &Asset| match (a.width, a.height) {
         (Some(w), Some(h)) => format!("{w}x{h}"),

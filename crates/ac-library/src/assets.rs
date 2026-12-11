@@ -327,13 +327,22 @@ impl Catalog {
 
     /// Every findable row, by branch then age.
     pub fn list(&self) -> Result<Vec<Asset>> {
+        self.list_but(SPLIT | BROKEN)
+    }
+
+    /// Every readable file, a split video too (whole, beside its parts).
+    pub fn files(&self) -> Result<Vec<Asset>> {
+        self.list_but(BROKEN)
+    }
+
+    fn list_but(&self, state: i64) -> Result<Vec<Asset>> {
         let mut s = self
             .conn
             .prepare(&format!(
                 "SELECT {COLUMNS} FROM assets WHERE state & ?1 = 0 ORDER BY branch, id"
             ))
             .map_err(db)?;
-        s.query_map([SPLIT | BROKEN], row)
+        s.query_map([state], row)
             .map_err(db)?
             .collect::<rusqlite::Result<_>>()
             .map_err(db)

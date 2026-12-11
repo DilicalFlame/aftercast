@@ -4,8 +4,8 @@ Runs in the GPU venv (tools/voice); models are fetched into --models on first us
 assets.py --models DIR vectors --in J    J: [{"id": 1, "image": "a.jpg", "tiles": 3}, ...]
 assets.py --models DIR captions --in J   same jobs
 assets.py --models DIR text --in J       J: ["a query", ...]
-assets.py --models DIR dupes --in J      J: {"pictures": [{"id", "image", "tiles", "dur"}],
-                                             "sounds": [{"id", "path", "dur"}], "ffmpeg": F}
+assets.py --models DIR dupes --in J      J: {"pictures": [{"id", "aspect", "video",
+                                             "frames": [{"image", "tiles"}]}], "sounds": [{"id", "path"}]}
 
 A thumbnail of `tiles` frames side by side is cut back into its frames; a video's vector is
 the mean of its frames, its caption is of the middle one. One JSON line a result, as it goes:
@@ -116,81 +116,86 @@ def captions(models, jobs):
             say({"id": job["id"], "caption": words.strip()})
 
 
-def dhashes(job):
-    """A 64-bit difference hash of each frame of a thumbnail; None for a frame with too
-    little in it (black, white, one colour) to tell anything by."""
+def detail(img):
+    """A frame's fine detail: its brightness at 32 x 32 less its own blur, unit length; None
+    for a frame with too little in it (black, white, one colour) to tell anything by. Brightness
+    alone, so a black-and-white or recoloured copy still matches; detail alone, so two pictures
+    of one layout (a sky above land, a sign on blue) do not."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    s = img.convert("L").resize((32, 32), Image.BILINEAR)
+    d = (np.asarray(s, np.float32) - np.asarray(s.filter(ImageFilter.GaussianBlur(2)), np.float32)).ravel()
+    return None if d.std() < 2 else d / np.linalg.norm(d)
+
+
+def twins(items, need=0.9):
+    """Pairs of items one picture or footage: [(i, j, score)]. An item is {"frames": [vectors],
+    "aspect", "video"}; each frame finds its best match in the other item; a picture pair must
+    match at `need`, a video pair in at least two frames and in most of one of the two."""
     import numpy as np
 
+    keep = [k for k, x in enumerate(items) if x["frames"]]
+    if not keep:
+        return []
+    F = np.concatenate([np.stack(items[k]["frames"]) for k in keep])
+    owner = np.concatenate([np.full(len(items[k]["frames"]), k) for k in keep])
+    best = {}  # (a, b) -> {frame of a: its best match in b}
+    for s in range(0, len(F), 2048):
+        G = F[s:s + 2048] @ F.T
+        for fi, fj in zip(*np.nonzero(G >= need)):
+            a, b = int(owner[s + fi]), int(owner[fj])
+            if a != b:
+                d = best.setdefault((a, b), {})
+                d[s + fi] = max(d.get(s + fi, 0.0), float(G[fi, fj]))
     out = []
-    for f in frames(job):
-        g = np.asarray(f.convert("L").resize((9, 8)), dtype=np.int16)
-        out.append(None if g.std() < 6 else (g[:, 1:] > g[:, :-1]).ravel())
+    for (a, b), da in best.items():
+        if a > b:
+            continue
+        A, B = items[a], items[b]
+        if A["video"] != B["video"] or abs(A["aspect"] / B["aspect"] - 1) > 0.05:
+            continue
+        db = best.get((b, a), {})
+        if A["video"]:
+            share = max(len(da) / len(A["frames"]), len(db) / len(B["frames"]))
+            if min(len(da), len(db)) < 2 or share < 0.7:
+                continue
+        out.append((a, b, round(float(np.mean(list(da.values()))), 3)))
     return out
 
 
-def close_lengths(a, b):
-    if not a or not b:
-        return True
-    return abs(a - b) <= max(1.0, 0.04 * max(a, b))
-
-
-def print_of(ffmpeg, path):
-    """A sound's shape: loudness in 24 bands, every quarter second, of its first 30 s."""
-    import subprocess
-
-    import numpy as np
-
-    raw = subprocess.run([ffmpeg, "-v", "error", "-t", "30", "-i", path, "-ac", "1", "-ar", "8000",
-                          "-f", "s16le", "-"], capture_output=True).stdout
-    x = np.frombuffer(raw, np.int16).astype(np.float32)
-    hop = 2000
-    if len(x) < hop * 2:
-        return None
-    win = x[: len(x) // hop * hop].reshape(-1, hop) * np.hanning(hop)
-    spec = np.abs(np.fft.rfft(win, axis=1))[:, 1:961].reshape(-1, 24, 40).sum(2)
-    spec = np.log1p(spec)
-    return (spec - spec.mean()) / (spec.std() + 1e-6)
-
-
 def dupes(models, job):
-    """Pairs that are one thing twice: pictures and videos whose frames match (the same
-    footage under other names, sizes or formats), sounds whose shape matches. One line a
-    pair: {"pair": [id, id], "kind": "picture" | "sound", "score": distance}."""
-    import numpy as np
+    """Pairs that are one thing twice: pictures and videos whose frames match in their detail
+    (the same picture or footage under other names, sizes, formats or colours; a long video by
+    the frames of its parts), sounds whose files are the same to the byte (other takes of a
+    sound, its version with or without reverb, are kept). One line a pair:
+    {"pair": [id, id], "kind": "picture" | "sound", "score": match}."""
+    import hashlib
 
-    pics = []
+    items = []
     for j in job.get("pictures", []):
-        try:
-            pics.append((j, dhashes(j)))
-        except Exception as e:  # noqa: BLE001 - an unreadable thumbnail is skipped
-            say({"id": j["id"], "error": str(e)})
-    for i, (a, ha) in enumerate(pics):
-        for b, hb in pics[i + 1:]:
-            if len(ha) != len(hb) or not close_lengths(a.get("dur"), b.get("dur")):
-                continue
-            both = [(x, y) for x, y in zip(ha, hb) if x is not None and y is not None]
-            if len(both) < max(1, len(ha) // 2):  # mostly blank: no telling
-                continue
-            dist = float(np.mean([(x != y).sum() for x, y in both]))
-            if dist <= 6:
-                say({"pair": [a["id"], b["id"]], "kind": "picture", "score": round(dist, 2)})
-    snd = []
+        fs = []
+        for f in j["frames"]:
+            try:
+                fs += [d for d in map(detail, frames(f)) if d is not None]
+            except Exception as e:  # noqa: BLE001 - an unreadable thumbnail is skipped
+                say({"id": j["id"], "error": str(e)})
+        items.append({"frames": fs, "aspect": j["aspect"], "video": j["video"]})
+    pics = job.get("pictures", [])
+    for a, b, score in twins(items):
+        say({"pair": [pics[a]["id"], pics[b]["id"]], "kind": "picture", "score": score})
+    seen = {}
     for j in job.get("sounds", []):
-        f = print_of(job["ffmpeg"], j["path"])
-        if f is not None:
-            snd.append((j, f))
-    for i, (a, fa) in enumerate(snd):
-        for b, fb in snd[i + 1:]:
-            # One recording twice lasts the same to the frame; takes of a sound do not.
-            da, db = a.get("dur") or 0, b.get("dur") or 0
-            if abs(da - db) > max(0.15, 0.02 * max(da, db)):
-                continue
-            n = min(len(fa), len(fb))
-            if n < 4 or abs(len(fa) - len(fb)) > 1:
-                continue
-            r = float(np.mean(fa[:n] * fb[:n]))  # correlation of the two shapes
-            if r >= 0.95:
-                say({"pair": [a["id"], b["id"]], "kind": "sound", "score": round(1 - r, 3)})
+        try:
+            with open(j["path"], "rb") as f:
+                h = hashlib.file_digest(f, "sha1").hexdigest()
+        except OSError as e:
+            say({"id": j["id"], "error": str(e)})
+            continue
+        if h in seen:
+            say({"pair": [seen[h], j["id"]], "kind": "sound", "score": 1.0})
+        else:
+            seen[h] = j["id"]
 
 
 def main():
