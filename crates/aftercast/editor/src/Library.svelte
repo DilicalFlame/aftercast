@@ -73,6 +73,23 @@
       toast(gone.length === 1 ? "Deleted." : `Deleted ${gone.length}.`);
     } catch (e) { fail(e); }
   }
+  // A description written by hand: Enter keeps it, Escape leaves it as it was.
+  let editing = $state(0);
+  async function saveCaption(a, text) {
+    editing = 0;
+    if (text.trim() === (a.caption ?? "").trim()) return;
+    try {
+      const { caption } = await api("/api/assets/caption", { id: a.id, caption: text });
+      L = { ...L, assets: L.assets.map(x => (x.id === a.id ? { ...x, caption, _hay: undefined } : x)) };
+      toast("Description kept.");
+    } catch (e) { fail(e); }
+  }
+  function captionKeys(a, e) {
+    if (e.key === "Enter") { e.preventDefault(); e.target.blur(); }
+    if (e.key === "Escape") { e.stopPropagation(); e.target.value = a.caption ?? ""; editing = 0; }
+  }
+  const focus = el => { el.focus(); el.select(); };
+
   function askRemove(ids, e) {
     const one = ids.length === 1 && L.assets.find(a => a.id === ids[0]);
     const what = one ? (one.start != null ? `this scene (the film stays)` : `a${one.id} and its file`) : `${ids.length} assets and their files`;
@@ -86,6 +103,7 @@
     const copy = text => navigator.clipboard.writeText(text).then(() => toast("Copied."), fail);
     const ids = picked.has(id) && picked.size > 1 ? [...picked] : [id];
     return [["Open the file", () => open("/asset/file/" + id)], a.page && ["Open its page", () => open(a.page)], "-",
+      a.kind !== "audio" && ["Edit the description", () => (editing = id)],
       ["Copy its name", () => copy("a" + id)], a.credit && ["Copy the credit", () => copy(a.credit)],
       ["Show only its branch", () => (branch = a.branch)], "-",
       [ids.length > 1 ? `Delete the ${ids.length} selected` : "Delete", () => askRemove(ids, lib.at)]];
@@ -219,10 +237,21 @@
             {:else}
               <div class="thumb" class:tiles={a.kind === "video" && a.len} style:background-image={a.thumb ? `url(/asset/thumb/${a.id})` : null}></div>
             {/if}
-            <span class="what">{a.caption || a.title || "a" + a.id}</span>
+            {#if editing === a.id}
+              <!-- svelte-ignore a11y_click_events_have_key_events -->
+              <textarea class="what edit" rows="3" aria-label="Description" use:focus value={a.caption ?? ""}
+                onclick={e => e.stopPropagation()} ondblclick={e => e.stopPropagation()} onkeydown={e => captionKeys(a, e)}
+                onblur={e => editing === a.id && saveCaption(a, e.target.value)}></textarea>
+            {:else}
+              <span class="what">{a.caption || a.title || "a" + a.id}</span>
+            {/if}
             <small><i class="k {a.kind}"></i>{a.kind}{a.len ? " · " + secs(a.len) : ""}{a.free ? "" : " · credit"}</small>
             <!-- svelte-ignore a11y_click_events_have_key_events -->
             <span class="x" role="presentation" title="Delete" onclick={e => { e.stopPropagation(); askRemove([a.id], e); }}>×</span>
+            {#if a.kind !== "audio"}
+              <!-- svelte-ignore a11y_click_events_have_key_events -->
+              <span class="x pen" role="presentation" title="Edit the description" onclick={e => { e.stopPropagation(); editing = a.id; }}>✎</span>
+            {/if}
           </button>
         {:else}
           <div class="empty">{L ? (project && onlyMine && !mine.length ? "Tick branches on the left to use them in this project." : "Nothing here.") : "Reading the library…"}</div>
@@ -248,7 +277,7 @@
     {/if}
   </div>
 
-  {#if hov}
+  {#if hov && !editing}
     {@const { a, o } = hov}
     <div class="hovercard" bind:this={card} style:--ar={ar ?? "auto"} class:sound={a?.kind === "audio" || o?.kind === "audio"}>
       <div class="media">

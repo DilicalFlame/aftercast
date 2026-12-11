@@ -30,6 +30,7 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/api/assets", get(list))
         .route("/api/assets/find", get(find))
         .route("/api/assets/delete", post(delete))
+        .route("/api/assets/caption", post(caption))
         .route("/api/assets/branches", post(set_branches))
         .route("/api/assets/online", get(online))
         .route("/api/assets/download", post(download))
@@ -181,6 +182,21 @@ async fn delete(State(app): State<Arc<App>>, Json(req): Json<DeleteReq>) -> Api 
         gone.extend(assets_cmd::delete(&app.home, &mut cat, id).map_err(refuse)?);
     }
     Ok(Json(json!({ "gone": gone })))
+}
+
+#[derive(Deserialize)]
+struct CaptionReq {
+    id: i64,
+    caption: String,
+}
+
+/// An asset's description as the owner writes it: searched by its words from then on, and
+/// kept (processing only describes what has no description yet).
+async fn caption(State(app): State<Arc<App>>, Json(req): Json<CaptionReq>) -> Api {
+    let cat = assets_cmd::open(&app.home).map_err(refuse)?;
+    let text = req.caption.split_whitespace().collect::<Vec<_>>().join(" ");
+    cat.set_caption(req.id, &text).map_err(refuse)?;
+    Ok(Json(json!({ "caption": text })))
 }
 
 #[derive(Deserialize)]
