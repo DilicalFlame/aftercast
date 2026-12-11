@@ -87,6 +87,21 @@ pub fn run(home: &Home, config_path: &Path, action: AssetsAction) -> Result<u8> 
                 println!("{kind}: {n} ({vec} with vectors, {cap} with captions)");
             }
         }
+        AssetsAction::Key { site } => {
+            eprint!("{site:?} API key: ");
+            let mut key = String::new();
+            std::io::stdin().read_line(&mut key)?;
+            let key = key.trim();
+            if key.is_empty() {
+                return Err(usage("no key given; nothing stored"));
+            }
+            crate::secret::store(site.entry(), key).map_err(usage)?;
+            println!(
+                "stored in the OS keyring ({} / {})",
+                crate::secret::SERVICE,
+                site.entry()
+            );
+        }
         AssetsAction::Show { id } => {
             let id: i64 = id
                 .trim_start_matches('a')

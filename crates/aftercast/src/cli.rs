@@ -706,6 +706,31 @@ pub enum AssetsAction {
     Branches,
     /// One asset in full: file, thumbnail, license and credit
     Show { id: String },
+    /// Store a site's API key (read from stdin) in the OS keyring
+    Key {
+        #[arg(value_enum)]
+        site: KeySite,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum KeySite {
+    Pexels,
+    Pixabay,
+    Freesound,
+    Giphy,
+}
+
+impl KeySite {
+    /// Its keyring entry (service `aftercast`).
+    pub fn entry(self) -> &'static str {
+        match self {
+            Self::Pexels => "assets/pexels",
+            Self::Pixabay => "assets/pixabay",
+            Self::Freesound => "assets/freesound",
+            Self::Giphy => "assets/giphy",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
