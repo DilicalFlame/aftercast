@@ -642,9 +642,7 @@ fn take(
 ) -> Res<()> {
     let url = fetch::resolve(client, source, &item)?
         .ok_or_else(|| format!("{}: nothing small enough to download", item.id))?;
-    let id = item
-        .id
-        .replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', "_");
+    let id = file_id(&item.id);
     let to = dir.join(folder).join(format!(
         "{}-{id}.{}",
         source.name(),
@@ -690,6 +688,7 @@ pub fn fetch_queries(
     let key = key_for(source)?;
     let client = fetch::client();
     let (mut all, mut of) = (0, plan.len() * count);
+    let thrown = trashed(&dir, source);
     'queries: for (folder, query) in plan {
         // `count` is how many the folder holds from this source: a run again tops it up.
         let have = already(&dir.join(folder), source).min(count);
@@ -713,7 +712,7 @@ pub fn fetch_queries(
                 if got >= count || r.stopped() {
                     break;
                 }
-                if cat.has_source(source.name(), &item.id) {
+                if cat.has_source(source.name(), &item.id) || thrown.contains(&file_id(&item.id)) {
                     continue;
                 }
                 if cat.bytes_under(&dir) >= budget {
@@ -739,6 +738,34 @@ pub fn fetch_queries(
 }
 
 /// How many files a folder holds from a source, of the kind it gives.
+/// An item's id as it stands in its file's name.
+fn file_id(id: &str) -> String {
+    id.replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', "_")
+}
+
+/// The ids from `source` whose files were moved to the library's .trash: a fetch does not
+/// bring back what clean threw out (a file in .trash is out of the catalog).
+fn trashed(dir: &Path, source: Source) -> std::collections::HashSet<String> {
+    let prefix = format!("{}-", source.name());
+    let mut out = std::collections::HashSet::new();
+    let mut todo = vec![dir.join(".trash")];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                todo.push(p);
+            } else if let Some(id) = p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .and_then(|s| s.strip_prefix(&prefix))
+            {
+                out.insert(id.to_owned());
+            }
+        }
+    }
+    out
+}
+
 fn already(folder: &Path, source: Source) -> usize {
     let kind = match source {
         Source::OpenverseImages | Source::NasaImages => "image",
@@ -768,12 +795,13 @@ pub fn fetch_items(
     let client = fetch::client();
     let of = items.len();
     let mut got = 0;
+    let thrown = trashed(&dir, source);
     for (n, (folder, item)) in items.into_iter().enumerate() {
         if r.stopped() {
             break;
         }
         (r.step)("downloading", n, of);
-        if cat.has_source(source.name(), &item.id) {
+        if cat.has_source(source.name(), &item.id) || thrown.contains(&file_id(&item.id)) {
             continue;
         }
         match take(&client, cat, &dir, source, &folder, item) {
@@ -1182,6 +1210,18 @@ mod tests {
         assert!(project_branches(tmp.path()).is_empty());
         set_project_branches(tmp.path(), &["b".into(), "a".into(), "b".into()]).unwrap();
         assert_eq!(project_branches(tmp.path()), ["a", "b"]);
+    }
+
+    #[test]
+    fn a_fetch_knows_what_is_in_the_trash() {
+        let tmp = tempfile::tempdir().unwrap();
+        let t = tmp.path().join(".trash/ideas/fire");
+        std::fs::create_dir_all(&t).unwrap();
+        std::fs::write(t.join(format!("openverse-{}.jpg", file_id("ab/c"))), b"").unwrap();
+        std::fs::write(t.join("freesound-9.mp3"), b"").unwrap();
+        let thrown = trashed(tmp.path(), Source::OpenverseImages);
+        assert!(thrown.contains(&file_id("ab/c")));
+        assert_eq!(thrown.len(), 1);
     }
 
     #[test]
