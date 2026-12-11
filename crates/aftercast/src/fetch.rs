@@ -136,6 +136,27 @@ fn cc_license(url: &str) -> Option<String> {
     (!kind.contains("nc") && !kind.contains("nd")).then(|| format!("{kind} {version}"))
 }
 
+/// The copy of a Commons video to download: the largest Commons made of it up to 720p,
+/// or the original when it is small; None for videos over 5 minutes.
+fn commons_video(info: &Value) -> Option<&str> {
+    if info["duration"].as_f64().is_some_and(|d| d > 300.0) {
+        return None;
+    }
+    let copy = info["derivatives"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| Some((d["height"].as_u64()?, d["src"].as_str()?)))
+        .filter(|(h, src)| (360..=720).contains(h) && !src.ends_with(".mov"))
+        .max_by_key(|(h, _)| *h);
+    match copy {
+        Some((_, src)) => Some(src),
+        None => info["url"]
+            .as_str()
+            .filter(|_| info["size"].as_u64().is_some_and(|s| s <= 150 << 20)),
+    }
+}
+
 /// One page of items for `query` (pages count from 1); empty when there are no more.
 pub fn search(
     client: &Client,
@@ -147,7 +168,9 @@ pub fn search(
     match source {
         Source::WikimediaVideos | Source::WikimediaGifs => {
             let per = 20;
-            let filter = if source == Source::WikimediaGifs {
+            let gifs = source == Source::WikimediaGifs;
+            let info = if gifs { "imageinfo" } else { "videoinfo" };
+            let filter = if gifs {
                 "filemime:image/gif"
             } else {
                 "filetype:video"
@@ -162,10 +185,18 @@ pub fn search(
                     ("gsrnamespace", "6".into()),
                     ("gsrlimit", per.to_string()),
                     ("gsroffset", ((page - 1) * per).to_string()),
-                    ("prop", "imageinfo".into()),
-                    ("iiprop", "url|size|mime|extmetadata".into()),
+                    // Videos come with smaller copies Commons made of them (derivatives).
+                    ("prop", info.into()),
                     (
-                        "iiextmetadatafilter",
+                        if gifs { "iiprop" } else { "viprop" },
+                        "url|size|mime|extmetadata|derivatives".into(),
+                    ),
+                    (
+                        if gifs {
+                            "iiextmetadatafilter"
+                        } else {
+                            "viextmetadatafilter"
+                        },
                         "LicenseShortName|Artist|AttributionRequired|ImageDescription|Categories"
                             .into(),
                     ),
@@ -181,10 +212,14 @@ pub fn search(
             Ok(pages
                 .into_iter()
                 .filter_map(|p| {
-                    let ii = &p["imageinfo"][0];
-                    if ii["size"].as_u64().is_some_and(|s| s > MAX_VIDEO) {
-                        return None;
-                    }
+                    let ii = &p[info][0];
+                    let url = if gifs {
+                        ii["url"]
+                            .as_str()
+                            .filter(|_| ii["size"].as_u64().is_none_or(|s| s <= MAX_OTHER))?
+                    } else {
+                        commons_video(ii)?
+                    };
                     let m = &ii["extmetadata"];
                     let field = |k: &str| text(&m[k]["value"]).map(|s| plain(&s));
                     let license = field("LicenseShortName")?;
@@ -208,7 +243,7 @@ pub fn search(
                         });
                     Some(Item {
                         id: p["pageid"].as_i64()?.to_string(),
-                        url: ii["url"].as_str()?.to_owned(),
+                        url: url.to_owned(),
                         kind: source.kind(),
                         title: Some(title),
                         author,
@@ -555,6 +590,18 @@ mod tests {
         );
         assert_eq!(
             cc_license("http://creativecommons.org/licenses/by-nc/3.0/"),
+            None
+        );
+        let v: Value = serde_json::json!({
+            "duration": 207.0, "url": "orig.webm", "size": 404_000_000u64,
+            "derivatives": [
+                {"height": 240, "src": "a.240p.webm"}, {"height": 360, "src": "b.360p.mov"},
+                {"height": 480, "src": "c.480p.webm"}, {"height": 1080, "src": "d.1080p.webm"}
+            ]
+        });
+        assert_eq!(commons_video(&v), Some("c.480p.webm"));
+        assert_eq!(
+            commons_video(&serde_json::json!({"duration": 400.0, "url": "x"})),
             None
         );
         assert_eq!(plain("<a href=\"x\">Nizil  Shah</a>"), "Nizil Shah");
