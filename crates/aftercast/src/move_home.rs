@@ -42,6 +42,27 @@ pub fn run(home: &Home, to: &Path) -> Result<u8> {
     let mut files = 0;
     rewrite_tree(&to, &swap, &mut files);
     println!("rewrote    {files} files inside the home that named the old path");
+    // A venv's python.exe is a uv launcher with the old Python's path compiled in.
+    for venv in ["tools/whisper", "tools/voice"] {
+        let dir = Home::new(&to).join(venv);
+        if !dir.is_dir() {
+            continue;
+        }
+        let ok = std::process::Command::new("uv")
+            .args(["venv", "--allow-existing", "--python", "3.12"])
+            .arg(&dir)
+            .env("UV_PYTHON_INSTALL_DIR", Home::new(&to).join("tools/python"))
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if ok {
+            println!("refreshed  {} (its packages stay)", dir.display());
+        } else {
+            eprintln!(
+                "warning: could not refresh {}; run `aftercast setup`",
+                dir.display()
+            );
+        }
+    }
 
     for name in [ac_core::home::HOME_ENV, "AFTERCAST_CONFIG"] {
         let Some(value) = std::env::var_os(name) else {
@@ -115,7 +136,11 @@ fn rewrite_tree(dir: &Path, swap: &Swap, files: &mut usize) {
             continue;
         };
         let path = entry.path();
-        if kind.is_dir() {
+        if kind.is_symlink() {
+            if relink(&path, swap) {
+                *files += 1;
+            }
+        } else if kind.is_dir() {
             if !matches!(entry.file_name().to_str(), Some("node_modules" | ".git")) {
                 rewrite_tree(&path, swap, files);
             }
@@ -144,6 +169,60 @@ fn rewrite(path: &Path, swap: &Swap) -> bool {
             false
         }
     }
+}
+
+/// Points a link that named the old home at the new one: uv's Python in `tools/python` is a
+/// junction with an absolute target, and every venv breaks while it names the old place.
+fn relink(path: &Path, swap: &Swap) -> bool {
+    let Ok(target) = fs::read_link(path) else {
+        return false;
+    };
+    let target = target.to_string_lossy();
+    let target = target
+        .trim_start_matches(r"\\?\")
+        .trim_start_matches(r"\??\");
+    let new = PathBuf::from(swap.apply(target));
+    if new.as_os_str() == target {
+        return false;
+    }
+    let made = fs::remove_dir(path)
+        .or_else(|_| fs::remove_file(path))
+        .and_then(|()| link(&new, path));
+    if let Err(e) = &made {
+        eprintln!(
+            "warning: could not point {} at {}: {e}",
+            path.display(),
+            new.display()
+        );
+    }
+    made.is_ok()
+}
+
+#[cfg(windows)]
+fn link(target: &Path, path: &Path) -> std::io::Result<()> {
+    if !target.is_dir() {
+        return std::os::windows::fs::symlink_file(target, path);
+    }
+    // A junction needs no developer mode or admin, unlike a directory symlink. mklink reads
+    // a `/` as a switch.
+    let back = |p: &Path| p.to_string_lossy().replace('/', "\\");
+    let ok = std::process::Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .arg(back(path))
+        .arg(back(target))
+        .stdout(std::process::Stdio::null())
+        .status()?
+        .success();
+    if ok {
+        Ok(())
+    } else {
+        Err(std::io::Error::other("mklink /J failed"))
+    }
+}
+
+#[cfg(not(windows))]
+fn link(target: &Path, path: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, path)
 }
 
 /// Sets a user environment variable for new processes (Windows: `setx`).
@@ -220,11 +299,23 @@ mod tests {
         );
         fs::write(old.join("sessions/session.toml"), &rec).unwrap();
         fs::write(old.join("blob.bin"), [0xff, 0xfe, 0x00]).unwrap();
+        // Like uv's Python: a link with an absolute target inside the old home.
+        fs::create_dir_all(old.join("tools/cpython-3.12.12")).unwrap();
+        fs::write(old.join("tools/cpython-3.12.12/python.txt"), "py").unwrap();
+        link(
+            &old.join("tools/cpython-3.12.12"),
+            &old.join("tools/cpython-3.12"),
+        )
+        .unwrap();
         run(&Home::new(&old), Path::new("Aftercast")).unwrap();
         let new = tmp.path().join("Aftercast");
         assert!(!old.exists());
         let got = fs::read_to_string(new.join("sessions/session.toml")).unwrap();
         assert!(got.contains("/Aftercast/sessions/a.mp4"), "{got}");
         assert_eq!(fs::read(new.join("blob.bin")).unwrap(), [0xff, 0xfe, 0x00]);
+        assert_eq!(
+            fs::read_to_string(new.join("tools/cpython-3.12/python.txt")).unwrap(),
+            "py"
+        );
     }
 }
