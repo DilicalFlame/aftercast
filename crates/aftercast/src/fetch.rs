@@ -12,7 +12,8 @@ use serde_json::Value;
 pub const MAX_VIDEO: u64 = 400 << 20;
 pub const MAX_OTHER: u64 = 60 << 20;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Source {
     /// Openverse: CC pictures from Flickr, Wikimedia and more (no key)
     OpenverseImages,
@@ -59,12 +60,16 @@ impl Source {
 }
 
 /// One file a source offers.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Item {
     pub id: String,
-    /// Where the file is; for NASA the list of its sizes, read by [`resolve`].
+    /// Where the file is; for NASA and the archive where its list of files is, read by
+    /// [`resolve`].
     pub url: String,
-    pub kind: &'static str,
+    pub kind: String,
+    /// A small picture of it, to show before it is downloaded.
+    #[serde(default)]
+    pub preview: Option<String>,
     pub title: Option<String>,
     pub author: Option<String>,
     pub license: String,
@@ -200,6 +205,7 @@ pub fn search(
                         "LicenseShortName|Artist|AttributionRequired|ImageDescription|Categories"
                             .into(),
                     ),
+                    (if gifs { "iiurlwidth" } else { "viurlwidth" }, "320".into()),
                     ("format", "json".into()),
                 ],
             )?;
@@ -244,7 +250,8 @@ pub fn search(
                     Some(Item {
                         id: p["pageid"].as_i64()?.to_string(),
                         url: url.to_owned(),
-                        kind: source.kind(),
+                        preview: text(&ii["thumburl"]),
+                        kind: source.kind().into(),
                         title: Some(title),
                         author,
                         license,
@@ -270,7 +277,7 @@ pub fn search(
                     ("page_size", "50".into()),
                     (
                         "fields",
-                        "id,name,tags,license,username,previews,duration,url".into(),
+                        "id,name,tags,license,username,previews,images,duration,url".into(),
                     ),
                     (
                         "filter",
@@ -296,7 +303,8 @@ pub fn search(
                     Some(Item {
                         id: r["id"].as_i64()?.to_string(),
                         url: r["previews"]["preview-hq-mp3"].as_str()?.to_owned(),
-                        kind: "audio",
+                        preview: text(&r["images"]["waveform_m"]),
+                        kind: "audio".into(),
                         credit: (!ac_library::assets::free(&license)).then(|| {
                             format!(
                                 "\"{name}\" by {} ({}), {}",
@@ -364,7 +372,8 @@ pub fn search(
                     Some(Item {
                         id: r["id"].as_str()?.to_owned(),
                         url: r["url"].as_str()?.to_owned(),
-                        kind: source.kind(),
+                        preview: text(&r["thumbnail"]),
+                        kind: source.kind().into(),
                         title: text(&r["title"]),
                         author: text(&r["creator"]),
                         credit: (!ac_library::assets::free(&license))
@@ -403,7 +412,8 @@ pub fn search(
                         page: Some(format!("https://images.nasa.gov/details/{id}")),
                         id,
                         url: it["href"].as_str()?.to_owned(),
-                        kind: source.kind(),
+                        preview: text(&it["links"][0]["href"]),
+                        kind: source.kind().into(),
                         title: text(&d["title"]),
                         author: text(&d["center"]).map(|c| format!("NASA {c}")),
                         license: "public domain (NASA)".into(),
@@ -451,9 +461,10 @@ pub fn search(
                     let id = d["identifier"].as_str()?.to_owned();
                     Some(Item {
                         url: format!("https://archive.org/metadata/{id}"),
+                        preview: Some(format!("https://archive.org/services/img/{id}")),
                         page: Some(format!("https://archive.org/details/{id}")),
                         id,
-                        kind: "video",
+                        kind: "video".into(),
                         title: text(&d["title"]),
                         author: list(&d["creator"]).into_iter().next(),
                         license: "public domain".into(),

@@ -42,6 +42,8 @@ use tokio::io::AsyncWriteExt;
 use crate::error::{AppError, Result};
 use crate::{agent, project_cmd, secret, sessions_view};
 
+mod assets;
+
 const PAGE: &str = include_str!("editor.html");
 /// The Hindi typefaces the page offers, each under the SIL Open Font License (`fonts/*-OFL.txt`).
 const FONTS: [(&str, &[u8]); 7] = [
@@ -369,6 +371,8 @@ pub fn run(
     session: Option<&str>,
     port: u16,
     open: bool,
+    // Where the page opens: `#library` for the library.
+    at: &str,
 ) -> Result<u8> {
     let config = Config::load(config_path)?;
     let dir = match session {
@@ -399,6 +403,7 @@ pub fn run(
     });
     seed_edit(&app);
     follow_lines(&app);
+    assets::watch(&app);
     let router = Router::new()
         .route("/", get(page))
         .route("/api/projects", get(projects).post(new_project))
@@ -452,6 +457,7 @@ pub fn run(
         .route("/font/{name}", get(font))
         .route("/media/audio", get(audio))
         .route("/media/out", get(out_file))
+        .merge(assets::routes())
         .layer(middleware::from_fn_with_state(app.clone(), remember))
         .layer(middleware::from_fn(guard))
         .with_state(app.clone());
@@ -462,7 +468,7 @@ pub fn run(
         let url = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
         println!("editor for {place}");
         println!("{url}  (Ctrl+C stops it)");
-        if open && let Err(e) = open::that(&url) {
+        if open && let Err(e) = open::that(format!("{url}/{at}")) {
             println!("could not open a browser ({e}): open the address yourself");
         }
         axum::serve(listener, router).await?;

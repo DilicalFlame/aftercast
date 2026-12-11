@@ -50,6 +50,7 @@ export const ui = $state({
   view: "edit", tab: "review", sel: 0, original: false, rate: 1, pick: null, loop: false, review: 0, spell: -1,
   folder: null, draft: "", fresh: false, steps: -1, noScope: false, // the open project; the talk with Claude
   series: null, // the series the list of projects shows; none: all of them
+  home: location.hash === "#library" ? "library" : "projects", // with no project open: the projects, or the library
   playing: false, adding: false,
   video: null, // the video open in Videos
   model: "sonnet", // which Claude is asked: Sonnet whenever the page opens
@@ -143,7 +144,7 @@ export function apply(p) {
     for (const k of JSON.parse(localStorage.getItem("skipped:" + p.folder) || "[]")) skipped.add(k);
     tl.set = false; nr.peaks = null; nr.sound = ""; audio.pause();
   }
-  if (!p.ready) { ui.view = "prepare"; return; }
+  if (!p.ready) { if (ui.view !== "library") ui.view = "prepare"; return; }
   p.cum = []; let at = 0;
   for (const s of p.plan) { p.cum.push(at); at += (s.end - s.start) / s.speed; }
   p.pz = p.gaps.map(gapInfo);

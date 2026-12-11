@@ -129,7 +129,7 @@ fn run(cli: Cli) -> Result<u8> {
             session,
             port,
             no_open,
-        }) => editor::run(&home, &config_path, session.as_deref(), port, !no_open),
+        }) => editor::run(&home, &config_path, session.as_deref(), port, !no_open, ""),
         Some(Command::Browse { query }) => search::browse(&home, &config_path, &query.join(" ")),
         Some(Command::Series { action }) => series_cmd::series(&home, &config_path, action),
         Some(Command::Project { action }) => match action {
@@ -515,7 +515,7 @@ async fn live_session(
     }
     let then = ui.map_err(|e| error::AppError::Usage(format!("TUI task failed: {e}")))??;
     if then == ac_tui::Then::Editor {
-        return editor::run(home, config_path, Some(&last.session), 7979, true);
+        return editor::run(home, config_path, Some(&last.session), 7979, true, "");
     }
     if then == ac_tui::Then::Post {
         // The terminal is plain again: the pipeline's progress bars print here.

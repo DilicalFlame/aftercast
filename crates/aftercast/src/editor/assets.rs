@@ -1,0 +1,368 @@
+//! The library page: the asset library (`assets_cmd`) in the editor. Its files and
+//! branches, the branches an open project uses, deleting, searching the free sources and
+//! downloading from them; and the library's folders watched, so that files put in or
+//! deleted by hand are taken in or let go of without being asked.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
+use ac_core::config::Config;
+use ac_library::assets::{self as lib, Asset};
+use axum::extract::{Path as UrlPath, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use clap::ValueEnum;
+use notify::{RecursiveMode, Watcher};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::{Api, App, Job, file, refuse};
+use crate::assets_cmd::{self, Report};
+use crate::fetch::{self, Item, Source};
+
+pub fn routes() -> Router<Arc<App>> {
+    Router::new()
+        .route("/api/assets", get(list))
+        .route("/api/assets/find", get(find))
+        .route("/api/assets/delete", post(delete))
+        .route("/api/assets/branches", post(set_branches))
+        .route("/api/assets/online", get(online))
+        .route("/api/assets/download", post(download))
+        .route("/api/assets/process", post(process))
+        .route("/asset/file/{id}", get(asset_file))
+        .route("/asset/thumb/{id}", get(asset_thumb))
+}
+
+type Res<T> = std::result::Result<T, String>;
+
+impl App {
+    /// Runs library work as the one job; needs no open project.
+    fn start_assets(
+        self: &Arc<Self>,
+        work: impl FnOnce(&App, &Report) -> Res<()> + Send + 'static,
+    ) -> Api {
+        let mut job = self.job();
+        if job.running {
+            return Err((
+                StatusCode::CONFLICT,
+                format!("{} is still running", job.kind),
+            ));
+        }
+        *job = Job {
+            id: job.id + 1,
+            kind: "assets".into(),
+            running: true,
+            ..Job::default()
+        };
+        let started = job.clone();
+        drop(job);
+        self.stop.store(false, Ordering::Relaxed);
+        let app = Arc::clone(self);
+        std::thread::spawn(move || {
+            let step = |what: &str, done: usize, of: usize| {
+                let mut job = app.job();
+                if job.label != what {
+                    let last = std::mem::replace(&mut job.label, what.to_owned());
+                    if !last.is_empty() {
+                        job.done.push(last);
+                    }
+                }
+                job.fraction = if of == 0 {
+                    1.0
+                } else {
+                    done as f64 / of as f64
+                };
+            };
+            let say = |line: &str| tracing::warn!("assets: {line}");
+            let report = Report {
+                step: &step,
+                say: &say,
+                stop: &app.stop,
+            };
+            let result =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&app, &report)))
+                    .unwrap_or_else(|_| Err("it crashed: see the log in the home's logs".into()));
+            let mut job = app.job();
+            job.running = false;
+            job.stopped = app.stop.load(Ordering::Relaxed);
+            job.fraction = 1.0;
+            job.error = result.err();
+        });
+        Ok(Json(json!(started)))
+    }
+}
+
+fn config(app: &App) -> Res<Config> {
+    Config::load(&app.config_path).map_err(|e| e.to_string())
+}
+
+/// An asset as the page draws it.
+fn card(a: &Asset) -> Value {
+    json!({
+        "id": a.id, "kind": a.kind, "branch": a.branch,
+        "len": a.length(), "start": a.start, "end": a.end,
+        "w": a.width, "h": a.height, "title": a.title, "caption": a.caption,
+        "free": a.license.as_deref().is_some_and(lib::free), "license": a.license,
+        "source": a.source, "author": a.author, "page": a.page, "credit": a.credit,
+        "tags": a.tags, "ready": a.state & lib::VECTOR != 0, "thumb": a.state & lib::THUMB != 0,
+    })
+}
+
+/// The whole library, the open project's branches of it, and the sources to search.
+async fn list(State(app): State<Arc<App>>) -> Api {
+    let cat = assets_cmd::open(&app.home).map_err(refuse)?;
+    let all: Vec<Value> = cat.list().map_err(refuse)?.iter().map(card).collect();
+    let project = app.dir().ok().map(|d| assets_cmd::project_branches(&d));
+    let sources: Vec<Value> = Source::value_variants()
+        .iter()
+        .map(|s| {
+            let v = s.to_possible_value().expect("not hidden");
+            json!({
+                "id": v.get_name(), "help": v.get_help().map(|h| h.to_string()),
+                "needs_key": s.key().is_some(),
+                "has_key": assets_cmd::key_for(*s).is_ok_and(|k| k.is_some()),
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "assets": all,
+        "project": project,
+        "sources": sources,
+        "counts": cat.counts().map_err(refuse)?,
+    })))
+}
+
+#[derive(Deserialize)]
+struct FindReq {
+    q: String,
+}
+
+/// Assets by what they show: ids, best first (the model takes a few seconds to load).
+async fn find(State(app): State<Arc<App>>, Query(req): Query<FindReq>) -> Api {
+    let home = app.home.clone();
+    let ids = tokio::task::spawn_blocking(move || -> Res<Vec<i64>> {
+        let v = assets_cmd::text_vectors(&home, &[req.q])?;
+        let cat = assets_cmd::open(&home)?;
+        Ok(cat
+            .find(&v[0], &lib::Filter::default(), 300)?
+            .into_iter()
+            .map(|(a, _)| a.id)
+            .collect())
+    })
+    .await
+    .map_err(refuse)?
+    .map_err(refuse)?;
+    Ok(Json(json!({ "ids": ids })))
+}
+
+#[derive(Deserialize)]
+struct DeleteReq {
+    ids: Vec<i64>,
+}
+
+async fn delete(State(app): State<Arc<App>>, Json(req): Json<DeleteReq>) -> Api {
+    let mut cat = assets_cmd::open(&app.home).map_err(refuse)?;
+    let mut gone = Vec::new();
+    for id in req.ids {
+        gone.extend(assets_cmd::delete(&app.home, &mut cat, id).map_err(refuse)?);
+    }
+    Ok(Json(json!({ "gone": gone })))
+}
+
+#[derive(Deserialize)]
+struct BranchesReq {
+    branches: Vec<String>,
+}
+
+/// The open project's branches of the library.
+async fn set_branches(State(app): State<Arc<App>>, Json(req): Json<BranchesReq>) -> Api {
+    let dir = app.dir().map_err(refuse)?;
+    assets_cmd::set_project_branches(&dir, &req.branches).map_err(refuse)?;
+    Ok(Json(
+        json!({ "project": assets_cmd::project_branches(&dir) }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct OnlineReq {
+    source: Source,
+    q: String,
+    #[serde(default = "first")]
+    page: u32,
+}
+
+fn first() -> u32 {
+    1
+}
+
+/// A page of what a source has for a query; what the library has already is marked.
+async fn online(State(app): State<Arc<App>>, Query(req): Query<OnlineReq>) -> Api {
+    let home = app.home.clone();
+    let got = tokio::task::spawn_blocking(move || -> Res<Value> {
+        let key = assets_cmd::key_for(req.source)?;
+        let items = fetch::search(
+            &fetch::client(),
+            req.source,
+            &req.q,
+            req.page,
+            key.as_deref(),
+        )?;
+        let cat = assets_cmd::open(&home)?;
+        let name = req.source.name();
+        Ok(json!({
+            "items": items.into_iter().map(|i| {
+                let have = cat.has_source(name, &i.id);
+                json!({ "item": i, "have": have })
+            }).collect::<Vec<_>>(),
+            "folder": fetch::slug(&req.q),
+        }))
+    })
+    .await
+    .map_err(refuse)?
+    .map_err(refuse)?;
+    Ok(Json(got))
+}
+
+#[derive(Deserialize)]
+struct Pick {
+    branch: String,
+    item: Item,
+}
+
+#[derive(Deserialize)]
+struct DownloadReq {
+    source: Source,
+    items: Vec<Pick>,
+}
+
+/// Downloads what was picked, each into its branch, and makes it findable.
+async fn download(State(app): State<Arc<App>>, Json(req): Json<DownloadReq>) -> Api {
+    for p in &req.items {
+        let b = p.branch.trim();
+        if b.is_empty() || b.contains("..") || b.contains(':') || b.starts_with(['/', '\\']) {
+            return Err(refuse(format!(
+                "{b:?} is no branch: name it like diaries/time"
+            )));
+        }
+    }
+    app.start_assets(move |app, r| {
+        let config = config(app)?;
+        let mut cat = assets_cmd::open(&app.home)?;
+        let items = req
+            .items
+            .into_iter()
+            .map(|p| (p.branch.trim().trim_matches('/').to_owned(), p.item))
+            .collect();
+        assets_cmd::fetch_items(&app.home, &cat, req.source, items, r)?;
+        assets_cmd::process(&app.home, &config, &mut cat, true, r)
+    })
+}
+
+/// Makes what is new in the library findable.
+async fn process(State(app): State<Arc<App>>) -> Api {
+    app.start_assets(|app, r| {
+        let config = config(app)?;
+        let mut cat = assets_cmd::open(&app.home)?;
+        assets_cmd::process(&app.home, &config, &mut cat, true, r)
+    })
+}
+
+fn asset_path(app: &App, id: i64) -> Option<PathBuf> {
+    assets_cmd::open(&app.home)
+        .ok()?
+        .get(id)
+        .ok()
+        .flatten()
+        .map(|a| a.path)
+}
+
+async fn asset_file(
+    State(app): State<Arc<App>>,
+    UrlPath(id): UrlPath<i64>,
+    headers: HeaderMap,
+) -> Response {
+    match asset_path(&app, id) {
+        Some(p) => file(&p, &headers),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+async fn asset_thumb(
+    State(app): State<Arc<App>>,
+    UrlPath(id): UrlPath<i64>,
+    headers: HeaderMap,
+) -> Response {
+    file(&assets_cmd::thumb(&app.home, id), &headers)
+}
+
+/// Watches the library's folders: a file deleted by hand leaves the catalog, a file put in
+/// by hand comes in and is made findable (as a job, once no other job runs).
+pub fn watch(app: &Arc<App>) {
+    let app = Arc::clone(app);
+    std::thread::spawn(move || {
+        let (tx, rx) = mpsc::channel();
+        let Ok(mut watcher) =
+            notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+                if res.is_ok_and(|e| !e.kind.is_access()) {
+                    let _ = tx.send(());
+                }
+            })
+        else {
+            return;
+        };
+        let mut watched: HashSet<PathBuf> = HashSet::new();
+        // Once at the start: what changed while the editor was not running.
+        let mut due = true;
+        loop {
+            if let Ok(cat) = assets_cmd::open(&app.home) {
+                for root in cat.roots().unwrap_or_default() {
+                    if root.is_dir() && !watched.contains(&root) {
+                        let _ = watcher.watch(&root, RecursiveMode::Recursive);
+                        watched.insert(root);
+                    }
+                }
+            }
+            if !due {
+                match rx.recv_timeout(Duration::from_secs(60)) {
+                    Ok(()) => due = true,
+                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                }
+            }
+            // A copy of many files is many events: wait for them to settle.
+            std::thread::sleep(Duration::from_secs(3));
+            while rx.try_recv().is_ok() {}
+            if app.job().running {
+                continue; // after it, again
+            }
+            due = false;
+            let Ok(mut cat) = assets_cmd::open(&app.home) else {
+                continue;
+            };
+            match assets_cmd::tidy(&app.home, &mut cat) {
+                Ok((gone, new)) => {
+                    if gone + new > 0 {
+                        tracing::info!("library: {gone} gone, {new} new");
+                    }
+                    let waiting = !cat
+                        .pending(lib::VECTOR, &["video", "image", "gif"])
+                        .unwrap_or_default()
+                        .is_empty();
+                    if new > 0 || waiting {
+                        let _ = app.start_assets(|app, r| {
+                            let config = config(app)?;
+                            let mut cat = assets_cmd::open(&app.home)?;
+                            assets_cmd::process(&app.home, &config, &mut cat, true, r)
+                        });
+                    }
+                }
+                Err(e) => tracing::warn!("library: {e}"),
+            }
+        }
+    });
+}

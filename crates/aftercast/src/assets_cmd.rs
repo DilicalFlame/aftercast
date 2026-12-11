@@ -1,12 +1,13 @@
 //! `aftercast assets`: the asset library (ac_library::assets). Files are put in from
 //! folders or downloaded from free sources, then processed once (probe, scenes,
 //! thumbnails, picture vectors, captions) so that finding one costs a model a line a result.
+//! The editor's library page runs the same work through [`Report`].
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError, mpsc};
 
 use ac_core::Home;
 use ac_core::config::Config;
@@ -16,7 +17,7 @@ use serde_json::Value;
 
 use crate::cli::AssetsAction;
 use crate::error::{AppError, Result};
-use crate::fetch::{self, Source};
+use crate::fetch::{self, Item, Source};
 
 /// Videos longer than this are split into scenes.
 const SPLIT_OVER_S: f64 = 60.0;
@@ -24,6 +25,10 @@ const SCENE_MIN_S: f64 = 2.0;
 const SCENE_MAX_S: f64 = 20.0;
 /// Frames side by side in a video's thumbnail.
 const TILES: usize = 3;
+/// A project's branches of the library, in its folder.
+const PROJECT_BRANCHES: &str = "ai/assets.json";
+
+type Res<T> = std::result::Result<T, String>;
 
 fn usage(msg: impl Into<String>) -> AppError {
     AppError::Usage(msg.into())
@@ -34,14 +39,83 @@ pub fn library_dir(home: &Home) -> PathBuf {
     home.join("library/assets")
 }
 
-fn thumb(home: &Home, id: i64) -> PathBuf {
+pub fn thumb(home: &Home, id: i64) -> PathBuf {
     home.join("library/thumbs").join(format!("{id}.jpg"))
+}
+
+/// The catalog, with the home's own download folder as a root.
+pub fn open(home: &Home) -> Res<Catalog> {
+    let cat = Catalog::open(home)?;
+    cat.add_root(&library_dir(home))?;
+    Ok(cat)
+}
+
+/// Where a long task tells how far it is, and hears that it should stop.
+pub struct Report<'a> {
+    /// What it is at, how many done, of how many.
+    pub step: &'a (dyn Fn(&str, usize, usize) + Sync),
+    /// A line worth reading (a file that could not be had).
+    pub say: &'a (dyn Fn(&str) + Sync),
+    pub stop: &'a AtomicBool,
+}
+
+impl Report<'_> {
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+}
+
+/// The command line's report: a bar a step.
+struct Bars(Mutex<Option<(String, ProgressBar)>>);
+
+impl Bars {
+    fn step(&self, what: &str, done: usize, of: usize) {
+        let mut cur = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if cur.as_ref().is_none_or(|(w, _)| w != what) {
+            if let Some((_, b)) = cur.take() {
+                b.finish();
+            }
+            let bar = ProgressBar::new(of as u64);
+            bar.set_style(
+                ProgressStyle::with_template("{prefix:>10} [{bar:30}] {pos}/{len} {eta:>4}")
+                    .expect("template")
+                    .progress_chars("=> "),
+            );
+            bar.set_prefix(what.to_owned());
+            *cur = Some((what.to_owned(), bar));
+        }
+        let (_, bar) = cur.as_ref().expect("set above");
+        bar.set_length(of as u64);
+        bar.set_position(done as u64);
+    }
+
+    fn say(&self, line: &str) {
+        match &*self.0.lock().unwrap_or_else(PoisonError::into_inner) {
+            Some((_, b)) => b.suspend(|| eprintln!("  {line}")),
+            None => eprintln!("  {line}"),
+        }
+    }
+}
+
+fn with_bars<T>(work: impl FnOnce(&Report) -> T) -> T {
+    let bars = Bars(Mutex::new(None));
+    let stop = AtomicBool::new(false);
+    let step = |w: &str, d, o| bars.step(w, d, o);
+    let say = |l: &str| bars.say(l);
+    let out = work(&Report {
+        step: &step,
+        say: &say,
+        stop: &stop,
+    });
+    if let Some((_, b)) = bars.0.lock().unwrap_or_else(PoisonError::into_inner).take() {
+        b.finish();
+    }
+    out
 }
 
 pub fn run(home: &Home, config_path: &Path, action: AssetsAction) -> Result<u8> {
     let config = Config::load(config_path)?;
-    let mut cat = Catalog::open(home).map_err(usage)?;
-    cat.add_root(&library_dir(home)).map_err(usage)?;
+    let mut cat = open(home).map_err(usage)?;
     match action {
         AssetsAction::Add { folder } => {
             let folder = std::path::absolute(&folder)?;
@@ -49,27 +123,73 @@ pub fn run(home: &Home, config_path: &Path, action: AssetsAction) -> Result<u8> 
                 return Err(usage(format!("{} is not a folder", folder.display())));
             }
             cat.add_root(&folder).map_err(usage)?;
-            let n = scan(home, &cat)?;
+            let n = scan(home, &cat).map_err(usage)?;
             println!("added {n} files; run `aftercast assets process` to make them findable");
         }
         AssetsAction::Fetch {
             source,
-            queries,
+            mut queries,
             file,
             count,
             branch,
             budget_gb,
-        } => fetch_all(home, &cat, source, queries, file, count, branch, budget_gb)?,
-        AssetsAction::Process { no_captions } => process(home, &config, &mut cat, !no_captions)?,
+        } => {
+            if let Some(file) = file {
+                let text = std::fs::read_to_string(&file)?;
+                queries.extend(
+                    text.lines()
+                        .map(str::trim)
+                        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                        .map(str::to_owned),
+                );
+            }
+            if queries.is_empty() {
+                return Err(usage("give a query, or --file with one a line"));
+            }
+            let plan: Vec<(String, String)> = queries
+                .iter()
+                .map(|l| {
+                    let (folder, query) = plan_line(l);
+                    match &branch {
+                        Some(b) => (format!("{}/{folder}", b.trim_matches('/')), query),
+                        None => (folder, query),
+                    }
+                })
+                .collect();
+            let budget = (budget_gb * (1u64 << 30) as f64) as u64;
+            let got = with_bars(|r| fetch_queries(home, &cat, source, &plan, count, budget, r))
+                .map_err(usage)?;
+            println!(
+                "{got} new; library: {:.1} GB; run `aftercast assets process` to make them findable",
+                cat.bytes_under(&library_dir(home)) as f64 / (1u64 << 30) as f64
+            );
+        }
+        AssetsAction::Process { no_captions } => {
+            with_bars(|r| process(home, &config, &mut cat, !no_captions, r)).map_err(usage)?;
+            for (kind, n, vec, cap) in cat.counts().map_err(usage)? {
+                println!("{kind}: {n} ({vec} with vectors, {cap} with captions)");
+            }
+        }
         AssetsAction::Find {
             queries,
             kind,
-            branch,
+            mut branch,
             min,
             max,
             free,
             top,
+            project,
         } => {
+            if let Some(p) = project {
+                let dir = crate::session_dir(home, &config, Some(&p))?;
+                let theirs = project_branches(&dir);
+                if theirs.is_empty() {
+                    return Err(usage(format!(
+                        "{p} has no branches of the library yet: add them in the editor's Library tab"
+                    )));
+                }
+                branch.extend(theirs);
+            }
             let filter = Filter {
                 kinds: kind,
                 branches: branch,
@@ -77,7 +197,7 @@ pub fn run(home: &Home, config_path: &Path, action: AssetsAction) -> Result<u8> 
                 max_s: max,
                 free,
             };
-            find(home, &config, &cat, &queries, &filter, top)?
+            find(home, &cat, &queries, &filter, top)?
         }
         AssetsAction::Branches => {
             for (b, n) in cat.branches().map_err(usage)? {
@@ -103,35 +223,46 @@ pub fn run(home: &Home, config_path: &Path, action: AssetsAction) -> Result<u8> 
             );
         }
         AssetsAction::Show { id } => {
-            let id: i64 = id
-                .trim_start_matches('a')
-                .parse()
-                .map_err(|_| usage("an asset is named like a12"))?;
+            let id = asset_id(&id)?;
             let a = cat
                 .get(id)
                 .map_err(usage)?
                 .ok_or_else(|| usage(format!("no asset a{id}")))?;
             show(home, &a);
         }
+        AssetsAction::Rm { id } => {
+            let id = asset_id(&id)?;
+            let gone = delete(home, &mut cat, id).map_err(usage)?;
+            println!("removed {} row(s)", gone.len());
+        }
+        AssetsAction::View { port, no_open } => {
+            return crate::editor::run(home, config_path, None, port, !no_open, "#library");
+        }
     }
     Ok(ac_core::exit::OK)
 }
 
-fn bar(len: usize, what: &str) -> ProgressBar {
-    let bar = ProgressBar::new(len as u64);
-    bar.set_style(
-        ProgressStyle::with_template("{prefix:>10} [{bar:30}] {pos}/{len} {eta:>4} {msg}")
-            .expect("template")
-            .progress_chars("=> "),
-    );
-    bar.set_prefix(what.to_owned());
-    bar
+fn asset_id(s: &str) -> Result<i64> {
+    s.trim_start_matches('a')
+        .parse()
+        .map_err(|_| usage("an asset is named like a12"))
+}
+
+/// `branch: query` names the folder; a bare query is its own folder.
+pub fn plan_line(line: &str) -> (String, String) {
+    match line.split_once(':') {
+        Some((b, q)) if !b.trim().contains(' ') || b.contains('/') => {
+            (b.trim().to_owned(), q.trim().to_owned())
+        }
+        _ => (fetch::slug(line), line.trim().to_owned()),
+    }
 }
 
 /// Runs `work` on four threads; `done` gets each result on this thread (the catalog is not
-/// shared between threads).
+/// shared between threads). Stops taking new items once `stop` is set.
 fn each<T: Send, R: Send>(
     items: Vec<T>,
+    stop: &AtomicBool,
     work: impl Fn(&T) -> R + Sync,
     mut done: impl FnMut(T, R),
 ) {
@@ -142,7 +273,7 @@ fn each<T: Send, R: Send>(
             let tx = tx.clone();
             let (queue, work) = (&queue, &work);
             s.spawn(move || {
-                loop {
+                while !stop.load(Ordering::Relaxed) {
                     let Some(item) = queue.lock().expect("queue").next() else {
                         break;
                     };
@@ -161,10 +292,10 @@ fn each<T: Send, R: Send>(
 }
 
 /// Puts files under the roots that are not in the catalog yet; returns how many.
-fn scan(home: &Home, cat: &Catalog) -> Result<usize> {
+pub fn scan(home: &Home, cat: &Catalog) -> Res<usize> {
     let own = library_dir(home);
     let mut n = 0;
-    for root in cat.roots().map_err(usage)? {
+    for root in cat.roots()? {
         let prefix = if root == own {
             String::new()
         } else {
@@ -209,8 +340,7 @@ fn scan(home: &Home, cat: &Catalog) -> Result<usize> {
                     branch,
                     kind: what.into(),
                     ..Default::default()
-                })
-                .map_err(usage)?;
+                })?;
                 n += 1;
             }
         }
@@ -218,66 +348,151 @@ fn scan(home: &Home, cat: &Catalog) -> Result<usize> {
     Ok(n)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn fetch_all(
+/// Brings the catalog in line with the disk: rows of files deleted by hand go (with their
+/// thumbnails), files put in the roots by hand come in. Returns (gone, new).
+pub fn tidy(home: &Home, cat: &mut Catalog) -> Res<(usize, usize)> {
+    let gone = cat.prune()?;
+    for id in &gone {
+        let _ = std::fs::remove_file(thumb(home, *id));
+    }
+    Ok((gone.len(), scan(home, cat)?))
+}
+
+/// Deletes an asset: a scene leaves the catalog alone; a whole file leaves the disk too,
+/// only when it lies under one of the library's roots.
+pub fn delete(home: &Home, cat: &mut Catalog, id: i64) -> Res<Vec<i64>> {
+    let roots = cat.roots()?;
+    let Some(a) = cat.get(id)? else {
+        return Err(format!("no asset a{id}"));
+    };
+    if a.parent.is_none() && !roots.iter().any(|r| a.path.starts_with(r)) {
+        return Err(format!(
+            "{} is outside the library's folders",
+            a.path.display()
+        ));
+    }
+    let (ids, path) = cat.remove(id)?;
+    if let Some(path) = path
+        && let Err(e) = std::fs::remove_file(&path)
+        && path.exists()
+    {
+        return Err(format!("{}: {e}", path.display()));
+    }
+    for id in &ids {
+        let _ = std::fs::remove_file(thumb(home, *id));
+    }
+    Ok(ids)
+}
+
+/// A project's branches of the library.
+pub fn project_branches(dir: &Path) -> Vec<String> {
+    std::fs::read_to_string(dir.join(PROJECT_BRANCHES))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| serde_json::from_value(v["branches"].clone()).ok())
+        .unwrap_or_default()
+}
+
+pub fn set_project_branches(dir: &Path, branches: &[String]) -> Res<()> {
+    let path = dir.join(PROJECT_BRANCHES);
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    let mut b = branches.to_vec();
+    b.sort();
+    b.dedup();
+    std::fs::write(
+        &path,
+        serde_json::to_string_pretty(&serde_json::json!({ "branches": b })).unwrap_or_default(),
+    )
+    .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The API key a source needs, from the keyring.
+pub fn key_for(source: Source) -> Res<Option<String>> {
+    let Some(site) = source.key() else {
+        return Ok(None);
+    };
+    crate::secret::resolve(&format!("keyring:{}", site.entry()))?
+        .map(Some)
+        .ok_or_else(|| {
+            format!(
+                "{} needs an API key: run `aftercast assets key {}`",
+                source.name(),
+                source.name()
+            )
+        })
+}
+
+/// Downloads one item into `folder` and puts it in the catalog.
+fn take(
+    client: &reqwest::blocking::Client,
+    cat: &Catalog,
+    dir: &Path,
+    source: Source,
+    folder: &str,
+    item: Item,
+) -> Res<()> {
+    let url = fetch::resolve(client, source, &item)?
+        .ok_or_else(|| format!("{}: nothing small enough to download", item.id))?;
+    let id = item
+        .id
+        .replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', "_");
+    let to = dir.join(folder).join(format!(
+        "{}-{id}.{}",
+        source.name(),
+        fetch::extension(&url, &item.kind)
+    ));
+    let max = if item.kind == "video" {
+        fetch::MAX_VIDEO
+    } else {
+        fetch::MAX_OTHER
+    };
+    let bytes = fetch::download(client, &url, &to, max)?;
+    cat.add(&NewAsset {
+        path: to,
+        branch: folder.to_owned(),
+        kind: assets::kind_of(Path::new(&url))
+            .filter(|k| *k == "gif")
+            .unwrap_or(&item.kind)
+            .into(),
+        source: Some(source.name().into()),
+        source_id: Some(item.id),
+        page: item.page,
+        author: item.author,
+        license: Some(item.license),
+        credit: item.credit,
+        title: item.title,
+        tags: Some(item.tags.join(", ")).filter(|t| !t.is_empty()),
+        bytes,
+    })?;
+    Ok(())
+}
+
+/// Downloads up to `count` new items a query into its folder; returns how many came.
+pub fn fetch_queries(
     home: &Home,
     cat: &Catalog,
     source: Source,
-    mut queries: Vec<String>,
-    file: Option<PathBuf>,
+    plan: &[(String, String)],
     count: usize,
-    branch: Option<String>,
-    budget_gb: f64,
-) -> Result<()> {
-    if let Some(file) = file {
-        let text = std::fs::read_to_string(&file)?;
-        queries.extend(
-            text.lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty() && !l.starts_with('#'))
-                .map(str::to_owned),
-        );
-    }
-    if queries.is_empty() {
-        return Err(usage("give a query, or --file with one a line"));
-    }
+    budget: u64,
+    r: &Report,
+) -> Res<usize> {
     let dir = library_dir(home);
-    let budget = (budget_gb * (1u64 << 30) as f64) as u64;
-    let key = match source.key() {
-        Some(site) => Some(
-            crate::secret::resolve(&format!("keyring:{}", site.entry()))
-                .map_err(usage)?
-                .ok_or_else(|| {
-                    usage(format!(
-                        "{} needs an API key: run `aftercast assets key {}`",
-                        source.name(),
-                        source.name()
-                    ))
-                })?,
-        ),
-        None => None,
-    };
+    let key = key_for(source)?;
     let client = fetch::client();
-    let bar = bar(queries.len() * count, source.name());
-    let mut skipped = 0;
-    'queries: for line in &queries {
-        // `branch: query` names the folder; a bare query is its own folder.
-        let (folder, query) = match line.split_once(':') {
-            Some((b, q)) if !b.contains(' ') || b.contains('/') => (b.trim().to_owned(), q.trim()),
-            _ => (fetch::slug(line), line.as_str()),
-        };
-        let folder = match &branch {
-            Some(b) => format!("{}/{folder}", b.trim_matches('/')),
-            None => folder,
-        };
-        bar.set_message(query.to_owned());
-        let mut got = 0;
-        let mut page = 1;
+    let (mut all, mut of) = (0, plan.len() * count);
+    'queries: for (folder, query) in plan {
+        let (mut got, mut page) = (0, 1);
         while got < count {
+            if r.stopped() {
+                break 'queries;
+            }
             let items = match fetch::search(&client, source, query, page, key.as_deref()) {
                 Ok(items) => items,
                 Err(e) => {
-                    bar.suspend(|| eprintln!("  {query}: {e}"));
+                    (r.say)(&format!("{query}: {e}"));
                     break;
                 }
             };
@@ -285,81 +500,61 @@ fn fetch_all(
                 break;
             }
             for item in items {
-                if got >= count {
+                if got >= count || r.stopped() {
                     break;
                 }
                 if cat.has_source(source.name(), &item.id) {
                     continue;
                 }
                 if cat.bytes_under(&dir) >= budget {
-                    bar.suspend(|| eprintln!("  the library reached its budget of {budget_gb} GB"));
+                    (r.say)("the library reached its budget");
                     break 'queries;
                 }
-                let url = match fetch::resolve(&client, source, &item) {
-                    Ok(Some(url)) => url,
-                    Ok(None) => continue,
-                    Err(e) => {
-                        bar.suspend(|| eprintln!("  {}: {e}", item.id));
-                        skipped += 1;
-                        continue;
+                match take(&client, cat, &dir, source, folder, item) {
+                    Ok(()) => {
+                        got += 1;
+                        all += 1;
+                        (r.step)(source.name(), all, of);
                     }
-                };
-                let id = item
-                    .id
-                    .replace(|c: char| !c.is_ascii_alphanumeric() && c != '-', "_");
-                let to = dir.join(&folder).join(format!(
-                    "{}-{id}.{}",
-                    source.name(),
-                    fetch::extension(&url, item.kind)
-                ));
-                let max = if item.kind == "video" {
-                    fetch::MAX_VIDEO
-                } else {
-                    fetch::MAX_OTHER
-                };
-                let bytes = match fetch::download(&client, &url, &to, max) {
-                    Ok(n) => n,
-                    Err(e) => {
-                        bar.suspend(|| eprintln!("  {e}"));
-                        skipped += 1;
-                        continue;
-                    }
-                };
-                cat.add(&NewAsset {
-                    path: to,
-                    branch: folder.clone(),
-                    kind: assets::kind_of(Path::new(&url))
-                        .filter(|k| *k == "gif")
-                        .unwrap_or(item.kind)
-                        .into(),
-                    source: Some(source.name().into()),
-                    source_id: Some(item.id),
-                    page: item.page,
-                    author: item.author,
-                    license: Some(item.license),
-                    credit: item.credit,
-                    title: item.title,
-                    tags: Some(item.tags.join(", ")).filter(|t| !t.is_empty()),
-                    bytes,
-                })
-                .map_err(usage)?;
-                got += 1;
-                bar.inc(1);
+                    Err(e) => (r.say)(&e),
+                }
             }
             page += 1;
         }
-        // A query that ran dry gives its unused share back to the bar's total.
-        bar.set_length(bar.length().unwrap_or(0) - (count - got) as u64);
+        // A query that ran dry gives its unused share back to the total.
+        of -= count - got;
+        (r.step)(source.name(), all, of);
     }
-    bar.finish_with_message("done");
-    if skipped > 0 {
-        println!("{skipped} could not be downloaded");
+    Ok(all)
+}
+
+/// Downloads items chosen by hand, each into its folder; returns how many came.
+pub fn fetch_items(
+    home: &Home,
+    cat: &Catalog,
+    source: Source,
+    items: Vec<(String, Item)>,
+    r: &Report,
+) -> Res<usize> {
+    let dir = library_dir(home);
+    let client = fetch::client();
+    let of = items.len();
+    let mut got = 0;
+    for (n, (folder, item)) in items.into_iter().enumerate() {
+        if r.stopped() {
+            break;
+        }
+        (r.step)("downloading", n, of);
+        if cat.has_source(source.name(), &item.id) {
+            continue;
+        }
+        match take(&client, cat, &dir, source, &folder, item) {
+            Ok(()) => got += 1,
+            Err(e) => (r.say)(&e),
+        }
     }
-    println!(
-        "library: {:.1} GB; run `aftercast assets process` to make the new files findable",
-        cat.bytes_under(&dir) as f64 / (1u64 << 30) as f64
-    );
-    Ok(())
+    (r.step)("downloading", of, of);
+    Ok(got)
 }
 
 fn probe(ffprobe: &Path, a: &Asset) -> Option<(Option<f64>, Option<i64>, Option<i64>)> {
@@ -429,7 +624,7 @@ fn cuts(ffmpeg: &Path, path: &Path) -> Option<Vec<f64>> {
 
 /// Frames in an asset's thumbnail: a video shows its start, middle and end; a picture or a
 /// GIF (a short loop ffmpeg cannot seek in) one frame.
-fn tiles(a: &Asset) -> usize {
+pub fn tiles(a: &Asset) -> usize {
     if a.kind == "video" && a.length().unwrap_or(0.0) > 0.0 {
         TILES
     } else {
@@ -466,116 +661,117 @@ fn make_thumb(ffmpeg: &Path, a: &Asset, to: &Path) -> bool {
         && to.exists()
 }
 
-fn process(home: &Home, config: &Config, cat: &mut Catalog, with_captions: bool) -> Result<()> {
+/// Makes every new file findable: probe, scenes, thumbnails, picture vectors, captions.
+/// What is done stays done when it is stopped.
+pub fn process(
+    home: &Home,
+    config: &Config,
+    cat: &mut Catalog,
+    with_captions: bool,
+    r: &Report,
+) -> Res<()> {
     let n = scan(home, cat)?;
     if n > 0 {
-        println!("found {n} new files");
+        (r.say)(&format!("found {n} new files"));
     }
     let (ffmpeg, ffprobe) = (&config.paths.ffmpeg, &config.paths.ffprobe);
 
-    let todo = cat
-        .pending(assets::PROBED, &["video", "image", "gif", "audio"])
-        .map_err(usage)?;
-    let b = bar(todo.len(), "probe");
+    let todo = cat.pending(assets::PROBED, &["video", "image", "gif", "audio"])?;
+    let (of, mut done) = (todo.len(), 0);
     each(
         todo,
+        r.stop,
         |a| probe(ffprobe, a),
-        |a, r| {
-            let _ = match r {
+        |a, got| {
+            let _ = match got {
                 Some((d, w, h)) => cat.set_probe(a.id, d, w, h),
                 None => cat.mark(a.id, assets::BROKEN),
             };
-            b.inc(1);
+            done += 1;
+            (r.step)("probe", done, of);
         },
     );
-    b.finish();
 
     let long: Vec<Asset> = cat
-        .pending(assets::THUMB, &["video"])
-        .map_err(usage)?
+        .pending(assets::THUMB, &["video"])?
         .into_iter()
         .filter(|a| a.parent.is_none() && a.duration.is_some_and(|d| d > SPLIT_OVER_S))
         .collect();
-    let b = bar(long.len(), "scenes");
+    let (of, mut done) = (long.len(), 0);
     each(
         long,
+        r.stop,
         |a| cuts(ffmpeg, &a.path),
-        |a, r| {
-            let _ = match r {
+        |a, got| {
+            let _ = match got {
                 Some(c) => cat.split(
                     a.id,
                     &assets::scenes(&c, a.duration.unwrap_or(0.0), SCENE_MIN_S, SCENE_MAX_S),
                 ),
                 None => cat.mark(a.id, assets::BROKEN),
             };
-            b.inc(1);
+            done += 1;
+            (r.step)("scenes", done, of);
         },
     );
-    b.finish();
 
-    let todo = cat
-        .pending(assets::THUMB, &["video", "image", "gif"])
-        .map_err(usage)?;
-    std::fs::create_dir_all(home.join("library/thumbs"))?;
-    let b = bar(todo.len(), "thumbs");
+    let todo = cat.pending(assets::THUMB, &["video", "image", "gif"])?;
+    std::fs::create_dir_all(home.join("library/thumbs")).map_err(|e| e.to_string())?;
+    let (of, mut done) = (todo.len(), 0);
     each(
         todo,
+        r.stop,
         |a| make_thumb(ffmpeg, a, &thumb(home, a.id)),
         |a, ok| {
             let _ = cat.mark(a.id, if ok { assets::THUMB } else { assets::BROKEN });
-            b.inc(1);
+            done += 1;
+            (r.step)("thumbs", done, of);
         },
     );
-    b.finish();
 
     let mut steps = vec![(assets::VECTOR, "vectors")];
     if with_captions {
         steps.push((assets::CAPTION, "captions"));
     }
     for (step, what) in steps {
-        let todo: Vec<Asset> = cat
-            .pending(step, &["video", "image", "gif"])
-            .map_err(usage)?
+        if r.stopped() {
+            break;
+        }
+        let jobs: Vec<Value> = cat
+            .pending(step, &["video", "image", "gif"])?
             .into_iter()
             .filter(|a| a.state & assets::THUMB != 0)
-            .collect();
-        if todo.is_empty() {
-            continue;
-        }
-        let jobs: Vec<Value> = todo
-            .iter()
             .map(|a| {
                 serde_json::json!({
                     "id": a.id,
                     "image": thumb(home, a.id),
-                    "tiles": tiles(a),
+                    "tiles": tiles(&a),
                 })
             })
             .collect();
-        let b = bar(jobs.len(), what);
-        b.set_message("loading the model");
-        helper(home, what, &jobs, |v| {
+        if jobs.is_empty() {
+            continue;
+        }
+        let (of, mut done) = (jobs.len(), 0);
+        (r.step)(what, 0, of);
+        helper(home, what, &jobs, r.stop, |v| {
             let Some(id) = v["id"].as_i64() else { return };
             let _ = if let Some(vec) = v["vec"].as_array() {
-                let vec: Vec<f32> = vec
-                    .iter()
-                    .map(|x| x.as_f64().unwrap_or(0.0) as f32)
-                    .collect();
-                cat.set_vector(id, &vec)
+                cat.set_vector(id, &floats(vec))
             } else if let Some(c) = v["caption"].as_str() {
                 cat.set_caption(id, c)
             } else {
                 cat.mark(id, assets::BROKEN)
             };
-            b.set_message("");
-            b.inc(1);
+            done += 1;
+            (r.step)(what, done, of);
         })?;
-        b.finish();
-    }
-    for (kind, n, vec, cap) in cat.counts().map_err(usage)? {
-        println!("{kind}: {n} ({vec} with vectors, {cap} with captions)");
     }
     Ok(())
+}
+
+fn floats(v: &[Value]) -> Vec<f32> {
+    v.iter().map(|x| x.as_f64().unwrap_or(0.0) as f32).collect()
 }
 
 /// Runs python/assets.py in the GPU venv; `line` gets each JSON line it prints.
@@ -583,30 +779,34 @@ fn helper(
     home: &Home,
     what: &str,
     jobs: &impl serde::Serialize,
+    stop: &AtomicBool,
     mut line: impl FnMut(Value),
-) -> Result<()> {
+) -> Res<()> {
     let python = home.voice_python();
     if !python.exists() {
-        return Err(usage(
-            "pictures need the GPU venv: turn on post.voice or post.clean and run `aftercast setup`",
-        ));
+        return Err(
+            "pictures need the GPU venv: turn on post.voice or post.clean and run `aftercast setup`"
+                .into(),
+        );
     }
-    let helpers = ac_post::write_helpers(home).map_err(usage)?;
-    let input = helpers.join(format!("assets-{what}.json"));
-    std::fs::write(&input, serde_json::to_string(jobs).unwrap_or_default())?;
-    let models = home.models_dir().join("hf");
+    let helpers = ac_post::write_helpers(home)?;
+    // Each run its own input: the editor and the command line may run at once.
+    let input = helpers.join(format!("assets-{what}-{}.json", std::process::id()));
+    std::fs::write(&input, serde_json::to_string(jobs).unwrap_or_default())
+        .map_err(|e| e.to_string())?;
     let mut child = Command::new(&python)
         .arg(helpers.join("assets.py"))
         .arg("--models")
-        .arg(&models)
+        .arg(home.models_dir().join("hf"))
         .arg("--in")
         .arg(&input)
         .arg(what)
         .env("PYTHONIOENCODING", "utf-8")
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| usage(format!("cannot run the GPU venv's Python ({e})")))?;
+        .map_err(|e| format!("cannot run the GPU venv's Python ({e})"))?;
     // Model loading chatter goes to a log, not over the bar.
     let log = home.logs_dir().join("assets.log");
     let mut err = child.stderr.take().expect("piped");
@@ -615,49 +815,53 @@ fn helper(
             let _ = std::io::copy(&mut err, &mut f);
         }
     });
+    let mut stopped = false;
     for l in BufReader::new(child.stdout.take().expect("piped"))
         .lines()
         .map_while(|l| l.ok())
     {
+        if stop.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            stopped = true;
+            break;
+        }
         if let Ok(v) = serde_json::from_str(&l) {
             line(v);
         }
     }
-    let status = child.wait()?;
+    let status = child.wait().map_err(|e| e.to_string())?;
     let _ = logger.join();
     let _ = std::fs::remove_file(&input);
-    if !status.success() {
-        return Err(usage(format!(
+    if !status.success() && !stopped {
+        return Err(format!(
             "the asset helper failed; see {}",
             home.logs_dir().join("assets.log").display()
-        )));
+        ));
     }
     Ok(())
 }
 
-fn find(
-    home: &Home,
-    _config: &Config,
-    cat: &Catalog,
-    queries: &[String],
-    filter: &Filter,
-    top: usize,
-) -> Result<()> {
+/// Picture-text vectors of the queries (the model loads once for all of them).
+pub fn text_vectors(home: &Home, queries: &[String]) -> Res<Vec<Vec<f32>>> {
+    let mut vectors: Vec<Vec<f32>> = vec![Vec::new(); queries.len()];
+    helper(home, "text", &queries, &AtomicBool::new(false), |v| {
+        if let (Some(i), Some(vec)) = (v["i"].as_u64(), v["vec"].as_array()) {
+            vectors[i as usize] = floats(vec);
+        }
+    })?;
+    Ok(vectors)
+}
+
+fn find(home: &Home, cat: &Catalog, queries: &[String], filter: &Filter, top: usize) -> Result<()> {
     if queries.is_empty() {
         return Err(usage("give what to find, one query a scene"));
     }
     let sounds = !filter.kinds.is_empty() && filter.kinds.iter().all(|k| k == "audio");
-    let mut vectors: Vec<Vec<f32>> = vec![Vec::new(); queries.len()];
-    if !sounds {
-        helper(home, "text", &queries, |v| {
-            if let (Some(i), Some(vec)) = (v["i"].as_u64(), v["vec"].as_array()) {
-                vectors[i as usize] = vec
-                    .iter()
-                    .map(|x| x.as_f64().unwrap_or(0.0) as f32)
-                    .collect();
-            }
-        })?;
-    }
+    let vectors = if sounds {
+        vec![Vec::new(); queries.len()]
+    } else {
+        text_vectors(home, queries).map_err(usage)?
+    };
     for (q, v) in queries.iter().zip(&vectors) {
         if queries.len() > 1 {
             println!("{q}");
@@ -725,5 +929,63 @@ fn show(home: &Home, a: &Asset) {
         if let Some(v) = v.filter(|v| !v.is_empty()) {
             println!("{k:<8} {v}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plan_lines_and_project_branches() {
+        assert_eq!(
+            plan_line("diaries/time: hourglass sand"),
+            ("diaries/time".into(), "hourglass sand".into())
+        );
+        assert_eq!(
+            plan_line("City at night"),
+            ("city-at-night".into(), "City at night".into())
+        );
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(project_branches(tmp.path()).is_empty());
+        set_project_branches(tmp.path(), &["b".into(), "a".into(), "b".into()]).unwrap();
+        assert_eq!(project_branches(tmp.path()), ["a", "b"]);
+    }
+
+    #[test]
+    fn delete_keeps_to_the_roots_and_tidy_follows_the_disk() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = Home::new(tmp.path());
+        let mut cat = open(&home).unwrap();
+        let lib = library_dir(&home);
+        std::fs::create_dir_all(lib.join("rain")).unwrap();
+        std::fs::write(lib.join("rain/a.jpg"), "x").unwrap();
+        std::fs::write(lib.join("rain/b.jpg"), "x").unwrap();
+        assert_eq!(tidy(&home, &mut cat).unwrap(), (0, 2));
+        let outside = cat
+            .add(&NewAsset {
+                path: tmp.path().join("elsewhere.jpg"),
+                kind: "image".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(delete(&home, &mut cat, outside).is_err());
+        let a = cat
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|a| a.path.ends_with("a.jpg"))
+            .unwrap();
+        delete(&home, &mut cat, a.id).unwrap();
+        assert!(!lib.join("rain/a.jpg").exists());
+        // b.jpg deleted by hand, c.jpg put in by hand.
+        std::fs::remove_file(lib.join("rain/b.jpg")).unwrap();
+        std::fs::write(lib.join("rain/c.jpg"), "x").unwrap();
+        assert_eq!(
+            tidy(&home, &mut cat).unwrap(),
+            (2, 1),
+            "b.jpg and elsewhere.jpg go"
+        );
+        assert_eq!(cat.list().unwrap()[0].branch, "rain");
     }
 }

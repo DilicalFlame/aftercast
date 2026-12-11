@@ -174,6 +174,14 @@ pub struct Catalog {
     conn: Connection,
 }
 
+/// A path in one form: separators the system's own (`a/b` and `a\\b` are one file on Windows).
+fn key(p: &Path) -> String {
+    p.components()
+        .collect::<PathBuf>()
+        .to_string_lossy()
+        .into_owned()
+}
+
 impl Catalog {
     pub fn open(home: &Home) -> Result<Self> {
         let dir = home.join("library");
@@ -183,16 +191,47 @@ impl Catalog {
 
     pub fn open_at(path: &Path) -> Result<Self> {
         let conn = Connection::open(path).map_err(db)?;
+        // The command line and the editor may write at the same time: wait for the other.
+        conn.busy_timeout(std::time::Duration::from_secs(30))
+            .map_err(db)?;
         conn.execute_batch(SCHEMA).map_err(db)?;
-        Ok(Self { conn })
+        let mut cat = Self { conn };
+        cat.mend_paths()?;
+        Ok(cat)
+    }
+
+    /// Rows written before paths were made one form: a file a download put in as
+    /// `assets\a/b.jpg` and a scan found again as `assets\a\b.jpg`. The download's rows
+    /// (they carry the credit) take the one form; the scan's rows go.
+    fn mend_paths(&mut self) -> Result<()> {
+        let odd: Vec<String> = {
+            let mut s = self
+                .conn
+                .prepare("SELECT DISTINCT path FROM assets")
+                .map_err(db)?;
+            s.query_map([], |r| r.get::<_, String>(0))
+                .map_err(db)?
+                .filter_map(|p| p.ok())
+                .filter(|p| key(Path::new(p)) != *p)
+                .collect()
+        };
+        if odd.is_empty() {
+            return Ok(());
+        }
+        let tx = self.conn.transaction().map_err(db)?;
+        for p in odd {
+            let k = key(Path::new(&p));
+            tx.execute("DELETE FROM assets WHERE path = ?1", [&k])
+                .map_err(db)?;
+            tx.execute("UPDATE assets SET path = ?1 WHERE path = ?2", [&k, &p])
+                .map_err(db)?;
+        }
+        tx.commit().map_err(db)
     }
 
     pub fn add_root(&self, dir: &Path) -> Result<()> {
         self.conn
-            .execute(
-                "INSERT OR IGNORE INTO roots VALUES (?1)",
-                [dir.to_string_lossy()],
-            )
+            .execute("INSERT OR IGNORE INTO roots VALUES (?1)", [key(dir)])
             .map(drop)
             .map_err(db)
     }
@@ -221,11 +260,9 @@ impl Catalog {
 
     pub fn has_path(&self, path: &Path) -> bool {
         self.conn
-            .query_row(
-                "SELECT 1 FROM assets WHERE path = ?1",
-                [path.to_string_lossy()],
-                |_| Ok(()),
-            )
+            .query_row("SELECT 1 FROM assets WHERE path = ?1", [key(path)], |_| {
+                Ok(())
+            })
             .optional()
             .ok()
             .flatten()
@@ -234,7 +271,7 @@ impl Catalog {
 
     /// Adds a file; one already there (same path) is left as it is. Returns its id.
     pub fn add(&self, a: &NewAsset) -> Result<i64> {
-        let path = a.path.to_string_lossy();
+        let path = key(&a.path);
         self.conn
             .execute(
                 "INSERT OR IGNORE INTO assets(path, branch, kind, source, source_id, page, \
@@ -267,7 +304,7 @@ impl Catalog {
 
     /// Bytes of the files under `dir` (what the downloads take).
     pub fn bytes_under(&self, dir: &Path) -> u64 {
-        let prefix = format!("{}%", dir.to_string_lossy());
+        let prefix = format!("{}%", key(dir));
         self.conn
             .query_row(
                 "SELECT coalesce(sum(bytes), 0) FROM assets WHERE start IS NULL AND path LIKE ?1",
@@ -286,6 +323,76 @@ impl Catalog {
             )
             .optional()
             .map_err(db)
+    }
+
+    /// Every findable row, by branch then age.
+    pub fn list(&self) -> Result<Vec<Asset>> {
+        let mut s = self
+            .conn
+            .prepare(&format!(
+                "SELECT {COLUMNS} FROM assets WHERE state & ?1 = 0 ORDER BY branch, id"
+            ))
+            .map_err(db)?;
+        s.query_map([SPLIT | BROKEN], row)
+            .map_err(db)?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(db)
+    }
+
+    /// Takes a row out: a scene alone, or a whole file with its scenes. Returns the ids
+    /// gone and, for a whole file, its path (for the caller to delete).
+    pub fn remove(&mut self, id: i64) -> Result<(Vec<i64>, Option<PathBuf>)> {
+        let Some(a) = self.get(id)? else {
+            return Ok((vec![], None));
+        };
+        if a.parent.is_some() {
+            self.conn
+                .execute("DELETE FROM assets WHERE id = ?1", [id])
+                .map_err(db)?;
+            return Ok((vec![id], None));
+        }
+        let ids = self.drop_path(&a.path)?;
+        Ok((ids, Some(a.path)))
+    }
+
+    fn drop_path(&mut self, path: &Path) -> Result<Vec<i64>> {
+        let path = key(path);
+        let tx = self.conn.transaction().map_err(db)?;
+        let ids = {
+            let mut s = tx
+                .prepare("SELECT id FROM assets WHERE path = ?1")
+                .map_err(db)?;
+            s.query_map([&path], |r| r.get(0))
+                .map_err(db)?
+                .collect::<rusqlite::Result<Vec<i64>>>()
+                .map_err(db)?
+        };
+        tx.execute("DELETE FROM assets WHERE path = ?1", [&path])
+            .map_err(db)?;
+        tx.commit().map_err(db)?;
+        Ok(ids)
+    }
+
+    /// Takes out the rows of files that are gone from the disk; returns their ids.
+    pub fn prune(&mut self) -> Result<Vec<i64>> {
+        let paths: Vec<String> = {
+            let mut s = self
+                .conn
+                .prepare("SELECT path FROM assets WHERE start IS NULL")
+                .map_err(db)?;
+            s.query_map([], |r| r.get(0))
+                .map_err(db)?
+                .collect::<rusqlite::Result<_>>()
+                .map_err(db)?
+        };
+        let mut gone = Vec::new();
+        for p in paths {
+            let p = PathBuf::from(p);
+            if !p.exists() {
+                gone.extend(self.drop_path(&p)?);
+            }
+        }
+        Ok(gone)
     }
 
     /// Rows of these kinds that lack `step`, oldest first; broken and split ones never.
@@ -582,5 +689,63 @@ mod tests {
         let words = c.find_words("RAIN", &Filter::default(), 5).unwrap();
         assert_eq!(words[0].0.id, rain);
         assert_eq!(c.branches().unwrap().len(), 2);
+        assert_eq!(c.list().unwrap().len(), 3);
+        // A scene goes alone; the file goes with its scenes; a file gone from the disk too.
+        let scene = hits_scene(&c);
+        assert_eq!(c.remove(scene).unwrap(), (vec![scene], None));
+        let (ids, path) = c.remove(film).unwrap();
+        assert_eq!((ids.len(), path), (2, Some(PathBuf::from("x/film.mp4"))));
+        assert_eq!(
+            c.prune().unwrap(),
+            vec![rain],
+            "x/rain.jpg is not on the disk"
+        );
+        assert!(c.list().unwrap().is_empty());
+    }
+
+    fn hits_scene(c: &Catalog) -> i64 {
+        c.list()
+            .unwrap()
+            .iter()
+            .find(|a| a.parent.is_some())
+            .unwrap()
+            .id
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn one_file_is_one_row_whatever_its_separators() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = tmp.path().join("c.sqlite");
+        let cat = Catalog::open_at(&db).unwrap();
+        let mixed = format!("{}/a/b.jpg", tmp.path().display());
+        let id = cat
+            .add(&NewAsset {
+                path: PathBuf::from(&mixed),
+                kind: "image".into(),
+                source: Some("s".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        let clean = tmp.path().join("a").join("b.jpg");
+        assert!(cat.has_path(&clean));
+        // A row written before: the same file under its other spelling, found by a scan.
+        cat.conn
+            .execute(
+                "UPDATE assets SET path = ?1 WHERE id = ?2",
+                params![mixed, id],
+            )
+            .unwrap();
+        cat.conn
+            .execute(
+                "INSERT INTO assets(path, branch, kind) VALUES (?1, 'a', 'image')",
+                [clean.to_string_lossy()],
+            )
+            .unwrap();
+        drop(cat);
+        let cat = Catalog::open_at(&db).unwrap();
+        let rows = cat.list().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(rows.iter().any(|a| a.id == id && a.path == clean));
     }
 }

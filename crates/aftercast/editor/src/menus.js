@@ -10,6 +10,7 @@ import {
 import { float, pop, menu, closePop } from "./pop.js";
 import { wavePoint } from "./wave.js";
 import Palette from "./Palette.svelte";
+import { lib } from "./library.js";
 import Look from "./Look.svelte";
 import NewProject from "./NewProject.svelte";
 
@@ -108,6 +109,7 @@ export function menuFor(e) {
   const P = app.P, t = e.target, copy = text => navigator.clipboard.writeText(text).then(() => toast("Copied."), fail);
   if (t.matches("input[type=text], input[type=password], input[type=number], textarea")) return inputMenu(t);
   if (t.closest("#pill")) return [["Stop", stop]];
+  if (t.closest("#library")) return lib.menu?.(t) ?? null;
   const proj = t.closest("[data-open]");
   if (proj) {
     const name = proj.dataset.open, gone = () => api("/api/projects/delete", { name }).then(h => { app.H = h; toast("Deleted."); }, fail);

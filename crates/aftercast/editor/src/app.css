@@ -562,3 +562,63 @@ textarea.readme { width: 100%; min-height: 46vh; resize: vertical; font-size: 12
 .jedge:not(.hand)::before { opacity: .6; }
 .layrow .instr { color: var(--dim); padding: 0 6px; white-space: nowrap; }
 .vtl .track, .vtl .track > button { cursor: pointer; touch-action: none; }
+
+/* Library: the branches, the cards, and the card that follows the pointer */
+#library { display: grid; grid-template-columns: 260px minmax(0, 1fr); min-height: 0; }
+.btree { border-right: 1px solid var(--line); background: var(--panel); display: grid; grid-template-rows: auto 1fr auto; min-height: 0; }
+.bhead { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 8px; }
+.bhead b { font-weight: 600; }
+.bhead .tx small { margin-left: 6px; color: var(--faint); }
+.bscroll { overflow-y: auto; padding: 0 6px 20px; }
+.bnode { display: flex; align-items: center; gap: 4px; padding-left: calc(var(--d) * 12px); }
+.bnode .fold, .bnode > i { width: 16px; flex: none; color: var(--faint); font-size: 10px; text-align: center; }
+.bnode input { margin: 0 2px; accent-color: var(--accent); }
+.bname { flex: 1; min-width: 0; display: flex; justify-content: space-between; gap: 8px; padding: 4px 6px; text-align: left; color: var(--dim); }
+.bname span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bname small { color: var(--faint); font-family: var(--mono); }
+.bname:hover { background: var(--hover); color: var(--text); }
+.bnode[aria-current=true] .bname { background: var(--raise); color: var(--text); }
+.bnode.mine .bname span { color: var(--text); }
+.bnote { margin: 0; padding: 10px 12px; color: var(--faint); font-size: 12px; border-top: 1px solid var(--line); }
+.lmain { display: grid; grid-template-rows: auto 1fr; min-height: 0; min-width: 0; }
+.lbar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.lbar .kinds { display: flex; gap: 2px; }
+.lbar .count, .lbar .busy { color: var(--faint); white-space: nowrap; }
+.lbar .sep { width: 1px; align-self: stretch; background: var(--line); }
+.lbar select { background: var(--bg); border: 1px solid var(--line); padding: 5px 6px; }
+.lbar .into { width: 190px; }
+.lgrid { overflow-y: auto; padding: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; align-content: start; }
+.lgrid > .empty { grid-column: 1 / -1; }
+.lgrid .sentinel, .lgrid .moreon { grid-column: 1 / -1; justify-self: center; }
+.acard { position: relative; display: grid; grid-template-rows: auto auto auto; gap: 4px; text-align: left; padding: 0 0 8px; background: var(--panel); border: 1px solid var(--line); transition: transform .18s, border-color .18s; }
+.acard:hover { transform: translateY(-2px); border-color: var(--faint); }
+.acard.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.acard.have { opacity: .45; cursor: default; }
+.acard .thumb { aspect-ratio: 16 / 10; background: var(--bg) center / cover no-repeat; }
+.acard .thumb.tiles { background-size: 300% 100%; background-position: 50% 50%; }
+.acard .thumb.sound { display: flex; align-items: center; gap: 2px; padding: 0 12px; }
+.acard .thumb.sound i, .hovercard .wave i { flex: 1; background: var(--faint); }
+.acard:hover .thumb.sound i { background: var(--accent); }
+.acard .what { padding: 0 9px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.35; min-height: 2.7em; }
+.acard small { padding: 0 9px; color: var(--faint); display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; }
+.k { width: 7px; height: 7px; flex: none; background: var(--faint); }
+.k.video { background: var(--blue); } .k.image { background: var(--green); } .k.gif { background: var(--violet); } .k.audio { background: var(--amber); }
+.acard .x { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; display: grid; place-items: center; background: rgb(0 0 0 / .6); color: var(--text); opacity: 0; }
+.acard:hover .x { opacity: 1; } .acard .x:hover { background: var(--accent); color: #1c0b0b; }
+.hovercard {
+  position: fixed; left: 0; top: 0; z-index: 30; width: 380px; pointer-events: none;
+  background: var(--panel); border: 1px solid var(--faint); box-shadow: 0 24px 60px rgb(0 0 0 / .6);
+  animation: hoverin .22s cubic-bezier(.2, .9, .3, 1.2); will-change: transform; visibility: hidden;
+}
+@keyframes hoverin { from { opacity: 0; scale: .9; } to { opacity: 1; scale: 1; } }
+.hovercard .media { aspect-ratio: var(--ar); background: #000; display: grid; overflow: hidden; }
+.hovercard .media video, .hovercard .media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hovercard.sound .media { aspect-ratio: auto; height: 90px; }
+.hovercard .wave { display: flex; align-items: center; gap: 3px; padding: 0 16px; }
+.hovercard .wave i { background: var(--amber); animation: beat 1s ease-in-out infinite alternate; transform-origin: center; }
+.hovercard .wave i:nth-child(3n) { animation-delay: -.3s; } .hovercard .wave i:nth-child(3n+1) { animation-delay: -.6s; }
+@keyframes beat { from { transform: scaleY(.35); } to { transform: scaleY(1); } }
+.hovercard .about { display: grid; gap: 3px; padding: 10px 12px 12px; }
+.hovercard .about b { font-weight: 500; }
+.hovercard .about span { color: var(--dim); }
+.hovercard .about small { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

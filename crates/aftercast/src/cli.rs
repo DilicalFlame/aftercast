@@ -701,11 +701,24 @@ pub enum AssetsAction {
         free: bool,
         #[arg(long, default_value_t = 8)]
         top: usize,
+        /// Only in the branches this project has (set in the editor's Library tab)
+        #[arg(long)]
+        project: Option<String>,
     },
     /// Branches and how many assets each holds
     Branches,
     /// One asset in full: file, thumbnail, license and credit
     Show { id: String },
+    /// Delete an asset: a scene from the catalog, a whole file from the disk too
+    Rm { id: String },
+    /// Open the library in the editor's page
+    View {
+        #[arg(long, default_value_t = 7979)]
+        port: u16,
+        /// Only print the address
+        #[arg(long)]
+        no_open: bool,
+    },
     /// Store a site's API key (read from stdin) in the OS keyring
     Key {
         #[arg(value_enum)]
