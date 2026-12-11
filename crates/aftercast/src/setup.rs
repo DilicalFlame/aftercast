@@ -189,7 +189,17 @@ fn gpu(home: &Home, log: &Path, helpers: &Path, post: &Post) -> Result<()> {
                 .env("UV_PYTHON_INSTALL_DIR", home.join("tools/python")),
         )?;
     }
-    let mut packages = vec!["torch", "torchaudio"];
+    // The asset library (pictures read by SigLIP and Florence-2) and `aftercast motion`
+    // (sound mixing, cut-outs, tracking, background removal) need these whatever is on.
+    let mut packages = vec![
+        "torch",
+        "torchaudio",
+        "transformers",
+        "pillow",
+        "scipy",
+        "opencv-python-headless",
+        "onnxruntime-gpu",
+    ];
     if post.voice {
         packages.extend(["funasr", "huggingface_hub"]);
     }

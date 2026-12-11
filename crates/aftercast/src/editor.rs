@@ -2291,6 +2291,25 @@ const SKILL: &str = include_str!("../../../.claude/skills/aftercast-edit/SKILL.m
 /// The skill for finding the videos in a recording, as Claude Code loads it for
 /// `aftercast-clips`.
 const CLIPS_SKILL: &str = include_str!("../../../.claude/skills/aftercast-clips/SKILL.md");
+/// The clips skill's references for motion graphics, written where the assistant can read them.
+const SKILL_REFERENCES: [(&str, &str); 4] = [
+    (
+        "motion-style.md",
+        include_str!("../../../.claude/skills/aftercast-clips/references/motion-style.md"),
+    ),
+    (
+        "motion-sound.md",
+        include_str!("../../../.claude/skills/aftercast-clips/references/motion-sound.md"),
+    ),
+    (
+        "motion-pitfalls.md",
+        include_str!("../../../.claude/skills/aftercast-clips/references/motion-pitfalls.md"),
+    ),
+    (
+        "motion-footage.md",
+        include_str!("../../../.claude/skills/aftercast-clips/references/motion-footage.md"),
+    ),
+];
 /// What Claude Code may use here: `aftercast` commands, reading, and writing in the
 /// project's `ai` folder (the videos it suggests), nothing else.
 const TOOLS: &str = "Bash,PowerShell,Read,Grep,Glob,Write,Edit";
@@ -2571,6 +2590,12 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
     // The skill without its front matter, and where this run differs from a terminal.
     let body = |skill: &'static str| skill.splitn(3, "---").nth(2).unwrap_or(skill).trim();
     let (skill, clips) = (body(SKILL), body(CLIPS_SKILL));
+    let refs = ctx.home.join("state/skills/references");
+    std::fs::create_dir_all(&refs).map_err(|e| e.to_string())?;
+    for (name, text) in SKILL_REFERENCES {
+        std::fs::write(refs.join(name), text).map_err(|e| e.to_string())?;
+    }
+    let refs = refs.display();
     let system = format!(
         "{skill}\n\n{clips}\n\n## In the editor\n\n\
          The owner started you from the aftercast editor, on the project `{name}`. Pass \
@@ -2590,7 +2615,12 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
          (`list`, `add --at <recording seconds> \"title\"`, `move <id> --at <seconds>`, \
          `rename <id> \"title\"`, `rm <id>`); the owner sends the description to YouTube \
          from the page, you never do. To see what was on screen, read the frames in \
-         `derived/frames` (`derived/frames.json` says when each was taken)."
+         `derived/frames` (`derived/frames.json` says when each was taken). \
+         Motion graphics: each animation is a folder `ai/motion/<name>` (`aftercast motion new \
+         ai/motion/<name> --project {name}` for one timed to this project's voice); the files \
+         the skill calls `references/...` are in `{refs}`. Show the storyboard and stop: the \
+         owner approves it in the page's Motion view, which then tells you. Render only \
+         `--draft` unless asked; the owner watches and exports from the Motion view."
     );
     // The commands it runs are this very program, on this home and config.
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
