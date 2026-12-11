@@ -381,7 +381,8 @@ pub struct Found {
 
 /// Finds the same footage, picture or sound twice, by what is in it (frames for pictures
 /// and videos, a sound's shape for sounds), and videos and pictures under `min` pixels on
-/// their short side. Of each set the largest picture, then the longest, is kept.
+/// their short side. Of each set the copy with its credit, then the largest picture, then
+/// the longest, is kept.
 pub fn find_clean(
     home: &Home,
     cat: &Catalog,
@@ -447,8 +448,11 @@ pub fn find_clean(
         {
             v.push(a.clone());
         }
+        // The copy that carries its credit first (a file found on disk has none), then the
+        // largest picture, then the longest.
         let best = |a: &Asset| {
             (
+                a.author.is_some() || a.license.is_some(),
                 a.width.unwrap_or(0) * a.height.unwrap_or(0),
                 (a.duration.unwrap_or(0.0) * 10.0) as i64,
                 -a.id,
