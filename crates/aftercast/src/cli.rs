@@ -671,6 +671,24 @@ pub enum MotionAction {
         from: Option<f64>,
         #[arg(long)]
         to: Option<f64>,
+        /// A Blender scene (scene.py) in place of a page, for `motion blender`
+        #[arg(long)]
+        blender: bool,
+    },
+    /// Render the folder's scene.py in Blender, on the GPU, to a video in out/
+    Blender {
+        dir: PathBuf,
+        /// Half size, few samples: to check the moves
+        #[arg(long)]
+        draft: bool,
+        /// Only these frames (frame numbers), as PNGs in out/stills
+        #[arg(long = "still")]
+        stills: Vec<u32>,
+        /// Sound to lay under it (default: voice.m4a and out/sound.wav when there)
+        #[arg(long)]
+        audio: Vec<PathBuf>,
+        #[arg(long)]
+        silent: bool,
     },
     /// Frames at these seconds, as JPEGs in out/stills
     Still {

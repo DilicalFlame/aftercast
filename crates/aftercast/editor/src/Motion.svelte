@@ -17,7 +17,9 @@
   const load = async () => { try { list = await api("/api/motion"); } catch (e) { fail(e); } };
   $effect(() => { if (!busy) load(); }); // a render or Claude's work ended: what it made shows
   $effect(() => { if (cur) { localStorage.setItem("motion", cur.name); notes = structuredClone(cur.notes ?? []); } });
-  let src = $derived(cur && `/motion/${encodeURIComponent(cur.name)}/index.html?t=0&v=${cur.at}`);
+  // A Blender scene has no page to play: its newest render shows.
+  $effect(() => { if (cur && !cur.page && show === "page") show = cur.renders[0]?.file ?? "none"; });
+  let src = $derived(cur?.page && `/motion/${encodeURIComponent(cur.name)}/index.html?t=0&v=${cur.at}`);
   $effect(() => { src; info = null; err = ""; t = 0; pause(); });
 
   const draw = at => frame?.contentWindow?.postMessage({ t: at }, "*");
@@ -94,13 +96,15 @@
   <div class="mstage">
     {#if cur}
       <div class="tabs" role="tablist">
-        <button role="tab" aria-selected={show === "page"} onclick={() => (show = "page")}>Page</button>
+        {#if cur.page}<button role="tab" aria-selected={show === "page"} onclick={() => (show = "page")}>Page</button>{/if}
         {#if cur.board}<button role="tab" aria-selected={show === "board"} onclick={() => { pause(); show = "board"; }}>Storyboard</button>{/if}
         {#each cur.renders as r (r.file)}<button role="tab" aria-selected={show === r.file} onclick={() => { pause(); show = r.file; }}>{r.file}</button>{/each}
       </div>
       <div class="mview" bind:clientWidth={box.w} bind:clientHeight={box.h}>
         {#if show === "board"}
           <img class="fit" src="/motion/{encodeURIComponent(cur.name)}/out/storyboard.jpg?v={cur.board}" alt="Storyboard">
+        {:else if show === "none"}<div class="empty">Blender scene. Draft to see it move.</div>
+        {:else if show.endsWith(".mov")}<div class="empty">Transparent (ProRes 4444): browsers do not play it. <a href="/motion/{encodeURIComponent(cur.name)}/out/{encodeURIComponent(show)}" download>The file</a></div>
         {:else if show !== "page"}
           <!-- svelte-ignore a11y_media_has_caption -->
           <video class="fit" controls src="/motion/{encodeURIComponent(cur.name)}/out/{encodeURIComponent(show)}?v={cur.renders.find(r => r.file === show)?.at}"></video>
@@ -129,10 +133,10 @@
         </div>
       {/if}
       <div class="vfoot">
-        <button class="btn small" disabled={busy} title="Draw the storyboard again from storyboard.json" onclick={() => run("board")}>Storyboard</button>
+        {#if cur.page}<button class="btn small" disabled={busy} title="Draw the storyboard again from storyboard.json" onclick={() => run("board")}>Storyboard</button>{/if}
         <button class="btn small" disabled={busy || !cur.board || !canAsk()} title="Tell Claude the storyboard is approved: it builds the animation" onclick={approve}>Approve</button>
         <span class="grow"></span>
-        <button class="btn small" disabled={busy} title="A quick render at half size" onclick={() => run("draft")}>Draft</button>
+        <button class="btn small" disabled={busy} title={cur.page ? "A quick render at half size" : "A quick render at half size, in EEVEE"} onclick={() => run("draft")}>Draft</button>
         <button class="btn small primary" disabled={busy} title="The full render" onclick={() => run("render")}>Render</button>
       </div>
     {:else}<div class="empty"></div>{/if}

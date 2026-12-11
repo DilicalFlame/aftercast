@@ -47,7 +47,7 @@ fn root(app: &App) -> Result<PathBuf, (StatusCode, String)> {
 fn folder(app: &App, name: &str) -> Result<PathBuf, (StatusCode, String)> {
     let ok = !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', ':']);
     let dir = root(app)?.join(name);
-    if !ok || !dir.join("index.html").is_file() {
+    if !ok || !(dir.join("index.html").is_file() || dir.join("scene.py").is_file()) {
         return Err(refuse(format!("no animation {name}")));
     }
     Ok(dir)
@@ -66,7 +66,9 @@ async fn list(State(app): State<Arc<App>>) -> Api {
     let mut list = Vec::new();
     for entry in fs::read_dir(&root).into_iter().flatten().flatten() {
         let dir = entry.path();
-        if !dir.join("index.html").is_file() {
+        let page = dir.join("index.html");
+        let scene = dir.join("scene.py");
+        if !page.is_file() && !scene.is_file() {
             continue;
         }
         let out = dir.join("out");
@@ -91,7 +93,8 @@ async fn list(State(app): State<Arc<App>>) -> Api {
         let board = out.join("storyboard.jpg");
         list.push(json!({
             "name": entry.file_name().to_string_lossy(),
-            "at": secs(&dir.join("index.html")),
+            "at": secs(if page.is_file() { &page } else { &scene }),
+            "page": page.is_file(),
             "board": board.is_file().then(|| secs(&board)),
             "voice": dir.join("voice.m4a").is_file(),
             "sound": out.join("sound.wav").is_file().then(|| secs(&out.join("sound.wav"))),
@@ -125,10 +128,14 @@ struct RunReq {
 
 async fn run(State(app): State<Arc<App>>, Json(req): Json<RunReq>) -> Api {
     let dir = folder(&app, &req.name)?;
-    let args: &[&str] = match req.what.as_str() {
-        "board" => &["board"],
-        "draft" => &["render", "--draft"],
-        "render" => &["render"],
+    // A folder with a page renders it; one with only scene.py renders in Blender.
+    let page = dir.join("index.html").is_file();
+    let args: &[&str] = match (req.what.as_str(), page) {
+        ("board", true) => &["board"],
+        ("draft", true) => &["render", "--draft"],
+        ("render", true) => &["render"],
+        ("draft", false) => &["blender", "--draft"],
+        ("render", false) => &["blender"],
         _ => return Err(refuse("board, draft or render")),
     };
     let exe = std::env::current_exe().map_err(refuse)?;
@@ -145,7 +152,7 @@ async fn run(State(app): State<Arc<App>>, Json(req): Json<RunReq>) -> Api {
             .args(["motion", args[0]])
             .arg(&dir)
             .args(&args[1..])
-            .arg("--gpu")
+            .args(page.then_some("--gpu"))
             .env("AFTERCAST_HOME", home)
             .env("AFTERCAST_CONFIG", config)
             .stdin(Stdio::null())

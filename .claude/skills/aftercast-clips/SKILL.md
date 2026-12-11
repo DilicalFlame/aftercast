@@ -222,6 +222,8 @@ there, and pin notes on frames, which come as `at <s> s, (x, y): <note>` in stag
 | `aftercast motion grid <png>` | the picture over a labelled pixel grid: read pin and point places off it |
 | `aftercast motion track <clip> --point x,y ...` | points followed through a clip into `<clip>.track.js`, for `M.follow` |
 | `aftercast motion matte <picture or clip>` | a person cut out (PNG, or a ProRes 4444 `.mov`), on the GPU |
+| `aftercast motion new <dir> --blender` | a starter `scene.py` for Blender |
+| `aftercast motion blender <dir> [--draft] [--still 1 --still 60]` | the scene rendered in Blender on the GPU (Cycles; `--draft` is EEVEE at half size, seconds a frame less), frames joined with the sound into `out/` |
 
 An animation for a project lives in the project: `ai/motion/<name>/`. Add `--gpu` to every
 command for WebGL and 3D pages (without it WebGL falls back to a slow software GPU).
@@ -255,6 +257,13 @@ voice), `inkFade`, `morph` (a shape grows into the next shot), `boil`, `sticker`
 - **Puppets**: `M.puppet(img, pins)` on a cut-out, then `P.draw(c, moves, x, y, w)` with
   `moves[i] = {dx, dy, rot, s, ox, oy}` per pin. Pins at the head, hands, chest and both feet;
   leave the feet still. Turn a limb about its joint (`ox, oy`).
+- **Blender scenes**: `scene.py` is plain `bpy` with `ac` in hand: `ac.stage(seconds, fps,
+  size)`, `ac.studio(color)`, `ac.lights(key=300)`, `ac.camera(loc, target, lens, fstop)`,
+  `ac.model("file.glb", size=1.6)`, `ac.text("Name")`, `ac.material(obj, color, rough, metal)`,
+  `ac.key(obj, "location", frame, value)`, `ac.turntable(obj)`, `ac.clear_ground()`. Paths
+  are beside the scene; moves are keyframes on frame numbers (frame 1 is 0 s). Look at
+  `--still` frames before any render; a full Cycles frame takes seconds, so draft the moves.
+  Blender's output goes to `out/blender.log`, its error is shown when it fails.
 - **Corner pin**: `M.pin(c, img, [tl, tr, br, bl])`, perspective-correct: a screen into a
   phone, a poster onto a tracked wall (`M.follow(name, t).corners`).
 
@@ -291,8 +300,10 @@ voice), `inkFade`, `morph` (a shape grows into the next shot), `boil`, `sticker`
   and placed with perspective, or three.js (`--gpu`) for real models (GLB) and depth of field.
 - **Brand art and voice** (level 2): flat illustrated shots, shape-morph transitions,
   posterised time (`posterise: 12`, render at 24 fps), line boil, sticker shadows.
-- **Studio product shots** (level 3): Blender runs headless (`blender -b -P scene.py`) when
-  installed; one key light, a real model, frames then encoded like the rest.
+- **Studio product shots** (level 3): a Blender scene, `scene.py` in place of a page (see
+  below). A real model (GLB, FBX, OBJ, STL) on a seamless backdrop, three soft lights, one slow
+  camera move or a turntable; 3D type for a logo. Render it over a page's 2D work with
+  `ac.clear_ground()` and lay the `.mov` under or over.
 - **The owner's voice** (diaries, podcasts): `new --project` then `said(t)` and
   `words({ times: wordTimes(line) })` so words land as spoken; each line has its `emotion`
   for the ground or the pace. A stretch (`--from`, `--to`) makes a short.
