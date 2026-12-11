@@ -863,6 +863,9 @@ pub enum AssetsAction {
         /// Move what is found to .trash (empty it by hand when sure)
         #[arg(long)]
         delete: bool,
+        /// Every file of this kind instead (video, image, gif, audio), whatever its quality
+        #[arg(long)]
+        kind: Option<String>,
     },
     /// Open the library in the editor's page
     View {

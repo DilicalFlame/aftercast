@@ -230,9 +230,17 @@ pub fn run(home: &Home, config_path: &Path, action: AssetsAction) -> Result<u8> 
                 .ok_or_else(|| usage(format!("no asset a{id}")))?;
             show(home, &a);
         }
-        AssetsAction::Clean { min, delete } => {
+        AssetsAction::Clean { min, delete, kind } => {
             let config = Config::load(config_path)?;
-            clean(home, &mut cat, &config.paths.ffmpeg, min, delete).map_err(usage)?;
+            clean(
+                home,
+                &mut cat,
+                &config.paths.ffmpeg,
+                min,
+                delete,
+                kind.as_deref(),
+            )
+            .map_err(usage)?;
         }
         AssetsAction::Rm { id } => {
             let id = asset_id(&id)?;
@@ -480,16 +488,35 @@ pub fn trash(home: &Home, cat: &mut Catalog, id: i64) -> Res<PathBuf> {
         .join(".trash")
         .join(a.path.strip_prefix(root).unwrap_or(&a.path));
     std::fs::create_dir_all(to.parent().expect("has a parent")).map_err(|e| e.to_string())?;
-    std::fs::rename(&a.path, &to).map_err(|e| format!("{}: {e}", a.path.display()))?;
+    // Out of the catalog first: should the move then fail, the file is only found again.
     for gone in cat.remove(id)?.0 {
         let _ = std::fs::remove_file(thumb(home, gone));
     }
+    std::fs::rename(&a.path, &to).map_err(|e| format!("{}: {e}", a.path.display()))?;
     Ok(to)
 }
 
-fn clean(home: &Home, cat: &mut Catalog, ffmpeg: &Path, min: i64, delete: bool) -> Res<()> {
+fn clean(
+    home: &Home,
+    cat: &mut Catalog,
+    ffmpeg: &Path,
+    min: i64,
+    delete: bool,
+    kind: Option<&str>,
+) -> Res<()> {
     let stop = AtomicBool::new(false);
-    let found = find_clean(home, cat, ffmpeg, min, &stop)?;
+    let found = match kind {
+        // A whole kind: no looking for twins or sizes.
+        Some(k) => Found {
+            twice: Vec::new(),
+            small: cat
+                .list()?
+                .into_iter()
+                .filter(|a| a.parent.is_none() && a.kind == k)
+                .collect(),
+        },
+        None => find_clean(home, cat, ffmpeg, min, &stop)?,
+    };
     let size = |a: &Asset| match (a.width, a.height) {
         (Some(w), Some(h)) => format!("{w}x{h}"),
         _ => a.duration.map(|d| format!("{d:.1} s")).unwrap_or_default(),
@@ -513,7 +540,12 @@ fn clean(home: &Home, cat: &mut Catalog, ffmpeg: &Path, min: i64, delete: bool) 
         }
     }
     for a in &found.small {
-        println!("too small:  a{} {} ({})", a.id, a.path.display(), size(a));
+        let why = if kind.is_some() {
+            "every one: "
+        } else {
+            "too small:  "
+        };
+        println!("{why}a{} {} ({})", a.id, a.path.display(), size(a));
         out.push(a);
     }
     let n = out.len();
@@ -866,7 +898,11 @@ pub fn process(
     with_captions: bool,
     r: &Report,
 ) -> Res<()> {
-    let n = scan(home, cat)?;
+    // The catalog as the disk is: files moved or deleted by hand leave it, new ones come in.
+    let (gone, n) = tidy(home, cat)?;
+    if gone > 0 {
+        (r.say)(&format!("{gone} files are gone from the disk; left out"));
+    }
     if n > 0 {
         (r.say)(&format!("found {n} new files"));
     }
