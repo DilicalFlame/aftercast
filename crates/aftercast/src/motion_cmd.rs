@@ -196,8 +196,136 @@ pub fn run(home: &Home, config_path: &Path, action: MotionAction) -> Result<u8> 
             }
         }
         MotionAction::Loudness { file } => loudness(&config, &file)?,
+        MotionAction::Cutout {
+            image,
+            pockets,
+            tolerance,
+        } => {
+            let out = beside(&image, "cutout", "png");
+            let mut args = vec![
+                "cutout".into(),
+                arg(&image)?,
+                arg(&out)?,
+                "--tolerance".into(),
+                tolerance.to_string(),
+            ];
+            if pockets {
+                args.push("--pockets".into());
+            }
+            let r = helper(home, &args)?;
+            println!(
+                "{}  ({:.0} % kept; check it over a loud colour: aftercast motion grid)",
+                out.display(),
+                r["kept"].as_f64().unwrap_or(0.0) * 100.0
+            );
+        }
+        MotionAction::Grid { image } => {
+            let out = beside(&image, "grid", "jpg");
+            helper(home, &["grid".into(), arg(&image)?, arg(&out)?])?;
+            println!("{}", out.display());
+        }
+        MotionAction::Track {
+            video,
+            points,
+            name,
+        } => {
+            let stem = video
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let out = video.with_file_name(format!("{stem}.track.js"));
+            let mut args = vec![
+                "track".into(),
+                arg(&video)?,
+                arg(&out)?,
+                "--name".into(),
+                name.unwrap_or(stem),
+            ];
+            for p in points {
+                args.extend(["--point".into(), p]);
+            }
+            let r = helper(home, &args)?;
+            match r["lost_at"].as_u64() {
+                Some(f) => println!(
+                    "{} ({} frames; lost at frame {f}: pick a point with more texture, or track a shorter stretch)",
+                    out.display(),
+                    r["frames"]
+                ),
+                None => println!(
+                    "{} ({} frames, held to the end)",
+                    out.display(),
+                    r["frames"]
+                ),
+            }
+        }
+        MotionAction::Matte { input, out } => {
+            let video = !matches!(
+                input
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(str::to_ascii_lowercase)
+                    .as_deref(),
+                Some("png" | "jpg" | "jpeg" | "webp")
+            );
+            let out =
+                out.unwrap_or_else(|| beside(&input, "matte", if video { "mov" } else { "png" }));
+            let models = arg(&home.models_dir().join("hf"))?;
+            let ffmpeg = config.paths.ffmpeg.to_string_lossy().into_owned();
+            helper(
+                home,
+                &[
+                    "matte".into(),
+                    arg(&input)?,
+                    arg(&out)?,
+                    "--models".into(),
+                    models,
+                    "--ffmpeg".into(),
+                    ffmpeg,
+                ],
+            )?;
+            println!("{}", out.display());
+        }
     }
     Ok(ac_core::exit::OK)
+}
+
+/// `<dir>/<stem> <what>.<ext>` beside a file.
+fn beside(file: &Path, what: &str, ext: &str) -> PathBuf {
+    let stem = file
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    file.with_file_name(format!("{stem} {what}.{ext}"))
+}
+
+fn arg(p: &Path) -> Result<String> {
+    Ok(std::path::absolute(p)?.to_string_lossy().into_owned())
+}
+
+/// Runs python/motion.py in the GPU venv; its last line is JSON.
+fn helper(home: &Home, args: &[String]) -> Result<Value> {
+    let python = home.voice_python();
+    if !python.exists() {
+        return Err(usage("this needs the GPU venv: run `aftercast setup`"));
+    }
+    let helpers = ac_post::write_helpers(home).map_err(usage)?;
+    let out = Command::new(&python)
+        .arg(helpers.join("motion.py"))
+        .args(args)
+        .env("PYTHONIOENCODING", "utf-8")
+        .stdin(Stdio::null())
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|e| usage(format!("cannot run the GPU venv's Python ({e})")))?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    if !out.status.success() {
+        return Err(usage(format!("{} failed: {}", args[0], text.trim())));
+    }
+    Ok(text
+        .lines()
+        .rev()
+        .find_map(|l| serde_json::from_str(l).ok())
+        .unwrap_or(Value::Null))
 }
 
 fn page_dir(page: &Path) -> PathBuf {

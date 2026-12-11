@@ -38,7 +38,7 @@ const site = `http://127.0.0.1:${server.address().port}`;
 
 // Each run its own port and profile: two renders never share a browser.
 const port = 9300 + (process.pid % 600), profile = join(tmpdir(), `aftercast-motion-${process.pid}`);
-const browser = spawn(o.browser, ["--headless=new", ...(o.gpu ? ["--enable-gpu", "--ignore-gpu-blocklist"] : ["--disable-gpu"]),
+const browser = spawn(o.browser, ["--headless=new", ...(o.gpu ? ["--enable-gpu", "--ignore-gpu-blocklist"] : ["--disable-gpu", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"]),
   "--hide-scrollbars", "--mute-audio", "--force-color-profile=srgb", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`,
   "--window-size=1920,1080", "about:blank"], { stdio: "ignore" });
 let target;
@@ -169,7 +169,7 @@ try {
     const [a, b] = o.range || [0, I.total];
     if (!(b > a)) throw new Error("the page gives no length: set window.TOTAL");
     const first = Math.round(a * fps), last = Math.round(b * fps);
-    await open(`${site}/${rel}?t=0&scale=${scale}`, W, H, I.canvas ? 1 : scale);
+    await open(`${site}/${rel}?t=0&scale=${scale}&fps=${fps}`, W, H, I.canvas ? 1 : scale);
     if (alpha && !I.canvas) await send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } });
     const venc = alpha ? ["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", "-vendor", "apl0"]
       : ["-c:v", "libx264", "-preset", "medium", "-crf", String(o.crf ?? 16), "-pix_fmt", "yuv420p", "-movflags", "+faststart"];

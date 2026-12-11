@@ -742,6 +742,34 @@ pub enum MotionAction {
     Synth { dir: PathBuf },
     /// Loudness, true peak and silences of a sound or video
     Loudness { file: PathBuf },
+    /// An illustration's flat background made clear (a PNG beside it), for puppets and layers
+    Cutout {
+        image: PathBuf,
+        /// Also clear enclosed patches of the background colour
+        #[arg(long)]
+        pockets: bool,
+        /// How far from the background colour still counts as it (0 to 255)
+        #[arg(long, default_value_t = 24)]
+        tolerance: u8,
+    },
+    /// The picture with a labelled pixel grid, to read pin and point places off
+    Grid { image: PathBuf },
+    /// Follow points through a clip; writes <clip>.track.js for M.follow
+    Track {
+        video: PathBuf,
+        /// x,y in the first frame's pixels; give 4 (corners, clockwise from top left) to pin a picture
+        #[arg(long = "point", required = true)]
+        points: Vec<String>,
+        /// The name the page asks M.follow for (default: the clip's name)
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Cut a person out of a picture or a video (a PNG, or a .mov with transparency)
+    Matte {
+        input: PathBuf,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
 }
 
 #[derive(Debug, Subcommand)]

@@ -38,11 +38,20 @@ use cli::{AuthAction, Cli, Command, OverlayAction, PluginAction, ProjectAction};
 use error::Result;
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
-    let code = run(cli).unwrap_or_else(|e| {
-        eprintln!("error: {e}");
-        e.exit_code()
-    });
+    // On a thread with room: Windows gives the main thread 1 MiB, and parsing this many
+    // commands takes more than that in a debug build.
+    let code = std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            let cli = Cli::parse();
+            run(cli).unwrap_or_else(|e| {
+                eprintln!("error: {e}");
+                e.exit_code()
+            })
+        })
+        .expect("a thread to run on")
+        .join()
+        .unwrap_or(ac_core::exit::GENERIC);
     ExitCode::from(code)
 }
 

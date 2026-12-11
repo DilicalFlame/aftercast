@@ -215,6 +215,10 @@ board back for approval; timing and styling notes do not. It costs minutes and s
 | `aftercast motion mix <dir> [--quant 12]` | `cues.json` placed on the beats into `out/sound.wav`, with each cue's offset from its beat |
 | `aftercast motion synth <dir>` | a small sound kit made from nothing |
 | `aftercast motion loudness <file>` | loudness, true peak, silences |
+| `aftercast motion cutout <png> [--pockets]` | a flat illustration's ground made clear, for layers and puppets |
+| `aftercast motion grid <png>` | the picture over a labelled pixel grid: read pin and point places off it |
+| `aftercast motion track <clip> --point x,y ...` | points followed through a clip into `<clip>.track.js`, for `M.follow` |
+| `aftercast motion matte <picture or clip>` | a person cut out (PNG, or a ProRes 4444 `.mov`), on the GPU |
 
 An animation for a project lives in the project: `ai/motion/<name>/`. Add `--gpu` to every
 command for WebGL and 3D pages (without it WebGL falls back to a slow software GPU).
@@ -238,6 +242,18 @@ The kit: `prog`, `ease` (outCubic, inOutCubic, outExpo, inOutSine, outBack), `ca
 drift), `words` (word by word, blurred to sharp with a small rise, wraps, `times` for the
 voice), `inkFade`, `morph` (a shape grows into the next shot), `boil`, `sticker`, `pop`,
 `sweep`, `grain`, `vignette`, `scanlines`, `said(t)` and `wordTimes(line)` for the voice.
+`blur: 8` in `run` adds motion blur to rendered video (sub-frames over half a frame).
+
+- **3D panels** (`--gpu`): `const S = M.space()`, `S.texture(M.face(w, h, (g, w, h) => ...))`,
+  then `S.draw(c, panels, view)` with panels `{tex, w, h, pos, rot, alpha, bias, blur}` and a
+  view `{eye, target, fov, focus, aperture, fog}`; `S.project(p, view)` gives a world point's
+  pixel for 2D extras. Units are about pixels with the eye ~1600 away. Make textures once (in
+  the first frame), not per frame; `tex.update()` after redrawing a face.
+- **Puppets**: `M.puppet(img, pins)` on a cut-out, then `P.draw(c, moves, x, y, w)` with
+  `moves[i] = {dx, dy, rot, s, ox, oy}` per pin. Pins at the head, hands, chest and both feet;
+  leave the feet still. Turn a limb about its joint (`ox, oy`).
+- **Corner pin**: `M.pin(c, img, [tl, tr, br, bl])`, perspective-correct: a screen into a
+  phone, a poster onto a tracked wall (`M.follow(name, t).corners`).
 
 ### The workflow
 
@@ -279,6 +295,9 @@ voice), `inkFade`, `morph` (a shape grows into the next shot), `boil`, `sticker`
   for the ground or the pace. A stretch (`--from`, `--to`) makes a short.
 - **Over or into footage**: `--alpha` (the page must leave its ground clear) gives a ProRes
   4444 `.mov` to lay over a video; for running into a clip see `references/motion-footage.md`.
+  `track` and `matte` put graphics on a moving thing or behind a person: see the same file.
+- **Illustrated characters**: draw or find a flat figure, `cutout`, `grid` to place pins,
+  `M.puppet`; keep moves small and on the voice's beats, posterised for a hand-made feel.
 
 ### The rules that make it look good
 
