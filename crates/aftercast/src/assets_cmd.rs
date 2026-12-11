@@ -230,6 +230,10 @@ pub fn run(home: &Home, config_path: &Path, action: AssetsAction) -> Result<u8> 
                 .ok_or_else(|| usage(format!("no asset a{id}")))?;
             show(home, &a);
         }
+        AssetsAction::Clean { min, delete } => {
+            let config = Config::load(config_path)?;
+            clean(home, &mut cat, &config.paths.ffmpeg, min, delete).map_err(usage)?;
+        }
         AssetsAction::Rm { id } => {
             let id = asset_id(&id)?;
             let gone = delete(home, &mut cat, id).map_err(usage)?;
@@ -311,7 +315,10 @@ pub fn scan(home: &Home, cat: &Catalog) -> Res<usize> {
                     continue;
                 };
                 if kind.is_dir() {
-                    stack.push(path);
+                    // .trash and the like are not the library's.
+                    if !entry.file_name().to_string_lossy().starts_with('.') {
+                        stack.push(path);
+                    }
                     continue;
                 }
                 let Some(what) = assets::kind_of(&path) else {
@@ -356,6 +363,174 @@ pub fn tidy(home: &Home, cat: &mut Catalog) -> Res<(usize, usize)> {
         let _ = std::fs::remove_file(thumb(home, *id));
     }
     Ok((gone.len(), scan(home, cat)?))
+}
+
+/// What `clean` found: one thing twice (kept, the others), and things too small to use.
+pub struct Found {
+    pub twice: Vec<(Asset, Vec<Asset>)>,
+    pub small: Vec<Asset>,
+}
+
+/// Finds the same footage, picture or sound twice, by what is in it (frames for pictures
+/// and videos, a sound's shape for sounds), and videos and pictures under `min` pixels on
+/// their short side. Of each set the largest picture, then the longest, is kept.
+pub fn find_clean(
+    home: &Home,
+    cat: &Catalog,
+    ffmpeg: &Path,
+    min: i64,
+    stop: &AtomicBool,
+) -> Res<Found> {
+    let all: Vec<Asset> = cat
+        .list()?
+        .into_iter()
+        .filter(|a| a.parent.is_none())
+        .collect();
+    let pictures: Vec<Value> = all
+        .iter()
+        .filter(|a| a.kind != "audio" && thumb(home, a.id).exists())
+        .map(|a| {
+            serde_json::json!({ "id": a.id, "image": thumb(home, a.id), "tiles": tiles(a), "dur": a.duration })
+        })
+        .collect();
+    let sounds: Vec<Value> = all
+        .iter()
+        .filter(|a| a.kind == "audio")
+        .map(|a| serde_json::json!({ "id": a.id, "path": a.path, "dur": a.duration }))
+        .collect();
+    let job = serde_json::json!({ "pictures": pictures, "sounds": sounds, "ffmpeg": ffmpeg });
+    // Sets of one thing, joined pair by pair.
+    let mut set: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
+    fn top(set: &mut std::collections::HashMap<i64, i64>, id: i64) -> i64 {
+        let up = *set.get(&id).unwrap_or(&id);
+        if up == id {
+            return id;
+        }
+        let t = top(set, up);
+        set.insert(id, t);
+        t
+    }
+    helper(home, "dupes", &job, stop, |v| {
+        if let Some([a, b]) = v["pair"]
+            .as_array()
+            .and_then(|p| <[Value; 2]>::try_from(p.clone()).ok())
+        {
+            let (a, b) = (
+                top(&mut set, a.as_i64().unwrap_or(0)),
+                top(&mut set, b.as_i64().unwrap_or(0)),
+            );
+            if a != b {
+                set.insert(b, a);
+            }
+        }
+    })?;
+    let mut groups: std::collections::BTreeMap<i64, Vec<Asset>> = std::collections::BTreeMap::new();
+    let ids: Vec<i64> = set.keys().copied().collect();
+    for id in ids {
+        let t = top(&mut set, id);
+        if let Some(a) = all.iter().find(|a| a.id == id) {
+            groups.entry(t).or_default().push(a.clone());
+        }
+    }
+    let mut twice = Vec::new();
+    for (t, mut v) in groups {
+        if let Some(a) = all.iter().find(|a| a.id == t)
+            && !v.iter().any(|x| x.id == t)
+        {
+            v.push(a.clone());
+        }
+        let best = |a: &Asset| {
+            (
+                a.width.unwrap_or(0) * a.height.unwrap_or(0),
+                (a.duration.unwrap_or(0.0) * 10.0) as i64,
+                -a.id,
+            )
+        };
+        v.sort_by_key(|a| std::cmp::Reverse(best(a)));
+        let keep = v.remove(0);
+        twice.push((keep, v));
+    }
+    let dropped: std::collections::HashSet<i64> = twice
+        .iter()
+        .flat_map(|(_, v)| v.iter().map(|a| a.id))
+        .collect();
+    let small = all
+        .iter()
+        .filter(|a| a.kind != "audio" && !dropped.contains(&a.id))
+        .filter(|a| matches!((a.width, a.height), (Some(w), Some(h)) if w.min(h) < min))
+        .cloned()
+        .collect();
+    Ok(Found { twice, small })
+}
+
+/// Moves a whole file into `.trash` under its library root (keeping its folders), and out of
+/// the catalog. Nothing is deleted: emptying .trash is the owner's.
+pub fn trash(home: &Home, cat: &mut Catalog, id: i64) -> Res<PathBuf> {
+    let roots = cat.roots()?;
+    let Some(a) = cat.get(id)? else {
+        return Err(format!("no asset a{id}"));
+    };
+    let Some(root) = roots.iter().find(|r| a.path.starts_with(r)) else {
+        return Err(format!(
+            "{} is outside the library's folders",
+            a.path.display()
+        ));
+    };
+    let to = root
+        .join(".trash")
+        .join(a.path.strip_prefix(root).unwrap_or(&a.path));
+    std::fs::create_dir_all(to.parent().expect("has a parent")).map_err(|e| e.to_string())?;
+    std::fs::rename(&a.path, &to).map_err(|e| format!("{}: {e}", a.path.display()))?;
+    for gone in cat.remove(id)?.0 {
+        let _ = std::fs::remove_file(thumb(home, gone));
+    }
+    Ok(to)
+}
+
+fn clean(home: &Home, cat: &mut Catalog, ffmpeg: &Path, min: i64, delete: bool) -> Res<()> {
+    let stop = AtomicBool::new(false);
+    let found = find_clean(home, cat, ffmpeg, min, &stop)?;
+    let size = |a: &Asset| match (a.width, a.height) {
+        (Some(w), Some(h)) => format!("{w}x{h}"),
+        _ => a.duration.map(|d| format!("{d:.1} s")).unwrap_or_default(),
+    };
+    let mut out: Vec<&Asset> = Vec::new();
+    for (keep, others) in &found.twice {
+        println!(
+            "same thing: keep a{} {} ({})",
+            keep.id,
+            keep.path.display(),
+            size(keep)
+        );
+        for o in others {
+            println!(
+                "            drop a{} {} ({})",
+                o.id,
+                o.path.display(),
+                size(o)
+            );
+            out.push(o);
+        }
+    }
+    for a in &found.small {
+        println!("too small:  a{} {} ({})", a.id, a.path.display(), size(a));
+        out.push(a);
+    }
+    let n = out.len();
+    if !delete {
+        println!("{n} to remove; --delete moves them to the library's .trash");
+        return Ok(());
+    }
+    let ids: Vec<i64> = out.iter().map(|a| a.id).collect();
+    let mut moved = 0;
+    for id in ids {
+        match trash(home, cat, id) {
+            Ok(_) => moved += 1,
+            Err(e) => eprintln!("a{id}: {e}"),
+        }
+    }
+    println!("{moved} of {n} moved to .trash in the library's folders; delete .trash when sure");
+    Ok(())
 }
 
 /// Deletes an asset: a scene leaves the catalog alone; a whole file leaves the disk too,

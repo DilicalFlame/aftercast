@@ -854,6 +854,16 @@ pub enum AssetsAction {
     Show { id: String },
     /// Delete an asset: a scene from the catalog, a whole file from the disk too
     Rm { id: String },
+    /// Find the same video, picture or sound twice (by what is in it, whatever its name), and
+    /// videos and pictures too small to use; with --delete, move them to the library's .trash
+    Clean {
+        /// Smallest side, in pixels, a video or picture needs to be kept
+        #[arg(long, default_value_t = 360)]
+        min: i64,
+        /// Move what is found to .trash (empty it by hand when sure)
+        #[arg(long)]
+        delete: bool,
+    },
     /// Open the library in the editor's page
     View {
         #[arg(long, default_value_t = 7979)]
