@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>motion</title>
+<style>
+  /* The brand's font: put the file in fonts/ and name it here. */
+  @font-face { font-family: Head; src: url("fonts/head.ttf"); }
+  html, body { margin: 0; height: 100%; background: #000; display: grid; place-items: center; }
+  canvas { width: min(100vw, calc(100vh * 16 / 9)); display: block; }
+</style></head><body><canvas id="c"></canvas>
+<script src="motion.js"></script>
+<script src="voice.js" onerror="window.VOICE = null"></script>
+<script>
+// A starter: three shots on flat grounds, each one's key shape growing into the next, words
+// that fade up and leave, an end card held dead centre. Every beat time is in B: re-timing is
+// a change here, and the sound follows (window.EVENTS).
+const B = {
+  hook: 0.15,          // the first thing moves at once
+  card: 0.6,           // shot 1's card lands
+  into2: [2.6, 3.2],   // the card grows into shot 2
+  dot: 3.6,            // shot 2's circle pops
+  into3: [5.4, 6.0],   // the circle grows into the end card
+  mark: 6.3,           // the name lands
+  total: 9,
+};
+const INK = "#111", { W, H, prog, ease, lerp } = M;
+
+function shot1(c, t) {
+  c.fillStyle = "#30E2A8"; c.fillRect(0, 0, W, H);
+  M.words(c, "Say the first thing.", t, B.hook, { y: 190, color: INK });
+  const k = ease.outCubic(prog(t, B.card, B.card + 0.7)), [bx, by] = M.boil(0);
+  M.sticker(c); c.beginPath(); c.roundRect(760 + bx, 420 + by + (1 - k) * 60, 400, 280, 26);
+  c.globalAlpha = k; c.fillStyle = "#fff"; c.fill(); M.sticker(c, false); c.lineWidth = 6; c.strokeStyle = INK; c.stroke(); c.globalAlpha = 1;
+}
+function shot2(c, t) {
+  c.fillStyle = "#F5D04E"; c.fillRect(0, 0, W, H);
+  M.words(c, "Then the second.", t, B.into2[1], { y: 190, color: INK });
+  const k = ease.outBack(prog(t, B.dot, B.dot + 0.5));
+  c.beginPath(); c.arc(960, 590, Math.max(0, 140 * k), 0, M.TAU); c.fillStyle = "#26BAFD"; c.fill(); c.lineWidth = 6; c.strokeStyle = INK; c.stroke();
+  M.pop(c, t, B.dot + 0.25, { x: 960, y: 590, r: 170 });
+}
+function end(c, t) {
+  c.fillStyle = "#000"; c.fillRect(0, 0, W, H);   // the end card never drifts
+  M.words(c, "Name.", t, B.mark, { y: 560, size: 110, color: M.inkFade(c, 560, 110) });
+  M.words(c, "example.com", t, B.mark + 0.7, { y: 650, size: 34, color: "#aaa", track: 0 });
+}
+
+M.run({
+  total: B.total,
+  fonts: [],   // once fonts/head.ttf is in: ["600 72px Head"], so no frame is drawn before it loads
+  beats: { hook: B.hook, card: B.card, "into2": B.into2[0], dot: B.dot, "into3": B.into3[0], mark: B.mark },
+  draw(c, t) {
+    if (t < B.into2[1]) {
+      c.save(); M.camera(c, t, { push: 0.02, drift: -10 }); shot1(c, t); c.restore();
+      const k = prog(t, ...B.into2), z = 1 + 0.02 * t;   // the card, where the camera has it
+      M.morph(c, k, { x: 960 - 200 * z - 10 * t, y: 540 + (420 - 540) * z, w: 400 * z, h: 280 * z, r: 26 }, "#F5D04E", n => shot2(n, t));
+    } else if (t < B.into3[1]) {
+      c.save(); M.camera(c, t - B.into2[1], { push: 0.02 }); shot2(c, t); c.restore();
+      const z = 1 + 0.02 * (t - B.into2[1]);
+      M.morph(c, prog(t, ...B.into3), { x: 960, y: 540 + 50 * z, r: 140 * z }, "#000", n => end(n, t));
+    } else end(c, t);
+    M.grain(c, t, 0.05);
+  },
+});
+</script></body></html>

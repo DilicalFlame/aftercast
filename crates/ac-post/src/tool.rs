@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{Ctx, Result};
 
-const HELPERS: [(&str, &str); 8] = [
+const HELPERS: [(&str, &str); 9] = [
     (
         "transcribe.py",
         include_str!("../../../python/transcribe.py"),
@@ -25,6 +25,7 @@ const HELPERS: [(&str, &str); 8] = [
     ("voice.py", include_str!("../../../python/voice.py")),
     ("clean.py", include_str!("../../../python/clean.py")),
     ("assets.py", include_str!("../../../python/assets.py")),
+    ("motion.py", include_str!("../../../python/motion.py")),
 ];
 
 /// The error of a tool that was ended because the run was asked to stop.

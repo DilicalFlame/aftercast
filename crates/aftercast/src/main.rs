@@ -7,6 +7,7 @@ mod editor;
 mod error;
 mod fetch;
 mod live;
+mod motion_cmd;
 mod move_home;
 mod plugin_cmd;
 mod plugin_pkg;
@@ -221,6 +222,7 @@ fn run(cli: Cli) -> Result<u8> {
         }
         Some(Command::Library { action }) => library(&home, &config_path, action),
         Some(Command::Assets { action }) => assets_cmd::run(&home, &config_path, action),
+        Some(Command::Motion { action }) => motion_cmd::run(&home, &config_path, action),
         Some(Command::Overlay {
             action:
                 OverlayAction::New {

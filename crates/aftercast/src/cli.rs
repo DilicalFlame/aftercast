@@ -250,6 +250,11 @@ pub enum Command {
         #[command(subcommand)]
         action: AssetsAction,
     },
+    /// Animations built as code: a page drawn frame by frame, with sound on its beats
+    Motion {
+        #[command(subcommand)]
+        action: MotionAction,
+    },
     /// Run the MCP stdio server
     Mcp,
     /// Print the shell integration snippet
@@ -650,6 +655,93 @@ pub enum LibraryAction {
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum MotionAction {
+    /// Start an animation in a folder: a starter page and the kit; with --project, the
+    /// project's voice and its words, timed to the edited file
+    New {
+        dir: PathBuf,
+        /// A project whose edited voice the animation is timed to
+        #[arg(long)]
+        project: Option<String>,
+        /// Only this stretch of the edited voice, in seconds (e.g. 12.5)
+        #[arg(long)]
+        from: Option<f64>,
+        #[arg(long)]
+        to: Option<f64>,
+    },
+    /// Frames at these seconds, as JPEGs in out/stills
+    Still {
+        page: PathBuf,
+        times: Vec<f64>,
+        #[arg(long, default_value_t = 1.0)]
+        scale: f64,
+        /// The real GPU (WebGL and 3D pages need it)
+        #[arg(long)]
+        gpu: bool,
+    },
+    /// Labelled frames spread over the animation in one picture: look at this first
+    Sheet {
+        page: PathBuf,
+        #[arg(short = 'n', long, default_value_t = 12)]
+        count: usize,
+        /// A stretch, like 2.5..4
+        #[arg(long)]
+        range: Option<String>,
+        #[arg(long)]
+        gpu: bool,
+    },
+    /// The storyboard (storyboard.json beside the page) drawn as numbered panels
+    Board {
+        page: PathBuf,
+        #[arg(long)]
+        gpu: bool,
+    },
+    /// The page's beats, from window.EVENTS
+    Events { page: PathBuf },
+    /// Render to a video (MP4, or ProRes 4444 with --alpha)
+    Render {
+        page: PathBuf,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        #[arg(long, default_value_t = 25)]
+        fps: u32,
+        /// 2 draws 4K from a 1080p page
+        #[arg(long, default_value_t = 1.0)]
+        scale: f64,
+        /// Half size, to check timing
+        #[arg(long)]
+        draft: bool,
+        /// A stretch, like 2.5..4
+        #[arg(long)]
+        range: Option<String>,
+        /// A transparent .mov to lay over footage
+        #[arg(long)]
+        alpha: bool,
+        /// Sound to put under it; default: the voice and out/sound.wav when there
+        #[arg(long)]
+        audio: Vec<PathBuf>,
+        /// No sound at all
+        #[arg(long)]
+        silent: bool,
+        #[arg(long)]
+        gpu: bool,
+    },
+    /// Sound design: put sounds on the page's beats (cues.json beside the page) into out/sound.wav
+    Mix {
+        page: PathBuf,
+        /// Snap beats to a posterised page's poses a second (12 or 8)
+        #[arg(long, default_value_t = 0.0)]
+        quant: f64,
+        #[arg(long, default_value_t = 0.0)]
+        gain: f64,
+    },
+    /// A small kit of sounds made from nothing, into a folder
+    Synth { dir: PathBuf },
+    /// Loudness, true peak and silences of a sound or video
+    Loudness { file: PathBuf },
 }
 
 #[derive(Debug, Subcommand)]
