@@ -659,7 +659,10 @@ pub fn fetch_queries(
     let client = fetch::client();
     let (mut all, mut of) = (0, plan.len() * count);
     'queries: for (folder, query) in plan {
-        let (mut got, mut page) = (0, 1);
+        // `count` is how many the folder holds from this source: a run again tops it up.
+        let have = already(&dir.join(folder), source).min(count);
+        let (mut got, mut page) = (have, 1);
+        of -= have; // those are no work of this run
         while got < count {
             if r.stopped() {
                 break 'queries;
@@ -701,6 +704,24 @@ pub fn fetch_queries(
         (r.step)(source.name(), all, of);
     }
     Ok(all)
+}
+
+/// How many files a folder holds from a source, of the kind it gives.
+fn already(folder: &Path, source: Source) -> usize {
+    let kind = match source {
+        Source::OpenverseImages | Source::NasaImages => "image",
+        Source::OpenverseAudio | Source::Freesound => "audio",
+        Source::WikimediaGifs => "gif",
+        Source::NasaVideos | Source::ArchiveFilms | Source::WikimediaVideos => "video",
+    };
+    let prefix = format!("{}-", source.name());
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with(&prefix))
+        .filter(|e| assets::kind_of(&e.path()) == Some(kind))
+        .count()
 }
 
 /// Downloads items chosen by hand, each into its folder; returns how many came.
