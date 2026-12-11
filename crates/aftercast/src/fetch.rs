@@ -371,7 +371,7 @@ pub fn search(
                     tags.dedup();
                     Some(Item {
                         id: r["id"].as_str()?.to_owned(),
-                        url: r["url"].as_str()?.to_owned(),
+                        url: flickr_large(r["url"].as_str()?),
                         preview: text(&r["thumbnail"]),
                         kind: source.kind().into(),
                         title: text(&r["title"]),
@@ -580,9 +580,47 @@ pub fn slug(s: &str) -> String {
         .join("-")
 }
 
+/// Openverse links a Flickr photo by its default copy, 500 px on its long side; `_b` is the
+/// largest Flickr has up to 1024 px (the photo itself when smaller). Other links stay.
+fn flickr_large(url: &str) -> String {
+    let Some(rest) = url.strip_suffix(".jpg") else {
+        return url.to_owned();
+    };
+    if !url.contains("staticflickr.com/") {
+        return url.to_owned();
+    }
+    let name = rest.rsplit('/').next().unwrap_or("");
+    let parts: Vec<&str> = name.split('_').collect();
+    // id_secret.jpg, or id_secret_<size>.jpg
+    let base = match parts.as_slice() {
+        [_, _] => rest.to_owned(),
+        [_, _, s] if s.len() == 1 => rest[..rest.len() - 2].to_owned(),
+        _ => return url.to_owned(),
+    };
+    format!("{base}_b.jpg")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flickr_links_ask_for_the_large_copy() {
+        let a = "https://live.staticflickr.com/925/43221817731_4f8fe8db62.jpg";
+        assert_eq!(
+            flickr_large(a),
+            "https://live.staticflickr.com/925/43221817731_4f8fe8db62_b.jpg"
+        );
+        let m = "https://farm4.staticflickr.com/3098/3129884643_830a276f52_m.jpg";
+        assert_eq!(
+            flickr_large(m),
+            "https://farm4.staticflickr.com/3098/3129884643_830a276f52_b.jpg"
+        );
+        let other = "https://upload.wikimedia.org/a/b/c.jpg";
+        assert_eq!(flickr_large(other), other);
+        let png = "https://live.staticflickr.com/1/2_3.png";
+        assert_eq!(flickr_large(png), png);
+    }
 
     #[test]
     fn names_and_extensions() {
