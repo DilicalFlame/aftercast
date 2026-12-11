@@ -24,6 +24,12 @@ pub enum Source {
     NasaVideos,
     /// Prelinger Archives on the Internet Archive: public domain films, split into scenes (no key)
     ArchiveFilms,
+    /// Wikimedia Commons: freely licensed videos (no key)
+    WikimediaVideos,
+    /// Wikimedia Commons: freely licensed GIFs (no key)
+    WikimediaGifs,
+    /// Freesound: CC0 and CC BY sounds (key: `aftercast assets key freesound`)
+    Freesound,
 }
 
 impl Source {
@@ -32,14 +38,22 @@ impl Source {
             Self::OpenverseImages | Self::OpenverseAudio => "openverse",
             Self::NasaImages | Self::NasaVideos => "nasa",
             Self::ArchiveFilms => "archive",
+            Self::WikimediaVideos | Self::WikimediaGifs => "wikimedia",
+            Self::Freesound => "freesound",
         }
+    }
+
+    /// The keyring entry of its API key, when it needs one.
+    pub fn key(self) -> Option<crate::cli::KeySite> {
+        (self == Self::Freesound).then_some(crate::cli::KeySite::Freesound)
     }
 
     fn kind(self) -> &'static str {
         match self {
             Self::OpenverseImages | Self::NasaImages => "image",
-            Self::OpenverseAudio => "audio",
-            Self::NasaVideos | Self::ArchiveFilms => "video",
+            Self::OpenverseAudio | Self::Freesound => "audio",
+            Self::NasaVideos | Self::ArchiveFilms | Self::WikimediaVideos => "video",
+            Self::WikimediaGifs => "gif",
         }
     }
 }
@@ -101,14 +115,175 @@ fn text(v: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Text without HTML tags (Commons gives authors and descriptions as HTML).
+fn plain(html: &str) -> String {
+    let re = regex::Regex::new(r"<[^>]*>").expect("regex");
+    re.replace_all(html, "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A short license name from a Creative Commons URL, or None for licenses that forbid
+/// commercial use or changes.
+fn cc_license(url: &str) -> Option<String> {
+    if url.contains("publicdomain/zero") {
+        return Some("cc0 1.0".into());
+    }
+    let rest = url.split("/licenses/").nth(1)?;
+    let mut parts = rest.trim_end_matches('/').split('/');
+    let (kind, version) = (parts.next()?, parts.next().unwrap_or(""));
+    (!kind.contains("nc") && !kind.contains("nd")).then(|| format!("{kind} {version}"))
+}
+
 /// One page of items for `query` (pages count from 1); empty when there are no more.
 pub fn search(
     client: &Client,
     source: Source,
     query: &str,
     page: u32,
+    key: Option<&str>,
 ) -> Result<Vec<Item>, String> {
     match source {
+        Source::WikimediaVideos | Source::WikimediaGifs => {
+            let per = 20;
+            let filter = if source == Source::WikimediaGifs {
+                "filemime:image/gif"
+            } else {
+                "filetype:video"
+            };
+            let v = json(
+                client,
+                "https://commons.wikimedia.org/w/api.php",
+                &[
+                    ("action", "query".into()),
+                    ("generator", "search".into()),
+                    ("gsrsearch", format!("{query} {filter}")),
+                    ("gsrnamespace", "6".into()),
+                    ("gsrlimit", per.to_string()),
+                    ("gsroffset", ((page - 1) * per).to_string()),
+                    ("prop", "imageinfo".into()),
+                    ("iiprop", "url|size|mime|extmetadata".into()),
+                    (
+                        "iiextmetadatafilter",
+                        "LicenseShortName|Artist|AttributionRequired|ImageDescription|Categories"
+                            .into(),
+                    ),
+                    ("format", "json".into()),
+                ],
+            )?;
+            let mut pages: Vec<&Value> = v["query"]["pages"]
+                .as_object()
+                .into_iter()
+                .flat_map(|m| m.values())
+                .collect();
+            pages.sort_by_key(|p| p["index"].as_i64());
+            Ok(pages
+                .into_iter()
+                .filter_map(|p| {
+                    let ii = &p["imageinfo"][0];
+                    if ii["size"].as_u64().is_some_and(|s| s > MAX_VIDEO) {
+                        return None;
+                    }
+                    let m = &ii["extmetadata"];
+                    let field = |k: &str| text(&m[k]["value"]).map(|s| plain(&s));
+                    let license = field("LicenseShortName")?;
+                    let l = license.to_ascii_lowercase();
+                    if l.contains("-nc") || l.contains("-nd") {
+                        return None;
+                    }
+                    let title = p["title"]
+                        .as_str()?
+                        .trim_start_matches("File:")
+                        .rsplit_once('.')
+                        .map_or("", |(t, _)| t)
+                        .to_owned();
+                    let author = field("Artist");
+                    let credit =
+                        (field("AttributionRequired").as_deref() == Some("true")).then(|| {
+                            format!(
+                                "\"{title}\" by {}, {license}, via Wikimedia Commons",
+                                author.as_deref().unwrap_or("unknown")
+                            )
+                        });
+                    Some(Item {
+                        id: p["pageid"].as_i64()?.to_string(),
+                        url: ii["url"].as_str()?.to_owned(),
+                        kind: source.kind(),
+                        title: Some(title),
+                        author,
+                        license,
+                        credit,
+                        page: text(&ii["descriptionurl"]),
+                        tags: field("ImageDescription")
+                            .into_iter()
+                            .chain(field("Categories").map(|c| c.replace('|', ", ")))
+                            .map(|t| t.chars().take(300).collect())
+                            .collect(),
+                    })
+                })
+                .collect())
+        }
+        Source::Freesound => {
+            let key = key.ok_or("Freesound needs a key: run `aftercast assets key freesound`")?;
+            let v = json(
+                client,
+                "https://freesound.org/apiv2/search/text/",
+                &[
+                    ("query", query.to_owned()),
+                    ("page", page.to_string()),
+                    ("page_size", "50".into()),
+                    (
+                        "fields",
+                        "id,name,tags,license,username,previews,duration,url".into(),
+                    ),
+                    (
+                        "filter",
+                        "license:(\"Creative Commons 0\" OR \"Attribution\") duration:[0.5 TO 300]"
+                            .into(),
+                    ),
+                    ("token", key.to_owned()),
+                ],
+            );
+            let v = match v {
+                Err(e) if page > 1 && e.contains("404") => return Ok(vec![]),
+                v => v?,
+            };
+            Ok(v["results"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|r| {
+                    let license = cc_license(r["license"].as_str()?)?;
+                    let name = text(&r["name"])?;
+                    let author = text(&r["username"]);
+                    let page = text(&r["url"]);
+                    Some(Item {
+                        id: r["id"].as_i64()?.to_string(),
+                        url: r["previews"]["preview-hq-mp3"].as_str()?.to_owned(),
+                        kind: "audio",
+                        credit: (!ac_library::assets::free(&license)).then(|| {
+                            format!(
+                                "\"{name}\" by {} ({}), {}",
+                                author.as_deref().unwrap_or("unknown"),
+                                page.as_deref().unwrap_or("freesound.org"),
+                                license.to_uppercase()
+                            )
+                        }),
+                        title: Some(name),
+                        author,
+                        license,
+                        page,
+                        tags: r["tags"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(text)
+                            .collect(),
+                    })
+                })
+                .collect())
+        }
         Source::OpenverseImages | Source::OpenverseAudio => {
             let what = if source == Source::OpenverseAudio {
                 "audio"
@@ -370,5 +545,18 @@ mod tests {
         assert_eq!(extension("https://x/a/b.PNG?w=1", "image"), "png");
         assert_eq!(extension("https://x/a/b", "audio"), "mp3");
         assert_eq!(extension("https://x/a/b.php", "image"), "jpg");
+        assert_eq!(
+            cc_license("http://creativecommons.org/publicdomain/zero/1.0/").as_deref(),
+            Some("cc0 1.0")
+        );
+        assert_eq!(
+            cc_license("https://creativecommons.org/licenses/by/4.0/").as_deref(),
+            Some("by 4.0")
+        );
+        assert_eq!(
+            cc_license("http://creativecommons.org/licenses/by-nc/3.0/"),
+            None
+        );
+        assert_eq!(plain("<a href=\"x\">Nizil  Shah</a>"), "Nizil Shah");
     }
 }

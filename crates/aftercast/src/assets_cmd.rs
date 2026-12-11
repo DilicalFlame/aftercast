@@ -243,6 +243,20 @@ fn fetch_all(
     }
     let dir = library_dir(home);
     let budget = (budget_gb * (1u64 << 30) as f64) as u64;
+    let key = match source.key() {
+        Some(site) => Some(
+            crate::secret::resolve(&format!("keyring:{}", site.entry()))
+                .map_err(usage)?
+                .ok_or_else(|| {
+                    usage(format!(
+                        "{} needs an API key: run `aftercast assets key {}`",
+                        source.name(),
+                        source.name()
+                    ))
+                })?,
+        ),
+        None => None,
+    };
     let client = fetch::client();
     let bar = bar(queries.len() * count, source.name());
     let mut skipped = 0;
@@ -260,10 +274,10 @@ fn fetch_all(
         let mut got = 0;
         let mut page = 1;
         while got < count {
-            let items = match fetch::search(&client, source, query, page) {
+            let items = match fetch::search(&client, source, query, page, key.as_deref()) {
                 Ok(items) => items,
                 Err(e) => {
-                    bar.println(format!("  {query}: {e}"));
+                    bar.suspend(|| eprintln!("  {query}: {e}"));
                     break;
                 }
             };
@@ -278,16 +292,14 @@ fn fetch_all(
                     continue;
                 }
                 if cat.bytes_under(&dir) >= budget {
-                    bar.println(format!(
-                        "  the library reached its budget of {budget_gb} GB"
-                    ));
+                    bar.suspend(|| eprintln!("  the library reached its budget of {budget_gb} GB"));
                     break 'queries;
                 }
                 let url = match fetch::resolve(&client, source, &item) {
                     Ok(Some(url)) => url,
                     Ok(None) => continue,
                     Err(e) => {
-                        bar.println(format!("  {}: {e}", item.id));
+                        bar.suspend(|| eprintln!("  {}: {e}", item.id));
                         skipped += 1;
                         continue;
                     }
@@ -308,7 +320,7 @@ fn fetch_all(
                 let bytes = match fetch::download(&client, &url, &to, max) {
                     Ok(n) => n,
                     Err(e) => {
-                        bar.println(format!("  {e}"));
+                        bar.suspend(|| eprintln!("  {e}"));
                         skipped += 1;
                         continue;
                     }
@@ -415,13 +427,21 @@ fn cuts(ffmpeg: &Path, path: &Path) -> Option<Vec<f64>> {
     )
 }
 
-/// A thumbnail: frames from the start, middle and end of a video (side by side), or the
-/// picture made small.
+/// Frames in an asset's thumbnail: a video shows its start, middle and end; a picture or a
+/// GIF (a short loop ffmpeg cannot seek in) one frame.
+fn tiles(a: &Asset) -> usize {
+    if a.kind == "video" && a.length().unwrap_or(0.0) > 0.0 {
+        TILES
+    } else {
+        1
+    }
+}
+
+/// A thumbnail: [`tiles`] frames side by side, made small.
 fn make_thumb(ffmpeg: &Path, a: &Asset, to: &Path) -> bool {
     let mut cmd = Command::new(ffmpeg);
     cmd.args(["-hide_banner", "-loglevel", "error", "-y"]);
-    let moving = matches!(a.kind.as_str(), "video" | "gif") && a.length().unwrap_or(0.0) > 0.0;
-    if moving {
+    if tiles(a) > 1 {
         let (s, len) = (a.start.unwrap_or(0.0), a.length().unwrap_or(0.0));
         for i in 0..TILES {
             let at = s + len * (2 * i + 1) as f64 / (2 * TILES) as f64;
@@ -528,7 +548,7 @@ fn process(home: &Home, config: &Config, cat: &mut Catalog, with_captions: bool)
                 serde_json::json!({
                     "id": a.id,
                     "image": thumb(home, a.id),
-                    "tiles": if a.kind == "image" || a.length().unwrap_or(0.0) <= 0.0 { 1 } else { TILES },
+                    "tiles": tiles(a),
                 })
             })
             .collect();
