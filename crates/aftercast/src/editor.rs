@@ -43,6 +43,7 @@ use crate::error::{AppError, Result};
 use crate::{agent, project_cmd, secret, sessions_view};
 
 mod assets;
+mod motion;
 
 const PAGE: &str = include_str!("editor.html");
 /// The Hindi typefaces the page offers, each under the SIL Open Font License (`fonts/*-OFL.txt`).
@@ -458,6 +459,7 @@ pub fn run(
         .route("/media/audio", get(audio))
         .route("/media/out", get(out_file))
         .merge(assets::routes())
+        .merge(motion::routes())
         .layer(middleware::from_fn_with_state(app.clone(), remember))
         .layer(middleware::from_fn(guard))
         .with_state(app.clone());
@@ -2519,6 +2521,8 @@ struct AskReq {
     range: Option<[f64; 2]>,
     /// Asked from Videos: the video open there, the playhead in it, the layer in hand.
     video: Option<AskVideo>,
+    /// Asked from Motion: the animation open there (`ai/motion/<name>`).
+    motion: Option<String>,
     /// Which Claude: sonnet (when none is named), opus or haiku. Or `groq:<model>`, one of
     /// [`AGENT_MODELS`]: then Groq answers, with the tools of `agent`.
     model: Option<String>,
@@ -2584,6 +2588,12 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
                 .as_deref()
                 .map(|l| format!(", with the layer `{l}` in hand"))
                 .unwrap_or_default()
+        );
+    }
+    if let Some(m) = &req.motion {
+        prompt = format!(
+            "The owner is in Motion, looking at the animation `ai/motion/{m}`. This is about \
+             it unless they say otherwise.\n\n"
         );
     }
     prompt.push_str(req.prompt.trim());
@@ -3053,6 +3063,18 @@ fn file(path: &Path, headers: &HeaderMap) -> Response {
         Some("jpg") => "image/jpeg",
         Some("wav") => "audio/wav",
         Some("ogg" | "opus") => "audio/ogg",
+        Some("png") => "image/png",
+        Some("gif") => "image/gif",
+        Some("svg") => "image/svg+xml",
+        Some("webp") => "image/webp",
+        Some("webm") => "video/webm",
+        Some("mov") => "video/quicktime",
+        Some("js" | "mjs") => "text/javascript",
+        Some("css") => "text/css",
+        Some("json") => "application/json",
+        Some("ttf") => "font/ttf",
+        Some("otf") => "font/otf",
+        Some("woff2") => "font/woff2",
         _ => "application/octet-stream",
     };
     let range = headers

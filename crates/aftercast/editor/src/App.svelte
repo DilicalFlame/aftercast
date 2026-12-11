@@ -8,6 +8,7 @@
   import Edit from "./Edit.svelte";
   import Videos from "./Videos.svelte";
   import Library from "./Library.svelte";
+  import Motion from "./Motion.svelte";
 
   let P = $derived(app.P), job = $derived(app.job);
   let home = $derived(!P || P.open === false);
@@ -17,7 +18,7 @@
   onMount(() => { load().then(poll, fail); });
   $effect(() => { ui.video; ui.folder; untrack(() => { if (app.P?.ready && (app.P.scope?.id ?? "full") !== (ui.video ?? "full")) scope(); }); });
 
-  function tab(v) { if (v !== "prepare" && v !== "library" && !P?.ready) return toast("Prepare the project first."); show(v); }
+  function tab(v) { if (v !== "prepare" && v !== "library" && v !== "motion" && !P?.ready) return toast("Prepare the project first."); show(v); }
   function keys(e) {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); return palette(); }
     // A slider or a button in focus is no place to type: Ctrl Z and Ctrl Y are the edit's.
@@ -48,6 +49,7 @@
     <button role="tab" aria-selected={ui.view === "prepare"} onclick={() => tab("prepare")}>Prepare{#if P?.lines_stale || P?.audio_stale}<i class="dot"></i>{/if}</button>
     <button role="tab" aria-selected={ui.view === "edit"} onclick={() => tab("edit")}>Audio</button>
     <button role="tab" aria-selected={ui.view === "videos"} onclick={() => tab("videos")}>Videos</button>
+    <button role="tab" aria-selected={ui.view === "motion"} onclick={() => tab("motion")}>Motion</button>
     <button role="tab" aria-selected={ui.view === "library"} onclick={() => tab("library")}>Library</button>
   </div>
   <div class="right">
@@ -63,7 +65,7 @@
     <button class="btn small" id="look" title="Appearance" aria-label="Appearance" onclick={lookBox}>Aa</button>
     <button class="btn small" id="goto" title="Go to a series, a project or a command" onclick={() => palette()}>Go to<kbd>Ctrl K</kbd></button>
     {#if !home}<button class="btn small" id="help" aria-label="Keyboard shortcuts" onclick={helpPop}>?</button>{/if}
-    {#if P?.ready && ui.view !== "videos" && ui.view !== "library" && !P.scope}<button class="btn" class:primary={P.out.stale} id="export" title="Export the edit as one file" disabled={on} onclick={() => start("/api/export")}>{P.out.stale ? "Export" : "Exported"}</button>{/if}
+    {#if P?.ready && ui.view !== "videos" && ui.view !== "library" && ui.view !== "motion" && !P.scope}<button class="btn" class:primary={P.out.stale} id="export" title="Export the edit as one file" disabled={on} onclick={() => start("/api/export")}>{P.out.stale ? "Export" : "Exported"}</button>{/if}
   </div>
 </header>
 
@@ -71,6 +73,7 @@
   {#if ui.home === "library"}<Library />{:else if app.H}<Home />{:else}<section></section>{/if}
 {:else}
   {#if ui.view === "library"}<Library project />{/if}
+  {#if ui.view === "motion"}<Motion />{/if}
   {#if P.ready}<Edit />{/if}
   {#if P.ready && ui.view === "videos"}<Videos />{/if}
   {#if app.S}<Prepare />{/if}

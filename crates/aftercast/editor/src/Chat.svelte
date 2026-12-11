@@ -56,7 +56,8 @@
   {/if}
 </div>
 <div class="composer">
-  {#if about?.()}<div class="scope"><span>About <span class="mono">{about().id}</span> at {about().at} s{about().layer ? ", layer " + about().layer : ""}</span></div>
+  {#if about?.()?.motion}<div class="scope"><span>About <span class="mono">{about().motion}</span></span></div>
+  {:else if about?.()}<div class="scope"><span>About <span class="mono">{about().id}</span> at {about().at} s{about().layer ? ", layer " + about().layer : ""}</span></div>
   {:else if pickOn()}
     <div class="scope"><button class="tx" aria-pressed={scoped} onclick={() => (ui.noScope = !ui.noScope)}>{scoped ? "About the selection" : "About all of it"}</button>
       {#if scoped}<span class="mono">{clock(ax(ui.pick[0]))} to {clock(ax(ui.pick[1]))}</span>{/if}</div>

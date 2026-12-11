@@ -171,7 +171,8 @@ const M = (() => {
   }
   /** Pictures, loaded before the first frame. */
   const pictures = {};
-  const picture = (name, src) => (pictures[name] = Object.assign(new Image(), { src }));
+  // Asked for with CORS: the editor's preview frame is sandboxed, and a puppet reads pixels.
+  const picture = (name, src) => (pictures[name] = Object.assign(new Image(), { crossOrigin: "anonymous", src }));
   /** Places a picture by its visible middle (not its file's), `w` wide. */
   function place(c, img, x, y, w, alpha = 1) {
     if (!img?.complete || !img.naturalWidth) return;

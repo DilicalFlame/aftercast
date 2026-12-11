@@ -46,6 +46,15 @@ impl App {
         self: &Arc<Self>,
         work: impl FnOnce(&App, &Report) -> Res<()> + Send + 'static,
     ) -> Api {
+        self.start_work("assets", work)
+    }
+
+    /// Runs work that is no edit of the project as the one job.
+    pub(super) fn start_work(
+        self: &Arc<Self>,
+        kind: &str,
+        work: impl FnOnce(&App, &Report) -> Res<()> + Send + 'static,
+    ) -> Api {
         let mut job = self.job();
         if job.running {
             return Err((
@@ -55,7 +64,7 @@ impl App {
         }
         *job = Job {
             id: job.id + 1,
-            kind: "assets".into(),
+            kind: kind.into(),
             running: true,
             ..Job::default()
         };

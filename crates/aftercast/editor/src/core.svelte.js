@@ -144,7 +144,7 @@ export function apply(p) {
     for (const k of JSON.parse(localStorage.getItem("skipped:" + p.folder) || "[]")) skipped.add(k);
     tl.set = false; nr.peaks = null; nr.sound = ""; audio.pause();
   }
-  if (!p.ready) { if (ui.view !== "library") ui.view = "prepare"; return; }
+  if (!p.ready) { if (ui.view !== "library" && ui.view !== "motion") ui.view = "prepare"; return; }
   p.cum = []; let at = 0;
   for (const s of p.plan) { p.cum.push(at); at += (s.end - s.start) / s.speed; }
   p.pz = p.gaps.map(gapInfo);
@@ -256,7 +256,7 @@ export const canAsk = () => (theModel().startsWith("groq:") ? groqModels().lengt
 export function sendAsk(text, video) {
   const prompt = (text ?? ui.draft).trim();
   if (!prompt || app.job?.running) return;
-  const body = { prompt, fresh: ui.fresh, model: theModel(), ...(video ? { video } : pickOn() && !ui.noScope ? { range: [...ui.pick] } : {}) };
+  const body = { prompt, fresh: ui.fresh, model: theModel(), ...(video ? (video.motion ? { motion: video.motion } : { video }) : pickOn() && !ui.noScope ? { range: [...ui.pick] } : {}) };
   if (ui.fresh && app.A) app.A = { ...app.A, turns: [] };
   ui.fresh = false; ui.draft = ""; if (!video) ui.tab = "assistant";
   start("/api/assistant", body);

@@ -201,6 +201,9 @@ can drive it: its lines and words come timed to the edited file.
 owner approves ("yes", "go ahead", "approved"). Notes are not approval: change the board, show
 it again, wait again. A later note that changes shots, their order or a transition sends the
 board back for approval; timing and styling notes do not. It costs minutes and saves renders.
+In the editor the owner sees a project's animations in its Motion view: they approve the board
+there, and pin notes on frames, which come as `at <s> s, (x, y): <note>` in stage pixels
+(kept in `notes.json` beside the page until sent).
 
 ### Commands
 

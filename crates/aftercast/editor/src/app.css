@@ -622,3 +622,25 @@ textarea.readme { width: 100%; min-height: 46vh; resize: vertical; font-size: 12
 .hovercard .about b { font-weight: 500; }
 .hovercard .about span { color: var(--dim); }
 .hovercard .about small { color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* motion: a project's animations */
+#motion { display: grid; grid-template-columns: 260px minmax(0, 1fr) 340px; min-height: 0; }
+#motion .vlist { grid-template-rows: 1fr; }
+.mstage { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; min-width: 0; min-height: 0; }
+.mview { position: relative; display: grid; place-items: center; min-height: 0; overflow: hidden; background: var(--bg); }
+.mview > * { grid-area: 1 / 1; }
+.mview .fit { max-width: 100%; max-height: 100%; }
+.mframe { position: relative; overflow: hidden; }
+.mframe iframe { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; background: #000; }
+.pins { position: absolute; inset: 0; }
+.pins.live { cursor: crosshair; }
+.pins i { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; display: grid; place-items: center; font: 600 11px/1 var(--mono, monospace); font-style: normal; color: #000; background: var(--accent); outline: 2px solid #000; }
+.mbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.mbar .dim { color: var(--faint); }
+.mtrack { position: relative; flex: 1; display: flex; align-items: center; }
+.mtrack input { width: 100%; }
+.mtrack .beat, .mtrack .nmark { position: absolute; top: -6px; width: 1px; height: 6px; background: var(--faint); pointer-events: none; }
+.mtrack .nmark { top: auto; bottom: -6px; width: 3px; margin-left: -1px; background: var(--accent); }
+.mnotes { display: grid; gap: 6px; align-content: start; }
+.mnote { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.vright .pane.mnotes { flex: 1; }
