@@ -255,6 +255,11 @@ pub enum Command {
         #[command(subcommand)]
         action: MotionAction,
     },
+    /// aftercast's Claude Code skills (edit, clips, motion), installed for every folder
+    Skills {
+        #[command(subcommand)]
+        action: SkillsAction,
+    },
     /// Run the MCP stdio server
     Mcp,
     /// Print the shell integration snippet
@@ -927,4 +932,16 @@ mod tests {
             assert_eq!(cli.home, Some(PathBuf::from("X")));
         }
     }
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SkillsAction {
+    /// Install them all into Claude Code's skills folder (~/.claude/skills); run again to update
+    Install {
+        /// Replace a folder of the same name that aftercast did not write
+        #[arg(long)]
+        force: bool,
+    },
+    /// Which are installed, and whether they are up to date
+    List,
 }

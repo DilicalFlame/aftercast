@@ -17,6 +17,7 @@ use indicatif::{ProgressBar, ProgressStyle};
 use crate::error::{AppError, Result};
 
 pub fn run(home: &Home, config_path: &Path) -> Result<u8> {
+    crate::skills_cmd::install(false)?; // the Claude Code skills, with everything else
     let config = Config::load(config_path)?;
     let package = match config.post.transcriber {
         Transcriber::FasterWhisper | Transcriber::Groq => "faster-whisper",

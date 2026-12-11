@@ -19,6 +19,7 @@ mod semantic;
 mod series_cmd;
 mod sessions_view;
 mod setup;
+mod skills_cmd;
 mod template_cmd;
 mod video_cmd;
 
@@ -56,6 +57,7 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> Result<u8> {
+    skills_cmd::refresh(); // installed skills follow the program
     let home = Home::resolve(cli.home.clone())?;
     let tui = matches!(
         cli.command,
@@ -232,6 +234,7 @@ fn run(cli: Cli) -> Result<u8> {
         Some(Command::Library { action }) => library(&home, &config_path, action),
         Some(Command::Assets { action }) => assets_cmd::run(&home, &config_path, action),
         Some(Command::Motion { action }) => motion_cmd::run(&home, &config_path, action),
+        Some(Command::Skills { action }) => skills_cmd::run(action),
         Some(Command::Overlay {
             action:
                 OverlayAction::New {
