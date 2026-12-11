@@ -1,9 +1,11 @@
 mod agent;
+mod assets_cmd;
 mod cli;
 mod doctor;
 mod edit_cmd;
 mod editor;
 mod error;
+mod fetch;
 mod live;
 mod move_home;
 mod plugin_cmd;
@@ -218,6 +220,7 @@ fn run(cli: Cli) -> Result<u8> {
             Ok(exit::OK)
         }
         Some(Command::Library { action }) => library(&home, &config_path, action),
+        Some(Command::Assets { action }) => assets_cmd::run(&home, &config_path, action),
         Some(Command::Overlay {
             action:
                 OverlayAction::New {

@@ -2,6 +2,7 @@
 //! 14): sessions, chapters, segment totals, the transcript (FTS5), suggestions and rendered
 //! outputs. Everything comes from a session's files, so the index can always be rebuilt.
 
+pub mod assets;
 pub mod query;
 
 use std::collections::HashSet;

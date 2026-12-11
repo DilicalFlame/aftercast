@@ -245,6 +245,11 @@ pub enum Command {
         #[command(subcommand)]
         action: LibraryAction,
     },
+    /// The asset library: pictures, videos, GIFs and sounds to make videos from
+    Assets {
+        #[command(subcommand)]
+        action: AssetsAction,
+    },
     /// Run the MCP stdio server
     Mcp,
     /// Print the shell integration snippet
@@ -645,6 +650,62 @@ pub enum LibraryAction {
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AssetsAction {
+    /// Put a folder's files in the library (they stay where they are); its folders are branches
+    Add { folder: PathBuf },
+    /// Download from a free source into <home>/library/assets/<branch>
+    Fetch {
+        #[arg(value_enum)]
+        source: crate::fetch::Source,
+        /// What to look for; each query is its own branch (`branch: query` names it)
+        queries: Vec<String>,
+        /// A file of queries, one a line
+        #[arg(long)]
+        file: Option<PathBuf>,
+        /// New files a query
+        #[arg(long, default_value_t = 20)]
+        count: usize,
+        /// Put the query branches under this one
+        #[arg(long)]
+        branch: Option<String>,
+        /// Stop when the downloads take this much
+        #[arg(long, default_value_t = 40.0)]
+        budget_gb: f64,
+    },
+    /// Make new files findable: probe, scenes, thumbnails, picture vectors, captions (resumes)
+    Process {
+        /// Leave captions for later
+        #[arg(long)]
+        no_captions: bool,
+    },
+    /// Find assets by what they show; give every scene's query at once (the model loads once)
+    Find {
+        queries: Vec<String>,
+        /// video, image, gif or audio (repeat for several)
+        #[arg(long)]
+        kind: Vec<String>,
+        /// Only under this branch (repeat for several)
+        #[arg(long)]
+        branch: Vec<String>,
+        /// Seconds at least
+        #[arg(long)]
+        min: Option<f64>,
+        /// Seconds at most
+        #[arg(long)]
+        max: Option<f64>,
+        /// Only licenses that ask for no credit
+        #[arg(long)]
+        free: bool,
+        #[arg(long, default_value_t = 8)]
+        top: usize,
+    },
+    /// Branches and how many assets each holds
+    Branches,
+    /// One asset in full: file, thumbnail, license and credit
+    Show { id: String },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
