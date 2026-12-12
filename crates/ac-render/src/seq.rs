@@ -683,6 +683,34 @@ fn made_of(dir: &Path) -> String {
     hash(&(read(FILE) + &read(".trash/cuts.json")))
 }
 
+/// What of it is seen: the edit and the video tracks.
+fn seen_of(dir: &Path) -> String {
+    let seq = load(dir).unwrap_or_default();
+    let tracks: Vec<&Track> = seq
+        .tracks
+        .iter()
+        .filter(|t| t.kind == TrackKind::Video && !t.off)
+        .collect();
+    let clips: Vec<&Clip> = seq
+        .clips
+        .iter()
+        .filter(|c| tracks.iter().any(|t| t.id == c.track))
+        .collect();
+    let cuts = fs::read_to_string(dir.join(".trash/cuts.json")).unwrap_or_default();
+    let seen = serde_json::to_string(&(seq.size, seq.fps, tracks, clips)).unwrap_or_default();
+    hash(&(seen + &cuts))
+}
+
+/// Whether the made video looks different from the timeline now: not so when only sounds
+/// changed, which the editor plays beside it (an export still makes it again first).
+pub fn picture_stale(ctx: &Ctx) -> bool {
+    made_stale(ctx)
+        && fs::read_to_string(ctx.derived("seq/picture.json")).is_ok_and(|t| {
+            serde_json::from_str::<serde_json::Value>(&t)
+                .is_ok_and(|p| p["seen"] != seen_of(&ctx.dir).as_str())
+        })
+}
+
 /// Whether the made video that is the picture of a recording of sound alone (see
 /// [`Ctx::shown`]) is of the timeline or the edit as they were: a track muted since is
 /// still heard in it.
@@ -1348,7 +1376,7 @@ pub fn render(
     draft: bool,
     resolve: &dyn Fn(&Clip) -> Option<Media>,
 ) -> Result<(PathBuf, Vec<String>)> {
-    let of = made_of(&ctx.dir); // as read: a change while it renders is not in it
+    let of = (made_of(&ctx.dir), seen_of(&ctx.dir)); // as read: a change while it renders is not in it
     let seq = load(&ctx.dir)?;
     // The voice: the edit as it stands.
     ctx.share(0.0, 0.1);
@@ -1561,7 +1589,7 @@ fn lay_back(
     plan: &[Seg],
     look: &Look,
     draft: bool,
-    of: String,
+    (of, seen): (String, String),
 ) -> Result<()> {
     let length = ctx.master()?.duration_s;
     let file = if draft { PICTURE_DRAFT } else { PICTURE };
@@ -1718,7 +1746,7 @@ fn lay_back(
         let _ = fs::remove_file(ctx.dir.join("media/scrub.mp4"));
     }
     let about = serde_json::json!({
-        "path": file, "width": look.w, "height": look.h, "fps": look.fps, "draft": draft, "of": of,
+        "path": file, "width": look.w, "height": look.h, "fps": look.fps, "draft": draft, "of": of, "seen": seen,
     });
     fs::write(ctx.derived("seq/picture.json"), about.to_string()).map_err(|e| e.to_string())
 }

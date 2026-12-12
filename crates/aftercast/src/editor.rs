@@ -1625,6 +1625,7 @@ async fn videos(State(app): State<Arc<App>>) -> Api {
     Ok(Json(json!({
         "ready": true,
         "stale": stale,
+        "redraw": ac_render::seq::picture_stale(&ctx),
         "picture": ctx.shown().is_ok_and(|m| m.width > 0),
         "aspect": ctx
             .shown()
@@ -1912,6 +1913,10 @@ async fn scrub(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     let Ok(ctx) = app.ctx() else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    // A made picture has a keyframe a second: it is its own copy to drag through.
+    if ctx.master().is_ok_and(|m| m.width == 0) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     let copy = ctx.dir.join(SCRUB);
     if copy.exists() {
         return file(&copy, &headers);

@@ -141,9 +141,9 @@
     const rate = Math.min(16, c.speed * pace); if (Math.abs(vid.playbackRate - rate) > 0.01) vid.playbackRate = rate;
     pos = before(at) + Math.max(0, Math.min(c.end, vid.currentTime) - c.start) / c.speed;
   }
-  // The made video is of the timeline as it was (a track muted since): made again, the small
-  // one first, then at full size. Looked at once on coming here; an export makes sure itself.
-  onMount(() => { loadVideos().then(() => { if (app.V?.stale && !app.job?.running) { ui.toVideos = true; toast("The timeline changed. Making the video again."); start("/api/seq/render", { draft: true }); } }); });
+  // The made video looks unlike the timeline now: brought up to date, only the pieces that
+  // changed. A change to sounds alone waits for an export (they are played beside it here).
+  onMount(() => { loadVideos().then(() => { if (app.V?.redraw && !app.job?.running) { toast("Updating the video where the timeline changed."); exportVideo(); } }); });
   onMount(() => { // on leaving, Edit is where this was looking
     let id; const loop = () => { id = requestAnimationFrame(loop); frame(); }; loop();
     return () => { cancelAnimationFrame(id); snd?.pause(); sounds.close(); if (source > 0 && app.P) seekTo(source); if (playing && mode === "preview" && ui.view !== "home") audio.play().catch(() => {}); };
