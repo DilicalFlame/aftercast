@@ -859,3 +859,10 @@ aside.drawer .resize { left: auto; right: -3px; }
 .vtimeline { max-height: 46vh; overflow-y: auto; }
 .rulerhead { display: flex; align-items: center; padding: 0 6px; }
 .rulerhead .num { font-size: 11px; height: 18px; }
+.stage .pen { position: absolute; inset: 0; z-index: 3; cursor: crosshair; touch-action: none; }
+.stage .pen svg { width: 100%; height: 100%; }
+.stage .pen polyline { fill: none; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.stage .pen i { position: absolute; width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: var(--accent); }
+.stage .pen i.first { width: 12px; height: 12px; margin: -6px; border: 2px solid #fff; }
+.cpf.code { display: block; }
+.cpf.code textarea { width: 100%; margin-top: 6px; font: 11px/1.4 var(--mono); }

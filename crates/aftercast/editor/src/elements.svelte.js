@@ -150,3 +150,81 @@ export async function restyle(id, patch, text) {
     });
   } catch (e) { fail(e); }
 }
+
+/* ---- drawings: shapes merged, and outlines drawn with the pen (see `aftercast shape format`) ---- */
+const drawnFile = async drawing => (await api("/api/shape", { drawing })).file;
+// Puts a drawing on as a clip, its middle at `where.point`: sizes are of a frame 1920 wide.
+export async function addDrawing(drawing, label, where = {}) {
+  try {
+    const file = await drawnFile(drawing), w = drawing.w / WIDE, h = drawing.h / tall();
+    await put({ file, label, style: { kind: "draw", w, drawing }, place: middle(where.point ?? [0.5, 0.5], w, h) }, where);
+  } catch (e) { fail(e); }
+}
+export async function redraw(id, drawing) {
+  try {
+    const file = await drawnFile(drawing);
+    change(id, x => { x.file = file; x.style = { ...x.style, drawing }; });
+  } catch (e) { fail(e); }
+}
+export const canMerge = c => c.style?.kind === "shape" || c.style?.kind === "draw";
+// A shape on the frame as shapes of a drawing, in pixels of the frame.
+function parts(c) {
+  const [px, py, pw, ph] = c.place ?? [0, 0, 1, 1];
+  const x = px * WIDE, y = py * tall(), w = pw * WIDE, h = (ph || pw) * tall(), rotate = c.rotate ?? 0;
+  const s = c.style, box = { x, y, w, h, rotate };
+  if (s.kind === "draw") return { type: "group", ...box, view: [s.drawing.w, s.drawing.h], shapes: s.drawing.shapes };
+  const fill = s.color, at = (u, v) => `${x + u * w} ${y + v * h}`;
+  switch (s.shape) {
+    case "circle": return { type: "ellipse", ...box, fill };
+    case "ring": return { type: "ellipse", x: x + w * 0.035, y: y + h * 0.035, w: w * 0.93, h: h * 0.93, rotate, stroke: w * 0.07, fill };
+    case "round": return { type: "rect", ...box, r: Math.min(w, h) * 0.16, fill };
+    case "star": return { type: "star", ...box, inner: 0.4, fill };
+    case "triangle": return { type: "path", d: `M ${at(0.5, 0)} L ${at(1, 1)} L ${at(0, 1)} Z`, rotate, fill };
+    case "arrow": return { type: "path", d: `M ${at(0, 0.36)} L ${at(0.68, 0.36)} L ${at(0.68, 0)} L ${at(1, 0.5)} L ${at(0.68, 1)} L ${at(0.68, 0.64)} L ${at(0, 0.64)} Z`, rotate, fill };
+    case "frame": return { type: "rect", x: x + w * 0.03, y: y + w * 0.03, w: w * 0.94, h: h - w * 0.06, rotate, stroke: w * 0.06, fill };
+    default: return { type: "rect", ...box, fill };
+  }
+}
+// The corners of a clip's box, turned as it is, in pixels of the frame.
+function corners(c) {
+  const [px, py, pw, ph] = c.place ?? [0, 0, 1, 1], w = pw * WIDE, h = (ph || pw) * tall(), mx = px * WIDE + w / 2, my = py * tall() + h / 2;
+  const a = ((c.rotate ?? 0) * Math.PI) / 180;
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [mx + (u * w * Math.cos(a) - v * h * Math.sin(a)) / 2, my + (u * w * Math.sin(a) + v * h * Math.cos(a)) / 2]);
+}
+// The shapes in hand become one: `op` union, subtract, intersect or exclude, the lowest
+// first, each of the others merged onto it.
+export async function merge(op) {
+  const s = copy(), list = s.clips.filter(c => tlx.sel.includes(c.id) && canMerge(c));
+  if (list.length < 2) return toast("Pick two or more shapes first (Shift click).");
+  try {
+    const pts = list.flatMap(corners), x0 = Math.floor(Math.min(...pts.map(p => p[0]))), y0 = Math.floor(Math.min(...pts.map(p => p[1])));
+    const w = Math.ceil(Math.max(...pts.map(p => p[0]))) - x0, h = Math.ceil(Math.max(...pts.map(p => p[1]))) - y0;
+    const inner = list.map((c, i) => ({ ...parts(c), op: i ? op : "union" }));
+    const drawing = { w, h, shapes: [{ type: "group", x: -x0, y: -y0, w: WIDE, h: tall(), view: [WIDE, tall()], shapes: inner }] };
+    const file = await drawnFile(drawing), first = list[0];
+    const id = "e" + Date.now().toString(36);
+    s.clips = s.clips.filter(c => !list.includes(c));
+    s.clips.push({ id, track: first.track, start: first.start, end: first.end, file, label: op, style: { kind: "draw", w: w / WIDE, drawing }, place: [x0 / WIDE, y0 / tall(), w / WIDE, h / tall()].map(v => +v.toFixed(4)) });
+    tlx.clip = id; tlx.sel = [id];
+    await saveSeq(s);
+  } catch (e) { fail(e); }
+}
+// The pen's points (fractions of the frame) as a shape of its own. `smooth`: curves
+// through them; `closed`: filled, else a line along them.
+export function penDone(points, { closed = true, smooth = false, color = "#ffffff", width = 12 } = {}) {
+  if (points.length < 2) return;
+  const P = points.map(([x, y]) => [x * WIDE, y * tall()]), pad = width * 2;
+  const x0 = Math.min(...P.map(p => p[0])) - pad, y0 = Math.min(...P.map(p => p[1])) - pad;
+  const w = Math.ceil(Math.max(...P.map(p => p[0])) - x0 + pad), h = Math.ceil(Math.max(...P.map(p => p[1])) - y0 + pad);
+  const Q = P.map(([x, y]) => [+(x - x0).toFixed(1), +(y - y0).toFixed(1)]), n = Q.length, fill = closed && n > 2;
+  const at = i => (fill ? Q[(i + n) % n] : Q[Math.max(0, Math.min(n - 1, i))]);
+  let d = `M ${Q[0]}`;
+  for (let i = 0; i < (fill ? n : n - 1); i++) {
+    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    d += smooth ? ` C ${p1[0] + (p2[0] - p0[0]) / 6} ${p1[1] + (p2[1] - p0[1]) / 6} ${p2[0] - (p3[0] - p1[0]) / 6} ${p2[1] - (p3[1] - p1[1]) / 6} ${p2}` : ` L ${p2}`;
+  }
+  const shape = { type: "path", d: fill ? d + " Z" : d, fill: color, ...(fill ? {} : { stroke: width }) };
+  return addDrawing({ w, h, shapes: [shape] }, "pen", { point: [(x0 + w / 2) / WIDE, (y0 + h / 2) / tall()] });
+}
+// Every shape of a drawing painted anew.
+export const recolour = (shapes, color) => shapes.map(s => (s.type === "group" ? { ...s, shapes: recolour(s.shapes, color) } : { ...s, fill: color, gradient: undefined }));

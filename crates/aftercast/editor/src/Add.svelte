@@ -2,7 +2,7 @@
   // The canvas's side panel: what can be put on the video. A click puts it at the playhead,
   // a drag puts it where it is let go (on the picture, or on a track).
   import { onMount } from "svelte";
-  import { app, audio } from "./core.svelte.js";
+  import { app, ui, audio } from "./core.svelte.js";
   import { add, addFile, fonts, loadFonts, installFonts, paint, SHAPES, OVERLAYS } from "./elements.svelte.js";
   import { pick, addClip, scenesTrack } from "./seq.svelte.js";
 
@@ -34,6 +34,8 @@
       <button class="btn small" disabled={app.job?.running} title="Open-licence typefaces, fetched once into your aftercast folder" onclick={installFonts}>Get {fonts.want} open fonts</button>
     {/if}
   {:else if tab === "shapes"}
+    <button class="btn" aria-pressed={!!ui.pen} title="Click the picture point by point. Click the first point to close and fill, Enter to leave it a line, Escape to drop it." onclick={() => (ui.pen = ui.pen ? null : { points: [], smooth: false })}>{ui.pen ? "Drawing: click on the picture" : "Pen"}</button>
+    {#if ui.pen}<label class="chk"><input type="checkbox" bind:checked={ui.pen.smooth} /> Smooth curves</label>{/if}
     <div class="tiles">
       {#each Object.keys(SHAPES) as shape}
         <button title={shape} draggable="true" ondragstart={e => carry(e, { kind: "shape", shape })} onclick={() => add({ kind: "shape", shape })}><canvas use:art={{ kind: "shape", shape, color: "#e8e8ea" }}></canvas></button>

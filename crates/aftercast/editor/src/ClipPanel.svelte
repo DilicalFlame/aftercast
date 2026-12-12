@@ -2,11 +2,11 @@
   // The inspector, under the monitor: the clip in hand. Settings: what it plays, where it sits,
   // how it comes in and moves, its level. Replace: others that could take its place, found at
   // once, each tried in the monitor (or heard) before it is kept.
-  import { app, clock, toEdit, seekTo } from "./core.svelte.js";
+  import { app, toast, clock, toEdit, seekTo } from "./core.svelte.js";
   import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, pick, replaceAsset, MOVES, picked, keyed, into, setKeyed, toggleKey, align, spread, order, dB, gainOf, alternatives, tryAsset, keepTry, live } from "./seq.svelte.js";
   import { audio } from "./core.svelte.js";
   import Num from "./Num.svelte";
-  import { restyle, fonts, loadFonts } from "./elements.svelte.js";
+  import { restyle, fonts, loadFonts, merge, canMerge, redraw, recolour } from "./elements.svelte.js";
   import { onMount } from "svelte";
   onMount(() => { loadFonts().catch(() => {}); });
 
@@ -79,7 +79,17 @@
       <span class="grow"></span>
       <button class="btn small" title="Delete (Del); Shift Del closes the gap" onclick={e => removeClip(picked(), e.shiftKey)}>{n > 1 ? `Delete ${n}` : "Delete"}</button>
     </div>
-    {#if c.text}
+    {#if n > 1 && picked().filter(id => clipById(id) && canMerge(clipById(id))).length > 1}
+      <div class="cpf"><span title="The shapes in hand become one; the lowest is the one the others work on">Merge</span>
+        <div class="seg">{#each [["union", "Union"], ["subtract", "Subtract"], ["intersect", "Intersect"], ["exclude", "Exclude"]] as [op, name]}<button onclick={() => merge(op)}>{name}</button>{/each}</div>
+      </div>
+    {/if}
+    {#if c.style?.kind === "draw"}
+      <div class="cpf"><span>Colour</span><input type="color" title="Every part, one colour" value="#ffffff" onchange={e => redraw(c.id, { ...c.style.drawing, shapes: recolour(c.style.drawing.shapes, e.target.value) })} /></div>
+      <details class="cpf code"><summary>Drawing code</summary>
+        <textarea rows="10" spellcheck="false" value={JSON.stringify(c.style.drawing, null, 1)} onchange={e => { try { redraw(c.id, JSON.parse(e.target.value)); } catch (x) { toast("Not a drawing: " + x.message, true); } }}></textarea>
+      </details>
+    {:else if c.text}
       {@const s = c.style ?? { font: "", size: 96, weight: 700, color: "#ffffff", back: "", outline: "", shadow: true }}
       <label class="cpf"><span>Words</span><textarea rows="2" value={c.text} onchange={e => { const words = e.target.value.trim() || "Title"; c.style ? restyle(c.id, {}, words) : set("text", words); }}></textarea></label>
       <label class="cpf"><span>Font</span>

@@ -5,7 +5,7 @@
   // an empty storyboard to start from.
   import { onMount } from "svelte";
   import { app, ui, audio, toEdit, clock, doing } from "./core.svelte.js";
-  import { add, addFile } from "./elements.svelte.js";
+  import { add, addFile, penDone } from "./elements.svelte.js";
   import { tlx, setMode, laid, lanes, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip, keyed, clipUrl, mixer, sync, choose, transform, place as placeAll, picked, trackOf, saveNow, trySeq } from "./seq.svelte.js";
 
   // base: the recording's own picture shows under it. live: always drawn, with no bar to change
@@ -142,6 +142,22 @@
     addEventListener("pointermove", move); addEventListener("pointerup", up, { once: true });
   }
 
+  /* ---- the pen: an outline drawn point by point on the canvas ---- */
+  let pointer = $state(null);
+  const spot = e => { const r = stage.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+  function finishPen(closed) { const p = ui.pen; ui.pen = null; if (p) penDone(p.points, { closed, smooth: p.smooth }); }
+  function penPoint(e) {
+    e.stopPropagation(); e.preventDefault();
+    const [x, y] = spot(e), first = ui.pen.points[0], r = stage.getBoundingClientRect();
+    if (ui.pen.points.length > 2 && Math.hypot((x - first[0]) * r.width, (y - first[1]) * r.height) < 10) return finishPen(true);
+    ui.pen.points.push([x, y]);
+  }
+  function penKey(e) {
+    if (!ui.pen || view !== ui.view) return;
+    if (e.key === "Escape") ui.pen = null; else if (e.key === "Enter") finishPen(false); else return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  }
+
   // What is dragged from the side panel, or picture files, put where they are let go.
   function drop(e) {
     if (base || rendered) return;
@@ -172,6 +188,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
+<svelte:window onkeydowncapture={penKey} />
 <div class="stage" class:base bind:this={stage} ondragover={e => e.preventDefault()} ondrop={drop}>
   {#if rendered}
     <video class="pv" bind:this={pv} src="/media/preview?v={Q.preview.at}" muted preload="auto" disablepictureinpicture></video>
@@ -196,6 +213,13 @@
     {/each}
     {#if flash}<div class="flash" style:background={flash.c} style:opacity={flash.a}></div>{/if}
     </div>
+    {#if ui.pen && live}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="pen" onpointerdown={penPoint} onpointermove={e => (pointer = spot(e))}>
+        <svg viewBox="0 0 1 1" preserveAspectRatio="none"><polyline points={[...ui.pen.points, ...(pointer ? [pointer] : [])].join(" ")} /></svg>
+        {#each ui.pen.points as [x, y], i}<i class:first={!i} style:left="{x * 100}%" style:top="{y * 100}%"></i>{/each}
+      </div>
+    {/if}
     {#each guides[0] as g}<i class="guide v" style:left="{g * 100}%"></i>{/each}
     {#each guides[1] as g}<i class="guide h" style:top="{g * 100}%"></i>{/each}
     {#each tlx.sel.length > 1 && !base ? layers.filter(l => l.role === "in" && l.c.id !== tlx.clip && tlx.sel.includes(l.c.id)) : [] as l (l.c.id)}

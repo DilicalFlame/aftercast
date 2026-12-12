@@ -54,6 +54,7 @@ export const ui = $state({
   series: null, // the series the list of projects shows; none: all of them
   home: location.hash === "#library" ? "library" : "projects", // with no project open: the projects, or the library
   playing: false, adding: false,
+  pen: null, // the points of an outline being drawn on the canvas, with how: { points, smooth }
   canvas: false, tlSlot: null, // Video shows the timeline and its monitor; where the timeline goes then
   video: null, // the video open in Videos
   model: "sonnet", // which Claude is asked: Sonnet whenever the page opens
