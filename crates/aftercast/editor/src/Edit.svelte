@@ -19,7 +19,7 @@
   let detail = $state(), overview;
   // There is one timeline: Video borrows it for the full video.
   let tlhome = $state(), tlnode = $state();
-  $effect(() => { const to = ui.canvas && ui.tlSlot ? ui.tlSlot : tlhome; if (to && tlnode && tlnode.parentNode !== to) to.appendChild(tlnode); });
+  $effect(() => { const to = ui.board && ui.tlSlot ? ui.tlSlot : tlhome; if (to && tlnode && tlnode.parentNode !== to) to.appendChild(tlnode); });
   onMount(() => {
     wire(detail, overview);
     let id; const loop = () => { id = requestAnimationFrame(loop); frame(); follow(); frameUp(); }; loop();

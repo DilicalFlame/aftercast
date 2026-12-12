@@ -1041,3 +1041,35 @@ h3 small { color: var(--faint); font-weight: 400; margin-left: 4px; }
 .handles b { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; pointer-events: auto; cursor: move; touch-action: none; background: #fff; border: 1.5px solid var(--accent); }
 .handles b.node { border-radius: 2px; }
 .handles b.ctl { width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--accent); }
+
+/* The canvas: zoom, pan, rulers */
+.cfit { position: relative; overflow: hidden; }
+.cframe { transform-origin: 50% 50%; }
+.cfit.ruled .cframe { width: min(100cqw - 56px, (100cqh - 56px) * var(--aspect)); }
+.ruler { position: absolute; background: var(--panel); z-index: 5; font: 9px var(--mono); fill: var(--faint); }
+.ruler line { stroke: var(--faint); } .ruler .edge { stroke: var(--accent); stroke-width: 2; }
+.ruler.across { left: 0; top: 0; width: 100%; height: 18px; }
+.ruler.down { left: 0; top: 18px; width: 18px; height: 100%; margin-top: 0; }
+.ruler.down text, .ruler.down line { translate: 0 -18px; }
+.zoombar { position: absolute; right: 8px; bottom: 8px; z-index: 6; display: flex; gap: 1px; padding: 2px; background: var(--raise); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+.zoombar button { min-width: 26px; height: 22px; padding: 0 7px; border-radius: 5px; color: var(--dim); }
+.zoombar button:hover, .zoombar button[aria-pressed=true] { color: var(--text); background: var(--panel); }
+/* handles keep their size however close the canvas is */
+.cframe .stage .handles i, .cframe .stage .handles b { scale: calc(1 / var(--z, 1)); }
+.layers { display: grid; align-content: start; gap: 2px; overflow-y: auto; }
+.layerrow { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 8px; border: 1px solid transparent; border-radius: var(--r); cursor: grab; }
+.layerrow:hover { background: var(--raise); }
+.layerrow[aria-selected=true] { background: var(--raise); border-color: var(--line); }
+.layerrow span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layerrow small { color: var(--faint); font-size: 11px; }
+.layerrow button { color: var(--faint); width: 18px; display: grid; place-items: center; }
+.layerrow button:hover:not(:disabled) { color: var(--text); } .layerrow button:disabled { opacity: .25; }
+
+/* Canvas, and the preview beside it */
+.preview { display: contents; }
+.preview[hidden] { display: none; }
+.vscreen.both { grid-template-columns: minmax(0, 1.7fr) minmax(180px, 1fr); container-type: normal; }
+.vscreen.both .preview { justify-self: stretch; align-self: stretch; display: grid; gap: 8px; min-height: 0; height: 100%; padding: 8px; box-sizing: border-box; grid-auto-rows: minmax(0, 1fr); place-items: center; container-type: size; border-left: 1px solid var(--line); }
+.vscreen.both .preview .vframe { width: min(100%, 100cqh * var(--aspect)); max-height: 100%; }
+.vscreen.both .preview .upframe { width: min(100%, 100cqh * 9 / 16); height: auto; min-height: 0; }
+.vscreen.both .canvas { justify-self: stretch; align-self: stretch; }

@@ -203,9 +203,11 @@ const KEYS = [
 export const helpPop = () => pop(q("#help"), `<div class="keys">${KEYS.map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join("")}</div>`);
 export function editKey(e) {
   const P = app.P;
-  if (typingIn(e) || (ui.view !== "edit" && !ui.canvas) || !P?.ready) return;
+  const beside = ui.view === "videos" && ui.board && !ui.canvas; // the preview plays: the keys are the clip's alone
+  if (typingIn(e) || (ui.view !== "edit" && !ui.canvas && !beside) || !P?.ready) return;
   if (!e.ctrlKey && !e.metaKey && !pickOn() && clipKey(e)) { e.preventDefault(); return; } // the clip in hand
   const k = e.key.toLowerCase(), t = audio.currentTime;
+  if (beside) { if ((e.ctrlKey || e.metaKey) && !["z", "y"].includes(k) && clipCtrl(k)) e.preventDefault(); return; }
   // On the canvas the keys are a video editor's.
   if (ui.canvas && !e.ctrlKey && !e.metaKey && !pickOn()) {
     const act = { j: () => shuttle(-1), k: toggle, l: () => shuttle(1), ",": () => stepFrame(-1), ".": () => stepFrame(1), arrowup: () => toEdge(-1), arrowdown: () => toEdge(1) }[k];

@@ -57,6 +57,7 @@ export const ui = $state({
   pen: null, // the points of an outline being drawn on the canvas, with how: { points, smooth }
   scriptInVideo: false, // the line-by-line transcript is shown under the canvas
   shuttle: 0, // below 0: playing backwards, at that speed
+  board: false, // Video shows a canvas and its timeline, whether or not the canvas is what plays
   canvas: false, tlSlot: null, // Video shows the timeline and its monitor; where the timeline goes then
   video: null, // the video open in Videos
   model: "sonnet", // which Claude is asked: Sonnet whenever the page opens

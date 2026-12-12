@@ -9,6 +9,8 @@
   import Join from "./Join.svelte";
   import Stage from "./Stage.svelte";
   import Add from "./Add.svelte";
+  import Canvas from "./Canvas.svelte";
+  import Layers from "./Layers.svelte";
   import ClipPanel from "./ClipPanel.svelte";
   import { exportVideo, sync, tlx, copy as seqCopy } from "./seq.svelte.js";
   import { float } from "./pop.js";
@@ -56,31 +58,43 @@
   let vids = $state([]), front = $state(0), free = $state(false), playing = $state(false), pos = $state(0), source = $state(0);
   // The full video of a recording of sound alone is a canvas: its timeline, drawn live as in
   // Audio and played by the same player, with nothing to render.
-  // A camera recording has its own preview (captions, layers): its canvas is asked for.
-  let onCanvas = $state(false), under = $state();
-  let canvas = $derived(sel?.item.kind === "full" && (P?.picture ? onCanvas : !!app.Q?.seq.clips.length));
+  // Every video is worked on over a canvas. Beside it, the preview: the video as it will be,
+  // switched off when not wanted. The full video of sound alone has none: its canvas is it.
+  let under = $state();
+  let board = $derived(!!sel && (!!P?.picture || !!app.Q?.seq.clips.length));
+  let previewable = $derived(!!sel && (sel.item.kind !== "full" || !!P?.picture));
+  let beside = $state(localStorage.getItem("vpreview") !== "off");
+  const showBeside = on => { beside = on; localStorage.setItem("vpreview", on ? "on" : "off"); };
+  // Whether the canvas is what plays (the recording's sound), else the preview's player does
+  // and the canvas goes where it is.
+  let canvas = $derived(board && sel.item.kind === "full" && !(previewable && beside));
   $effect(() => { // the recording under the canvas, in step with the player
-    if (!canvas || !under) return;
-    let id; const step = () => { id = requestAnimationFrame(step); sync(under, audio.currentTime, !audio.paused); };
+    if (!board || !under) return;
+    let id; const step = () => { id = requestAnimationFrame(step); sync(under, audio.currentTime, canvas ? !audio.paused : playing); };
     step(); return () => cancelAnimationFrame(id);
   });
+  let mirrored = null; // where the canvas was last put by the preview
+  function mirror(t) {
+    if (!board) return;
+    if (mirrored != null && Math.abs(audio.currentTime - mirrored) > 0.1) seekSource(audio.currentTime); // moved on the timeline
+    else if (Math.abs(audio.currentTime - t) > 0.02) audio.currentTime = t;
+    mirrored = audio.currentTime;
+  }
   let vid = $derived(canvas ? audio : vids[front]);
+  $effect(() => { ui.board = board; return () => (ui.board = false); });
   $effect(() => { ui.canvas = canvas; if (canvas) for (const v of vids) v?.pause(); return () => { if (ui.canvas) audio.pause(); ui.canvas = false; }; });
   let slot = $state();
   let shelf = $state("videos"); // the left column: the videos, or what can be put on the canvas
-  const SHELF = [["videos", "Videos"], ["text", "Text"], ["shapes", "Shapes"], ["stickers", "Stickers"], ["overlays", "Overlays"], ["media", "Media"], ["saved", "Library"]];
+  const SHELF = [["videos", "Videos"], ["text", "Text"], ["shapes", "Shapes"], ["stickers", "Stickers"], ["overlays", "Overlays"], ["media", "Media"], ["saved", "Library"], ["layers", "Layers"]];
   // Under the canvas: the timeline, the video's stretches, or its words.
   const DOCK = [["timeline", "Timeline"], ["stretches", "Stretches"], ["transcript", "Transcript"]];
   let under_tab = $state(DOCK.some(([k]) => k === localStorage.getItem("vdock")) ? localStorage.getItem("vdock") : "timeline");
-  let bottom = $derived(canvas || under_tab !== "timeline" ? under_tab : "stretches");
+  let bottom = $derived(board || under_tab !== "timeline" ? under_tab : "stretches");
   // The words as running text to cut and fix, or line by line as in Audio.
   let reading = $state(localStorage.getItem("vreading") || "paragraph");
   let byLine = $derived(bottom === "transcript" && reading === "lines");
   $effect(() => { ui.scriptInVideo = byLine; return () => (ui.scriptInVideo = false); });
-  function toShelf(k) { // a camera recording's canvas is opened by asking for something to put on it
-    shelf = k;
-    if (k !== "videos" && !canvas) { onCanvas = true; ui.video = "full"; }
-  }
+  const toShelf = k => (shelf = k);
   function dockSize(e) {
     const y0 = e.clientY, h0 = tlx.dock;
     const move = ev => { tlx.dock = Math.round(Math.max(150, Math.min(innerHeight - 300, h0 - (ev.clientY - y0)))); };
@@ -185,6 +199,7 @@
     if (scrub !== lag) scrub = lag;
     paint(); ready();
     const cs = cuts(), t = vid.currentTime; source = t; playing = !vid.paused;
+    mirror(t);
     if (free || !cs.length) {
       if (vid.playbackRate !== pace) vid.playbackRate = pace;
       if (loopAt && !vid.paused && !vid.seeking && t >= loopAt[1]) vid.currentTime = loopAt[0];
@@ -230,6 +245,15 @@
   let win = $derived((9 / 16 / (V?.aspect ?? 16 / 9)) * 100), drag = $state(null);
   let left = $derived((100 - win) * (drag ?? up?.x ?? 0.5));
   function slide(e) { const r = e.currentTarget.parentElement.getBoundingClientRect(), w = win / 100; drag = Math.max(0, Math.min(1, ((e.clientX - r.left) / r.width - w / 2) / (1 - w))); }
+  function slideUp(e) { // on the upright preview: the picture follows the hand; a click plays
+    const el = e.currentTarget, x0 = e.clientX, from = up?.x ?? 0.5, wide = (el.getBoundingClientRect().width * (100 - win)) / win;
+    if (!up || up.fit || layers) return toggle();
+    let moved = false;
+    el.setPointerCapture(e.pointerId);
+    const move = ev => { if (!moved && Math.abs(ev.clientX - x0) < 4) return; moved = true; drag = Math.max(0, Math.min(1, from - (ev.clientX - x0) / wide)); };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", () => { el.removeEventListener("pointermove", move); if (moved) slid(); else toggle(); }, { once: true });
+  }
   const slid = () => { if (drag != null) save({ vertical: { ...up, x: +drag.toFixed(3) } }).then(() => (drag = null)); };
   /* ---- upright, as it will be: the frame drawn from the picture, layer by layer ---- */
   const W = 540, H = 960;
@@ -366,9 +390,9 @@
   const PROPS = [["clip", "Clip"], ["video", "Video"], ["captions", "Captions"], ["keys", "Keys"], ["upright", "Upright"], ["details", "Details"], ["chat", "Chat"]];
   let last = "video"; // the tab to go back to when the clip is let go
   function pickSide(k) { side = k; if (k !== "clip") { last = k; localStorage.setItem("vside", k); } }
-  $effect(() => { if (tlx.clip && canvas) side = "clip"; else if (untrack(() => side) === "clip") side = last; });
+  $effect(() => { if (tlx.clip && board) side = "clip"; else if (untrack(() => side) === "clip") side = last; });
   function off(k) { // why a tab has nothing to offer, when it has not
-    if (k === "clip") return canvas && tlx.clip ? "" : "Pick something on the canvas or the timeline first";
+    if (k === "clip") return board && tlx.clip ? "" : "Pick something on the canvas or the timeline first";
     if (k === "keys") return !V?.picture || (burn && !burn.keys.length) ? "No key presses were recorded in this video" : "";
     if (k === "captions") return burn && !burn.words.length && !burn.captions.length ? "No words to caption" : "";
     if (k === "upright") return V?.picture ? "" : "There is no camera or screen picture to frame";
@@ -631,10 +655,10 @@
 
 <section id="videos">
   <nav class="vrail" aria-label="Tools">
-    {#each SHELF as [k, name]}<button aria-current={shelf === k} disabled={k !== "videos" && sel?.item.kind !== "full"} title={k !== "videos" && sel?.item.kind !== "full" ? "Only the full video has a canvas to put things on" : null} onclick={() => toShelf(k)}><Icon name={k === "saved" ? "library" : k} size={20} /><span>{name}</span></button>{/each}
+    {#each SHELF as [k, name]}<button aria-current={shelf === k} disabled={k !== "videos" && !board} onclick={() => toShelf(k)}><Icon name={k === "saved" ? "library" : k} size={20} /><span>{name}</span></button>{/each}
   </nav>
   <div class="vlist">
-    {#if canvas && shelf !== "videos"}<h3 class="shelfname">{SHELF.find(x => x[0] === shelf)[1]}</h3><Add tab={shelf} />{:else}
+    {#if board && shelf !== "videos"}<h3 class="shelfname">{SHELF.find(x => x[0] === shelf)[1]}</h3>{#if shelf === "layers"}<Layers />{:else}<Add tab={shelf} />{/if}{:else}
     <div class="vhead"><h3>Videos <small>{shown.length}{shown.length < items.length ? ` of ${items.length}` : ""}</small></h3>
       <button class="ib" class:on={only.length} aria-label="Filter" title="Filter the videos" onclick={filterBox}><Icon name="filter" size={16} /></button></div>
     <div class="vrows">
@@ -648,27 +672,28 @@
         <div class="empty">{items.length ? "None of this kind." : "No videos yet."}</div>
       {/each}
     </div>
-    {/if}
     <div class="vfoot">
       <button class="btn small" disabled={!V?.ready} onclick={fresh}>New</button>
       <button class="btn small" disabled={busy || !canAsk() || !V?.ready} title="Finds shorts, clips and topic videos in the recording" onclick={find}>Find</button>
       <span class="grow"></span>
       <button class="btn small" class:primary={todo.length} class:going={going >= 0} style:--p="{going}%" disabled={(busy && !remaking) || !todo.length || !!ui.next} title={remaking ? "Exports when the video is made" : null} onclick={() => exportThese(todo.map(x => x.item.id))}>{going >= 0 ? `Exporting ${going}%` : ui.next ? `Queued ${made}%` : `Export ${todo.length || ""}`}</button>
     </div>
+    {/if}
   </div>
 
   {#if V && !V.ready}
     <div class="vstage"><div class="empty"><p>The recording has to be prepared before videos can be cut from it.</p><button class="btn" onclick={() => show("prepare")}>Prepare</button></div></div>
   {:else if V}
-    <div class="vstage" class:oncanvas={canvas}>
-      <div class="vscreen" class:two={!!up}>
-        {#if canvas}
+    <div class="vstage" class:oncanvas={board}>
+      <div class="vscreen" class:two={!!up && !board} class:both={board && previewable && beside}>
+        {#if board}
           <div class="canvas">
-            <div class="cfit"><div class="cframe" style:--aspect={app.Q.seq.size[0] / app.Q.seq.size[1]}>{#if P.picture}<video class="under" bind:this={under} src="/media/video?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture></video>{/if}<Stage live view="videos" />{@render burnt(false)}</div></div>
+            <Canvas size={app.Q.seq.size}>{#if P.picture}<video class="under" bind:this={under} src="/media/video?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture></video>{/if}<Stage live view="videos" />{@render burnt(false)}</Canvas>
           </div>
         {/if}
         <!-- svelte-ignore a11y_media_has_caption -->
-        <div class="vframe" style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9} hidden={canvas}>
+        <div class="preview" hidden={board && !(previewable && beside)}>
+        <div class="vframe" style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9} hidden={board && !!up && !layers}>
           {#each [0, 1] as i}<video muted class:waits={i !== front} disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback noplaybackrate" bind:this={vids[i]} {src} preload="auto" onclick={toggle} onloadedmetadata={() => i === front && loaded()} onseeking={() => i === front && seeked()}></video>{/each}
           <audio bind:this={snd} src={audio.src} preload="auto"></audio>
           {#if ui.scrub && ui.pic === "ok"}<video class="scrubpic" bind:this={sv} src="/media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture disableremoteplayback hidden={!scrub}></video>{/if}
@@ -694,7 +719,7 @@
         </div>
         {#if up}
           <div class="upframe" title="The video as it will be">
-            <canvas bind:this={cv} width={W} height={H} onclick={toggle}></canvas>
+            <canvas bind:this={cv} width={W} height={H} title="Drag sideways to choose what of the wide picture is kept" onpointerdown={slideUp}></canvas>
             {@render burnt(true)}
             {#each layers ?? [] as l, k}
               <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -703,14 +728,15 @@
             {/each}
           </div>
         {/if}
+        </div>
       </div>
       <div class="vbar">
         {#if canvas}<Transport />{:else}<button class="play" aria-label={playing ? "Pause" : "Play"} title="Play or pause (Space)" onclick={toggle}><svg width="14" height="14" viewBox="0 0 18 18"><path d={playing ? "M3 2h4v14H3zM11 2h4v14h-4z" : "M4 2l12 7-12 7z"} /></svg></button>{/if}
         <div class="clock"><b class="mono">{clock(sel && !free ? pos : source)}</b><small>{sel && !free ? "of " + clock(sel.length) : "in the recording"}</small></div>
         {#if sel}<input type="range" class="grow" min="0" max={sel.length} step="0.05" value={free ? 0 : pos} aria-label="Where in the video" oninput={e => seekItem(+e.target.value)}>{:else}<span class="grow"></span>{/if}
         <button class="tx" aria-pressed={round} title="At its end the video plays again" onclick={() => (round = !round)}>Loop</button>
-        {#if P.picture && sel?.item.kind === "full"}<button class="tx" aria-pressed={onCanvas} title="Put text, shapes and pictures over the recording" onclick={() => (onCanvas = !onCanvas)}>Canvas</button>{/if}
-        {#if P.picture && canvas}<button class="tx" disabled={app.job?.running} title="The whole edit with what is on the canvas, at full size. The Export on the right leaves the canvas out of a camera recording." onclick={exportVideo}>Export with canvas</button>{/if}
+        {#if board && previewable}<button class="tx" aria-pressed={beside} title="The video as it will be, beside the canvas" onclick={() => showBeside(!beside)}>Preview</button>{/if}
+        {#if P.picture && board && sel?.item.kind === "full"}<button class="tx" disabled={app.job?.running} title="The whole edit with what is on the canvas, at full size. The Export on the right leaves the canvas out of a camera recording." onclick={exportVideo}>Export with canvas</button>{/if}
         <small class="mono">recording {clock(source)}</small>
       </div>
       <div class="vdock" style:height="{tlx.dock}px">
@@ -718,7 +744,7 @@
         <div class="vdockgrip" title="Drag to resize" onpointerdown={dockSize}></div>
         <div class="vdocktabs" role="tablist">
           {#each DOCK as [k, name]}
-            <button role="tab" aria-selected={bottom === k} disabled={k === "timeline" && !canvas} onclick={() => { under_tab = k; localStorage.setItem("vdock", k); }}>{name}</button>
+            <button role="tab" aria-selected={bottom === k} disabled={k === "timeline" && !board} onclick={() => { under_tab = k; localStorage.setItem("vdock", k); }}>{name}</button>
           {/each}
           <span class="grow"></span>
           {#if bottom === "transcript"}<div class="seg">{#each [["paragraph", "Paragraph"], ["lines", "Lines"]] as [k, name]}<button aria-pressed={reading === k} onclick={() => { reading = k; localStorage.setItem("vreading", k); }}>{name}</button>{/each}</div>{/if}

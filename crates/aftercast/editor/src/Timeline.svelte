@@ -16,7 +16,7 @@
   let { detail = $bindable() } = $props();
   // In Video the video tracks are the large ones and the voice is a strip; in Audio the
   // other way about.
-  let VH = $derived(ui.canvas ? 62 : 46);
+  let VH = $derived(ui.board ? 62 : 46);
   const AH = 32, WORDS = 18;
   let W = $state(0), body = $state();
   // The axis as the waveform has it, followed every frame (it scrolls and zooms by itself).
@@ -40,7 +40,7 @@
   const count = t => Math.max(1, ...lay[t.id].map(x => x.lane + 1));
   const tall = t => (t.kind === "video" ? VH : AH) + (count(t) - 1) * MORE[t.kind];
   let fixed = $derived(RULER + tracks.reduce((s, t) => s + tall(t), 0));
-  let H = $derived(ui.canvas ? Math.max(tlx.dock - 40, fixed + 40) : Math.max(tlx.height, fixed + 64));
+  let H = $derived(ui.board ? Math.max(tlx.dock - 40, fixed + 40) : Math.max(tlx.height, fixed + 64));
   let rows = $derived.by(() => { // every row's place: video tracks, the voice, sound tracks
     const voice = H - fixed; // a strip in Video, what is left in Audio
     let y = RULER; const out = [];

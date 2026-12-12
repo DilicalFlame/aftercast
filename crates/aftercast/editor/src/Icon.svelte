@@ -1,6 +1,7 @@
 <script module>
   // Line icons on a 24 by 24 grid, drawn in the colour of the text round them.
   export const PATHS = {
+    layers: "M12 3 2 8.5 12 14l10-5.5ZM2 13l10 5.5L22 13M2 17.5 12 23l10-5.5",
     videos: "M4 5h16v14H4zM8 5v14M16 5v14M4 9h4M4 15h4M16 9h4M16 15h4",
     text: "M5 6V4h14v2M12 4v16M9 20h6",
     shapes: "M7 4l4 7H3zM13 13h8v8h-8zM7 13a4 4 0 100 8 4 4 0 100-8z",
