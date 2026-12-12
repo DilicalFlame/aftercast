@@ -20,6 +20,7 @@ mod semantic;
 mod series_cmd;
 mod sessions_view;
 mod setup;
+mod shape_cmd;
 mod skills_cmd;
 mod template_cmd;
 mod video_cmd;
@@ -137,6 +138,9 @@ fn run(cli: Cli) -> Result<u8> {
         }) => edit_cmd::words(&home, &config_path, session.as_deref(), below, json),
         Some(Command::Board { session, action }) => {
             board_cmd::run(&home, &config_path, session.as_deref(), action)
+        }
+        Some(Command::Shape { session, action }) => {
+            shape_cmd::run(&home, &config_path, session.as_deref(), action)
         }
         Some(Command::Video { session, action }) => {
             video_cmd::run(&home, &config_path, session.as_deref(), action)

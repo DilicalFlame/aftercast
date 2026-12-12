@@ -79,3 +79,12 @@ the speaker stays on screen most of the time; memes and reactions are short (1 t
    top of the file.
 
 End with a short plain report: how many scenes, the weak ones you left, what you made.
+
+## Custom shapes and the end of the video
+
+- Draw what no asset has (badges, arrows, bubbles, frames, logos made of shapes) with
+  `aftercast shape`: run `aftercast shape format` for the JSON, look at it first with
+  `aftercast shape make drawing.json --out look.png`, then put it on with
+  `aftercast shape add drawing.json --at <second of the video> --for 4 --x 0.5 --y 0.8`.
+- `aftercast board tail <seconds>` has the video go on after the recording ends (an end
+  card, the music playing out); clips may be placed there.

@@ -206,6 +206,14 @@ pub enum Command {
         #[command(subcommand)]
         action: BoardAction,
     },
+    /// Draw shapes and paths, merged as in a design tool: to a picture or onto the timeline
+    Shape {
+        /// Session folder, episode or `latest` (default: latest session)
+        #[arg(long, global = true)]
+        session: Option<String>,
+        #[command(subcommand)]
+        action: ShapeAction,
+    },
     /// The videos cut from a recording (ai/suggestions.json): look at one, frame its layers,
     /// set how they move, and make a frame of it to look at
     Video {
@@ -391,6 +399,38 @@ pub enum BoardAction {
     Render {
         #[arg(long)]
         draft: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ShapeAction {
+    /// How a drawing is written
+    Format,
+    /// A drawing (a JSON file, or the JSON itself) as a PNG with a clear background
+    Make {
+        drawing: String,
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// A drawing onto the project's timeline, over the picture
+    Add {
+        drawing: String,
+        /// Second of the video where it comes on
+        #[arg(long)]
+        at: f64,
+        #[arg(long = "for", default_value_t = 5.0)]
+        seconds: f64,
+        /// A video track (default: the top one)
+        #[arg(long)]
+        track: Option<String>,
+        /// Its middle across the frame, 0 to 1
+        #[arg(long, default_value_t = 0.5)]
+        x: f64,
+        /// Its middle down the frame, 0 to 1
+        #[arg(long, default_value_t = 0.5)]
+        y: f64,
+        #[arg(long, default_value_t = 1.0)]
+        scale: f64,
     },
 }
 

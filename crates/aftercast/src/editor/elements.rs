@@ -21,6 +21,7 @@ pub(super) fn routes() -> Router<Arc<App>> {
             "/api/element",
             post(element).layer(DefaultBodyLimit::max(48 << 20)),
         )
+        .route("/api/shape", post(shape))
         .route("/api/fonts", get(fonts))
         .route("/api/fonts/install", post(install))
 }
@@ -50,6 +51,18 @@ async fn element(State(app): State<Arc<App>>, Json(req): Json<ElementReq>) -> Ap
     let dir = app.dir().map_err(refuse)?;
     fs::create_dir_all(dir.join("elements")).map_err(refuse)?;
     fs::write(dir.join(&file), bytes).map_err(refuse)?;
+    Ok(Json(json!({ "file": file })))
+}
+
+#[derive(Deserialize)]
+struct ShapeReq {
+    drawing: ac_render::draw::Drawing,
+}
+
+/// A drawing's picture, kept in the project.
+async fn shape(State(app): State<Arc<App>>, Json(req): Json<ShapeReq>) -> Api {
+    let dir = app.dir().map_err(refuse)?;
+    let file = crate::shape_cmd::keep(&dir, &req.drawing).map_err(refuse)?;
     Ok(Json(json!({ "file": file })))
 }
 
