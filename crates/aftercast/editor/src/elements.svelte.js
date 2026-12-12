@@ -1,6 +1,7 @@
 // What the canvas puts on a video: text, shapes and overlays, drawn by the page into a
 // picture the render lays on as it is, so the export looks as the canvas does. `style` on
 // the clip says how it was drawn, to draw it again.
+import { warp } from "./tilt.js";
 import { app, ui, api, audio, ax, un, toEdit, saveSeq, fail, toast, start, load, seekTo } from "./core.svelte.js";
 import { tlx, copy, scenesTrack, change, clipById, picked } from "./seq.svelte.js";
 
@@ -81,8 +82,16 @@ function drawn(s) {
 const upload = (url, ext) => api("/api/element", { data: url.slice(url.indexOf(",") + 1), ext });
 async function picture(style, text) {
   const p = style.kind === "text" ? await drawText(text || " ", style) : drawn(style);
-  const { file } = await upload(p.canvas.toDataURL("image/png"), "png");
-  return { file, w: p.w / WIDE, h: p.h / tall() };
+  let { canvas, w, h } = p;
+  if (style.tiltX || style.tiltY) { // turned in space: a larger picture round the same middle
+    const out = warp(canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height), style.tiltX ?? 0, style.tiltY ?? 0);
+    const k = w / canvas.width;
+    canvas = Object.assign(document.createElement("canvas"), { width: out.width, height: out.height });
+    canvas.getContext("2d").putImageData(new ImageData(out.data, out.width, out.height), 0, 0);
+    [w, h] = [out.width * k, out.height * k];
+  }
+  const { file } = await upload(canvas.toDataURL("image/png"), "png");
+  return { file, w: w / WIDE, h: h / tall(), flat: [p.w / WIDE, p.h / tall()] };
 }
 
 /* ---- stickers, templates and favourites ---- */
@@ -217,12 +226,15 @@ export async function restyle(id, patch, text) {
     const words = text ?? c.text, p = await picture(style, words);
     change(id, x => {
       x.file = p.file;
-      if (style.kind === "text") {
-        const old = x.place ?? [0, 0, 1, 0], k = c.style?.w ? old[2] / c.style.w : 1;
-        const cx = old[0] + old[2] / 2, cy = old[1] + (old[3] || p.h) / 2;
-        x.place = middle([cx, cy], p.w * k, p.h * k);
-        x.style = { ...style, w: p.w }; x.text = words; x.label = words.split("\n")[0].slice(0, 80);
-      } else x.style = style;
+      const text = style.kind === "text", tilted = "tiltX" in patch || "tiltY" in patch;
+      if (text || tilted) { // the picture's size changed: the clip's follows, round the same middle
+        const old = x.place ?? [0, 0, 1, 0], was = [c.style?.w ?? p.flat[0], c.style?.h ?? p.flat[1]];
+        const kx = c.style?.w || !text ? old[2] / was[0] : 1, ky = !text && old[3] ? old[3] / was[1] : kx;
+        const cx = old[0] + old[2] / 2, cy = old[1] + (old[3] || p.h * kx) / 2;
+        if (x.place || text) x.place = middle([cx, cy], p.w * kx, p.h * ky);
+      }
+      x.style = { ...style, w: p.w, h: p.h };
+      if (text) { x.text = words; x.label = words.split("\n")[0].slice(0, 80); }
     });
   } catch (e) { fail(e); }
 }

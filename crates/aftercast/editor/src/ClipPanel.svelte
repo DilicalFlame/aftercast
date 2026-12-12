@@ -29,6 +29,17 @@
   $effect(() => { let id; const f = () => { id = requestAnimationFrame(f); if (Math.abs(audio.currentTime - now) > 0.01) now = audio.currentTime; }; f(); return () => cancelAnimationFrame(id); });
   let k = $derived.by(() => { now; return c ? keyed(c, into(c)) : null; });
   let onKey = $derived.by(() => { now; return !!c?.keys?.some(y => Math.abs(y.at - into(c)) < 0.05); });
+  // The tilt shown on the pad: as it is kept, or as it is being dragged.
+  let turning = $state(null);
+  let tilt = $derived(turning ?? [clipById(tlx.clip)?.style?.tiltX ?? 0, clipById(tlx.clip)?.style?.tiltY ?? 0]);
+  function turn3d(e, c) {
+    const pad = e.currentTarget, x0 = e.clientX, y0 = e.clientY, from = tilt;
+    const deg = v => Math.round(Math.max(-60, Math.min(60, v)));
+    const move = ev => { turning = [deg(from[0] - ev.clientY + y0), deg(from[1] + ev.clientX - x0)]; };
+    pad.setPointerCapture(e.pointerId);
+    pad.addEventListener("pointermove", move);
+    pad.addEventListener("pointerup", async () => { pad.removeEventListener("pointermove", move); if (turning) await restyle(c.id, { tiltX: turning[0], tiltY: turning[1] }); turning = null; }, { once: true });
+  }
 </script>
 
 <div id="clippanel" class="clipp">
@@ -82,12 +93,9 @@
     {:else if c.text}
       {@const s = c.style ?? { font: "", size: 96, weight: 700, color: "#ffffff", back: "", outline: "", shadow: true }}
       <label class="cpf"><span>Words</span><textarea rows="2" value={c.text} onchange={e => { const words = e.target.value.trim() || "Title"; c.style ? restyle(c.id, {}, words) : set("text", words); }}></textarea></label>
-      <label class="cpf"><span>Font</span>
-        <select value={s.font} onchange={e => restyle(c.id, { font: e.target.value })}>
-          {#if !fonts.families.includes(s.font)}<option value={s.font}>{s.font || "as it is"}</option>{/if}
-          {#each fonts.families as f}<option value={f}>{f}</option>{/each}
-        </select>
-      </label>
+      <details class="cpf faces"><summary title="Typeface"><span>Font</span><b style:font-family="'{s.font}'">{s.font || "as it is"}</b></summary>
+        <div>{#each fonts.families as f}<button style:font-family="'{f}'" aria-pressed={s.font === f} onclick={e => { e.target.closest("details").open = false; restyle(c.id, { font: f }); }}>{f}</button>{:else}<p class="empty">No fonts yet: install them under Text.</p>{/each}</div>
+      </details>
       <div class="cpf"><span>Size</span>
         <Num value={s.size} min={12} max={400} step={2} unit="" onchange={v => restyle(c.id, { size: v })} />
         <button class="btn small" aria-pressed={s.weight >= 700} title="Bold" onclick={() => restyle(c.id, { weight: s.weight >= 700 ? 400 : 700 })}><b>B</b></button>
@@ -104,6 +112,20 @@
     {:else if c.style}
       <div class="cpf"><span>Colour</span><input type="color" value={c.style.color} onchange={e => restyle(c.id, { color: e.target.value })} /></div>
     {/if}
+    </details>
+    {/if}
+    {#if c.style && c.style.kind !== "draw"}
+    <details class="sec" open><summary>3D tilt</summary>
+      <div class="tilt">
+        <button class="pad" title="Drag to tilt it in space; double click to set it flat" aria-label="Tilt: {tilt[0]} degrees back, {tilt[1]} degrees aside" onpointerdown={e => turn3d(e, c)} ondblclick={() => restyle(c.id, { tiltX: 0, tiltY: 0 })}>
+          <i style:transform="perspective(160px) rotateX({tilt[0]}deg) rotateY({tilt[1]}deg)">Aa</i>
+        </button>
+        <div>
+          {#each [["tiltX", "back", 0], ["tiltY", "aside", 1]] as [key, label, n]}
+            <Num value={tilt[n]} min={-60} max={60} step={1} unit="°" {label} onchange={v => restyle(c.id, { [key]: v })} />
+          {/each}
+        </div>
+      </div>
     </details>
     {/if}
     {#if video}

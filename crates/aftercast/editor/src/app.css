@@ -1039,3 +1039,15 @@ h3 small { color: var(--faint); font-weight: 400; margin-left: 4px; }
 .burn .keysbox.tuned { display: flex; flex-direction: column-reverse; align-items: center; gap: .6cqh; position: absolute; translate: -50% -50%; }
 .burn .keysbox.tuned .key { position: static; translate: none; }
 .burn .cap.tuned { right: auto; bottom: auto; transform: translate(-50%, -50%); translate: none; width: max-content; max-width: 92%; }
+
+.faces > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
+.faces > summary b { flex: 1; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r); font-weight: 400; font-size: 16px; }
+.faces > div { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; max-height: 240px; overflow-y: auto; margin-top: 6px; }
+.faces > div button { padding: 8px 4px; font-size: 16px; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; white-space: nowrap; }
+.faces > div button:hover { border-color: var(--dim); }
+.faces > div button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.tilt { display: flex; gap: 10px; align-items: center; }
+.tilt > div { display: grid; gap: 6px; flex: 1; }
+.tilt .pad { width: 110px; height: 80px; flex: none; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r); cursor: grab; touch-action: none; background: radial-gradient(circle, var(--raise), transparent 70%); }
+.tilt .pad:active { cursor: grabbing; }
+.tilt .pad i { display: grid; place-items: center; width: 62px; height: 42px; border: 1px solid var(--accent); border-radius: 4px; font-style: normal; font-size: 18px; background: var(--accent-soft); pointer-events: none; }
