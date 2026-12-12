@@ -954,3 +954,55 @@ h3 small { color: var(--faint); font-weight: 400; margin-left: 4px; }
 .clip { border-radius: 4px; }
 .lane .clip { background-color: var(--video-clip); }
 .lane.audio .clip { background-color: var(--audio-clip); }
+
+/* ---- menus ---- */
+.pop { padding: 5px; box-shadow: 0 14px 40px rgba(0, 0, 0, .6); border-color: #363a46; }
+.menu { min-width: 236px; }
+.menu button { justify-content: flex-start; gap: 10px; padding: 7px 10px; }
+.menu button svg { flex: none; color: var(--dim); }
+.menu button span { flex: 1; }
+.menu button:hover svg { color: var(--accent); }
+.menu button.danger:hover { background: var(--accent-soft); color: var(--accent); }
+.menu kbd { font: 11px var(--mono); }
+.menu hr { margin: 4px 6px; width: auto; }
+
+.pop.transpick { width: 420px; max-height: 70vh; overflow-y: auto; padding: 10px; }
+.transpick h5 { margin: 0 0 8px; font-size: 12px; color: var(--dim); font-weight: 500; }
+.transpick > div { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.pop.transpick button { display: grid; gap: 5px; padding: 5px; text-align: center; font-size: 11px; color: var(--dim); border: 1px solid var(--line); }
+.pop.transpick button:hover { color: var(--text); }
+.pop.transpick button[aria-current=true] { border-color: var(--accent); color: var(--text); }
+.transpick i { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 3px; }
+.transpick u { position: absolute; inset: 0; text-decoration: none; }
+.transpick u:first-child { background: linear-gradient(135deg, #3b4470, #232843); }
+.transpick u:last-child { background: linear-gradient(135deg, #ff8a6b, #b3405a); transform: translateX(100%); }
+.transpick .tx-cut u:last-child, .transpick .tx-match u:last-child { clip-path: polygon(50% 0, 100% 0, 100% 100%, 50% 100%); transform: none; }
+.transpick .d-left { --x: 100%; --y: 0%; } .transpick .d-right { --x: -100%; --y: 0%; } .transpick .d-up { --x: 0%; --y: 100%; } .transpick .d-down { --x: 0%; --y: -100%; }
+.transpick :is(.tx-push, .tx-whip, .tx-cover, .tx-reveal, .tx-slice) u:last-child { transform: translate(var(--x), var(--y)); }
+.transpick :is(.tx-dissolve, .tx-blur, .tx-flash, .tx-dip, .tx-zoom, .tx-iris, .tx-wipe) u:last-child { transform: none; opacity: 0; }
+.transpick button:hover :is(u) { animation-duration: 1.4s; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
+.transpick button:hover.tx-cover u:last-child, .transpick button:hover.tx-slice u:last-child { animation-name: tp-in; }
+.transpick button:hover:is(.tx-push, .tx-whip) u:last-child { animation-name: tp-in; }
+.transpick button:hover:is(.tx-push, .tx-whip) u:first-child { animation-name: tp-out; }
+.transpick button:hover.tx-whip u { filter: blur(2px); animation-duration: .9s; }
+.transpick button:hover.tx-reveal u:last-child { transform: none; animation: none; }
+.transpick button:hover.tx-reveal u:first-child { z-index: 1; animation-name: tp-out; }
+.transpick button:hover.tx-dissolve u:last-child { animation-name: tp-fade; }
+.transpick button:hover.tx-blur u:last-child { animation-name: tp-blur; }
+.transpick button:hover.tx-zoom u:last-child { animation-name: tp-zoom; }
+.transpick button:hover.tx-iris u:last-child { animation-name: tp-iris; }
+.transpick button:hover.tx-wipe u:last-child { animation-name: tp-wipe; }
+.transpick button:hover:is(.tx-flash, .tx-dip) u:last-child { animation-name: tp-flash; }
+.transpick button:hover.tx-flash i { background: #fff; }
+.transpick button:hover.tx-dip i { background: #000; }
+.transpick button:hover:is(.tx-flash, .tx-dip) u:first-child { animation-name: tp-gone; }
+.transpick button:hover.tx-match u:last-child { animation-name: tp-fade; }
+@keyframes tp-in { 0%, 15% { transform: translate(var(--x), var(--y)); } 70%, 100% { transform: none; } }
+@keyframes tp-out { 0%, 15% { transform: none; } 70%, 100% { transform: translate(calc(var(--x) * -1), calc(var(--y) * -1)); } }
+@keyframes tp-fade { 0%, 15% { opacity: 0; } 70%, 100% { opacity: 1; } }
+@keyframes tp-blur { 0%, 15% { opacity: 0; filter: blur(8px); } 70%, 100% { opacity: 1; filter: blur(0); } }
+@keyframes tp-zoom { 0%, 15% { opacity: 0; transform: scale(1.8); } 70%, 100% { opacity: 1; transform: none; } }
+@keyframes tp-iris { 0%, 15% { opacity: 1; clip-path: circle(0); } 70%, 100% { opacity: 1; clip-path: circle(75%); } }
+@keyframes tp-wipe { 0%, 15% { opacity: 1; clip-path: inset(0 100% 0 0); } 70%, 100% { opacity: 1; clip-path: inset(0); } }
+@keyframes tp-flash { 0%, 45% { opacity: 0; } 75%, 100% { opacity: 1; } }
+@keyframes tp-gone { 0%, 15% { opacity: 1; } 45%, 100% { opacity: 0; } }

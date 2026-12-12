@@ -1,5 +1,12 @@
 // Boxes over the page: one at a time, gone at a click elsewhere.
 import { esc } from "./core.svelte.js";
+import { PATHS } from "./Icon.svelte";
+
+// The picture beside a menu's item, told by the words it begins with.
+const PICTURES = [["split", /^Split|^Cut in two/], ["duplicate", /^Duplicate|^Copy/], ["trash", /^Delete|^Remove|^Take .* out|^Forget/], ["replace", /^Replace|again$|^Find/],
+  ["transition", /^Transition/], ["clip", /^Settings|^Properties|^Set /], ["play", /^Play|^Hear/], ["chat", /^Ask/], ["star", /^Save|^Keep|^Favourite|^Mark/],
+  ["text", /^Title|^Text|^Rewrite|^Write/], ["media", /^Add|^Put|^Picture/], ["reverse", /^Reverse|^Restore|^Undo/], ["videos", /video/i], ["overlays", /track|layer/i]];
+const picture = label => { const hit = PICTURES.find(([, r]) => r.test(label.replace(/^● /, ""))); return `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${hit ? `<path d="${PATHS[hit[0]]}"/>` : ""}</svg>`; };
 
 let cur = null;
 export function closePop() { const c = cur; cur = null; c?.close(); }
@@ -27,6 +34,6 @@ export function pop(anchor, html, on) {
 export function menu(e, items) { // items: [label, what it does, its key], "-" for a rule, false for none
   items = items.filter(Boolean).filter((it, i, all) => it !== "-" || (i > 0 && i < all.length - 1 && all[i - 1] !== "-"));
   if (!items.length) return;
-  const el = float(items.map((it, i) => it === "-" ? "<hr>" : `<button data-i="${i}"><span>${esc(it[0])}</span>${it[2] ? `<kbd>${it[2]}</kbd>` : ""}</button>`).join(""), "menu", () => [e.clientX, e.clientY]);
+  const el = float(items.map((it, i) => it === "-" ? "<hr>" : `<button data-i="${i}"${/^(Delete|Remove|Forget)/.test(it[0]) ? ' class="danger"' : ""}>${picture(it[0])}<span>${esc(it[0])}</span>${it[2] ? `<kbd>${it[2]}</kbd>` : ""}</button>`).join(""), "menu", () => [e.clientX, e.clientY]);
   el.addEventListener("click", ev => { const b = ev.target.closest("button"); if (b) { closePop(); items[+b.dataset.i][1](); } });
 }
