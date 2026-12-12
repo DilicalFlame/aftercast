@@ -1079,3 +1079,9 @@ h3 small { color: var(--faint); font-weight: 400; margin-left: 4px; }
 .versions small { color: var(--dim); white-space: nowrap; }
 .versions button[aria-current] { background: var(--hover); }
 .versions p { margin: 0; padding: 6px 10px; color: var(--dim); }
+
+/* The end of the video, to be dragged */
+.tlend { position: absolute; bottom: 0; width: 9px; margin-left: -1px; cursor: ew-resize; touch-action: none; z-index: 6; border-left: 3px solid var(--text); }
+.tlend::before { content: ""; position: absolute; left: -2px; top: 0; border-left: 10px solid var(--text); border-bottom: 10px solid transparent; }
+.tlend:hover, .tlend.pulled { border-color: var(--text); }
+.tlend span { position: absolute; right: 6px; top: 12px; background: var(--raise); border: 1px solid var(--line); padding: 2px 6px; font: 11px var(--mono); white-space: nowrap; }

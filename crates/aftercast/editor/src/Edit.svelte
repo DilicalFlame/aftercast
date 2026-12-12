@@ -1,6 +1,7 @@
 <script>
   // The edit: the whole recording on top, the transcript beside the panel, and under them
   // the transport and the waveform.
+  import { copyPart } from "./seq.svelte.js";
   import { onMount, untrack } from "svelte";
   import { app, ui, dock, setDock, audio, wantPicture, frame, clock, ax, overlap, pickOn, pickDo, toggle, setMode, mark, view, zoom, askAbout, videoFrom, loadVideos } from "./core.svelte.js";
   import { wire } from "./wave.js";
@@ -104,6 +105,7 @@
           <button aria-pressed={ui.loop} title="Play it again and again (L)" onclick={() => pickDo("loop")}>Loop</button>
           <button title="Hear the join with the selection gone (V)" onclick={() => pickDo("preview")}>Preview</button>
           <button class="go" data-sel="cut" title="Cut the selection (Delete)" onclick={() => pickDo("cut")}>Cut</button>
+          <button title="Copy its picture and sound, to paste anywhere, in this project or another (Ctrl C, Ctrl V)" onclick={copyPart}>Copy</button>
           {#if !P.scope}<button title="Silence it and keep its time (Q)" onclick={() => pickDo("mute")}>Silence</button>{/if}
           {#if overlap(ui.pick[0], ui.pick[1], P.removed) >= 0.05}<button title="Put what was cut here back in" onclick={() => pickDo("restore")}>Restore</button>{/if}
           <button title="Transcribe this stretch again, with any model" onclick={e => menu(e, hearItems(ui.pick))}>Hear again</button>

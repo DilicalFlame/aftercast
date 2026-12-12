@@ -4,9 +4,9 @@
   // (across tracks of their kind too), their ends to trim; they snap to the playhead, to
   // lines and to each other (Alt: they do not).
   import { onMount } from "svelte";
-  import { app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
+  import { view, app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, lanes, setTail, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, transMenu, clipById } from "./seq.svelte.js";
+  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, lanes, setTail, recAt, saveGrown, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, transMenu, clipById } from "./seq.svelte.js";
   import ClipBar from "./ClipBar.svelte";
   import Num from "./Num.svelte";
   import { RULER } from "./wave.js";
@@ -87,31 +87,35 @@
       const dt = (ev.clientX - x0) * len; if (!moved && Math.abs(ev.clientX - x0) < 3) return;
       moved = true; held = { id: c.id, what };
       const s = copy(), x = s.clips.find(y => y.id === c.id); if (!x) return;
-      const top = Math.max(0, ax(0)), end = ax(app.P.duration);
+      // Moved or drawn out past the end, a clip takes the video with it.
+      const top = Math.max(0, ax(0)), end = Infinity;
       if (what === "move") {
         // The start or the end, whichever is nearer something to snap to.
         let a = a0 + dt; const da = snap(a, ev) - a, db = snap(b0 + dt, ev) - (b0 + dt);
         a += da && (!db || Math.abs(da) <= Math.abs(db)) ? da : db;
         a = Math.max(top, Math.min(end - (b0 - a0), a));
-        x.start = +un(a).toFixed(3); x.end = +un(a + (b0 - a0)).toFixed(3);
+        x.start = +recAt(a).toFixed(3); x.end = +recAt(a + (b0 - a0)).toFixed(3);
         // The others picked go as far; one clip alone may go across tracks of its kind.
         for (const id of group) {
           const g0 = s0.clips.find(y => y.id === id), g = s.clips.find(y => y.id === id), d = a - a0;
-          g.start = +un(Math.max(top, ax(g0.start) + d)).toFixed(3); g.end = +un(Math.min(end, ax(g0.end) + d)).toFixed(3);
+          g.start = +recAt(Math.max(top, ax(g0.start) + d)).toFixed(3); g.end = +recAt(Math.min(end, ax(g0.end) + d)).toFixed(3);
         }
         const y = ev.clientY - body.getBoundingClientRect().top, row = rows.find(r => r.t && y >= r.top && y < r.top + r.h);
         if (!group.length && row && row.t.kind === kind && !row.t.lock) x.track = row.t.id;
       } else if (what === "start") {
         const a = Math.max(top, Math.min(b0 - 0.1, snap(a0 + dt, ev)));
-        x.start = +un(a).toFixed(3);
+        x.start = +recAt(a).toFixed(3);
         const k = media(c0)?.kind; if (k === "video" || k === "audio") x.from = +Math.max(0, (c0.from || 0) + (a - a0)).toFixed(3);
       } else {
         const b = Math.min(end, Math.max(a0 + 0.1, snap(b0 + dt, ev)));
-        x.end = +un(b).toFixed(3);
+        x.end = +recAt(b).toFixed(3);
       }
       app.Q = { ...app.Q, seq: s };
     };
-    const up = () => { removeEventListener("pointermove", move); held = null; if (moved) saveSeq(JSON.parse(JSON.stringify(app.Q.seq))); };
+    const up = () => {
+      removeEventListener("pointermove", move); held = null;
+      if (moved) { const seq = JSON.parse(JSON.stringify(app.Q.seq)); saveGrown(seq, Math.max(...seq.clips.map(x => ax(x.end)))); }
+    };
     addEventListener("pointermove", move); addEventListener("pointerup", up, { once: true });
   }
   function lane(e, t) { // a click on a track's empty place: the playhead goes there
@@ -129,6 +133,20 @@
   function clipCtx(e, c) { e.preventDefault(); e.stopPropagation(); menu(e, clipMenu(e, c)); }
   function headCtx(e, t) { e.preventDefault(); e.stopPropagation(); menu(e, laneMenu(e, t.id, audio.currentTime)); }
 
+  /* ---- the video's end, dragged: longer than the recording, or back to it ---- */
+  let pull = $state(null); // seconds added or taken while it is dragged
+  function stretch(e) {
+    if (e.button) return; e.preventDefault(); e.stopPropagation();
+    const x0 = e.clientX, was = app.Q.seq.tail ?? 0, per = axis.span / W;
+    const move = ev => (pull = Math.max(-was, Math.round((ev.clientX - x0) * per * 2) / 2));
+    const up = async () => {
+      removeEventListener("pointermove", move);
+      const d = pull; pull = null;
+      if (d) { await setTail(was + d); view(0, Infinity); }
+    };
+    addEventListener("pointermove", move); addEventListener("pointerup", up, { once: true });
+  }
+  let endAt = $derived.by(() => { axis; return X(app.P.duration) + ((pull ?? 0) / axis.span) * W; });
   /* ---- resizing the timeline ---- */
   function resize(e) {
     const y0 = e.clientY, h0 = tlx.height;
@@ -211,6 +229,10 @@
         {/if}
       </div>
     {/each}
+    {#if app.Q && (pull != null || endAt <= W + 30)}
+      <div class="tlend" class:pulled={pull != null} style:left="{Math.min(W - 8, endAt)}px" style:top="{RULER}px" title="The end of the video: drag it to make the video longer, or back" onpointerdown={stretch}>
+        {#if pull != null}<span>{pull >= 0 ? "+" : ""}{pull} s</span>{/if}</div>
+    {/if}
     {#if barAt}<ClipBar x={barAt.x} y={barAt.y} />{/if}
     {#if head >= 0 && head <= W}<i class="playhead" style:left="{head}px" style:top="{RULER}px"></i>{/if}
     {#if !tracks.length}<div class="lane hint" style:top="{RULER}px" style:height="{VH}px"><button class="tx" onclick={() => addTrack("video")}>Add a track</button></div>{/if}

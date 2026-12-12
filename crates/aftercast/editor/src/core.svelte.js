@@ -379,7 +379,7 @@ export function setMode(orig) { // the waveform shows what plays: keep the playh
   ui.original = orig; nr.rev++; view(ax(t) - (f >= 0 && f <= 1 ? f : 0.3) * tl.span);
 }
 export function frame() { // every frame while the edit shows
-  const P = app.P; if (!P?.ready || (ui.view === "videos" && !ui.canvas) || ui.view === "home") return;
+  const P = app.P; if (!P?.ready || (ui.view === "videos" && !ui.board) || ui.view === "home") return;
   const t = audio.currentTime, sp = nr.span;
   if (!audio.paused && !audio.seeking) {
     if (sp?.hole && t >= sp.hole[0] && t < sp.hole[1]) audio.currentTime = sp.hole[1];

@@ -9,7 +9,7 @@ import { shuttle, stepFrame, toEdge,
 } from "./core.svelte.js";
 import { float, pop, menu, closePop } from "./pop.js";
 import { wavePoint } from "./wave.js";
-import { group, clipCtrl, clipKey } from "./seq.svelte.js";
+import { group, clipCtrl, clipKey, copyPart, pasteClip, canPaste } from "./seq.svelte.js";
 import Palette from "./Palette.svelte";
 import { lib } from "./library.js";
 import Look from "./Look.svelte";
@@ -95,7 +95,7 @@ export function spellPop(w, f) { // a word with a squiggle: what it may be, or r
 /* ---- right click: what can be done with the thing under the pointer ---- */
 function pickMenu() {
   return [["Play", () => pickDo("play"), "Space"], ["Loop", () => pickDo("loop"), "L"], ["Hear the join", () => pickDo("preview"), "V"], "-",
-    ["Cut", () => pickDo("cut"), "Del"], ["Silence", () => pickDo("mute"), "Q"], overlap(...ui.pick, app.P.removed) >= 0.05 && ["Restore", () => pickDo("restore")], "-",
+    ["Copy", copyPart, "Ctrl C"], canPaste() && ["Paste at the playhead", () => pasteClip(), "Ctrl V"], ["Cut", () => pickDo("cut"), "Del"], ["Silence", () => pickDo("mute"), "Q"], overlap(...ui.pick, app.P.removed) >= 0.05 && ["Restore", () => pickDo("restore")], "-",
     ["Hear it again", () => menu(nr.pointer, hearItems(ui.pick))], app.A?.claude && ["Ask Claude about it", () => askAbout(...ui.pick)],
     ["Make a video of it", () => videoFrom(...ui.pick)], "-",
     ["Zoom to it", () => pickDo("zoom"), "E"], ["Clear", () => pickDo("clear"), "Esc"]];
@@ -237,6 +237,8 @@ export function editKey(e) {
   if (e.ctrlKey || e.metaKey) {
     if (k === "z" || k === "y") { e.preventDefault(); stepBack(k === "y" || e.shiftKey); }
     else if (k === "g" && e.shiftKey) { e.preventDefault(); group(false); }
+    else if (k === "c" && pickOn() && !String(getSelection())) { copyPart(); e.preventDefault(); }
+    else if (k === "v" && canPaste()) { pasteClip(); e.preventDefault(); }
     else if (!pickOn() && clipCtrl(k)) e.preventDefault();
     return;
   }

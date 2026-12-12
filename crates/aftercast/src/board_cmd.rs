@@ -167,8 +167,8 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
                 .map(time)
                 .transpose()?;
             let ctx = Ctx::open(home.clone(), config, &dir).map_err(usage)?;
-            let (at, length) =
-                paste(home, config_path, &ctx, &source, (from, to), at).map_err(usage)?;
+            let part = [(from, to.unwrap_or(f64::MAX))];
+            let (at, length) = paste(home, config_path, &ctx, &source, &part, at).map_err(usage)?;
             println!("{length:.2} s laid on the timeline at {at:.2} s of the recording");
         }
         A::Tail { seconds } => {
@@ -729,7 +729,7 @@ pub fn paste(
     config_path: &Path,
     ctx: &Ctx,
     source: &str,
-    (from, to): (f64, Option<f64>),
+    ranges: &[(f64, f64)],
     at: Option<f64>,
 ) -> std::result::Result<(f64, f64), String> {
     // What has the picture, and what has the sound: one file, or a project's two.
@@ -771,43 +771,90 @@ pub fn paste(
         .and_then(|d| d.parse().ok())
         .or_else(|| probe(&picture, "V:0", "format=duration").ok()?.parse().ok())
         .ok_or_else(|| format!("{source}: no length"))?;
-    let to = to.map_or(whole, |t| t.min(whole));
-    let length = to - from.max(0.0);
-    if length < 0.05 {
+    let ranges: Vec<(f64, f64)> = ranges
+        .iter()
+        .map(|&(a, b)| (a.max(0.0), b.min(whole)))
+        .filter(|(a, b)| b - a >= 0.05)
+        .collect();
+    let length: f64 = ranges.iter().map(|(a, b)| b - a).sum();
+    if ranges.is_empty() {
         return Err(format!("nothing there: {source} is {whole:.1} s long"));
     }
-    let id: String = Sha256::digest(format!("{}|{from:.3}|{to:.3}", sound.display()))
+    let id: String = Sha256::digest(format!("{}|{ranges:?}", sound.display()))
         .iter()
         .take(6)
         .map(|b| format!("{b:02x}"))
         .collect();
-    let name = format!("elements/paste-{id}.{}", if seen { "mp4" } else { "m4a" });
+    let kind = if seen { "mp4" } else { "m4a" };
+    let name = format!("elements/paste-{id}.{kind}");
     let out = ctx.dir.join(&name);
     fs::create_dir_all(ctx.dir.join("elements")).map_err(|e| e.to_string())?;
-    let (ss, t) = (format!("{:.3}", from.max(0.0)), format!("{length:.3}"));
-    let mut cmd = Command::new(&ctx.config.paths.ffmpeg);
-    cmd.args(["-v", "error", "-y"]);
-    let input = |cmd: &mut Command, path: &Path| {
-        cmd.args(["-ss", &ss, "-t", &t]).arg("-i").arg(path);
-    };
-    if seen {
-        input(&mut cmd, &picture);
-        if heard && sound != picture {
-            input(&mut cmd, &sound);
-            cmd.args(["-map", "0:V:0", "-map", "1:a:0"]);
+    let ffmpeg = |cmd: &mut Command| -> std::result::Result<(), String> {
+        let done = cmd.output().map_err(|e| format!("ffmpeg: {e}"))?;
+        if done.status.success() {
+            Ok(())
         } else {
-            cmd.args(["-map", "0:V:0", "-map", "0:a:0?"]);
+            Err(String::from_utf8_lossy(&done.stderr).trim().to_owned())
         }
-        cmd.args(["-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p"]);
-    } else {
-        input(&mut cmd, &sound);
-        cmd.arg("-vn");
-    }
-    cmd.args(["-c:a", "aac", "-b:a", "192k"]);
-    let done = cmd.arg(&out).output().map_err(|e| format!("ffmpeg: {e}"))?;
-    if !done.status.success() {
-        return Err(String::from_utf8_lossy(&done.stderr).trim().to_owned());
-    }
+    };
+    let ff = || {
+        let mut cmd = Command::new(&ctx.config.paths.ffmpeg);
+        cmd.args(["-v", "error", "-y"]);
+        cmd
+    };
+    // One range: cut straight. Several (cuts lie between them): each, then joined.
+    let parts = out.with_extension("parts");
+    fs::create_dir_all(&parts).map_err(|e| e.to_string())?;
+    let made = (|| {
+        let mut list = String::new();
+        for (n, (a, b)) in ranges.iter().enumerate() {
+            let piece = if ranges.len() == 1 {
+                out.clone()
+            } else {
+                let ext = if seen { "mp4" } else { "wav" };
+                list.push_str(&format!("file '{n}.{ext}'\n"));
+                parts.join(format!("{n}.{ext}"))
+            };
+            let (ss, t) = (format!("{a:.3}"), format!("{:.3}", b - a));
+            let mut cmd = ff();
+            let input = |cmd: &mut Command, path: &Path| {
+                cmd.args(["-ss", &ss, "-t", &t]).arg("-i").arg(path);
+            };
+            if seen {
+                input(&mut cmd, &picture);
+                if heard && sound != picture {
+                    input(&mut cmd, &sound);
+                    cmd.args(["-map", "0:V:0", "-map", "1:a:0"]);
+                } else {
+                    cmd.args(["-map", "0:V:0", "-map", "0:a:0?"]);
+                }
+                cmd.args(["-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p"]);
+                cmd.args(["-c:a", "aac", "-b:a", "192k"]);
+            } else {
+                input(&mut cmd, &sound);
+                cmd.arg("-vn");
+                if ranges.len() == 1 {
+                    cmd.args(["-c:a", "aac", "-b:a", "192k"]);
+                }
+            }
+            ffmpeg(cmd.arg(&piece))?;
+        }
+        if ranges.len() == 1 {
+            return Ok(());
+        }
+        let order = parts.join("list.txt");
+        fs::write(&order, list).map_err(|e| e.to_string())?;
+        let mut cmd = ff();
+        cmd.args(["-f", "concat", "-safe", "0", "-i"]).arg(&order);
+        if seen {
+            cmd.args(["-c", "copy"]);
+        } else {
+            cmd.args(["-c:a", "aac", "-b:a", "192k"]);
+        }
+        ffmpeg(cmd.arg(&out))
+    })();
+    let _ = fs::remove_dir_all(&parts);
+    made?;
 
     let mut s = seq::load(&ctx.dir)?;
     let recorded = ctx.master()?.duration_s;

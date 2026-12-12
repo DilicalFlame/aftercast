@@ -110,10 +110,9 @@ async fn save(State(app): State<Arc<App>>, Json(req): Json<SaveReq>) -> Api {
 struct PartReq {
     /// The project it was copied from.
     source: String,
-    from: f64,
-    to: f64,
-    /// Where it is pasted, in seconds of this recording.
-    at: f64,
+    ranges: Vec<(f64, f64)>,
+    /// Where it is pasted, in seconds of this recording; none: the end.
+    at: Option<f64>,
 }
 
 /// A part of another project's recording, pasted here: one step of undo.
@@ -127,8 +126,8 @@ async fn part(State(app): State<Arc<App>>, Json(req): Json<PartReq>) -> Api {
             &app.config_path,
             &ctx,
             &req.source,
-            (req.from, Some(req.to)),
-            Some(req.at),
+            &req.ranges,
+            req.at,
         )
     });
     done.map_err(refuse)?;

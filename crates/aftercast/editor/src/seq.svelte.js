@@ -3,7 +3,7 @@
 // Clips keep recording seconds (they stay with their words through cuts); the page draws
 // and plays them at the edit's own seconds.
 import { tick } from "svelte";
-import { app, ui, api, fail, toast, start, audio, ax, un, toEdit, clock, esc, saveSeq, load, loadVideos, sendAsk, openPanel, canAsk, q, lineAt } from "./core.svelte.js";
+import { app, ui, api, fail, toast, start, audio, ax, un, total, view, toEdit, clock, esc, saveSeq, load, loadVideos, sendAsk, openPanel, canAsk, q, lineAt } from "./core.svelte.js";
 import { float, closePop, menu } from "./pop.js";
 
 export const tlx = $state({
@@ -252,17 +252,65 @@ export function duplicate(id = tlx.clip) {
   const many = picked().length > 1 && picked().includes(id) ? picked().map(clipById) : [c];
   paste(many, Math.max(...many.map(x => ax(x.end))));
 }
+// A second of the video as one of the recording, past its end too.
+export const recAt = t => (t <= total() ? un(t) : app.P.duration + t - total());
+// Saved with the video made longer for what now ends at `end` seconds of it, if past its end.
+export async function saveGrown(s, end) {
+  const more = end - total();
+  if (more <= 0.02) return saveSeq(s);
+  s.tail = +((s.tail ?? 0) + more).toFixed(2);
+  await saveSeq(s); await load(); await loadVideos();
+}
 // Copies of `list`, the first coming on at `at` (seconds of the video), grouped as they were.
 export function paste(list, at) {
   if (!list.length) return;
-  const s = copy(), base = Math.min(...list.map(c => ax(c.start))), groups = new Map();
+  const s = copy(), groups = new Map(), from = c => c.on ?? ax(c.start), to = c => c.off ?? ax(c.end), base = Math.min(...list.map(from));
+  let end = 0;
   const made = list.map(c => {
     if (c.group && !groups.has(c.group)) groups.set(c.group, newId("g"));
-    const d = { ...JSON.parse(JSON.stringify(c)), id: newId("c"), start: un(ax(c.start) - base + at), end: un(ax(c.end) - base + at), into: null, scene: null };
+    // Its own track, or one of the same kind: another project may not have it.
+    const track = (s.tracks.find(t => t.id === c.track) ?? s.tracks.find(t => t.kind === (c.kind ?? "video")) ?? s.tracks[0]).id;
+    const a = from(c) - base + at, b = to(c) - base + at; end = Math.max(end, b);
+    const d = { ...JSON.parse(JSON.stringify(c)), id: newId("c"), track, start: +recAt(a).toFixed(3), end: +recAt(b).toFixed(3), into: null, scene: null };
+    delete d.on; delete d.off; delete d.kind;
     if (c.group) d.group = groups.get(c.group);
     s.clips.push(d); return d.id;
   });
-  tlx.clip = made.at(-1); tlx.sel = made; saveSeq(s);
+  tlx.clip = made.at(-1); tlx.sel = made; saveGrown(s, end);
+}
+/* ---- copy and paste, within a project and from one to another ---- */
+// What Ctrl C took, kept where another project finds it: clips (with where they stood, in
+// seconds of their video), or stretches of the recording itself.
+const board = () => { try { return JSON.parse(localStorage.getItem("clipboard")); } catch { return null; } };
+export const canPaste = () => !!board();
+const took = what => { localStorage.setItem("clipboard", JSON.stringify({ project: app.P.name, ...what })); };
+export function copyClips(ids = picked()) {
+  if (!ids.length) return;
+  took({ clips: ids.map(clipById).map(c => ({ ...JSON.parse(JSON.stringify(c)), kind: trackOf(c)?.kind, on: ax(c.start), off: ax(c.end) })) });
+  toast(`Copied ${ids.length} ${ids.length > 1 ? "clips" : "clip"}`);
+}
+export function copyPart() { // the selection: its picture and sound, without what is cut from it
+  if (!ui.pick) return;
+  const [a, b] = ui.pick;
+  const ranges = (ui.original ? [{ start: a, end: b }] : app.P.plan).map(s => [Math.max(a, s.start), Math.min(b, s.end)]).filter(([x, y]) => y - x > 0.05);
+  if (!ranges.length) return;
+  took({ ranges });
+  toast(`Copied ${clock(ranges.reduce((t, [x, y]) => t + y - x, 0), 1)} of the recording. Paste it here or in another project.`);
+}
+export async function pasteClip(at = ax(audio.currentTime)) {
+  const got = board(); if (!got) return;
+  try {
+    if (got.ranges) {
+      const end = at >= total() - 0.2;
+      toast("Pasting…");
+      app.Q = await api("/api/paste/part", { source: got.project, ranges: got.ranges, at: end ? null : +recAt(at).toFixed(3) });
+      await load(); await loadVideos(); view(0, Infinity);
+      return toast("Pasted", false, 1200);
+    }
+    const files = got.clips.map(c => c.file).filter(Boolean);
+    if (got.project !== app.P.name && files.length) await api("/api/paste/files", { source: got.project, files });
+    paste(got.clips, at);
+  } catch (e) { fail(e); }
 }
 export function group(on) { // the clips in hand, picked and moved as one from here on
   const ids = picked(); if (on && ids.length < 2) return toast("Pick two or more first (Shift click).");
@@ -270,11 +318,10 @@ export function group(on) { // the clips in hand, picked and moved as one from h
   for (const c of s.clips) if (ids.includes(c.id)) { if (g) c.group = g; else delete c.group; }
   saveSeq(s);
 }
-let held = []; // what Ctrl C took
 export function clipCtrl(k) { // Ctrl with a key, for the clips in hand; true when one was used
   const ids = picked();
-  if (k === "c" && ids.length && !String(getSelection())) { held = JSON.parse(JSON.stringify(ids.map(clipById))); toast(`Copied ${ids.length} ${ids.length > 1 ? "clips" : "clip"}`); }
-  else if (k === "v" && held.length) paste(held.filter(c => trackOf(c)), ax(audio.currentTime));
+  if (k === "c" && ids.length && !String(getSelection())) copyClips(ids);
+  else if (k === "v" && canPaste()) pasteClip();
   else if (k === "d" && ids.length) duplicate();
   else if (k === "g" && ids.length) group(true);
   else return false;
@@ -442,6 +489,7 @@ export function clipMenu(e, c) {
     k === "audio" && [c.loop ? "Play once" : "Loop", set(x => { x.loop = !x.loop; })],
     k === "video" && !scene && ["Keyframe at the playhead", () => toggleKey(c), "G"], "-",
     ["Split at the playhead", () => split(c.id), "B"],
+    ["Copy", () => copyClips(), "Ctrl C"],
     ["Duplicate", () => duplicate(c.id)],
     ["Settings", () => openPanel("clip")],
     [n > 1 ? `Delete ${n} clips` : "Delete", () => removeClip(), "Del"],
@@ -453,6 +501,7 @@ export function laneMenu(e, track, at) {
   return [
     [t.kind === "audio" ? "Add a sound here…" : "Add a picture here…", () => pick(e, t.kind === "audio", a => addClip(track, at, a))],
     t.kind === "video" && ["Add a title here", () => addTitle(at, t.id === scenesTrack() ? undefined : track)],
+    canPaste() && ["Paste here", () => pasteClip(ax(at)), "Ctrl V"],
     "-", [t.off ? (t.kind === "audio" ? "Unmute the track" : "Show the track") : t.kind === "audio" ? "Mute the track" : "Hide the track", () => setTrack(track, { off: !t.off })],
     [t.lock ? "Unlock the track" : "Lock the track", () => setTrack(track, { lock: !t.lock })],
     ["Add a video track", () => addTrack("video")], ["Add a sound track", () => addTrack("audio")],

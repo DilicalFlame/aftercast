@@ -727,21 +727,3 @@ mod tests {
         assert_eq!(plain("<a href=\"x\">Nizil  Shah</a>"), "Nizil Shah");
     }
 }
-#[cfg(test)]
-mod live_tmp {
-    use super::*;
-    #[test]
-    #[ignore]
-    fn live() {
-        let s = Source::PixabayImages;
-        let key = crate::assets_cmd::key_for(s).unwrap();
-        let c = client();
-        let a = search(&c, s, "yellow flower", 1, key.as_deref()).unwrap();
-        println!("page1 {} {:?}", a.len(), a.first());
-        println!("past end {:?}", search(&c, s, "yellow flower", 99, key.as_deref()).map(|v| v.len()));
-        let to = std::env::temp_dir().join("aftercast-pixabay-tmp.jpg");
-        println!("bytes {:?}", download(&c, &a[0].url, &to, MAX_OTHER));
-        let _ = std::fs::remove_file(to);
-        println!("bad key: {:?}", search(&c, s, "x", 1, Some("nope")));
-    }
-}
