@@ -1607,10 +1607,15 @@ const segSkin = (n) => {
   const s = segHover && segHover.n === n ? segHover.s : F[n].skin || pack;
   return SEG_SKINS.includes(s) ? s : "nvim";
 };
+// The BRB screen covers everything, and on the stream it only shows in its own mode: here too it
+// shows only in BRB mode or the BRB scene, or while it is selected to be edited, whatever the
+// scene's source says (selecting anything else must not bring it up).
+const brbAway = (n) => n === "brb" && mode !== "brb" && scene !== scenes[1] && selected !== "brb";
 // Whether an overlay shows right now in the scene being edited (its eye, and the mode).
 const shownHere = (n) => {
   const h = here(n);
   const imitating = scene === VIRTUAL || !obsInfo;
+  if (brbAway(n)) return false;
   return (h ? h.enabled : true) && !(imitating && modeHides(n)) || (imitating && mode === "brb" && n === "brb");
 };
 function syncDock() {
@@ -2153,7 +2158,9 @@ async function refreshSounds() {
   } catch {}
 }
 function select(n) {
+  const was = selected;
   selected = n;
+  if ((was === "brb") !== (n === "brb") && frames.brb) { paintHidden("brb"); if (F.brb?.dock) syncDock(); }
   if (n === "alert" || n === "brb") refreshSounds();
   liveSound();
   if (n !== null && !live() && hidden.has(n)) setHidden(n, false);
@@ -2184,7 +2191,7 @@ function paintHidden(n) {
   const imitating = scene === VIRTUAL || !obsInfo;
   const gated = imitating && modeHides(n);
   const forced = imitating && mode === "brb" && n === "brb";
-  const off = !h || (!open && !forced) || gated;
+  const off = !h || (!open && !forced) || gated || brbAway(n);
   // Docked in the status bar: it has no frame of its own to show or grab.
   const docked = !!h && F[n].dock;
   frames[n].hidden = hits[n].hidden = off || docked;
