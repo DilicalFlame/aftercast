@@ -61,6 +61,8 @@ pub struct Ctx {
     /// stage starts. What finished stays finished.
     pub stop: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     label: String,
+    /// The part of the job's one progress bar the running task fills.
+    share: (f64, f64),
     /// Warnings for the user at the end of the run.
     pub notes: Vec<String>,
     bar: Option<ProgressBar>,
@@ -95,6 +97,7 @@ impl Ctx {
             env: Vec::new(),
             stop: None,
             label: String::new(),
+            share: (0.0, 1.0),
             notes: Vec::new(),
             bar: None,
             stage: None,
@@ -288,11 +291,22 @@ impl Ctx {
         self.start_bar(label);
     }
 
+    /// From here, a task's progress fills `from` to `to` of what `on_progress` is told, so
+    /// a job of several tasks moves through one bar.
+    pub fn share(&mut self, from: f64, to: f64) {
+        self.share = (from, to);
+    }
+
+    fn tell(&self, label: &str, fraction: f64) {
+        if let Some(tell) = &self.on_progress {
+            let (a, b) = self.share;
+            tell(label, a + (b - a) * fraction.clamp(0.0, 1.0));
+        }
+    }
+
     fn start_bar(&mut self, label: &str) {
         self.label = label.to_owned();
-        if let Some(tell) = &self.on_progress {
-            tell(label, 0.0);
-        }
+        self.tell(label, 0.0);
         if self.progress {
             let bar = ProgressBar::new(1000);
             bar.set_style(
@@ -317,9 +331,7 @@ impl Ctx {
 
     /// Progress of the running stage, 0.0 to 1.0.
     pub fn set_progress(&self, fraction: f64) {
-        if let Some(tell) = &self.on_progress {
-            tell(&self.label, fraction.clamp(0.0, 1.0));
-        }
+        self.tell(&self.label, fraction);
         if let Some(bar) = &self.bar {
             bar.set_position((fraction.clamp(0.0, 1.0) * 1000.0) as u64);
         }

@@ -611,6 +611,26 @@ pub fn voice(ctx: &mut Ctx) -> Result<PathBuf> {
     Ok(out)
 }
 
+/// The edit's sound as recorded, before the loudness is set: what the timeline's sounds
+/// are mixed with, so their balance against the voice is the one heard while editing. The
+/// loudness is set on the mix.
+pub fn voice_raw(ctx: &mut Ctx) -> Result<(PathBuf, Option<f64>)> {
+    let cuts = load(&ctx.dir)?;
+    let Some(loudness) = cuts.loudness else {
+        return Ok((voice(ctx)?, None));
+    };
+    let out = ctx.derived("voice-raw.m4a");
+    let time = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+    if time(&out).is_none_or(|made| time(&ctx.dir.join(CUTS)).is_some_and(|c| made < c)) {
+        let src = source(ctx)?;
+        let keep = plan_for(ctx)?;
+        let part = out.with_extension("part.m4a");
+        concat(ctx, &src, None, &keep, &part, &muted(&cuts), None)?;
+        fs::rename(&part, &out).map_err(|e| format!("{}: {e}", out.display()))?;
+    }
+    Ok((out, Some(loudness)))
+}
+
 /// Renders the source minus every cut and long pause to [`out_path`].
 pub fn render(ctx: &mut Ctx) -> Result<PathBuf> {
     let out = out_path(ctx);

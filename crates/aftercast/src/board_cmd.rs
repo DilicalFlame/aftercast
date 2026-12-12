@@ -726,7 +726,10 @@ pub fn sound(home: &Home, ctx: &mut Ctx) -> std::result::Result<PathBuf, String>
     let out = ac_render::edit::render(ctx)?;
     let plan = ac_render::edit::plan_for(ctx)?;
     let found = media(home, &ctx.dir, &seq::load(&ctx.dir)?);
-    let missing = seq::mix(ctx, &out, &plan, &|c: &Clip| found.get(&c.id).cloned())?;
+    let voice = ac_render::edit::voice_raw(ctx)?;
+    let missing = seq::mix(ctx, &out, &plan, Some(voice), &|c: &Clip| {
+        found.get(&c.id).cloned()
+    })?;
     if !missing.is_empty() {
         return Err(format!("left out, not found: {}", missing.join(", ")));
     }

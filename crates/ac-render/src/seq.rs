@@ -25,6 +25,8 @@ pub const FILE: &str = "ai/timeline.json";
 pub const PREVIEW: &str = "derived/seq/preview.mp4";
 /// How far a moving picture zooms over its time on screen.
 const ZOOM: f64 = 0.12;
+/// The longest piece of the video made as one file, in seconds.
+const PART_S: f64 = 10.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Sequence {
@@ -698,32 +700,50 @@ fn frame_of(t: f64, fps: f64) -> u64 {
 }
 
 /// The scenes track as one silent video of the edit's length, in `dir`: a file a shot,
-/// each starting with the transition into it, joined without encoding again. A shot that
-/// did not change is not made again.
-#[allow(clippy::too_many_arguments)]
+/// each starting with the transition into it and carrying its overlays, joined without
+/// encoding again. A file that did not change is not made again. Returns the video, and
+/// each file's name with its seconds of the edit.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn scenes(
     ctx: &mut Ctx,
+    (seq, plan, length): (&Sequence, &[Seg], f64),
     shots: &[Shot],
     media: &[Option<(Media, Fit, Move)>],
     base: Option<&Path>,
     look: &Look,
     dir: &Path,
-) -> Result<PathBuf> {
+) -> Result<(PathBuf, Vec<(String, f64, f64)>)> {
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let fps = look.fps;
     let mut list = String::new();
     let mut made = Vec::new();
-    let of = shots.len();
+    // A long shot is made in pieces, so a change in it encodes only the pieces it touches.
+    // A gif plays from its start, so it stays whole.
+    let step = frame_of(PART_S, fps).max(1);
+    let mut pieces = Vec::new();
     for (k, shot) in shots.iter().enumerate() {
+        let gif = matches!(shot.what, What::Clip(i) if media[i].as_ref().is_some_and(|m| m.0.kind == MediaKind::Gif));
+        let (first, end) = (frame_of(shot.from, fps), frame_of(shot.to, fps));
+        let mut at = first;
+        while at < end {
+            let mut next = if gif { end } else { (at + step).min(end) };
+            if end - next < step / 4 {
+                next = end; // no sliver at the end
+            }
+            pieces.push((k, at - first, next - at));
+            at = next;
+        }
+    }
+    let of = pieces.len();
+    for (j, &(k, skip, frames)) in pieces.iter().enumerate() {
         if ctx.stopping() {
             return Err(tool::STOPPED.into());
         }
-        ctx.set_progress(k as f64 / of as f64 * 0.5);
-        let frames = frame_of(shot.to, fps).saturating_sub(frame_of(shot.from, fps));
-        if frames == 0 {
-            continue;
-        }
+        ctx.set_progress(j as f64 / of as f64);
+        let shot = &shots[k];
         let len = frames as f64 / fps;
+        let w0 = skip as f64 / fps;
+        let from = frame_of(shot.from, fps) as f64 / fps + w0;
         // A shot is on screen from its start until the transition out of it is over.
         let tail = shots
             .get(k + 1)
@@ -734,9 +754,10 @@ fn scenes(
             What::Clip(i) => media[i].as_ref(),
             What::Gap => None,
         };
-        let mut parts = vec![part(shot, mine(shot), base, 0.0, len, span, look, 0)];
+        let mut parts = vec![part(shot, mine(shot), base, w0, len, span, look, 0)];
         let mut graph = parts[0].chain.clone();
-        if let (Some((x, d)), Some(prev)) = (shot.into, k.checked_sub(1).map(|j| &shots[j])) {
+        let into = shot.into.filter(|_| skip == 0);
+        if let (Some((x, d)), Some(prev)) = (into, k.checked_sub(1).map(|j| &shots[j])) {
             let pspan = prev.to - prev.from + d;
             parts.push(part(
                 prev,
@@ -755,13 +776,24 @@ fn scenes(
                 parts[1].chain
             );
         }
-        let last = if shot.into.is_some() && k > 0 {
+        let last = if into.is_some() && k > 0 {
             "[p0x]"
         } else {
             "[p0]"
         };
+        let (last, over) = overlays(
+            &mut graph,
+            &last[1..last.len() - 1],
+            (from, from + len),
+            seq,
+            plan,
+            length,
+            media,
+            look,
+        );
+        let last = format!("[{last}]");
         let key = format!(
-            "{w}x{h}@{fps} {frames} {graph} {}",
+            "{w}x{h}@{fps} {frames} {graph} {over} {}",
             parts
                 .iter()
                 .map(|p| p.stamp.as_str())
@@ -799,12 +831,12 @@ fn scenes(
             fs::rename(&part_file, &file).map_err(|e| e.to_string())?;
         }
         let _ = writeln!(list, "file '{name}'");
-        made.push(name);
+        made.push((name, from, from + len));
     }
     // Shots no longer on the timeline leave the cache.
     for e in fs::read_dir(dir).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
-        if n.ends_with(".mp4") && n != "scenes.mp4" && !made.contains(&n) {
+        if n.ends_with(".mp4") && n != "scenes.mp4" && !made.iter().any(|m| m.0 == n) {
             let _ = fs::remove_file(e.path());
         }
     }
@@ -826,21 +858,26 @@ fn scenes(
         ],
         0.0,
     )?;
-    Ok(out)
+    Ok((out, made))
 }
 
-/// The filter graph that lays the overlays over the scenes (`[0:v]`) and mixes the sounds
-/// under the voice (`[1:a]`), to `[vout]` and `[aout]`.
-fn compose(
+/// Lays the overlays showing between `from` and `to` (seconds of the edit) over the video
+/// labelled `under`, which starts at `from`. Returns the label of the result, and what the
+/// overlays' files are, for the cache.
+#[allow(clippy::too_many_arguments)]
+fn overlays(
+    g: &mut String,
+    under: &str,
+    (from, to): (f64, f64),
     seq: &Sequence,
     plan: &[Seg],
     length: f64,
     media: &[Option<(Media, Fit, Move)>],
     look: &Look,
-) -> String {
+) -> (String, String) {
     let (w, h, fps) = (look.w, look.h, look.fps);
-    let mut g = String::new();
-    let mut v = "0:v".to_owned();
+    let mut v = under.to_owned();
+    let mut stamps = String::new();
     let video: Vec<&Track> = seq
         .tracks
         .iter()
@@ -859,9 +896,11 @@ fn compose(
             let Some((m, _, _)) = &media[i] else { continue };
             let (a, b) = (edit_at(plan, c.start), edit_at(plan, c.end).min(length));
             let dur = b - a;
-            if dur < 1.0 / fps {
+            if dur < 1.0 / fps || a >= to || b <= from {
                 continue;
             }
+            stamps.push_str(&stamp(&m.path));
+            let a = a - from; // on this stretch's own clock
             let src = match m.kind {
                 MediaKind::Image => format!(
                     "movie={},loop=loop=-1:size=1,settb=1/{fps},setpts=N/{fps}/TB",
@@ -924,17 +963,15 @@ fn compose(
             if fo > 0.0 {
                 let _ = write!(fades, ",fade=t=out:st={:.3}:d={fo:.3}:alpha=1", dur - fo);
             }
-            let _ = writeln!(
+            let _ = write!(
                 g,
-                "{src},tpad=stop_mode=clone:stop_duration={dur:.3},trim=duration={dur:.3},{size},format=yuva420p{fades},setpts=PTS+{a:.4}/TB[o{n}];\n[{v}][o{n}]overlay=x={x}:y={y}:eof_action=pass[v{n}];",
+                ";{src},tpad=stop_mode=clone:stop_duration={dur:.3},trim=duration={dur:.3},{size},format=yuva420p{fades},setpts=PTS+({a:.4})/TB[o{n}];[{v}][o{n}]overlay=x={x}:y={y}:eof_action=pass[v{n}]",
             );
             v = format!("v{n}");
             n += 1;
         }
     }
-    let _ = writeln!(g, "[{v}]format=yuv420p[vout];");
-    sound(&mut g, seq, plan, length, media, "1:a");
-    g
+    (v, stamps)
 }
 
 /// The graph that mixes the sounds under the voice (input `from`), to `[aout]`.
@@ -945,6 +982,7 @@ fn sound(
     length: f64,
     media: &[Option<(Media, Fit, Move)>],
     from: &str,
+    loudness: Option<f64>,
 ) {
     // Sounds: each delayed to its place; the ducked ones together, pressed down by the voice.
     let mut plain = Vec::new();
@@ -1006,15 +1044,18 @@ fn sound(
         let ins: String = ducked.iter().map(|l| format!("[{l}]")).collect();
         let _ = writeln!(
             g,
-            "{ins}amix=inputs={}:normalize=0[bed];\n[bed][key]sidechaincompress=threshold=0.03:ratio=6:attack=40:release=500[ducked];",
+            "{ins}amix=inputs={}:normalize=0[bed];\n[bed][key]sidechaincompress=threshold=0.015:ratio=6:attack=40:release=500:mix=0.6[ducked];",
             ducked.len()
         );
         mix.push("[ducked]".into());
     }
     mix.extend(plain.iter().map(|l| format!("[{l}]")));
+    let level = loudness.map_or("alimiter=limit=0.95:level=0".to_owned(), |l| {
+        format!("loudnorm=I={l:.1}:TP=-1.5:LRA=11,aresample=48000")
+    });
     let _ = write!(
         g,
-        "{}amix=inputs={}:normalize=0:duration=first,alimiter=limit=0.95[aout]",
+        "{}amix=inputs={}:normalize=0:duration=first,{level}[aout]",
         mix.concat(),
         mix.len()
     );
@@ -1111,6 +1152,7 @@ pub fn mix(
     ctx: &mut Ctx,
     file: &Path,
     plan: &[Seg],
+    voice: Option<(PathBuf, Option<f64>)>,
     resolve: &dyn Fn(&Clip) -> Option<Media>,
 ) -> Result<Vec<String>> {
     let mut seq = load(&ctx.dir)?;
@@ -1125,14 +1167,20 @@ pub fn mix(
     let (media, missing) = prepare(ctx, &seq, seq.size[0], resolve)?;
     let length = edit::length(plan);
     let mut graph = String::new();
-    sound(&mut graph, &seq, plan, length, &media, "0:a");
+    let (from, loudness) = match &voice {
+        Some((_, l)) => ("1:a", *l),
+        None => ("0:a", None),
+    };
+    sound(&mut graph, &seq, plan, length, &media, from, loudness);
     let filter = ctx.derived("seq/mix.filter");
     fs::create_dir_all(filter.parent().expect("has a parent")).map_err(|e| e.to_string())?;
     fs::write(&filter, graph).map_err(|e| e.to_string())?;
     let part = beside(file);
-    let args: Vec<OsString> = vec![
-        "-i".into(),
-        file.into(),
+    let mut args: Vec<OsString> = vec!["-i".into(), file.into()];
+    if let Some((v, _)) = &voice {
+        args.extend(["-i".into(), v.into()]);
+    }
+    let rest: [OsString; 17] = [
         "-/filter_complex".into(),
         filter.into(),
         "-map".into(),
@@ -1151,6 +1199,7 @@ pub fn mix(
         "+faststart".into(),
         part.clone().into(),
     ];
+    args.extend(rest);
     ctx.begin_task("export", ctx.derived("logs/seq.log"));
     let r = tool::ffmpeg(ctx, args, length);
     ctx.end();
@@ -1179,7 +1228,7 @@ pub fn over(
 ) -> Result<Vec<String>> {
     let seq = load(&ctx.dir)?;
     if !on(&seq).any(|(_, k)| k == TrackKind::Video) {
-        return mix(ctx, file, plan, resolve);
+        return mix(ctx, file, plan, None, resolve);
     }
     let (media, missing) = prepare(ctx, &seq, frame.0, resolve)?;
     let length = edit::length(plan);
@@ -1206,45 +1255,89 @@ pub fn over(
     }
     let work = file.with_file_name("timeline");
     ctx.begin_task("scenes", ctx.derived("logs/seq.log"));
-    let made = scenes(ctx, &shots, &media, Some(file), &look, &work);
+    let made = scenes(
+        ctx,
+        (&seq, plan, length),
+        &shots,
+        &media,
+        Some(file),
+        &look,
+        &work,
+    );
     ctx.end();
-    let scenes_file = made?;
-    let filter = work.join("over.filter");
-    fs::write(&filter, compose(&seq, plan, length, &media, &look)).map_err(|e| e.to_string())?;
-    let part = beside(file);
-    let mut args: Vec<OsString> = vec![
+    let (scenes_file, _) = made?;
+    let audio = work.join("sound.m4a");
+    ctx.begin_task("export", ctx.derived("logs/seq.log"));
+    let r = mixed(
+        ctx,
+        (&seq, plan, length),
+        &media,
+        file,
+        None,
+        "192k",
+        &audio,
+    )
+    .and_then(|()| mux(ctx, &scenes_file, &audio, length, file));
+    ctx.end();
+    r?;
+    let _ = fs::remove_dir_all(&work);
+    Ok(missing)
+}
+
+/// The voice (the sound of `voice`) with the timeline's sounds under it, to `out`.
+fn mixed(
+    ctx: &mut Ctx,
+    (seq, plan, length): (&Sequence, &[Seg], f64),
+    media: &[Option<(Media, Fit, Move)>],
+    voice: &Path,
+    loudness: Option<f64>,
+    bitrate: &str,
+    out: &Path,
+) -> Result<()> {
+    let mut graph = String::new();
+    sound(&mut graph, seq, plan, length, media, "0:a", loudness);
+    let filter = out.with_extension("filter");
+    fs::write(&filter, graph).map_err(|e| e.to_string())?;
+    let args: Vec<OsString> = vec![
         "-i".into(),
-        scenes_file.into(),
-        "-i".into(),
-        file.into(),
+        voice.into(),
         "-/filter_complex".into(),
         filter.into(),
         "-map".into(),
-        "[vout]".into(),
-        "-map".into(),
         "[aout]".into(),
+        "-c:a".into(),
+        "aac".into(),
+        "-b:a".into(),
+        bitrate.into(),
+        "-t".into(),
+        format!("{length:.3}").into(),
+        out.into(),
     ];
-    args.extend(crate::video_codec(ctx).into_iter().map(OsString::from));
-    args.extend(
-        [
-            "-c:a",
-            "aac",
-            "-b:a",
-            "192k",
-            "-t",
-            &format!("{length:.3}"),
-            "-movflags",
-            "+faststart",
-        ]
-        .map(OsString::from),
-    );
-    args.push(part.clone().into());
-    ctx.begin_task("export", ctx.derived("logs/seq.log"));
+    tool::ffmpeg(ctx, args, length).map(drop)
+}
+
+/// The picture of `video` and the sound of `audio` in one file, neither encoded again.
+fn mux(ctx: &mut Ctx, video: &Path, audio: &Path, length: f64, out: &Path) -> Result<()> {
+    let part = beside(out);
+    let args: Vec<OsString> = vec![
+        "-i".into(),
+        video.into(),
+        "-i".into(),
+        audio.into(),
+        "-map".into(),
+        "0:v".into(),
+        "-map".into(),
+        "1:a".into(),
+        "-c".into(),
+        "copy".into(),
+        "-t".into(),
+        format!("{length:.3}").into(),
+        "-movflags".into(),
+        "+faststart".into(),
+        part.clone().into(),
+    ];
     let r = tool::ffmpeg(ctx, args, length);
-    ctx.end();
-    finish(r.map(drop), &part, file)?;
-    let _ = fs::remove_dir_all(&work);
-    Ok(missing)
+    finish(r.map(drop), &part, out)
 }
 
 /// Renders the timeline over the edit: low resolution to [`PREVIEW`] when `draft`, else at
@@ -1258,7 +1351,9 @@ pub fn render(
     let of = made_of(&ctx.dir); // as read: a change while it renders is not in it
     let seq = load(&ctx.dir)?;
     // The voice: the edit as it stands.
+    ctx.share(0.0, 0.1);
     let voice = edit::voice(ctx)?;
+    let (raw, loudness) = edit::voice_raw(ctx)?;
     let plan = edit::plan_for(ctx)?;
     let length = edit::length(&plan);
     let picture = ctx.master()?.width > 0;
@@ -1281,9 +1376,11 @@ pub fn render(
         }
     }
     let cache = ctx.derived(if draft { "seq/draft" } else { "seq/full" });
+    ctx.share(0.1, if picture { 0.85 } else { 0.6 });
     ctx.begin_task("scenes", ctx.derived("logs/seq.log"));
     let made = scenes(
         ctx,
+        (&seq, &plan, length),
         &shots,
         &media,
         picture.then_some(voice.as_path()),
@@ -1291,7 +1388,7 @@ pub fn render(
         &cache,
     );
     ctx.end();
-    let scenes_file = made?;
+    let (scenes_file, made) = made?;
 
     let out = if draft {
         ctx.dir.join(PREVIEW)
@@ -1299,59 +1396,34 @@ pub fn render(
         out_path(ctx)
     };
     fs::create_dir_all(out.parent().expect("has a parent")).map_err(|e| e.to_string())?;
-    let graph = compose(&seq, &plan, length, &media, &look);
-    let filter = ctx.derived("seq/compose.filter");
-    fs::write(&filter, graph).map_err(|e| e.to_string())?;
-    let part = out.with_extension("part.mp4");
-    let mut args: Vec<OsString> = vec![
-        "-i".into(),
-        scenes_file.into(),
-        "-i".into(),
-        voice.into(),
-        "-/filter_complex".into(),
-        filter.into(),
-        "-map".into(),
-        "[vout]".into(),
-        "-map".into(),
-        "[aout]".into(),
-    ];
-    if draft {
-        args.extend(look.codec().into_iter().map(OsString::from));
-    } else {
-        args.extend(crate::video_codec(ctx).into_iter().map(OsString::from));
-    }
-    args.extend(
-        [
-            "-r",
-            &look.fps.to_string(),
-            "-c:a",
-            "aac",
-            "-b:a",
-            if draft { "128k" } else { "192k" },
-            "-t",
-            &format!("{length:.3}"),
-            "-movflags",
-            "+faststart",
-        ]
-        .map(OsString::from),
+    let audio = cache.with_extension("m4a");
+    ctx.share(
+        if picture { 0.85 } else { 0.6 },
+        if picture { 1.0 } else { 0.7 },
     );
-    args.push(part.clone().into());
     ctx.begin_task(
         if draft { "preview" } else { "export" },
         ctx.derived("logs/seq.log"),
     );
-    let r = tool::ffmpeg(ctx, args, length);
+    let r = mixed(
+        ctx,
+        (&seq, &plan, length),
+        &media,
+        &raw,
+        loudness,
+        if draft { "128k" } else { "192k" },
+        &audio,
+    )
+    .and_then(|()| mux(ctx, &scenes_file, &audio, length, &out));
     ctx.end();
-    if let Err(e) = r {
-        let _ = fs::remove_file(&part);
-        return Err(e);
-    }
-    fs::rename(&part, &out).map_err(|e| format!("{}: {e}", out.display()))?;
+    r?;
     // A recording of sound alone: its made video, small or full, is the picture Videos cuts
     // from; the full one replaces the small one when it is done.
     if !picture {
-        lay_back(ctx, &out, &plan, &look, draft, of)?;
+        ctx.share(0.7, 1.0);
+        lay_back(ctx, (&scenes_file, &audio), &made, &plan, &look, draft, of)?;
     }
+    ctx.share(0.0, 1.0);
     Ok((out, missing))
 }
 
@@ -1484,7 +1556,8 @@ fn recorded_at(stretches: &[(f64, &Seg)], e0: f64, r0: f64) -> String {
 // ponytail: made again in whole with each export; per piece by its stretches if exports get long.
 fn lay_back(
     ctx: &mut Ctx,
-    made: &Path,
+    (video, audio): (&Path, &Path),
+    shots: &[(String, f64, f64)],
     plan: &[Seg],
     look: &Look,
     draft: bool,
@@ -1498,7 +1571,6 @@ fn lay_back(
     } else {
         "seq/pieces"
     });
-    let _ = fs::remove_dir_all(&work);
     fs::create_dir_all(&work).map_err(|e| e.to_string())?;
     let fps = look.fps;
     let frame = |t: f64| (t * fps).round() / fps;
@@ -1513,15 +1585,27 @@ fn lay_back(
             (at, s)
         })
         .collect();
-    let groups: Vec<&[(f64, &Seg)]> = stretches.chunks(PIECE).collect();
+    // Short groups, so a change on the timeline encodes only the ones it shows in.
+    let mut groups: Vec<&[(f64, &Seg)]> = Vec::new();
+    let mut first = 0;
+    for i in 1..=stretches.len() {
+        if i == stretches.len() || i - first >= PIECE || stretches[i].0 - stretches[first].0 >= 30.0
+        {
+            groups.push(&stretches[first..i]);
+            first = i;
+        }
+    }
     let codec = if draft {
         look.codec()
     } else {
         crate::video_codec(ctx)
     };
-    let mut list = String::new();
+    let (mut list, mut sounds) = (String::new(), String::new());
+    let mut used = Vec::new();
+    let listed = |p: &Path| format!("file '{}'\n", p.to_string_lossy().replace('\\', "/"));
     ctx.begin_task("picture", ctx.derived("logs/seq.log"));
     for (k, g) in groups.iter().enumerate() {
+        ctx.set_progress(k as f64 / groups.len() as f64);
         let r0 = if k == 0 { 0.0 } else { frame(g[0].1.start) };
         let r1 = groups
             .get(k + 1)
@@ -1531,51 +1615,80 @@ fn lay_back(
         let (e0, last) = (g[0].0, g[g.len() - 1]);
         let e1 = last.0 + (last.1.end - last.1.start) / last.1.speed;
         let at = recorded_at(g, e0, r0);
-        let filter = work.join(format!("{k}.filter"));
-        fs::write(
-            &filter,
-            format!(
-                "[0:v]setpts=PTS-STARTPTS,setpts='({at})/TB',fps={fps}:start_time=0,tpad=stop_mode=clone:stop=-1,trim=end_frame={frames}[v];\n[0:a]asetpts=PTS-STARTPTS,asetpts='({at})/TB',aresample={rate}:async=1:first_pts=0,apad,atrim=end_sample={samples}[a]"
-            ),
-        )
-        .map_err(|e| e.to_string())?;
-        let piece = work.join(format!("{k}.mkv"));
-        let mut args: Vec<OsString> = vec![
-            "-ss".into(),
-            format!("{e0:.4}").into(),
-            "-t".into(),
-            format!("{:.4}", e1 - e0).into(),
-            "-i".into(),
-            made.into(),
-            "-/filter_complex".into(),
-            filter.into(),
-            "-map".into(),
-            "[v]".into(),
-            "-map".into(),
-            "[a]".into(),
-        ];
-        args.extend(codec.iter().map(OsString::from));
-        args.extend(["-c:a", "pcm_s16le"].map(OsString::from));
-        args.push(piece.clone().into());
-        if let Err(e) = tool::ffmpeg(ctx, args, r1 - r0) {
-            ctx.end();
-            return Err(e);
-        }
-        let _ = writeln!(
-            list,
-            "file '{}'",
-            piece.to_string_lossy().replace('\\', "/")
+        let seen = format!(
+            "[0:v]setpts=PTS-STARTPTS,setpts='({at})/TB',fps={fps}:start_time=0,tpad=stop_mode=clone:stop=-1,trim=end_frame={frames}[v]"
         );
+        let heard = format!(
+            "[0:a]asetpts=PTS-STARTPTS,asetpts='({at})/TB',aresample={rate}:async=1:first_pts=0,apad,atrim=end_sample={samples}[a]"
+        );
+        let under: String = shots
+            .iter()
+            .filter(|s| s.2 > e0 && s.1 < e1)
+            .map(|s| format!("{} {:.4} ", s.0, s.1 - e0))
+            .collect();
+        let name = format!(
+            "{}.mkv",
+            hash(&format!(
+                "{seen} {under} {e0:.4} {e1:.4} {}x{} {codec:?}",
+                look.w, look.h
+            ))
+        );
+        let pictured = work.join(&name);
+        let sounded = work.join(format!("{k}.wav"));
+        let made = [
+            (!pictured.exists()).then_some((video, &seen, "[v]", &pictured)),
+            Some((audio, &heard, "[a]", &sounded)),
+        ];
+        for (from, graph, map, out) in made.into_iter().flatten() {
+            let filter = work.join("piece.filter");
+            fs::write(&filter, graph).map_err(|e| e.to_string())?;
+            let part = beside(out);
+            let mut args: Vec<OsString> = vec![
+                "-ss".into(),
+                format!("{e0:.4}").into(),
+                "-t".into(),
+                format!("{:.4}", e1 - e0).into(),
+                "-i".into(),
+                from.into(),
+                "-/filter_complex".into(),
+                filter.into(),
+                "-map".into(),
+                map.into(),
+            ];
+            if map == "[v]" {
+                args.extend(codec.iter().map(OsString::from));
+            } else {
+                args.extend(["-c:a", "pcm_s16le"].map(OsString::from));
+            }
+            args.push(part.clone().into());
+            let r = tool::ffmpeg(ctx, args, 0.0);
+            if let Err(e) = finish(r.map(drop), &part, out) {
+                ctx.end();
+                return Err(e);
+            }
+        }
+        list.push_str(&listed(&pictured));
+        sounds.push_str(&listed(&sounded));
+        used.push(name);
     }
     let list_file = work.join("pieces.txt");
+    let same = fs::read_to_string(&list_file).is_ok_and(|was| was == list);
     fs::write(&list_file, list).map_err(|e| e.to_string())?;
+    let sound_file = work.join("sounds.txt");
+    fs::write(&sound_file, sounds).map_err(|e| e.to_string())?;
     let part = out.with_extension("part.mp4");
     let args: Vec<OsString> = ["-f", "concat", "-safe", "0", "-i"]
         .map(OsString::from)
         .into_iter()
         .chain([list_file.into()])
+        .chain(["-f", "concat", "-safe", "0", "-i"].map(OsString::from))
+        .chain([sound_file.into()])
         .chain(
             [
+                "-map",
+                "0:v",
+                "-map",
+                "1:a",
                 "-c:v",
                 "copy",
                 "-c:a",
@@ -1589,16 +1702,19 @@ fn lay_back(
         )
         .chain([part.clone().into()])
         .collect();
-    let r = tool::ffmpeg(ctx, args, length);
+    let r = tool::ffmpeg(ctx, args, 0.0);
     ctx.end();
-    if let Err(e) = r {
-        let _ = fs::remove_file(&part);
-        return Err(e);
+    finish(r.map(drop), &part, &out)?;
+    for e in fs::read_dir(&work).into_iter().flatten().flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n.ends_with(".mkv") && !used.contains(&n) {
+            let _ = fs::remove_file(e.path());
+        }
     }
-    fs::rename(&part, &out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let _ = fs::remove_dir_all(&work);
     // The editor's small copy for scrubbing was of the picture before.
-    let _ = fs::remove_file(ctx.dir.join("media/scrub.mp4"));
+    if !same {
+        let _ = fs::remove_file(ctx.dir.join("media/scrub.mp4"));
+    }
     let about = serde_json::json!({
         "path": file, "width": look.w, "height": look.h, "fps": look.fps, "draft": draft, "of": of,
     });
@@ -1735,7 +1851,11 @@ mod tests {
         ];
         let look = Look::of(&seq, true);
         assert_eq!((look.w, look.h), (640, 360));
-        let g = compose(&seq, &[seg(0.0, 10.0)], 10.0, &media, &look);
+        let plan = [seg(0.0, 10.0)];
+        let mut g = String::new();
+        let all = (0.0, 10.0);
+        overlays(&mut g, "0:v", all, &seq, &plan, 10.0, &media, &look);
+        sound(&mut g, &seq, &plan, 10.0, &media, "1:a", None);
         assert!(g.contains("amovie='m.mp3':loop=0"), "{g}");
         assert!(g.contains("sidechaincompress"), "{g}");
         assert!(g.contains("[0:v][o0]overlay=x=64:y=36"), "{g}");
