@@ -6,7 +6,7 @@
   import Stage from "./Stage.svelte";
   import Add from "./Add.svelte";
   import ClipPanel from "./ClipPanel.svelte";
-  import { tlx, choose } from "./seq.svelte.js";
+  import { sync, tlx, choose } from "./seq.svelte.js";
   import { preview, mixer } from "./seq.svelte.js";
   import { lim, r3, pts, withPts, view, moving, shaped, paintUp, hidden } from "./layers.js";
   // Videos: the shorts, clips and topic videos cut from the recording. Each is a title and
@@ -38,7 +38,14 @@
   let vids = $state([]), front = $state(0), mode = $state("preview"), free = $state(false), playing = $state(false), pos = $state(0), source = $state(0);
   // The full video of a recording of sound alone is a canvas: its timeline, drawn live as in
   // Audio and played by the same player, with nothing to render.
-  let canvas = $derived(sel?.item.kind === "full" && mode === "preview" && !P?.picture && !!app.Q?.seq.clips.length);
+  // A camera recording has its own preview (captions, layers): its canvas is asked for.
+  let onCanvas = $state(false), under = $state();
+  let canvas = $derived(sel?.item.kind === "full" && mode === "preview" && (P?.picture ? onCanvas : !!app.Q?.seq.clips.length));
+  $effect(() => { // the recording under the canvas, in step with the player
+    if (!canvas || !under) return;
+    let id; const step = () => { id = requestAnimationFrame(step); sync(under, audio.currentTime, !audio.paused); };
+    step(); return () => cancelAnimationFrame(id);
+  });
   let vid = $derived(canvas ? audio : vids[front]);
   $effect(() => { ui.canvas = canvas; if (canvas) for (const v of vids) v?.pause(); return () => { if (ui.canvas) audio.pause(); ui.canvas = false; }; });
   let slot = $state();
@@ -582,7 +589,7 @@
       <div class="vscreen" class:two={!!up && mode === "preview"}>
         {#if canvas}
           <div class="canvas">
-            <div class="cfit"><div class="cframe" style:--aspect={app.Q.seq.size[0] / app.Q.seq.size[1]}><Stage live view="videos" /></div></div>
+            <div class="cfit"><div class="cframe" style:--aspect={app.Q.seq.size[0] / app.Q.seq.size[1]}>{#if P.picture}<video class="under" bind:this={under} src="/media/video?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture></video>{/if}<Stage live view="videos" /></div></div>
           </div>
         {/if}
         <!-- svelte-ignore a11y_media_has_caption -->
@@ -631,6 +638,7 @@
         <div class="clock"><b class="mono">{clock(sel && !free ? pos : source)}</b><small>{sel && !free ? "of " + clock(sel.length) : "in the recording"}</small></div>
         {#if sel}<input type="range" class="grow" min="0" max={sel.length} step="0.05" value={free ? 0 : pos} aria-label="Where in the video" disabled={mode !== "preview"} oninput={e => seekItem(+e.target.value)}>{:else}<span class="grow"></span>{/if}
         <button class="tx" aria-pressed={round} title="At its end the video plays again" onclick={() => (round = !round)}>Loop</button>
+        {#if P.picture && sel?.item.kind === "full" && mode === "preview"}<button class="tx" aria-pressed={onCanvas} title="Put text, shapes and pictures over the recording" onclick={() => (onCanvas = !onCanvas)}>Canvas</button>{/if}
         {#if canvas}<button class="tx" aria-pressed={words} title="The stretches and words of the video, under the timeline" onclick={() => (words = !words)}>Words</button>{/if}
         <small class="mono">recording {clock(source)}</small>
         <div class="seg" aria-label="What shows">
