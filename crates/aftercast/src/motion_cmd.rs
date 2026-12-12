@@ -462,6 +462,61 @@ fn render(home: &Home, config: &Config, page: &Path, gpu: bool, mut opts: Value)
     Ok(r)
 }
 
+const LOTTIE: &str = include_str!("../motion/lottie.js");
+/// Draws a Telegram animated sticker (gzipped Lottie) for render.mjs, at 512 pixels.
+const STICKER_PAGE: &str = r#"<!doctype html><style>html,body{margin:0;background:transparent}#s{width:512px;height:512px}</style>
+<div id="s"></div><script src="lottie.js"></script><script>
+let a, d;
+window.SIZE = [512, 512];
+window.ready = fetch("s.tgs").then(r => new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).json()).then(data => {
+  d = data;
+  window.TOTAL = Math.min(10, (d.op - d.ip) / d.fr);
+  a = lottie.loadAnimation({ container: document.getElementById("s"), renderer: "svg", autoplay: false, loop: false, animationData: d });
+});
+window.renderAt = t => a && a.goToAndStop(Math.min(t * d.fr, d.op - d.ip - 1), true);
+</script>"#;
+
+/// An animated sticker as an animated PNG, which keeps its soft edges and loops: a
+/// Telegram `.tgs`, or a video sticker (`.webm`, VP9 with transparency).
+pub(crate) fn sticker(home: &Home, config: &Config, from: &Path, out: &Path) -> Result<()> {
+    let webm = from
+        .extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("webm"));
+    let ffmpeg = |input: &[&str], from: &Path| -> Result<()> {
+        let done = Command::new(&config.paths.ffmpeg)
+            .args(["-y", "-v", "error"])
+            .args(input)
+            .arg("-i")
+            .arg(from)
+            .args(["-plays", "0", "-pix_fmt", "rgba", "-f", "apng"])
+            .arg(out)
+            .stdin(Stdio::null())
+            .output()?;
+        if done.status.success() {
+            Ok(())
+        } else {
+            let why = String::from_utf8_lossy(&done.stderr);
+            Err(usage(format!("ffmpeg could not read the sticker: {why}")))
+        }
+    };
+    if webm {
+        return ffmpeg(&["-c:v", "libvpx-vp9"], from);
+    }
+    let work = home.join(&format!("state/sticker-{}", std::process::id()));
+    let made = (|| {
+        std::fs::create_dir_all(&work)?;
+        std::fs::write(work.join("index.html"), STICKER_PAGE)?;
+        std::fs::write(work.join("lottie.js"), LOTTIE)?;
+        std::fs::copy(from, work.join("s.tgs"))?;
+        let mov = work.join("s.mov");
+        let opts = json!({ "mode": "video", "out": mov, "alpha": true, "fps": 30 });
+        render(home, config, &work, false, opts)?;
+        ffmpeg(&[], &mov)
+    })();
+    let _ = std::fs::remove_dir_all(&work);
+    made
+}
+
 /// A page's motion.js that is the kit (not one written by hand) follows the kit's updates.
 fn refresh_kit(page: &Path) {
     let kit = page.with_file_name("motion.js");

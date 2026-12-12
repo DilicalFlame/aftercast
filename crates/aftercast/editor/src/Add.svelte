@@ -3,9 +3,9 @@
   // a drag puts it where it is let go (on the picture, or on a track).
   import { onMount } from "svelte";
   import Icon from "./Icon.svelte";
-  import { app, ui, audio, api } from "./core.svelte.js";
+  import { app, ui, audio, api, start, fail } from "./core.svelte.js";
   import { add, addFile, fonts, loadFonts, installFonts, paint, SHAPES, OVERLAYS, STICKERS, addSticker, TEMPLATES, addTemplate, favorites, loadFavorites, addFavorite, removeFavorite } from "./elements.svelte.js";
-  import { pick, addClip, scenesTrack } from "./seq.svelte.js";
+  import { pick, addClip, scenesTrack, forgetLibrary } from "./seq.svelte.js";
 
   let { tab } = $props();
   // Kept as `folder/name`: by folder, the loose ones first.
@@ -29,6 +29,18 @@
     const tracks = app.Q.seq.tracks, t = audioToo ? tracks.find(x => x.kind === "audio") : tracks.find(x => x.kind === "video" && x.id !== scenesTrack() && !x.lock) ?? tracks.find(x => x.kind === "video");
     if (t) addClip(t.id, audio.currentTime, a);
   });
+  // Stickers brought in from Telegram: the library's own branch, looked at again after a job.
+  let stickers = $state([]);
+  $effect(() => { if (tab === "stickers" && !app.job?.running) api("/api/assets").then(got => { forgetLibrary(); stickers = got.assets.filter(a => a.branch === "stickers").reverse(); }, fail); });
+  const read = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok({ name: f.name, data: r.result.split(",")[1] }); r.onerror = no; r.readAsDataURL(f); });
+  async function bring(e) {
+    const files = [...e.target.files]; e.target.value = "";
+    if (files.length) start("/api/assets/sticker", { files: await Promise.all(files.map(read)) });
+  }
+  function stick(a) { // over the picture, not in place of a scene
+    const t = app.Q.seq.tracks.find(x => x.kind === "video" && x.id !== scenesTrack() && !x.lock) ?? app.Q.seq.tracks.find(x => x.kind === "video");
+    if (t) addClip(t.id, audio.currentTime, a);
+  }
 </script>
 
 <div class="add">
@@ -51,7 +63,9 @@
   {:else if tab === "stickers"}
     <div class="tiles">
       {#each Object.keys(STICKERS) as name}<button title={name} aria-label={name} onclick={() => addSticker(name)}><img alt="" use:sticker={name} /></button>{/each}
+      {#each stickers as a (a.id)}<button title={a.title} aria-label={a.title} onclick={() => stick(a)}><img loading="lazy" alt="" src="/asset/file/{a.id}" /></button>{/each}
     </div>
+    <label class="btn" title="Animated (.tgs) and video (.webm) stickers from Telegram, kept in your library">Import Telegram stickers<input type="file" accept=".tgs,.webm" multiple hidden onchange={bring} /></label>
   {:else if tab === "overlays"}
     <div class="tiles wide">
       {#each Object.entries(OVERLAYS) as [overlay, name]}

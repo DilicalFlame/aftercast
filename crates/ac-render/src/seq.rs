@@ -1285,6 +1285,12 @@ fn overlays(
                     "movie={},loop=loop=-1:size=1,settb=1/{fps},setpts=N/{fps}/TB",
                     quoted(&m.path)
                 ),
+                // An animated PNG cannot be sought back, as `movie`'s loop does: its
+                // frames are held and played round.
+                MediaKind::Gif if m.path.extension().is_some_and(|x| x == "apng") => format!(
+                    "movie={},loop=loop=-1:size=32767,setpts=N/FRAME_RATE/TB,fps={fps}",
+                    quoted(&m.path)
+                ),
                 MediaKind::Gif => format!("movie={}:loop=0,fps={fps}", quoted(&m.path)),
                 _ => format!(
                     "movie={}:seek_point={:.3},fps={fps},setpts=PTS-STARTPTS",

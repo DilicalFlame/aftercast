@@ -4,6 +4,7 @@
 //! deleted by hand are taken in or let go of without being asked.
 
 use std::collections::HashSet;
+use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, mpsc};
@@ -11,15 +12,17 @@ use std::time::Duration;
 
 use ac_core::config::Config;
 use ac_library::assets::{self as lib, Asset};
-use axum::extract::{Path as UrlPath, Query, State};
+use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use base64::Engine;
 use clap::ValueEnum;
 use notify::{RecursiveMode, Watcher};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use super::{Api, App, Job, file, refuse};
 use crate::assets_cmd::{self, Report};
@@ -34,6 +37,10 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/api/assets/branches", post(set_branches))
         .route("/api/assets/online", get(online))
         .route("/api/assets/download", post(download))
+        .route(
+            "/api/assets/sticker",
+            post(stickers).layer(DefaultBodyLimit::max(32 << 20)),
+        )
         .route("/api/assets/process", post(process))
         .route("/asset/file/{id}", get(asset_file))
         .route("/asset/thumb/{id}", get(asset_thumb))
@@ -291,6 +298,84 @@ async fn download(State(app): State<Arc<App>>, Json(req): Json<DownloadReq>) -> 
             .collect();
         assets_cmd::fetch_items(&app.home, &cat, req.source, items, r)?;
         assets_cmd::process(&app.home, &config, &mut cat, true, r)
+    })
+}
+
+#[derive(Deserialize)]
+struct StickerReq {
+    files: Vec<StickerFile>,
+}
+
+#[derive(Deserialize)]
+struct StickerFile {
+    name: String,
+    /// Base64.
+    data: String,
+}
+
+/// Telegram stickers into the library's `stickers` branch, as animated PNGs.
+async fn stickers(State(app): State<Arc<App>>, Json(req): Json<StickerReq>) -> Api {
+    let mut files = Vec::new();
+    for f in req.files {
+        let (stem, ext) = f.name.rsplit_once('.').unwrap_or((&f.name, ""));
+        let ext = ext.to_ascii_lowercase();
+        if ext != "tgs" && ext != "webm" {
+            return Err(refuse("Only Telegram stickers: .tgs or .webm"));
+        }
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(f.data.as_bytes())
+            .map_err(refuse)?;
+        let tag: String = Sha256::digest(&bytes)
+            .iter()
+            .take(4)
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let stem: String = stem
+            .chars()
+            .filter(|c| c.is_alphanumeric() || " -_".contains(*c))
+            .take(40)
+            .collect();
+        files.push((format!("{stem} {tag}"), ext, bytes));
+    }
+    app.start_assets(move |app, r| {
+        let config = config(app)?;
+        let dir = assets_cmd::library_dir(&app.home).join("stickers");
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let mut cat = assets_cmd::open(&app.home)?;
+        let of = files.len();
+        let mut failed = None;
+        for (n, (title, ext, bytes)) in files.into_iter().enumerate() {
+            if r.stop.load(Ordering::Relaxed) {
+                break;
+            }
+            (r.step)("drawing stickers", n, of);
+            let from = dir.join(format!(".{title}.{ext}"));
+            let to = dir.join(format!("{title}.apng"));
+            let made = fs::write(&from, &bytes)
+                .map_err(|e| e.to_string())
+                .and_then(|()| {
+                    crate::motion_cmd::sticker(&app.home, &config, &from, &to)
+                        .map_err(|e| e.to_string())
+                });
+            let _ = fs::remove_file(&from);
+            match made {
+                Ok(()) => {
+                    let size = fs::metadata(&to).map_or(0, |m| m.len());
+                    cat.add(&lib::NewAsset {
+                        path: to,
+                        branch: "stickers".into(),
+                        kind: "gif".into(),
+                        title: Some(title.clone()),
+                        bytes: size,
+                        ..Default::default()
+                    })
+                    .map_err(|e| e.to_string())?;
+                }
+                Err(e) => failed = Some(format!("{title}: {e}")),
+            }
+        }
+        assets_cmd::process(&app.home, &config, &mut cat, true, r)?;
+        failed.map_or(Ok(()), Err)
     })
 }
 

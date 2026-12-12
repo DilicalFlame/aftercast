@@ -3161,6 +3161,7 @@ fn file(path: &Path, headers: &HeaderMap) -> Response {
         Some("ogg" | "opus") => "audio/ogg",
         Some("png") => "image/png",
         Some("gif") => "image/gif",
+        Some("apng") => "image/apng",
         Some("svg") => "image/svg+xml",
         Some("webp") => "image/webp",
         Some("webm") => "video/webm",

@@ -343,6 +343,7 @@ export const exportVideo = () => start("/api/seq/render", { draft: false });
 
 /* ---- the asset picker: pictures by likeness, sounds by their words ---- */
 let all = null; // the library, by id, once asked for
+export const forgetLibrary = () => (all = null); // something was put in it
 async function library() { if (!all) { const got = await api("/api/assets"); all = new Map(got.assets.map(a => [a.id, a])); } return all; }
 export async function pick(e, sounds, done, first = "") {
   const el = float(`<input id="pickq" placeholder="${sounds ? "Sounds: whoosh, rain, piano" : "What is in the picture"}" autocomplete="off"><div class="found"></div>`, "picker", () => [e.clientX - 160, e.clientY - 330]);

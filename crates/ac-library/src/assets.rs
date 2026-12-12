@@ -40,7 +40,7 @@ pub fn kind_of(path: &Path) -> Option<&'static str> {
     Some(match ext.as_str() {
         "mp4" | "mov" | "webm" | "mkv" | "m4v" | "avi" | "ogv" | "mpg" | "mpeg" => "video",
         "jpg" | "jpeg" | "png" | "webp" | "bmp" | "tif" | "tiff" => "image",
-        "gif" => "gif",
+        "gif" | "apng" => "gif",
         "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "opus" => "audio",
         _ => return None,
     })
