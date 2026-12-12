@@ -107,6 +107,9 @@ pub struct Options<'a> {
     /// `aftercast record`: OBS records into a session of the series; no YouTube at all. Such a
     /// session has no `video_id`.
     pub record: bool,
+    /// `aftercast overlay edit`: a rehearse whose page is the editor alone; OBS's overlay pages
+    /// play their samples.
+    pub samples: bool,
     /// Start the session at once (headless, scripts). Otherwise the TUI's Home starts it;
     /// until then a new session is a draft that quitting deletes.
     pub begin: bool,
@@ -329,7 +332,15 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
             let (tx, rx) = watch::channel(ac_server::Feed::default());
             (
                 Some(tx),
-                Some(ac_server::Rehearse::new(rx, inject).with_media(session.dir.join("media"))),
+                Some({
+                    let page =
+                        ac_server::Rehearse::new(rx, inject).with_media(session.dir.join("media"));
+                    if opts.samples {
+                        page.with_samples()
+                    } else {
+                        page
+                    }
+                }),
             )
         }
         None => (None, None),

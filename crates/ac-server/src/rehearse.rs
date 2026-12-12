@@ -54,9 +54,18 @@ pub struct Rehearse {
     media: Option<std::path::PathBuf>,
     /// OBS's latest picture of the scene being edited, as an image address.
     shot: std::sync::Arc<std::sync::Mutex<String>>,
+    /// `aftercast overlay edit`: OBS's overlay pages show their samples (nothing live drives
+    /// them), but for the full screens (BRB, starting), which would cover every scene.
+    pub(crate) samples: bool,
 }
 
 impl Rehearse {
+    /// The overlay editor alone: OBS's overlay pages play their samples.
+    pub fn with_samples(mut self) -> Self {
+        self.samples = true;
+        self
+    }
+
     /// Lets the page's player go back in the recording in `dir`.
     pub fn with_media(mut self, dir: std::path::PathBuf) -> Self {
         self.media = Some(dir);
@@ -79,6 +88,7 @@ impl Rehearse {
             next_id: AtomicU64::new(1),
             media: None,
             shot: Default::default(),
+            samples: false,
         }
     }
 }

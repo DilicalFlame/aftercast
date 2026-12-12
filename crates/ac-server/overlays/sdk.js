@@ -13,7 +13,8 @@ const boot = (() => {
   try { return JSON.parse(document.getElementById("ac-boot").textContent); } catch { return {}; }
 })();
 const query = new URLSearchParams(location.search);
-const demo = query.has("demo");
+// A sample in the editor (?demo), or OBS's page while `aftercast overlay edit` runs.
+const demo = query.has("demo") || !!boot.sample;
 const thumb = demo && query.has("nodock");
 const mode = thumb ? "thumb" : demo ? "demo" : "live";
 
@@ -209,6 +210,12 @@ const setTheme = (data) => {
   readTheme();
 };
 const handle = (msg) => {
+  // Opened by another run of the server (a live page left open while the editor runs, or
+  // the editor's samples once a stream starts): load again as this server serves it.
+  if (msg.overlay === "__hello") {
+    if (!query.has("demo") && !!(msg.data && msg.data.sample) !== !!boot.sample) location.reload();
+    return;
+  }
   if (msg.overlay === "__suppress") {
     // Hidden while an overlay it is set to hide for is on screen (not in the editor's samples).
     const on = mode === "live" && ((msg.data && msg.data.names) || []).includes(boot.id);

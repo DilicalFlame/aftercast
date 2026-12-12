@@ -528,6 +528,7 @@ fn plugin_page(s: &Shared, p: &plugins::Plugin, host: &str) -> Response {
         "avatar": config.overlay.avatar,
         "parts": p.parts.iter().map(|(id, _)| id).collect::<Vec<_>>(),
         "part_positions": cfg.map_or(serde_json::json!({}), |c| serde_json::to_value(&c.parts).unwrap_or_default()),
+        "sample": sample_for(s, &p.id),
     });
     match plugins::shell(p, &css, &boot) {
         Some(html) => (
@@ -847,19 +848,21 @@ async fn ws(
         .get(header::ORIGIN)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|o| o == "null");
+    let id = uri
+        .query()
+        .and_then(|q| q.split('&').find_map(|p| p.strip_prefix("plugin=")))
+        .unwrap_or("")
+        .to_owned();
+    let page = id.clone();
     let view = sandboxed.then(|| {
-        let id = uri
-            .query()
-            .and_then(|q| q.split('&').find_map(|p| p.strip_prefix("plugin=")))
-            .unwrap_or("");
         let reads = plugins::scan(&s.plugins)
             .into_iter()
             .find(|p| p.id == id)
             .map(|p| p.caps.reads)
             .unwrap_or_default();
-        (id.to_owned(), reads)
+        (id, reads)
     });
-    upgrade.on_upgrade(move |socket| push(socket, s, view))
+    upgrade.on_upgrade(move |socket| push(socket, s, view, page))
 }
 
 /// What a sandboxed plugin page may see of `msg`: its streams, the theme (with only its own
@@ -882,8 +885,29 @@ fn visible_to(view: &Option<(String, Vec<String>)>, msg: &OverlayMsg) -> Option<
     }
 }
 
+/// Whether OBS's page of overlay `id` plays its sample (`aftercast overlay edit`).
+fn sample_for(s: &Shared, id: &str) -> bool {
+    s.rehearse.as_ref().is_some_and(|r| r.samples) && !matches!(id, "brb" | "starting")
+}
+
 /// Sends the current overlay state, then every new message, until the page goes away.
-async fn push(mut socket: WebSocket, s: Arc<Shared>, view: Option<(String, Vec<String>)>) {
+/// First a hello saying whether this server's pages play samples: a page OBS keeps open
+/// from another run reloads when it was the other kind.
+async fn push(
+    mut socket: WebSocket,
+    s: Arc<Shared>,
+    view: Option<(String, Vec<String>)>,
+    id: String,
+) {
+    let hello = OverlayMsg {
+        overlay: "__hello".into(),
+        action: Action::Update,
+        data: serde_json::json!({ "sample": sample_for(&s, &id) }),
+    };
+    let hello = Message::Text(serde_json::to_string(&hello).expect("serializes").into());
+    if socket.send(hello).await.is_err() {
+        return;
+    }
     let mut rx = s.overlays.tx.subscribe();
     let current: Vec<OverlayMsg> = s
         .overlays
@@ -1042,11 +1066,14 @@ mod tests {
         let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws"))
             .await
             .unwrap();
-        let first = ws.next().await.unwrap().unwrap().into_text().unwrap();
-        assert_eq!(
-            serde_json::from_str::<Value>(&first).unwrap()["overlay"],
-            "now"
-        );
+        let mut next = async || {
+            let text = ws.next().await.unwrap().unwrap().into_text().unwrap();
+            serde_json::from_str::<Value>(&text).unwrap()
+        };
+        let hello = next().await;
+        assert_eq!(hello["overlay"], "__hello");
+        assert_eq!(hello["data"]["sample"], false);
+        assert_eq!(next().await["overlay"], "now");
 
         let sent = Instant::now();
         overlays.send(show_question());
@@ -1328,6 +1355,32 @@ n = 9
             rx.recv().await,
             Some(Command::Mark { label: None, .. })
         ));
+    }
+
+    #[test]
+    fn only_the_overlay_editor_plays_samples_in_obs_but_never_a_full_screen() {
+        let shared = |page: Option<Rehearse>| Shared {
+            overlays: Overlays::default(),
+            state: watch::channel(SessionState::default()).1,
+            commands: mpsc::unbounded_channel().0,
+            clock: Arc::new(Clock::new()),
+            token: String::new(),
+            dir: PathBuf::new(),
+            plugins: PathBuf::new(),
+            config: PathBuf::new(),
+            rehearse: page,
+        };
+        let page = || {
+            Rehearse::new(
+                watch::channel(Feed::default()).1,
+                mpsc::unbounded_channel().0,
+            )
+        };
+        let editor = shared(Some(page().with_samples()));
+        assert!(sample_for(&editor, "keys") && sample_for(&editor, "status"));
+        assert!(!sample_for(&editor, "brb") && !sample_for(&editor, "starting"));
+        assert!(!sample_for(&shared(Some(page())), "keys"));
+        assert!(!sample_for(&shared(None), "keys"));
     }
 
     #[tokio::test]

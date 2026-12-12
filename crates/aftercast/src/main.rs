@@ -461,6 +461,7 @@ async fn live_session(
             record: matches!(cli.command, Some(Command::Record)),
             // Headless runs start at once; the TUI starts the session from Home.
             begin: cli.no_tui && !cli.draft,
+            samples: false,
         },
     )
     .await?;
@@ -810,6 +811,7 @@ async fn overlay_editor(
             rehearse: true,
             record: false,
             begin: false,
+            samples: true,
         },
     )
     .await?;
