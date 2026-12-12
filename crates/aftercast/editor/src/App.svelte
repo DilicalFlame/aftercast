@@ -21,11 +21,13 @@
 
   function tab(v) {
     if (v !== "prepare" && v !== "library" && v !== "motion" && !P?.ready) return toast("Prepare the project first.");
-    // A video made from the timeline but not at full size yet: made now, and Videos opens after.
-    if (v === "videos" && !P.videos) {
-      if (app.job?.running) return toast("Wait for what is running to finish.");
-      ui.toVideos = true; toast("Making the video at full size. Videos opens when it is ready."); return exportVideo();
-    }
+    // A video made from the timeline but not at full size yet: made now. Videos opens at once
+    // on the small one from the preview, and takes the full one when it is done.
+    if (v === "videos" && (!P.videos || P.videos_draft) && !app.job?.running) {
+      exportVideo();
+      if (!P.videos) { ui.toVideos = true; return toast("Making the video at full size. Videos opens when it is ready."); }
+      toast("Making the video at full size. Until then Videos shows the small preview.");
+    } else if (v === "videos" && !P.videos) return toast("Wait for what is running to finish.");
     show(v);
   }
   function keys(e) {

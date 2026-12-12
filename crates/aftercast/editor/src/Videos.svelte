@@ -3,6 +3,7 @@
   import Chat from "./Chat.svelte";
   import Panels from "./Panels.svelte";
   import Join from "./Join.svelte";
+  import { exportVideo } from "./seq.svelte.js";
   import { lim, r3, pts, withPts, view, moving, shaped, paintUp, hidden } from "./layers.js";
   // Videos: the shorts, clips and topic videos cut from the recording. Each is a title and
   // stretches of the recording in order; it plays here straight from the recording, as it
@@ -84,7 +85,9 @@
     return () => { cancelAnimationFrame(id); if (source > 0 && app.P) seekTo(source); if (playing && mode === "preview" && ui.view !== "home") audio.play().catch(() => {}); };
   });
   $effect(() => { if (!app.job?.running) wantPicture(); });
-  let src = $derived(ui.pic === "ok" ? "/media/video?v=" + encodeURIComponent(P.name) : ui.pic === "none" ? "/media/audio" : undefined);
+  // The picture by when it was made: the full size one replaces the small one when it is done.
+  let src = $derived(ui.pic === "ok" ? "/media/video?v=" + encodeURIComponent(P.name) + "-" + (P.videos ?? "") : ui.pic === "none" ? "/media/audio" : undefined);
+  let making = $derived(app.job?.running && app.job.kind === "video" ? Math.round(app.job.fraction * 100) : -1);
   function loaded() {
     const cs = cuts();
     if (ui.carry) { ui.carry = false; free = true; vid.currentTime = audio.currentTime; vid.play().catch(() => {}); }
@@ -501,6 +504,7 @@
             <div class="window" title="What the upright video shows. Drag it." style:left="{left}%" style:width="{win}%"
               onpointerdown={e => { e.currentTarget.setPointerCapture(e.pointerId); slide(e); }} onpointermove={e => e.buttons && slide(e)} onpointerup={slid}></div>
           {/if}
+          {#if P.videos_draft}<div class="small" title="Shorts and clips are exported from the full size video">{making >= 0 ? `Small preview: the full size video is being made, ${making}%` : "Small preview"}{#if making < 0}<button class="tx" onclick={exportVideo}>Make it full size</button>{/if}</div>{/if}
           {#if ui.pic === "making"}<div class="wait">Getting the picture ready{app.job?.kind === "picture" && app.job.fraction ? " " + Math.round(app.job.fraction * 100) + "%" : ""}. This happens once for a recording.</div>{/if}
         </div>
         {#if up && mode === "preview"}

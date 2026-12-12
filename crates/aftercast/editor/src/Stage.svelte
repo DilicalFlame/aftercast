@@ -12,7 +12,9 @@
   let clips = $derived(Q?.seq.clips ?? []);
   let scenes = $derived(Q?.board?.scenes ?? []);
   let te = $state(0); // the playhead, in seconds of the edit
-  let rendered = $derived(!!Q?.preview.at && (tlx.mode === "rendered" || (tlx.mode === "auto" && !Q.preview.stale)));
+  // The rendered preview only while it is the timeline as it stands: a change made since is
+  // heard and seen live until it is rendered again.
+  let rendered = $derived(!!Q?.preview.at && !Q.preview.stale && tlx.mode !== "live");
   let busy = $derived(job?.running && ["assistant", "fill", "preview"].includes(job.kind) ? job : null);
 
   /* ---- what shows at the playhead ---- */
@@ -73,6 +75,7 @@
   });
   function step() {
     const now = toEdit(audio.currentTime), playing = !audio.paused && ui.view === "edit";
+    const vol = rendered ? 1 : Math.min(1, Q?.seq.voice ?? 1); if (Math.abs(audio.volume - vol) > 0.001) audio.volume = vol;
     if (Math.abs(now - te) > 0.001) te = now;
     if (rendered && pv) sync(pv, now, playing);
     for (const v of stage?.querySelectorAll("video[data-at]") ?? []) sync(v, +v.dataset.from + (now - +v.dataset.at), playing);
@@ -85,7 +88,9 @@
         on.add(x.c.id);
         let a = sounds.get(x.c.id);
         if (!a) { a = new Audio("/media/clip/" + encodeURIComponent(x.c.id)); a.preload = "auto"; sounds.set(x.c.id, a); }
-        a.loop = !!x.c.loop; a.volume = Math.max(0, Math.min(1, (x.c.gain ?? 1) * (x.c.duck ? 0.55 : 1)));
+        // Its level, its track's, against the voice's (a voice above 1 is heard as the rest lower).
+        const tr = t.gain ?? 1, v = Q.seq.voice ?? 1;
+        a.loop = !!x.c.loop; a.volume = Math.max(0, Math.min(1, ((x.c.gain ?? 1) * tr * (x.c.duck ? 0.55 : 1)) / Math.max(1, v)));
         let want = (x.c.from || 0) + (now - x.a); if (a.loop && a.duration) want %= a.duration;
         sync(a, want, playing);
       }
@@ -137,7 +142,7 @@
 <div class="stagebar">
   <div class="seg" aria-label="What the monitor shows">
     <button aria-pressed={!rendered} title="Drawn live from the timeline as you edit" onclick={() => setMode("live")}>Live</button>
-    <button aria-pressed={rendered} disabled={!Q?.preview.at} title={Q?.preview.at ? "The rendered preview" : "Render a preview first"} onclick={() => setMode("rendered")}>Rendered{#if Q?.preview.stale && Q?.preview.at}<i class="dot"></i>{/if}</button>
+    <button aria-pressed={rendered} disabled={!Q?.preview.at} title={!Q?.preview.at ? "Render a preview first" : Q.preview.stale ? "The preview is older than the timeline: click to render it again" : "The rendered preview"} onclick={() => { setMode("rendered"); if (Q.preview.stale && !job?.running) preview(); }}>Rendered{#if Q?.preview.stale && Q?.preview.at}<i class="dot"></i>{/if}</button>
   </div>
   <span class="grow"></span>
   {#if clips.length}
