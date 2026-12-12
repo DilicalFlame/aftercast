@@ -3,6 +3,7 @@
 //! with captions and a keystroke overlay.
 
 pub mod edit;
+pub mod seq;
 pub mod spell;
 mod subs;
 

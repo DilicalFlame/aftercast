@@ -1,5 +1,6 @@
 mod agent;
 mod assets_cmd;
+mod board_cmd;
 mod cli;
 mod doctor;
 mod edit_cmd;
@@ -128,6 +129,9 @@ fn run(cli: Cli) -> Result<u8> {
             below,
             json,
         }) => edit_cmd::words(&home, &config_path, session.as_deref(), below, json),
+        Some(Command::Board { session, action }) => {
+            board_cmd::run(&home, &config_path, session.as_deref(), action)
+        }
         Some(Command::Video { session, action }) => {
             video_cmd::run(&home, &config_path, session.as_deref(), action)
         }

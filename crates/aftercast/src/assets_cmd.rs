@@ -97,7 +97,7 @@ impl Bars {
     }
 }
 
-fn with_bars<T>(work: impl FnOnce(&Report) -> T) -> T {
+pub(crate) fn with_bars<T>(work: impl FnOnce(&Report) -> T) -> T {
     let bars = Bars(Mutex::new(None));
     let stop = AtomicBool::new(false);
     let step = |w: &str, d, o| bars.step(w, d, o);

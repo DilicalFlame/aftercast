@@ -197,6 +197,15 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// A storyboard (ai/storyboard.json) made into the timeline: pictures, sounds and music
+    /// found in the library or online, then rendered over the edit
+    Board {
+        /// Session folder, episode or `latest` (default: latest session)
+        #[arg(long, global = true)]
+        session: Option<String>,
+        #[command(subcommand)]
+        action: BoardAction,
+    },
     /// The videos cut from a recording (ai/suggestions.json): look at one, frame its layers,
     /// set how they move, and make a frame of it to look at
     Video {
@@ -355,6 +364,31 @@ pub enum SeriesAction {
         /// Do not ask (for scripts)
         #[arg(long, short = 'y')]
         yes: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum BoardAction {
+    /// The timeline, a line a clip
+    Show,
+    /// The transitions and moves a scene may name
+    Transitions,
+    /// Find each scene's picture and sounds, and the music, into the timeline
+    Fill {
+        /// Find every scene again (clips added by hand stay)
+        #[arg(long)]
+        again: bool,
+        /// Only the library: download nothing
+        #[arg(long)]
+        offline: bool,
+        /// Also look for videos online (bigger, slower)
+        #[arg(long)]
+        videos: bool,
+    },
+    /// Render the timeline over the edit: --draft for a quick low resolution one
+    Render {
+        #[arg(long)]
+        draft: bool,
     },
 }
 
