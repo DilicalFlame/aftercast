@@ -574,7 +574,11 @@ async fn font(
         return (head, *bytes).into_response();
     }
     // One of the home's: a bare file name of a font, nothing that walks elsewhere.
-    let plain = name.ends_with(".woff2") && !name.contains(['/', '\\', ':']);
+    let lower = name.to_lowercase();
+    let plain = [".woff2", ".ttf", ".otf"]
+        .iter()
+        .any(|x| lower.ends_with(x))
+        && !name.contains(['/', '\\', ':']);
     match plain.then(|| fs::read(app.home.root().join("fonts").join(&name))) {
         Some(Ok(bytes)) => (head, bytes).into_response(),
         _ => StatusCode::NOT_FOUND.into_response(),

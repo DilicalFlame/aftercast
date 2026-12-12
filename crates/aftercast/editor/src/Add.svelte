@@ -37,8 +37,8 @@
     {#each TEXTS as t}
       <button class="tpreset" style:font-family="'{t[1]}', sans-serif" style:font-weight={t[3]} draggable="true" ondragstart={e => carry(e, item(t))} title="{t[1]}: click, or drag onto the picture" onclick={() => add(item(t))}>{t[0]}</button>
     {/each}
-    {#if fonts.files.length < fonts.want}
-      <button class="btn small" disabled={app.job?.running} title="Open-licence typefaces, fetched once into your aftercast folder" onclick={installFonts}>Get {fonts.want} open fonts</button>
+    {#if fonts.fetched < fonts.want}
+      <button class="btn small" disabled={app.job?.running} title="Open-licence typefaces, fetched once into your aftercast folder. Any .ttf or .otf you put in its fonts folder is offered too." onclick={installFonts}>Get {fonts.want} open fonts</button>
     {/if}
   {:else if tab === "shapes"}
     <button class="btn" aria-pressed={!!ui.pen} title="Click the picture point by point. Click the first point to close and fill, Enter to leave it a line, Escape to drop it." onclick={() => (ui.pen = ui.pen ? null : { points: [], smooth: false })}>{ui.pen ? "Drawing: click on the picture" : "Pen"}</button>

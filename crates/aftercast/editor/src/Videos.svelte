@@ -3,6 +3,7 @@
   import Chat from "./Chat.svelte";
   import Icon from "./Icon.svelte";
   import Script from "./Script.svelte";
+  import { fonts, loadFonts } from "./elements.svelte.js";
   import Num from "./Num.svelte";
   import Transport from "./Transport.svelte";
   import Join from "./Join.svelte";
@@ -577,6 +578,7 @@
   const skinOf = it => (it.caption_skin === "words" ? "big" : it.caption_skin ?? "plain"); // "words" is the old name of big with a highlight
   const lightOf = it => it.caption_highlight ?? (it.caption_skin === "words" ? "colour" : "");
   const capLook = change => { const it = sel.item, k = change.skin ?? skinOf(it), h = change.light ?? lightOf(it); return save({ caption_skin: k === "plain" ? undefined : k, caption_highlight: h || undefined }); };
+  onMount(() => { loadFonts().catch(() => {}); });
   // Captions and keys moved, sized and set in another face by hand (see ac-render's `Tune`).
   const FACES = ["Segoe UI", "Arial", "Arial Black", "Bahnschrift", "Calibri", "Comic Sans MS", "Consolas", "Georgia", "Impact", "Nirmala UI", "Trebuchet MS", "Verdana"];
   let held_tune = $state(null); // { key, t } while it is dragged
@@ -791,7 +793,7 @@
     {/snippet}
     {#snippet tuneRows(key)}
       {@const t = sel.item[key] ?? {}}
-      <label class="fv"><span>Typeface</span><select value={t.font ?? ""} onchange={e => setTune(key, { font: e.target.value })}><option value="">The theme's</option>{#each FACES as f}<option value={f} style:font-family={f}>{f}</option>{/each}</select></label>
+      <label class="fv"><span>Typeface</span><select value={t.font ?? ""} onchange={e => setTune(key, { font: e.target.value })}><option value="">The theme's</option>{#each [...new Set([...fonts.burnable, ...FACES])] as f}<option value={f} style:font-family="'{f}'">{f}</option>{/each}</select></label>
       <div class="f"><span>Size</span><Num value={Math.round((t.scale ?? 1) * 100)} min={40} max={300} step={5} unit="%" base={100} onchange={v => setTune(key, { scale: v / 100 })} /></div>
       <p class="hint">Drag it on the picture to put it anywhere; the wheel over it sizes it.</p>
       {#if t.at || t.scale || t.font}<button class="tx" onclick={() => save({ [key]: undefined })}>Back to how it was</button>{/if}

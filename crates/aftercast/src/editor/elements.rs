@@ -185,17 +185,23 @@ const FAMILIES: [(&str, bool); 44] = [
     ("kalam", true),
 ];
 
-/// The font files there are, as `{id}-{weight}-{subset}.woff2`.
+/// The font files there are: those fetched, as `{id}-{weight}-{subset}.ttf`, and any the
+/// owner put there. `faces`: each `.ttf` or `.otf` with the family it names itself.
 async fn fonts(State(app): State<Arc<App>>) -> Json<Value> {
     let mut files: Vec<String> = fs::read_dir(app.home.root().join("fonts"))
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.ends_with(".woff2"))
+        .filter(|n| {
+            [".woff2", ".ttf", ".otf"]
+                .iter()
+                .any(|x| n.to_lowercase().ends_with(x))
+        })
         .collect();
     files.sort();
-    Json(json!({ "files": files, "families": FAMILIES.len() }))
+    let faces = ac_render::font::faces(&app.home.root().join("fonts"));
+    Json(json!({ "files": files, "faces": faces, "families": FAMILIES.len() }))
 }
 
 /// Fetches the fonts not yet in the home, from Fontsource's mirror.
@@ -215,12 +221,13 @@ async fn install(State(app): State<Arc<App>>) -> Api {
             };
             for subset in subsets {
                 for weight in [400, 700] {
-                    let to = dir.join(format!("{id}-{weight}-{subset}.woff2"));
+                    // As .ttf: ffmpeg burns text with it too, which it cannot with .woff2.
+                    let to = dir.join(format!("{id}-{weight}-{subset}.ttf"));
                     if to.exists() {
                         continue;
                     }
                     let url = format!(
-                        "https://cdn.jsdelivr.net/fontsource/fonts/{id}@latest/{subset}-{weight}-normal.woff2"
+                        "https://cdn.jsdelivr.net/fontsource/fonts/{id}@latest/{subset}-{weight}-normal.ttf"
                     );
                     match client.get(url).send().and_then(|r| r.error_for_status()) {
                         Ok(r) => {

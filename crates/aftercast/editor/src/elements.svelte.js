@@ -4,19 +4,29 @@
 import { app, ui, api, audio, ax, un, toEdit, saveSeq, fail, toast, start, load, seekTo } from "./core.svelte.js";
 import { tlx, copy, scenesTrack, change, clipById, picked } from "./seq.svelte.js";
 
-export const fonts = $state({ files: [], families: [], want: 0 });
+export const fonts = $state({ files: [], families: [], want: 0, burnable: [], fetched: 0 });
 const title = id => id.split("-").map(w => w[0].toUpperCase() + w.slice(1)).join(" ");
 const added = new Set();
 // The families there are: each file a face of its family, fetched when it is first drawn.
 export async function loadFonts() {
   const got = await api("/api/fonts");
+  const inner = new Map(got.faces ?? []), families = new Set();
+  // Fetched ones are named by their file; any other font put in the folder by what it says.
+  const ours = /^(.+)-(\d+)-(latin|devanagari)\.(woff2|ttf)$/;
   for (const f of got.files) {
-    const m = f.match(/^(.+)-(\d+)-(latin|devanagari)\.woff2$/); if (!m || added.has(f)) continue;
+    const m = f.match(ours);
+    if (m?.[4] === "woff2" && got.files.includes(f.replace(/woff2$/, "ttf"))) continue; // the same face
+    const family = m ? title(m[1]) : inner.get(f) ?? f.replace(/\.\w+$/, "");
+    families.add(family);
+    if (added.has(f)) continue;
     added.add(f);
-    document.fonts.add(new FontFace(title(m[1]), `url(/font/${f})`, { weight: m[2], ...(m[3] === "devanagari" ? { unicodeRange: "U+0900-097F, U+1CD0-1CFF, U+200C-200D, U+25CC, U+A8E0-A8FF" } : {}) }));
+    document.fonts.add(new FontFace(family, `url("/font/${encodeURIComponent(f)}")`, m ? { weight: m[2], ...(m[3] === "devanagari" ? { unicodeRange: "U+0900-097F, U+1CD0-1CFF, U+200C-200D, U+25CC, U+A8E0-A8FF" } : {}) } : {}));
   }
   fonts.files = got.files; fonts.want = got.families;
-  fonts.families = [...new Set(got.files.map(f => title(f.replace(/-\d+-\w+\.woff2$/, ""))))];
+  fonts.families = [...families].sort();
+  fonts.burnable = [...new Set(inner.values())].sort(); // what ffmpeg can write with
+  // Whether everything offered has been fetched in the form ffmpeg reads.
+  fonts.fetched = new Set(got.files.map(f => f.match(ours)).filter(m => m?.[4] === "ttf").map(m => m[1])).size;
 }
 export const installFonts = () => start("/api/fonts/install", {});
 

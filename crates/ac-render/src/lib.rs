@@ -4,6 +4,7 @@
 
 pub mod draw;
 pub mod edit;
+pub mod font;
 pub mod seq;
 pub mod spell;
 mod subs;
@@ -1501,7 +1502,10 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
                 frame.0, frame.1, m.fps
             ),
             "-vf".into(),
-            format!("ass=keys.ass:alpha=1{}", fontsdir()),
+            format!(
+                "ass=keys.ass:alpha=1{}",
+                fontsdir(ctx.home.root(), &dir.join("keys.ass"))
+            ),
             "-c:v".into(),
             "prores_ks".into(),
             "-profile:v".into(),
@@ -1667,10 +1671,16 @@ fn encode(
     graph.push(format!("{inputs}concat=n={n}:v=1:a=1[cv][ca]"));
     let mut burn = Vec::new();
     if keys == KeysOverlay::Burn && has_ass {
-        burn.push(format!("ass=keys.ass{}", fontsdir()));
+        burn.push(format!(
+            "ass=keys.ass{}",
+            fontsdir(ctx.home.root(), &dir.join("keys.ass"))
+        ));
     }
     if captions == Captions::Burn && dir.join("captions.ass").exists() {
-        burn.push(format!("ass=captions.ass{}", fontsdir()));
+        burn.push(format!(
+            "ass=captions.ass{}",
+            fontsdir(ctx.home.root(), &dir.join("captions.ass"))
+        ));
     }
     if burn.is_empty() {
         burn.push("null".into());
@@ -1724,11 +1734,22 @@ pub(crate) fn video_codec(ctx: &Ctx) -> Vec<String> {
         .collect()
 }
 
-/// `:fontsdir=...` for libass filters when Windows has per-user fonts, which ffmpeg's
-/// fontconfig does not search (fonts installed "for me only" live there).
-fn fontsdir() -> String {
-    std::env::var_os("LOCALAPPDATA")
-        .map(|d| PathBuf::from(d).join("Microsoft/Windows/Fonts"))
+/// `:fontsdir=...` for the libass filter of `ass`: the aftercast folder's fonts when it
+/// names one of them, else Windows' per-user fonts, which ffmpeg's libass does not see.
+// ponytail: one folder a filter; a file naming both kinds gets the home's
+fn fontsdir(home: &Path, ass: &Path) -> String {
+    let own = home.join("fonts");
+    let text = fs::read_to_string(ass).unwrap_or_default();
+    let faces = font::faces(&own);
+    let ours = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("Style: ")?.split(',').nth(1))
+        .any(|name| faces.iter().any(|(_, f)| f.eq_ignore_ascii_case(name)));
+    ours.then_some(own)
+        .or_else(|| {
+            std::env::var_os("LOCALAPPDATA")
+                .map(|d| PathBuf::from(d).join("Microsoft/Windows/Fonts"))
+        })
         .filter(|d| d.is_dir())
         .map_or_else(String::new, |d| {
             let d = d.to_string_lossy().replace('\\', "/").replace(':', "\\:");
