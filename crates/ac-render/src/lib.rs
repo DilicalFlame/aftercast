@@ -1539,6 +1539,7 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
         ctx.end();
         result?;
         outputs.push("thumb.jpg".into());
+        seq::also_as(ctx, &dir.join(clip))?;
     }
 
     let probe = tool::probe(ctx, &dir.join(clip))?;

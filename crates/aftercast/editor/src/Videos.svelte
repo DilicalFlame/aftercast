@@ -10,7 +10,7 @@
   import Stage from "./Stage.svelte";
   import Add from "./Add.svelte";
   import ClipPanel from "./ClipPanel.svelte";
-  import { exportVideo, sync, tlx } from "./seq.svelte.js";
+  import { exportVideo, sync, tlx, copy as seqCopy } from "./seq.svelte.js";
   import { float } from "./pop.js";
   import { preview, mixer } from "./seq.svelte.js";
   import { lim, r3, pts, withPts, view, moving, shaped, paintUp, hidden } from "./layers.js";
@@ -18,8 +18,11 @@
   // stretches of the recording in order; it plays here straight from the recording, as it
   // will be exported, and is exported on its own or with the rest.
   import { onMount, untrack } from "svelte";
-  import { app, ui, audio, clock, api, fail, toast, start, show, change, sendAsk, loadVideos, keepVideo, wantPicture, short, canAsk, typingIn, letGo, seekTo, doing } from "./core.svelte.js";
+  import { app, ui, audio, clock, api, fail, toast, start, show, change, sendAsk, loadVideos, keepVideo, wantPicture, short, canAsk, typingIn, letGo, seekTo, doing, saveSeq } from "./core.svelte.js";
 
+  // The frames a video can be made in.
+  const SIZES = [["1920x1080", "1920 × 1080, wide"], ["1280x720", "1280 × 720, wide"], ["3840x2160", "3840 × 2160, 4K"], ["1080x1920", "1080 × 1920, upright"], ["1080x1080", "1080 × 1080, square"], ["1080x1350", "1080 × 1350, portrait"]];
+  const setSeq = patch => saveSeq({ ...seqCopy(), ...patch });
   const KINDS = [["short", "Shorts"], ["clip", "Clips"], ["topic", "Topics"]];
   const STATE = { new: ["stale", "not exported"], changed: ["stale", "changed"], exported: ["done", "exported"] };
   let V = $derived(app.V), P = $derived(app.P), busy = $derived(!!app.job?.running);
@@ -789,6 +792,16 @@
       {#if it.kind !== "full"}{@render pick1(KINDS.map(([k]) => [k, k]), it.kind, k => save(short({ ...it, kind: k, vertical: it.vertical && { ...it.vertical, off: k === "short" ? undefined : true } })))}{/if}
       <button class="btn wide" class:primary={sel.state !== "exported"} class:going={going >= 0} style:--p="{going}%" disabled={(busy && !remaking) || !!sel.errors.length || !!ui.next} title={going >= 0 ? doing(app.job) : remaking ? "Exports when the video is made" : sel.file ? sel.folder : "This video alone"} onclick={() => exportThese([it.id])}>{going >= 0 ? `Exporting ${going}%` : ui.next ? `Queued, video ${made}%` : "Export"}</button>
       {#if sel.file}<a class="tx" href="/media/video/{it.id}?v={version(sel)}" target="_blank" rel="noreferrer">Play the exported file</a>{/if}
+      {#if app.Q}
+        {@const q = app.Q.seq}
+        <h4 title="How every export is made. A camera recording's shorts and clips keep its own size and frame rate.">Export as</h4>
+        <label class="fv"><span>Size</span><select value={q.size.join("x")} onchange={e => setSeq({ size: e.target.value.split("x").map(Number) })}>
+          {#if !SIZES.some(([v]) => v === q.size.join("x"))}<option value={q.size.join("x")}>{q.size.join(" × ")}</option>{/if}
+          {#each SIZES as [v, name]}<option value={v}>{name}</option>{/each}</select></label>
+        <label class="fv"><span>Frames a second</span><select value={q.fps} onchange={e => setSeq({ fps: +e.target.value })}>{#each [...new Set([24, 25, 30, 50, 60, q.fps])].sort((a, b) => a - b) as f}<option value={f}>{f}</option>{/each}</select></label>
+        <label class="fv"><span>Format</span><select value={q.format ?? "mp4"} onchange={e => setSeq({ format: e.target.value === "mp4" ? undefined : e.target.value })}>
+          <option value="mp4">MP4</option><option value="mov">MOV, and an MP4</option><option value="mkv">MKV, and an MP4</option><option value="webm">WebM, and an MP4</option><option value="gif">GIF, and an MP4</option></select></label>
+      {/if}
       <div class="row"><span class="state {cls}" style="margin:0">{text}</span><span class="grow"></span><button class="tx" title="The same video once more, to try another cut of it" onclick={copy}>Duplicate</button>{#if sel.item.kind !== "full"}<button class="tx" onclick={remove}>Delete</button>{/if}</div>
     {/snippet}
     {#snippet tuneRows(key)}

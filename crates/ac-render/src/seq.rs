@@ -35,6 +35,9 @@ pub struct Sequence {
     pub size: [u32; 2],
     #[serde(default = "fps")]
     pub fps: f64,
+    /// What an export is also written as, next to the .mp4: one of [`FORMATS`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
     #[serde(default = "tracks")]
     pub tracks: Vec<Track>,
     #[serde(default)]
@@ -53,6 +56,7 @@ impl Default for Sequence {
         Self {
             size: size(),
             fps: fps(),
+            format: None,
             tracks: tracks(),
             clips: Vec::new(),
             voice: 1.0,
@@ -1490,6 +1494,48 @@ pub fn out_path(ctx: &Ctx) -> PathBuf {
     edit.with_file_name(format!("{stem}-video.mp4"))
 }
 
+/// The formats an export can be written as, besides .mp4.
+pub const FORMATS: [&str; 4] = ["mov", "mkv", "webm", "gif"];
+
+/// The export `file` once more in the format the timeline names, next to it. Nothing when
+/// it names none.
+pub fn also_as(ctx: &mut Ctx, file: &Path) -> Result<()> {
+    let Some(format) = load(&ctx.dir)?
+        .format
+        .filter(|f| FORMATS.contains(&f.as_str()))
+    else {
+        return Ok(());
+    };
+    let how: &[&str] = match format.as_str() {
+        "webm" => &[
+            "-c:v",
+            "libvpx-vp9",
+            "-crf",
+            "32",
+            "-b:v",
+            "0",
+            "-row-mt",
+            "1",
+            "-c:a",
+            "libopus",
+        ],
+        "gif" => &[
+            "-vf",
+            "fps=15,scale=640:-2:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse",
+            "-an",
+        ],
+        _ => &["-c", "copy"],
+    };
+    let out = file.with_extension(&format);
+    let mut args: Vec<OsString> = vec!["-i".into(), file.into()];
+    args.extend(how.iter().map(OsString::from));
+    args.push(out.into());
+    ctx.begin_task(&format, ctx.derived("logs/seq.log"));
+    let done = tool::ffmpeg(ctx, args, 0.0).map(drop);
+    ctx.end();
+    done
+}
+
 /// What each clip plays (none: on a track that is off, or not found), its titles drawn for
 /// a frame `width` wide, and the names of those not found.
 #[allow(clippy::type_complexity)]
@@ -1847,6 +1893,9 @@ pub fn render(
     if !picture {
         ctx.share(0.7, 1.0);
         lay_back(ctx, (&scenes_file, &audio), &made, &plan, &look, draft, of)?;
+    }
+    if !draft {
+        also_as(ctx, &out)?;
     }
     ctx.share(0.0, 1.0);
     Ok((out, missing))
