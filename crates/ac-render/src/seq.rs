@@ -541,7 +541,7 @@ impl Look {
     /// A moving picture is drawn larger first, so the zoom glides (zoompan steps in whole
     /// pixels).
     fn over(&self) -> u32 {
-        if self.draft { 1 } else { 2 }
+        if self.draft { 4 } else { 2 }
     }
 
     fn codec(&self) -> Vec<String> {
