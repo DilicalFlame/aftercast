@@ -6,7 +6,7 @@
   import { onMount } from "svelte";
   import { app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, settle, picked, choose, dB, gainOf, setVoice, laid, transMenu, split, duplicate, removeClip, replaceAsset, clipById } from "./seq.svelte.js";
+  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, settle, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, transMenu, split, duplicate, removeClip, replaceAsset, clipById } from "./seq.svelte.js";
   import Num from "./Num.svelte";
   import { RULER } from "./wave.js";
   import { saveSeq } from "./core.svelte.js";
@@ -113,7 +113,7 @@
     const move = ev => {
       const f = 1 - Math.max(0, Math.min(1, (ev.clientY - r.top - 3) / (r.height - 6))), d = Math.round((LOW + f * (TOP - LOW)) * 2) / 2;
       const s = copy(), x = s.clips.find(y => y.id === c.id); x.gain = gainOf(d); if (x.gain === 1) delete x.gain;
-      app.Q = { ...app.Q, seq: s }; showDb = { id: c.id, d };
+      trySeq(s); showDb = { id: c.id, d };
     };
     const up = () => { removeEventListener("pointermove", move); if (showDb) saveSeq(JSON.parse(JSON.stringify(app.Q.seq))); showDb = null; };
     addEventListener("pointermove", move); addEventListener("pointerup", up, { once: true });
@@ -139,12 +139,12 @@
     {#each rows as r (r.t?.id ?? "voice")}
       {#if r.voice}
         <div class="head voice" style:height="{r.h}px"><b>A1</b><span>Voice</span>
-          <Num value={dB(app.Q?.seq.voice ?? 1)} min={-30} max={12} step={0.5} unit="dB" title="The voice's level; drag or type. Effects and music are heard against it." onchange={setVoice} />
+          <Num value={dB(app.Q?.seq.voice ?? 1)} min={-30} max={12} step={0.5} unit="dB" title="The voice's level; drag or type. Effects and music are heard against it." {...live(setVoice)} />
         </div>
       {:else}
         <div class="head" class:off={r.t.off} style:height="{r.h}px" oncontextmenu={e => headCtx(e, r.t)}>
           <b>{name(r.t)}</b><span>{r.t.name}</span>
-          {#if r.t.kind === "audio"}<Num value={dB(r.t.gain ?? 1)} min={-40} max={12} step={0.5} unit="dB" title="The track's level, over each clip's own" onchange={d => setTrack(r.t.id, { gain: gainOf(d) === 1 ? undefined : gainOf(d) })} />{/if}
+          {#if r.t.kind === "audio"}<Num value={dB(r.t.gain ?? 1)} min={-40} max={12} step={0.5} unit="dB" title="The track's level, over each clip's own" {...live((d, how) => setTrack(r.t.id, { gain: gainOf(d) === 1 ? undefined : gainOf(d) }, how))} />{/if}
           <button class="ic" aria-pressed={!r.t.off} title={r.t.kind === "audio" ? (r.t.off ? "Unmute" : "Mute") : r.t.off ? "Show" : "Hide"} onclick={() => setTrack(r.t.id, { off: !r.t.off })}>{r.t.kind === "audio" ? (r.t.off ? "M" : "♪") : r.t.off ? "○" : "◉"}</button>
           <button class="ic" aria-pressed={!!r.t.lock} title={r.t.lock ? "Unlock" : "Lock"} onclick={() => setTrack(r.t.id, { lock: !r.t.lock })}>{r.t.lock ? "■" : "□"}</button>
         </div>

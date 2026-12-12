@@ -43,7 +43,11 @@ export function moved(m, p) {
 /* ---- levels, in decibels to the eye, as gains in the file ---- */
 export const dB = g => (g > 0.001 ? Math.round(20 * Math.log10(g) * 10) / 10 : -60);
 export const gainOf = d => (d <= -59.9 ? 0 : +Math.pow(10, d / 20).toFixed(4));
-export function setVoice(d) { const s = copy(); s.voice = gainOf(d); if (s.voice === 1) delete s.voice; saveSeq(s); }
+export function setVoice(d, how = saveSeq) { const s = copy(); s.voice = gainOf(d); if (s.voice === 1) delete s.voice; how(s); }
+// A value on its way under a dragger: the page hears and shows it, nothing is kept yet. (The
+// rendered preview is of the old value, so the monitor goes live.)
+export function trySeq(seq) { app.Q = { ...app.Q, seq, preview: { ...app.Q.preview, stale: true } }; }
+export const live = set => ({ ontry: v => set(v, trySeq), onchange: v => set(v, saveSeq) }); // for a Num
 
 /* ---- the timeline as it stands ---- */
 export const seq = () => app.Q?.seq;
@@ -142,7 +146,7 @@ export function choose(id, more) {
   tlx.sel = have.includes(id) ? have.filter(x => x !== id) : [...have, id];
   tlx.clip = tlx.sel.at(-1) ?? null;
 }
-export function change(id, fn) { const s = copy(), c = s.clips.find(x => x.id === id); if (!c) return; fn(c, s); return saveSeq(s); }
+export function change(id, fn, how = saveSeq) { const s = copy(), c = s.clips.find(x => x.id === id); if (!c) return; fn(c, s); return how(s); }
 // Delete clips; `ripple`: what follows each on its track closes the gap it leaves.
 export function removeClip(ids = picked(), ripple = false) {
   ids = [].concat(ids ?? []); if (!ids.length) return;
@@ -177,7 +181,7 @@ export function keyed(c, k) {
 }
 export const into = c => toEdit(audio.currentTime) - toEdit(c.start); // the playhead, in seconds into the clip
 // Sets x, y or opacity: of the key at the playhead (made when the clip is animated), or of the clip.
-export function setKeyed(c, field, v) {
+export function setKeyed(c, field, v, how) {
   change(c.id, x => {
     if (!x.keys?.length) { if (field === "opacity") { if (v === 1) delete x.opacity; else x.opacity = v; } else { x.place = [...(x.place ?? [0, 0, 1, 0])]; x.place[field === "x" ? 0 : 1] = v; } return; }
     const k = +into(x).toFixed(2), now = keyed(x, k);
@@ -185,7 +189,7 @@ export function setKeyed(c, field, v) {
     if (!key) { key = { at: k, x: +now.x.toFixed(4), y: +now.y.toFixed(4), opacity: +now.opacity.toFixed(3) }; x.keys.push(key); }
     key[field] = +v.toFixed(4); if (key.opacity === 1) delete key.opacity;
     x.keys.sort((p, r) => p.at - r.at);
-  });
+  }, how);
 }
 export function toggleKey(c) { // a key at the playhead: made, or taken away
   change(c.id, x => {
@@ -224,7 +228,7 @@ export function addClip(track, at, a) {
   s.clips.push(c); tlx.clip = c.id; saveSeq(s);
 }
 export function replaceAsset(id, a) { change(id, c => { c.asset = a.id; delete c.file; c.from = 0; c.label = (a.caption || a.title || c.label || "").slice(0, 80); }); }
-export function setTrack(id, change) { const s = copy(), t = s.tracks.find(x => x.id === id); if (!t) return; Object.assign(t, change); saveSeq(s); }
+export function setTrack(id, change, how = saveSeq) { const s = copy(), t = s.tracks.find(x => x.id === id); if (!t) return; Object.assign(t, change); how(s); }
 export function addTrack(kind) {
   const s = copy(), n = s.tracks.filter(t => t.kind === kind).length + (kind === "audio" ? 2 : 1), id = (kind === "audio" ? "a" : "v") + n;
   if (s.tracks.some(t => t.id === id)) return;

@@ -3,14 +3,14 @@
   // how it comes in and moves, its level. Replace: others that could take its place, found at
   // once, each tried in the monitor (or heard) before it is kept.
   import { app, clock, toEdit, seekTo } from "./core.svelte.js";
-  import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, pick, replaceAsset, MOVES, picked, keyed, into, setKeyed, toggleKey, dB, gainOf, alternatives, tryAsset, keepTry } from "./seq.svelte.js";
+  import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, pick, replaceAsset, MOVES, picked, keyed, into, setKeyed, toggleKey, dB, gainOf, alternatives, tryAsset, keepTry, live } from "./seq.svelte.js";
   import { audio } from "./core.svelte.js";
   import Num from "./Num.svelte";
 
   let c = $derived(tlx.clip ? clipById(tlx.clip) : null);
   let t = $derived(c && trackOf(c)), m = $derived(c && media(c));
   let video = $derived(t?.kind === "video"), scene = $derived(t?.id === scenesTrack());
-  const set = (k, v) => change(c.id, x => { if (v === undefined || v === null || v === "") delete x[k]; else x[k] = v; });
+  const set = (k, v, how) => change(c.id, x => { if (v === undefined || v === null || v === "") delete x[k]; else x[k] = v; }, how);
   let tab = $state("set"); // set or swap
   // What could replace it: looked for when Replace opens, again for words typed.
   let alts = $state(null), altFor = "", words = $state(""), timer;
@@ -84,7 +84,7 @@
         <select value={tin[0]} onchange={e => set("into", e.target.value === "cut" ? null : e.target.value + (tin[1] ? " " + tin[1] : ""))}>
           {#each app.Q.transitions as n}<option value={n}>{n}</option>{/each}
         </select>
-        {#if tin[0] !== "cut" && tin[0] !== "match"}<Num value={+(tin[1] || 0)} min={0} max={3} step={0.05} unit="s" title="Its length; 0: the usual one" onchange={v => set("into", tin[0] + (v ? " " + v : ""))} />{/if}
+        {#if tin[0] !== "cut" && tin[0] !== "match"}<Num value={+(tin[1] || 0)} min={0} max={3} step={0.05} unit="s" title="Its length; 0: the usual one" {...live((v, how) => set("into", tin[0] + (v ? " " + v : ""), how))} />{/if}
       </label>
     {:else if video}
       <label class="cpf"><span>Out</span>
@@ -104,23 +104,23 @@
     {#if video}
       {#if !scene}
         <div class="cpf"><span>Place</span>
-          <Num value={+(k.x * 100).toFixed(1)} min={-100} max={100} step={0.5} unit="%" label="x" onchange={v => setKeyed(c, "x", v / 100)} />
-          <Num value={+(k.y * 100).toFixed(1)} min={-100} max={100} step={0.5} unit="%" label="y" onchange={v => setKeyed(c, "y", v / 100)} />
+          <Num value={+(k.x * 100).toFixed(1)} min={-100} max={100} step={0.5} unit="%" label="x" {...live((v, how) => setKeyed(c, "x", v / 100, how))} />
+          <Num value={+(k.y * 100).toFixed(1)} min={-100} max={100} step={0.5} unit="%" label="y" {...live((v, how) => setKeyed(c, "y", v / 100, how))} />
           {#each ["w", "h"] as key, j}
-            <Num value={+(((c.place ?? [0, 0, 1, 0])[j + 2]) * 100).toFixed(1)} min={0} max={100} step={0.5} unit="%" label={key} onchange={v => { const p = [...(c.place ?? [0, 0, 1, 0])]; p[j + 2] = v / 100; set("place", p); }} />
+            <Num value={+(((c.place ?? [0, 0, 1, 0])[j + 2]) * 100).toFixed(1)} min={0} max={100} step={0.5} unit="%" label={key} {...live((v, how) => { const p = [...(c.place ?? [0, 0, 1, 0])]; p[j + 2] = v / 100; set("place", p, how); })} />
           {/each}
         </div>
-        <div class="cpf"><span>Opacity</span><Num value={Math.round(k.opacity * 100)} min={0} max={100} step={1} unit="%" onchange={v => setKeyed(c, "opacity", v / 100)} /></div>
+        <div class="cpf"><span>Opacity</span><Num value={Math.round(k.opacity * 100)} min={0} max={100} step={1} unit="%" {...live((v, how) => setKeyed(c, "opacity", v / 100, how))} /></div>
         <div class="cpf"><span>Keys</span>
           <button class="btn small" aria-pressed={onKey} title="A keyframe at the playhead (G): with keys, x, y and opacity change from one to the next" onclick={() => toggleKey(c)}>{onKey ? "◆ Remove key" : "◇ Add key"}</button>
           {#if c.keys?.length}<small class="mono">{c.keys.length} {c.keys.length === 1 ? "key" : "keys"}</small><button class="tx" onclick={() => set("keys", null)}>Clear</button>{/if}
         </div>
       {/if}
     {:else}
-      <div class="cpf"><span>Volume</span><Num value={dB(c.gain ?? 1)} min={-40} max={12} step={0.5} unit="dB" title="Against the voice: 0 as the file is; drag or type" onchange={d => set("gain", gainOf(d) === 1 ? null : gainOf(d))} />
+      <div class="cpf"><span>Volume</span><Num value={dB(c.gain ?? 1)} min={-40} max={12} step={0.5} unit="dB" title="Against the voice: 0 as the file is; drag or type" {...live((d, how) => set("gain", gainOf(d) === 1 ? null : gainOf(d), how))} />
         <div class="seg">{#each [["Quiet", -14], ["Under", -8], ["Even", 0], ["Loud", 4]] as [n, d]}<button aria-pressed={Math.abs(dB(c.gain ?? 1) - d) < 0.3} title="{d} dB" onclick={() => set("gain", d ? gainOf(d) : null)}>{n}</button>{/each}</div>
       </div>
-      <div class="cpf"><span>Pan</span><Num value={Math.round((c.pan ?? 0) * 100)} min={-100} max={100} step={5} unit="" title="-100 left, 0 the middle, 100 right" onchange={v => set("pan", v ? v / 100 : null)} /></div>
+      <div class="cpf"><span>Pan</span><Num value={Math.round((c.pan ?? 0) * 100)} min={-100} max={100} step={5} unit="" title="-100 left, 0 the middle, 100 right" {...live((v, how) => set("pan", v ? v / 100 : null, how))} /></div>
       <div class="cpf"><span></span>
         <label class="chk"><input type="checkbox" checked={!!c.duck} onchange={e => set("duck", e.target.checked || null)} /> Duck under the voice</label>
         <label class="chk"><input type="checkbox" checked={!!c.loop} onchange={e => set("loop", e.target.checked || null)} /> Loop</label>
@@ -128,12 +128,12 @@
     {/if}
     {#if !scene}
       <div class="cpf"><span>Fades</span>
-        <Num value={c.fade_in ?? 0} min={0} max={5} step={0.05} unit="s" label="in" onchange={v => set("fade_in", v || null)} />
-        <Num value={c.fade_out ?? 0} min={0} max={5} step={0.05} unit="s" label="out" onchange={v => set("fade_out", v || null)} />
+        <Num value={c.fade_in ?? 0} min={0} max={5} step={0.05} unit="s" label="in" {...live((v, how) => set("fade_in", v || null, how))} />
+        <Num value={c.fade_out ?? 0} min={0} max={5} step={0.05} unit="s" label="out" {...live((v, how) => set("fade_out", v || null, how))} />
       </div>
     {/if}
     {#if m?.kind === "video" || m?.kind === "audio"}
-      <div class="cpf"><span>From</span><Num value={c.from ?? 0} min={0} step={0.1} unit="s" title="Seconds into its file where it starts" onchange={v => set("from", v || null)} /></div>
+      <div class="cpf"><span>From</span><Num value={c.from ?? 0} min={0} step={0.1} unit="s" title="Seconds into its file where it starts" {...live((v, how) => set("from", v || null, how))} /></div>
     {/if}
     <label class="cpf"><span>Name</span><input type="text" value={c.label ?? ""} onchange={e => set("label", e.target.value.trim() || null)} /></label>
     {/if}
