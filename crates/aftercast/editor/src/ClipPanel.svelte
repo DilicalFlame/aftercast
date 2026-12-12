@@ -6,7 +6,7 @@
   import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, pick, replaceAsset, MOVES, picked, keyed, into, setKeyed, toggleKey, align, spread, order, dB, gainOf, alternatives, tryAsset, keepTry, live, group, setCrop, trySeq } from "./seq.svelte.js";
   import { audio } from "./core.svelte.js";
   import Num from "./Num.svelte";
-  import { saveFavorite, restyle, fonts, loadFonts, merge, canMerge, redraw, recolour } from "./elements.svelte.js";
+  import { saveFavorite, restyle, fonts, loadFonts, merge, canMerge, redraw, restyled } from "./elements.svelte.js";
   import { onMount } from "svelte";
   onMount(() => { loadFonts().catch(() => {}); });
 
@@ -41,7 +41,22 @@
     pad.addEventListener("pointermove", move);
     pad.addEventListener("pointerup", () => { pad.removeEventListener("pointermove", move); if (to) set("tilt", flat(to)); }, { once: true });
   }
+  const leaf = shapes => (shapes[0]?.type === "group" ? leaf(shapes[0].shapes) : shapes[0] ?? {});
 </script>
+
+{#snippet fills(now, to)}
+  <div class="cpf"><span>Fill</span>
+    <input type="color" aria-label="Fill" value={now.color} onchange={e => to.color(e.target.value)} />
+    <label class="chk"><input type="checkbox" checked={!!now.color2} onchange={e => to.color2(e.target.checked ? "#8b5cf6" : "")} /> Gradient</label>
+    {#if now.color2}<input type="color" aria-label="Gradient's other colour" value={now.color2} onchange={e => to.color2(e.target.value)} />
+      <Num value={now.angle} min={0} max={360} step={15} unit="°" label="angle" onchange={to.angle} />{/if}
+  </div>
+  <div class="cpf"><span>Outline</span>
+    <label class="chk"><input type="checkbox" checked={!!now.outline} onchange={e => to.outline(e.target.checked ? "#000000" : "")} /> On</label>
+    {#if now.outline}<input type="color" aria-label="Outline colour" value={now.outline.slice(0, 7)} onchange={e => to.outline(e.target.value)} />
+      <Num value={now.width} min={1} max={60} step={1} unit="px" onchange={to.width} />{/if}
+  </div>
+{/snippet}
 
 <div id="clippanel" class="clipp">
   {#if !c}
@@ -87,7 +102,15 @@
     {#if c.text || c.style}
     <details class="sec" open><summary>Content</summary>
     {#if c.style?.kind === "draw"}
-      <div class="cpf"><span>Colour</span><input type="color" title="Every part, one colour" value="#ffffff" onchange={e => redraw(c.id, { ...c.style.drawing, shapes: recolour(c.style.drawing.shapes, e.target.value) })} /></div>
+      {@const first = leaf(c.style.drawing.shapes)}
+      {@const paintAll = patch => redraw(c.id, { ...c.style.drawing, shapes: restyled(c.style.drawing.shapes, patch) })}
+      {@render fills({ color: (first.fill || "#ffffff").slice(0, 7), color2: first.gradient?.[1], angle: first.angle ?? 0, outline: first.outline, width: first.outline_width ?? 8 }, {
+        color: v => paintAll(first.gradient ? { gradient: [v, first.gradient[1]] } : { fill: v }),
+        color2: v => paintAll(v ? { gradient: [first.gradient?.[0] ?? first.fill ?? "#ffffff", v] } : { gradient: undefined, fill: first.gradient?.[0] ?? first.fill }),
+        angle: v => paintAll({ angle: v }),
+        outline: v => paintAll({ outline: v || undefined, outline_width: v ? first.outline_width ?? 8 : undefined }),
+        width: v => paintAll({ outline_width: v }),
+      })}
       <details class="cpf code"><summary>Drawing code</summary>
         <textarea rows="10" spellcheck="false" value={JSON.stringify(c.style.drawing, null, 1)} onchange={e => { try { redraw(c.id, JSON.parse(e.target.value)); } catch (x) { toast("Not a drawing: " + x.message, true); } }}></textarea>
       </details>
@@ -111,7 +134,15 @@
         <label class="chk"><input type="checkbox" checked={s.shadow} onchange={e => restyle(c.id, { shadow: e.target.checked })} /> Shadow</label>
       </div>
     {:else if c.style}
-      <div class="cpf"><span>Colour</span><input type="color" value={c.style.color} onchange={e => restyle(c.id, { color: e.target.value })} /></div>
+      {@const s = c.style}
+      {#if s.kind === "shape"}
+        {@render fills({ color: s.color, color2: s.color2, angle: s.angle ?? 0, outline: s.outline, width: s.outlineWidth ?? 8 }, {
+          color: v => restyle(c.id, { color: v }), color2: v => restyle(c.id, { color2: v }), angle: v => restyle(c.id, { angle: v }),
+          outline: v => restyle(c.id, { outline: v }), width: v => restyle(c.id, { outlineWidth: v }),
+        })}
+      {:else}
+        <div class="cpf"><span>Colour</span><input type="color" value={s.color} onchange={e => restyle(c.id, { color: e.target.value })} /></div>
+      {/if}
     {/if}
     </details>
     {/if}

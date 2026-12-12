@@ -21,6 +21,7 @@ frame 1920 wide. Shapes are drawn in order, each onto what the ones before made:
   "fill": "#rrggbb" or "#rrggbbaa" (default white); "gradient": ["#..","#.."] with
   "angle": degrees (0 left to right, 90 top to bottom) instead of one colour
   "stroke": width in pixels: the outline alone is drawn (rect, ellipse, polygon, star, path)
+  "outline": "#rrggbb" with "outline_width": an outline over the fill
   "rotate": degrees clockwise about the shape's middle
   A "group" is a drawing of its own, merged as one: x y w h is where it goes, "view": [w,h]
   the size its "shapes" were written at. Subtracting inside it cuts only its own shapes.
@@ -61,6 +62,9 @@ pub struct Shape {
     pub gradient: Vec<String>,
     pub angle: f64,
     pub stroke: f64,
+    /// An outline drawn over the fill, in this colour and width.
+    pub outline: String,
+    pub outline_width: f64,
     pub rotate: f64,
     pub view: [f64; 2],
     pub shapes: Vec<Shape>,
@@ -359,20 +363,24 @@ fn draw(
             *p = put(*p);
         }
         let area = bounds(&shape);
-        let mask = if s.stroke > 0.0 && s.kind != "line" {
-            // The outline alone: each of its edges as a line, the most of them at a pixel.
+        // Each of its edges as a line `wide`, the most of them at a pixel.
+        let edges = |wide: f64| {
             let mut mask = vec![0f32; w * h];
             for o in &shape {
                 // A path is as open as it was written; the others go all the way round.
                 let back = (s.kind != "path").then(|| (o[o.len() - 1], o[0]));
                 for (a, b) in o.windows(2).map(|p| (p[0], p[1])).chain(back) {
-                    let edge = vec![segment(a, b, s.stroke * k)];
+                    let edge = vec![segment(a, b, wide * k)];
                     for (m, c) in mask.iter_mut().zip(cover(&edge, w, h)) {
                         *m = m.max(c);
                     }
                 }
             }
             mask
+        };
+        let mask = if s.stroke > 0.0 && s.kind != "line" {
+            // The outline alone.
+            edges(s.stroke)
         } else {
             cover(&shape, w, h)
         };
@@ -394,6 +402,13 @@ fn draw(
             let c = paint(s, &stops, area, (i % w) as f64 + 0.5, (i / w) as f64 + 0.5);
             let a = m * c[3];
             merge(px, [c[0] * a, c[1] * a, c[2] * a, a], s.op);
+        }
+        if !s.outline.is_empty() && s.outline_width > 0.0 && s.op == Op::Union {
+            let c = colour(&s.outline)?;
+            for (px, m) in acc.iter_mut().zip(edges(s.outline_width)) {
+                let a = m.min(1.0) * c[3];
+                merge(px, [c[0] * a, c[1] * a, c[2] * a, a], Op::Union);
+            }
         }
     }
     Ok(())

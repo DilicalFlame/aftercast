@@ -5,7 +5,7 @@
   // an empty storyboard to start from.
   import { onMount } from "svelte";
   import { app, ui, audio, toEdit, clock, doing } from "./core.svelte.js";
-  import { add, addFile, penDone } from "./elements.svelte.js";
+  import { add, addFile, penDone, pathOf, reshape } from "./elements.svelte.js";
   import { tlx, setMode, laid, lanes, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip, keyed, clipUrl, mixer, sync, choose, transform, place as placeAll, picked, trackOf, saveNow, trySeq } from "./seq.svelte.js";
 
   // base: the recording's own picture shows under it. live: always drawn, with no bar to change
@@ -171,6 +171,42 @@
     addEventListener("pointermove", move); addEventListener("pointerup", up, { once: true });
   }
 
+  /* ---- a drawn outline's points, moved and bent afterwards ---- */
+  let bent = $state(null); // { id, nodes } while one is dragged
+  const nodesOf = c => (bent?.id === c.id ? bent.nodes : c.style.pen.nodes);
+  // `what`: "p" the point, "a" or "b" one of its handles. Ctrl on the point pulls both
+  // handles out of it, a Ctrl click makes it a corner again; Alt moves one handle alone.
+  function nodeGrab(e, c, i, what) {
+    if (e.button) return;
+    e.stopPropagation(); e.preventDefault();
+    const el = e.currentTarget.closest(".handles"), { w, h } = c.style.drawing, x0 = e.clientX, y0 = e.clientY;
+    const turn = (-(c.rotate ?? 0) * Math.PI) / 180, from = c.style.pen.nodes, bend = e.ctrlKey || e.metaKey;
+    let moved = false;
+    const move = ev => {
+      const sx = ev.clientX - x0, sy = ev.clientY - y0;
+      if (!moved && Math.hypot(sx, sy) < 3) return;
+      moved = true;
+      const dx = ((sx * Math.cos(turn) - sy * Math.sin(turn)) * w) / el.offsetWidth * (c.flip_x ? -1 : 1);
+      const dy = ((sx * Math.sin(turn) + sy * Math.cos(turn)) * h) / el.offsetHeight * (c.flip_y ? -1 : 1);
+      const nodes = from.map(n => ({ ...n })), n = nodes[i];
+      if (what === "p" && bend) { n.b = [dx, dy]; n.a = [-dx, -dy]; }
+      else if (what === "p") n.p = [n.p[0] + dx, n.p[1] + dy];
+      else {
+        n[what] = [n[what][0] + dx, n[what][1] + dy];
+        const other = what === "a" ? "b" : "a";
+        if (!ev.altKey && n[other]) n[other] = [-n[what][0], -n[what][1]];
+      }
+      bent = { id: c.id, nodes };
+    };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", async () => {
+      removeEventListener("pointermove", move);
+      if (bent) await reshape(c.id, bent.nodes);
+      else if (bend && what === "p" && (from[i].a || from[i].b)) await reshape(c.id, from.map((n, j) => (j === i ? { p: n.p } : n)));
+      bent = null;
+    }, { once: true });
+  }
+
   /* ---- the pen: an outline drawn point by point on the canvas ---- */
   let pointer = $state(null);
   const spot = e => { const r = stage.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
@@ -260,6 +296,20 @@
       <div class="handles" style:left="{box[0] * 100}%" style:top="{box[1] * 100}%" style:width="{box[2] * 100}%" style:height="{box[3] * 100}%" style:rotate="{held.c.rotate || 0}deg">
         {#each ["nw", "ne", "sw", "se"] as k}<i class={k} title="Drag to size it (Shift: any shape)" onpointerdown={e => grab(e, held.c.id, "size")}></i>{/each}
         <i class="turn" title="Drag to turn it (Alt: no snapping)" onpointerdown={e => grab(e, held.c.id, "turn")}></i>
+        {#if held.c.style?.pen}
+          {@const c = held.c}
+          {@const d = c.style.drawing}
+          {@const nodes = nodesOf(c)}
+          {@const pc = (q, v) => `left:${((q[0] + (v?.[0] ?? 0)) / d.w) * 100}%;top:${((q[1] + (v?.[1] ?? 0)) / d.h) * 100}%`}
+          <svg class="outline" viewBox="0 0 {d.w} {d.h}" preserveAspectRatio="none">
+            <path d={pathOf(nodes, c.style.pen.closed)} />
+            {#each nodes as n}{#each [n.a, n.b].filter(Boolean) as v}<line x1={n.p[0]} y1={n.p[1]} x2={n.p[0] + v[0]} y2={n.p[1] + v[1]} />{/each}{/each}
+          </svg>
+          {#each nodes as n, k}
+            {#each ["a", "b"] as side}{#if n[side]}<b class="ctl" style={pc(n.p, n[side])} title="Drag to curve (Alt: this side alone)" onpointerdown={e => nodeGrab(e, c, k, side)}></b>{/if}{/each}
+            <b class="node" style={pc(n.p)} title="Drag to move; Ctrl drag to curve; Ctrl click for a corner" onpointerdown={e => nodeGrab(e, c, k, "p")}></b>
+          {/each}
+        {/if}
       </div>
     {/if}
   {/if}

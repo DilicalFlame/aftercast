@@ -62,14 +62,24 @@ export function paint(c, s) {
   const g = c.getContext("2d"), w = c.width, h = c.height, u = w / 1920, name = s.shape ?? s.overlay;
   g.clearRect(0, 0, w, h); g.fillStyle = g.strokeStyle = s.color; g.beginPath();
   const fade = (grad, from, to) => { grad.addColorStop(0, from); grad.addColorStop(1, to); g.fillStyle = grad; g.fillRect(0, 0, w, h); };
-  if (name === "rect" || name === "square" || name === "line") g.fillRect(0, 0, w, h);
-  else if (name === "round") { g.roundRect(0, 0, w, h, Math.min(w, h) * 0.16); g.fill(); }
-  else if (name === "circle") { g.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, 7); g.fill(); }
-  else if (name === "ring") { g.lineWidth = w * 0.07; g.ellipse(w / 2, h / 2, w * 0.46, h * 0.46, 0, 0, 7); g.stroke(); }
-  else if (name === "triangle") { g.moveTo(w / 2, 0); g.lineTo(w, h); g.lineTo(0, h); g.fill(); }
-  else if (name === "star") { for (let i = 0; i < 10; i++) { const a = (i * Math.PI) / 5 - Math.PI / 2, r = i % 2 ? 0.2 : 0.5; g.lineTo(w / 2 + Math.cos(a) * r * w, h * 0.53 + Math.sin(a) * r * h); } g.fill(); }
-  else if (name === "arrow") { g.moveTo(0, h * 0.36); g.lineTo(w * 0.68, h * 0.36); g.lineTo(w * 0.68, 0); g.lineTo(w, h / 2); g.lineTo(w * 0.68, h); g.lineTo(w * 0.68, h * 0.64); g.lineTo(0, h * 0.64); g.fill(); }
-  else if (name === "frame" || name === "border") { g.lineWidth = (name === "frame" ? 60 : 24) * u * 2; g.strokeRect(0, 0, w, h); }
+  if (s.color2) { // across the whole shape, at its angle (0 left to right, 90 top to bottom)
+    const a = ((s.angle ?? 0) * Math.PI) / 180, x = Math.cos(a), y = Math.sin(a), half = (Math.abs(x) * w + Math.abs(y) * h) / 2;
+    const grad = g.createLinearGradient(w / 2 - x * half, h / 2 - y * half, w / 2 + x * half, h / 2 + y * half);
+    grad.addColorStop(0, s.color); grad.addColorStop(1, s.color2); g.fillStyle = grad;
+  }
+  const filled = () => { // the path filled, its outline drawn inside its edge
+    g.fill();
+    if (!s.outline) return;
+    g.save(); g.clip(); g.lineWidth = 2 * (s.outlineWidth ?? 8) * u; g.strokeStyle = s.outline; g.stroke(); g.restore();
+  };
+  if (name === "rect" || name === "square" || name === "line") { g.rect(0, 0, w, h); filled(); }
+  else if (name === "round") { g.roundRect(0, 0, w, h, Math.min(w, h) * 0.16); filled(); }
+  else if (name === "circle") { g.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, 7); filled(); }
+  else if (name === "ring") { g.strokeStyle = g.fillStyle; g.lineWidth = w * 0.07; g.ellipse(w / 2, h / 2, w * 0.46, h * 0.46, 0, 0, 7); g.stroke(); }
+  else if (name === "triangle") { g.moveTo(w / 2, 0); g.lineTo(w, h); g.lineTo(0, h); g.closePath(); filled(); }
+  else if (name === "star") { for (let i = 0; i < 10; i++) { const a = (i * Math.PI) / 5 - Math.PI / 2, r = i % 2 ? 0.2 : 0.5; g.lineTo(w / 2 + Math.cos(a) * r * w, h * 0.53 + Math.sin(a) * r * h); } g.closePath(); filled(); }
+  else if (name === "arrow") { g.moveTo(0, h * 0.36); g.lineTo(w * 0.68, h * 0.36); g.lineTo(w * 0.68, 0); g.lineTo(w, h / 2); g.lineTo(w * 0.68, h); g.lineTo(w * 0.68, h * 0.64); g.lineTo(0, h * 0.64); g.closePath(); filled(); }
+  else if (name === "frame" || name === "border") { g.strokeStyle = g.fillStyle; g.lineWidth = (name === "frame" ? 60 : 24) * u * 2; g.strokeRect(0, 0, w, h); }
   else if (name === "letterbox") { const bar = Math.max(0, (h - w / 2.39) / 2) || h * 0.12; g.fillRect(0, 0, w, bar); g.fillRect(0, h - bar, w, bar); }
   else if (name === "tint") { g.globalAlpha = 0.28; g.fillRect(0, 0, w, h); g.globalAlpha = 1; }
   else if (name === "vignette") fade(g.createRadialGradient(w / 2, h / 2, h * 0.35, w / 2, h / 2, w * 0.62), s.color + "00", s.color + "e6");
@@ -243,7 +253,7 @@ const drawnFile = async drawing => (await api("/api/shape", { drawing })).file;
 export async function addDrawing(drawing, label, where = {}) {
   try {
     const file = await drawnFile(drawing), w = drawing.w / WIDE, h = drawing.h / tall();
-    await put({ file, label, style: { kind: "draw", w, drawing }, place: middle(where.point ?? [0.5, 0.5], w, h) }, where);
+    await put({ file, label, style: { kind: "draw", w, drawing, ...(where.pen && { pen: where.pen }) }, place: middle(where.point ?? [0.5, 0.5], w, h) }, where);
   } catch (e) { fail(e); }
 }
 export async function redraw(id, drawing) {
@@ -260,6 +270,7 @@ function parts(c) {
   const s = c.style, box = { x, y, w, h, rotate };
   if (s.kind === "draw") return { type: "group", ...box, view: [s.drawing.w, s.drawing.h], shapes: s.drawing.shapes };
   const fill = s.color, at = (u, v) => `${x + u * w} ${y + v * h}`;
+  Object.assign(box, s.color2 && { gradient: [s.color, s.color2], angle: s.angle ?? 0 }, s.outline && { outline: s.outline, outline_width: s.outlineWidth ?? 8 });
   switch (s.shape) {
     case "circle": return { type: "ellipse", ...box, fill };
     case "ring": return { type: "ellipse", x: x + w * 0.035, y: y + h * 0.035, w: w * 0.93, h: h * 0.93, rotate, stroke: w * 0.07, fill };
@@ -296,21 +307,53 @@ export async function merge(op) {
   } catch (e) { fail(e); }
 }
 // The pen's points (fractions of the frame) as a shape of its own. `smooth`: curves
-// through them; `closed`: filled, else a line along them.
+// through them; `closed`: filled, else a line along them. The points are kept, to be moved
+// and bent afterwards: { p: [x, y], a, b } with a and b the handles in and out, from p.
 export function penDone(points, { closed = true, smooth = false, color = "#ffffff", width = 12 } = {}) {
   if (points.length < 2) return;
-  const P = points.map(([x, y]) => [x * WIDE, y * tall()]), pad = width * 2;
-  const x0 = Math.min(...P.map(p => p[0])) - pad, y0 = Math.min(...P.map(p => p[1])) - pad;
-  const w = Math.ceil(Math.max(...P.map(p => p[0])) - x0 + pad), h = Math.ceil(Math.max(...P.map(p => p[1])) - y0 + pad);
-  const Q = P.map(([x, y]) => [+(x - x0).toFixed(1), +(y - y0).toFixed(1)]), n = Q.length, fill = closed && n > 2;
-  const at = i => (fill ? Q[(i + n) % n] : Q[Math.max(0, Math.min(n - 1, i))]);
-  let d = `M ${Q[0]}`;
-  for (let i = 0; i < (fill ? n : n - 1); i++) {
-    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
-    d += smooth ? ` C ${p1[0] + (p2[0] - p0[0]) / 6} ${p1[1] + (p2[1] - p0[1]) / 6} ${p2[0] - (p3[0] - p1[0]) / 6} ${p2[1] - (p3[1] - p1[1]) / 6} ${p2}` : ` L ${p2}`;
-  }
-  const shape = { type: "path", d: fill ? d + " Z" : d, fill: color, ...(fill ? {} : { stroke: width }) };
-  return addDrawing({ w, h, shapes: [shape] }, "pen", { point: [(x0 + w / 2) / WIDE, (y0 + h / 2) / tall()] });
+  const P = points.map(([x, y]) => [x * WIDE, y * tall()]), n = P.length, shut = closed && n > 2;
+  const at = i => (shut ? P[(i + n) % n] : P[Math.max(0, Math.min(n - 1, i))]);
+  const nodes = P.map((p, i) => {
+    if (!smooth) return { p };
+    const hx = (at(i + 1)[0] - at(i - 1)[0]) / 6, hy = (at(i + 1)[1] - at(i - 1)[1]) / 6;
+    return { p, a: [-hx, -hy], b: [hx, hy] };
+  });
+  const got = penShape(nodes, shut, { fill: color, width });
+  return addDrawing(got.drawing, "pen", { point: [(got.x + got.drawing.w / 2) / WIDE, (got.y + got.drawing.h / 2) / tall()], pen: got.pen });
 }
-// Every shape of a drawing painted anew.
-export const recolour = (shapes, color) => shapes.map(s => (s.type === "group" ? { ...s, shapes: recolour(s.shapes, color) } : { ...s, fill: color, gradient: undefined }));
+// The outline through the nodes, curved where either end of a side has a handle.
+export function pathOf(nodes, closed) {
+  const plus = (p, v) => [+(p[0] + (v?.[0] ?? 0)).toFixed(1), +(p[1] + (v?.[1] ?? 0)).toFixed(1)];
+  let d = `M ${nodes[0].p}`;
+  for (let i = 0; i < (closed ? nodes.length : nodes.length - 1); i++) {
+    const from = nodes[i], to = nodes[(i + 1) % nodes.length];
+    d += from.b || to.a ? ` C ${plus(from.p, from.b)} ${plus(to.p, to.a)} ${to.p}` : ` L ${to.p}`;
+  }
+  return closed ? d + " Z" : d;
+}
+// Nodes as a drawing that just holds them: where it begins, and the nodes from there.
+export function penShape(nodes, closed, paintAs) {
+  const { width = 12, ...look } = paintAs, pad = width * 2;
+  const all = nodes.flatMap(({ p, a, b }) => [p, a && [p[0] + a[0], p[1] + a[1]], b && [p[0] + b[0], p[1] + b[1]]].filter(Boolean));
+  const x = Math.min(...all.map(q => q[0])) - pad, y = Math.min(...all.map(q => q[1])) - pad;
+  const w = Math.ceil(Math.max(...all.map(q => q[0])) - x + pad), h = Math.ceil(Math.max(...all.map(q => q[1])) - y + pad);
+  const own = nodes.map(n => ({ ...n, p: [+(n.p[0] - x).toFixed(1), +(n.p[1] - y).toFixed(1)] }));
+  const shape = { type: "path", ...look, d: pathOf(own, closed), ...(closed ? {} : { stroke: width }) };
+  return { x, y, drawing: { w, h, shapes: [shape] }, pen: { nodes: own, closed } };
+}
+// A pen's nodes moved: the drawing again, and its box grown or shrunk round the new ones.
+export async function reshape(id, nodes) {
+  try {
+    const c = clipById(id); if (!c?.style?.pen) return;
+    const { drawing: was, pen } = c.style, shape = was.shapes[0];
+    const got = penShape(nodes, pen.closed, { fill: shape.fill, gradient: shape.gradient, angle: shape.angle, outline: shape.outline, outline_width: shape.outline_width, width: shape.stroke || 12 });
+    const file = await drawnFile(got.drawing);
+    change(id, x => {
+      const [px, py, pw, ph] = x.place ?? [0, 0, 1, 1], sx = pw / was.w, sy = (ph || pw) / was.h;
+      x.place = [+(px + got.x * sx).toFixed(4), +(py + got.y * sy).toFixed(4), +(got.drawing.w * sx).toFixed(4), +(got.drawing.h * sy).toFixed(4)];
+      x.file = file; x.style = { ...x.style, w: got.drawing.w / WIDE, drawing: got.drawing, pen: got.pen };
+    });
+  } catch (e) { fail(e); }
+}
+// Every shape of a drawing with `patch` over how it is painted.
+export const restyled = (shapes, patch) => shapes.map(s => (s.type === "group" ? { ...s, shapes: restyled(s.shapes, patch) } : { ...s, ...patch }));
