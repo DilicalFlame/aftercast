@@ -1,0 +1,157 @@
+//! What the canvas puts on a video: pictures the page draws or is given (text, shapes,
+//! overlays, uploads), kept in the project's `elements/`, and the open fonts it draws
+//! text with, kept in the home's `fonts/`.
+
+use std::fs;
+use std::sync::Arc;
+
+use axum::extract::{DefaultBodyLimit, State};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use base64::Engine as _;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use super::{Api, App, refuse};
+
+pub(super) fn routes() -> Router<Arc<App>> {
+    Router::new()
+        .route(
+            "/api/element",
+            post(element).layer(DefaultBodyLimit::max(48 << 20)),
+        )
+        .route("/api/fonts", get(fonts))
+        .route("/api/fonts/install", post(install))
+}
+
+#[derive(Deserialize)]
+struct ElementReq {
+    /// The picture, in base64.
+    data: String,
+    ext: String,
+}
+
+/// Keeps a picture in the project; a clip plays it by the path given back.
+async fn element(State(app): State<Arc<App>>, Json(req): Json<ElementReq>) -> Api {
+    let ext = req.ext.to_ascii_lowercase();
+    if !["png", "jpg", "jpeg", "webp", "gif"].contains(&ext.as_str()) {
+        return Err(refuse("Only pictures: png, jpg, webp or gif"));
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(req.data.as_bytes())
+        .map_err(refuse)?;
+    let name: String = Sha256::digest(&bytes)
+        .iter()
+        .take(8)
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let file = format!("elements/{name}.{ext}");
+    let dir = app.dir().map_err(refuse)?;
+    fs::create_dir_all(dir.join("elements")).map_err(refuse)?;
+    fs::write(dir.join(&file), bytes).map_err(refuse)?;
+    Ok(Json(json!({ "file": file })))
+}
+
+/// The families offered, each under an open licence (OFL or Apache), as Fontsource names
+/// them; `true`: it writes Hindi too.
+const FAMILIES: [(&str, bool); 44] = [
+    ("inter", false),
+    ("roboto", false),
+    ("open-sans", false),
+    ("lato", false),
+    ("montserrat", false),
+    ("poppins", true),
+    ("nunito", false),
+    ("work-sans", false),
+    ("raleway", false),
+    ("rubik", false),
+    ("josefin-sans", false),
+    ("space-grotesk", false),
+    ("syne", false),
+    ("oswald", false),
+    ("bebas-neue", false),
+    ("anton", false),
+    ("archivo-black", false),
+    ("teko", true),
+    ("righteous", false),
+    ("bangers", false),
+    ("fredoka", false),
+    ("comfortaa", false),
+    ("quicksand", false),
+    ("playfair-display", false),
+    ("merriweather", false),
+    ("lora", false),
+    ("libre-baskerville", false),
+    ("cormorant-garamond", false),
+    ("dm-serif-display", false),
+    ("abril-fatface", false),
+    ("lobster", false),
+    ("pacifico", false),
+    ("dancing-script", false),
+    ("caveat", false),
+    ("great-vibes", false),
+    ("satisfy", false),
+    ("permanent-marker", false),
+    ("fira-code", false),
+    ("jetbrains-mono", false),
+    ("noto-sans-devanagari", true),
+    ("tiro-devanagari-hindi", true),
+    ("yatra-one", true),
+    ("rozha-one", true),
+    ("kalam", true),
+];
+
+/// The font files there are, as `{id}-{weight}-{subset}.woff2`.
+async fn fonts(State(app): State<Arc<App>>) -> Json<Value> {
+    let mut files: Vec<String> = fs::read_dir(app.home.root().join("fonts"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".woff2"))
+        .collect();
+    files.sort();
+    Json(json!({ "files": files, "families": FAMILIES.len() }))
+}
+
+/// Fetches the fonts not yet in the home, from Fontsource's mirror.
+async fn install(State(app): State<Arc<App>>) -> Api {
+    let dir = app.home.root().join("fonts");
+    app.start("fonts", move |ctx| {
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        ctx.begin_task("fonts", ctx.derived("logs/fonts.log"));
+        let client = reqwest::blocking::Client::new();
+        let mut failed = None;
+        for (i, (id, hindi)) in FAMILIES.iter().enumerate() {
+            ctx.set_progress(i as f64 / FAMILIES.len() as f64);
+            let subsets: &[&str] = if *hindi {
+                &["latin", "devanagari"]
+            } else {
+                &["latin"]
+            };
+            for subset in subsets {
+                for weight in [400, 700] {
+                    let to = dir.join(format!("{id}-{weight}-{subset}.woff2"));
+                    if to.exists() {
+                        continue;
+                    }
+                    let url = format!(
+                        "https://cdn.jsdelivr.net/fontsource/fonts/{id}@latest/{subset}-{weight}-normal.woff2"
+                    );
+                    match client.get(url).send().and_then(|r| r.error_for_status()) {
+                        Ok(r) => {
+                            let bytes = r.bytes().map_err(|e| e.to_string())?;
+                            fs::write(&to, bytes).map_err(|e| e.to_string())?;
+                        }
+                        // Many families have one weight only.
+                        Err(e) if e.status().is_some() => {}
+                        Err(e) => failed = Some(e.to_string()),
+                    }
+                }
+            }
+        }
+        ctx.end();
+        failed.map_or(Ok(()), |e| Err(format!("some fonts were not fetched: {e}")))
+    })
+}

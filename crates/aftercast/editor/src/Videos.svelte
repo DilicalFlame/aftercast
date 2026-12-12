@@ -4,8 +4,9 @@
   import Panels from "./Panels.svelte";
   import Join from "./Join.svelte";
   import Stage from "./Stage.svelte";
+  import Add from "./Add.svelte";
   import ClipPanel from "./ClipPanel.svelte";
-  import { tlx } from "./seq.svelte.js";
+  import { tlx, choose } from "./seq.svelte.js";
   import { preview, mixer } from "./seq.svelte.js";
   import { lim, r3, pts, withPts, view, moving, shaped, paintUp, hidden } from "./layers.js";
   // Videos: the shorts, clips and topic videos cut from the recording. Each is a title and
@@ -41,6 +42,7 @@
   let vid = $derived(canvas ? audio : vids[front]);
   $effect(() => { ui.canvas = canvas; if (canvas) for (const v of vids) v?.pause(); return () => { if (ui.canvas) audio.pause(); ui.canvas = false; }; });
   let slot = $state();
+  let shelf = $state("videos"); // the canvas's left column: the videos, or what can be put on one
   $effect(() => { ui.tlSlot = slot ?? null; return () => (ui.tlSlot = null); });
   let at = 0, cur = $state(0); // the stretch that plays, and the same for what draws from it
   const cuts = () => sel?.cuts ?? [];
@@ -543,7 +545,9 @@
 {#snippet corners(k, which)}{#each ["nw", "ne", "sw", "se"] as c}<!-- svelte-ignore a11y_no_static_element_interactions --><i class={c} onpointerdown={e => grab(e, k, which, c)}></i>{/each}{/snippet}
 
 <section id="videos">
-  <div class="vlist">
+  <div class="vlist" class:adding={canvas && shelf !== "videos"}>
+    {#if canvas}<div class="shelf" role="tablist" aria-label="Add to the video">{#each [["videos", "Videos"], ["text", "Text"], ["shapes", "Shapes"], ["overlays", "Overlays"], ["media", "Media"]] as [k, name]}<button role="tab" aria-selected={shelf === k} onclick={() => (shelf = k)}>{name}</button>{/each}</div>{/if}
+    {#if canvas && shelf !== "videos"}<Add tab={shelf} />{:else}
     <div class="vhead">
       <div class="seg" style="display:flex">
         <button class="grow" aria-pressed={kind === "all"} onclick={() => (kind = "all")}>All</button>
@@ -561,6 +565,7 @@
         <div class="empty">{items.length ? "None of this kind." : "No videos yet."}</div>
       {/each}
     </div>
+    {/if}
     <div class="vfoot">
       <button class="btn small" disabled={!V?.ready} onclick={fresh}>New</button>
       <button class="btn small" disabled={busy || !canAsk() || !V?.ready} title="Finds shorts, clips and topic videos in the recording" onclick={find}>Find</button>
@@ -575,9 +580,8 @@
     <div class="vstage">
       <div class="vscreen" class:two={!!up && mode === "preview"}>
         {#if canvas}
-          <div class="canvas" class:side={!!tlx.clip}>
-            <div class="cfit"><div class="cframe"><Stage live view="videos" /></div></div>
-            {#if tlx.clip}<div class="insp"><ClipPanel /></div>{/if}
+          <div class="canvas">
+            <div class="cfit"><div class="cframe" style:--aspect={app.Q.seq.size[0] / app.Q.seq.size[1]}><Stage live view="videos" /></div></div>
           </div>
         {/if}
         <!-- svelte-ignore a11y_media_has_caption -->
@@ -752,6 +756,11 @@
       {#if it.evidence?.length}<details class="why"><summary title="What it was picked for">Why{it.confidence != null ? ` · ${Math.round(it.confidence * 100)}%` : ""}</summary><ul>{#each it.evidence as e}<li>{e}</li>{/each}</ul></details>{/if}
     {/snippet}
     <div class="vright">
+      {#if canvas && tlx.clip}
+        <div class="tabs"><button title="Back to the video's settings" onclick={() => choose(null)}>Done</button></div>
+        <div class="insp"><ClipPanel /></div>
+      {/if}
+      <div class="vset" hidden={canvas && !!tlx.clip}>
       {#if sel}<div class="tabs" role="tablist">{#each [["video", "Video"], ["chat", "Chat"]] as [k, t]}<button role="tab" aria-selected={side === k} onclick={() => { side = k; localStorage.setItem("vside", k); }}>{t}</button>{/each}</div>{/if}
       <div class="pane chat" class:away={sel && side !== "chat"}><Chat about={about} /></div>
       {#if sel && side !== "chat"}<Panels name="video" panels={[
@@ -761,6 +770,7 @@
         sel && V.picture && { id: "frame", title: "Upright", body: pFrame, on: !!up, toggle: () => save({ vertical: sel.item.vertical ? { ...sel.item.vertical, off: up ? true : undefined } : { x: 0.5 } }) },
         { id: "text", title: "Text", body: pText, shut: true },
       ].filter(Boolean)} />{/if}
+      </div>
     </div>
   {:else}
     <div class="vstage"></div>

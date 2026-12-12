@@ -6,6 +6,9 @@
   import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, pick, replaceAsset, MOVES, picked, keyed, into, setKeyed, toggleKey, dB, gainOf, alternatives, tryAsset, keepTry, live } from "./seq.svelte.js";
   import { audio } from "./core.svelte.js";
   import Num from "./Num.svelte";
+  import { restyle, fonts, loadFonts } from "./elements.svelte.js";
+  import { onMount } from "svelte";
+  onMount(() => { loadFonts().catch(() => {}); });
 
   let c = $derived(tlx.clip ? clipById(tlx.clip) : null);
   let t = $derived(c && trackOf(c)), m = $derived(c && media(c));
@@ -42,9 +45,9 @@
     </div>
     <div class="seg itabs" role="tablist">
       <button role="tab" aria-selected={tab === "set"} onclick={() => (tab = "set")}>Settings</button>
-      {#if !c.text}<button role="tab" aria-selected={tab === "swap"} onclick={() => (tab = "swap")}>Replace</button>{/if}
+      {#if !c.text && !c.style}<button role="tab" aria-selected={tab === "swap"} onclick={() => (tab = "swap")}>Replace</button>{/if}
     </div>
-    {#if tab === "swap" && !c.text}
+    {#if tab === "swap" && !c.text && !c.style}
       <div class="swap">
         <input type="search" placeholder={video ? "Other words: what should be in the picture" : "Other words: rain, whoosh, piano"} value={words} oninput={typed} />
         {#if trying}
@@ -76,8 +79,30 @@
       <span class="grow"></span>
       <button class="btn small" title="Delete (Del); Shift Del closes the gap" onclick={e => removeClip(picked(), e.shiftKey)}>{n > 1 ? `Delete ${n}` : "Delete"}</button>
     </div>
-    {#if c.text !== undefined && c.text !== null && c.text !== ""}
-      <label class="cpf"><span>Words</span><textarea rows="2" value={c.text} onchange={e => set("text", e.target.value.trim() || "Title")}></textarea></label>
+    {#if c.text}
+      {@const s = c.style ?? { font: "", size: 96, weight: 700, color: "#ffffff", back: "", outline: "", shadow: true }}
+      <label class="cpf"><span>Words</span><textarea rows="2" value={c.text} onchange={e => { const words = e.target.value.trim() || "Title"; c.style ? restyle(c.id, {}, words) : set("text", words); }}></textarea></label>
+      <label class="cpf"><span>Font</span>
+        <select value={s.font} onchange={e => restyle(c.id, { font: e.target.value })}>
+          {#if !fonts.families.includes(s.font)}<option value={s.font}>{s.font || "as it is"}</option>{/if}
+          {#each fonts.families as f}<option value={f}>{f}</option>{/each}
+        </select>
+      </label>
+      <div class="cpf"><span>Size</span>
+        <Num value={s.size} min={12} max={400} step={2} unit="" onchange={v => restyle(c.id, { size: v })} />
+        <button class="btn small" aria-pressed={s.weight >= 700} title="Bold" onclick={() => restyle(c.id, { weight: s.weight >= 700 ? 400 : 700 })}><b>B</b></button>
+        <div class="seg">{#each ["left", "center", "right"] as a}<button aria-pressed={(s.align ?? "center") === a} onclick={() => restyle(c.id, { align: a })}>{a}</button>{/each}</div>
+      </div>
+      <div class="cpf"><span>Colour</span>
+        <input type="color" title="The letters" value={s.color} onchange={e => restyle(c.id, { color: e.target.value })} />
+        {#each [["back", "Box", "#000000"], ["outline", "Outline", "#000000"]] as [key, name, first]}
+          <label class="chk"><input type="checkbox" checked={!!s[key]} onchange={e => restyle(c.id, { [key]: e.target.checked ? first : "" })} /> {name}</label>
+          {#if s[key]}<input type="color" aria-label={name} value={s[key]} onchange={e => restyle(c.id, { [key]: e.target.value })} />{/if}
+        {/each}
+        <label class="chk"><input type="checkbox" checked={s.shadow} onchange={e => restyle(c.id, { shadow: e.target.checked })} /> Shadow</label>
+      </div>
+    {:else if c.style}
+      <div class="cpf"><span>Colour</span><input type="color" value={c.style.color} onchange={e => restyle(c.id, { color: e.target.value })} /></div>
     {/if}
     {#if scene}
       <label class="cpf"><span>In</span>
@@ -93,7 +118,7 @@
         </select>
       </label>
     {/if}
-    {#if video && !c.text}
+    {#if video && !c.text && !c.style}
       <div class="cpf"><span>Move</span>
         <div class="seg">{#each MOVES as mv}<button aria-pressed={(c.move ?? "none") === mv} onclick={() => set("move", mv === "none" ? null : mv)}>{mv}</button>{/each}</div>
       </div>

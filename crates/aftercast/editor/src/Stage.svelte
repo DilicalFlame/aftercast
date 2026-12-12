@@ -5,6 +5,7 @@
   // an empty storyboard to start from.
   import { onMount } from "svelte";
   import { app, ui, audio, toEdit, clock, doing } from "./core.svelte.js";
+  import { add, addFile } from "./elements.svelte.js";
   import { tlx, setMode, laid, lanes, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip, keyed, clipUrl, mixer, sync, choose, transform, trackOf, saveNow, trySeq } from "./seq.svelte.js";
 
   // base: the recording's own picture shows under it. live: always drawn, with no bar to change
@@ -127,6 +128,16 @@
     addEventListener("pointermove", move); addEventListener("pointerup", up, { once: true });
   }
 
+  // What is dragged from the side panel, or picture files, put where they are let go.
+  function drop(e) {
+    if (base || rendered) return;
+    e.preventDefault();
+    const r = stage.getBoundingClientRect(), where = { point: [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] };
+    const it = e.dataTransfer.getData("application/x-element");
+    if (it) add(JSON.parse(it), where);
+    else for (const f of e.dataTransfer.files) if (f.type.startsWith("image/")) addFile(f, where);
+  }
+
   /* ---- keeping videos and sounds in step with the playhead ---- */
   let stage = $state(), pv = $state();
   const sounds = mixer();
@@ -146,7 +157,8 @@
   }
 </script>
 
-<div class="stage" class:base bind:this={stage}>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="stage" class:base bind:this={stage} ondragover={e => e.preventDefault()} ondrop={drop}>
   {#if rendered}
     <video class="pv" bind:this={pv} src="/media/preview?v={Q.preview.at}" muted preload="auto" disablepictureinpicture></video>
   {:else}
@@ -157,9 +169,9 @@
       {@const m = tried ? { kind: tried.kind, from: tried.start || 0, found: true } : media(l.c)}
       {@const src = tried ? `/asset/file/${tried.id}` : clipUrl(l.c)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="layer" data-clip={l.role === "in" ? l.c.id : null} onpointerdown={e => grab(e, l.c.id, "move")} class:over={!l.scene} class:boxed={!!l.c.place?.[3]} class:text={!!l.c.text} style={place(l)} style:rotate={l.c.rotate ? l.c.rotate + "deg" : null} style:transform={s.outer} style:opacity={s.op} style:clip-path={s.clip || null} style:filter={filters(l.c, s.blur)} ondblclick={() => showClip(l.c.id)}>
+      <div class="layer" data-clip={l.role === "in" ? l.c.id : null} onpointerdown={e => grab(e, l.c.id, "move")} class:over={!l.scene} class:boxed={!!l.c.place?.[3]} class:text={!!l.c.text && !l.c.file} class:passive={l.c.style?.kind === "overlay"} style={place(l)} style:rotate={l.c.rotate ? l.c.rotate + "deg" : null} style:transform={s.outer} style:opacity={s.op} style:clip-path={s.clip || null} style:filter={filters(l.c, s.blur)} ondblclick={() => showClip(l.c.id)}>
         {#if l.c.fit === "contain" && m?.kind !== "audio"}<img class="bg" src={tried ? `/asset/thumb/${tried.id}` : src} alt="" />{/if}
-        {#if l.c.text}
+        {#if l.c.text && !l.c.file}
           <div class="title">{#each l.c.text.trim().split("\n") as line}<p>{line}</p>{/each}</div>
         {:else if m?.kind === "video"}
           <video {src} data-at={l.a} data-from={(m.from || 0) + (tried ? 0 : l.c.from || 0)} muted preload="auto" style:transform={s.inner} class:whole={l.c.fit === "contain"} disablepictureinpicture></video>

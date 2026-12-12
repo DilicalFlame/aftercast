@@ -207,6 +207,10 @@ pub struct Clip {
     /// edit), changing evenly from one to the next. Its size stays the place's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keys: Vec<Key>,
+    /// How the editor drew the picture of a text, a shape or an overlay (its `file`), for
+    /// drawing it again. Only the page reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<serde_json::Value>,
     /// The storyboard's scene it was made for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scene: Option<u32>,
@@ -326,6 +330,7 @@ impl Clip {
             duck: false,
             text: String::new(),
             keys: Vec::new(),
+            style: None,
             scene: None,
             label: String::new(),
         }
@@ -1259,7 +1264,9 @@ fn prepare(
     resolve: &dyn Fn(&Clip) -> Option<Media>,
 ) -> Result<(Vec<Option<(Media, Fit, Move)>>, Vec<String>)> {
     let mut titles = std::collections::HashMap::new();
-    for c in seq.clips.iter().filter(|c| !c.text.trim().is_empty()) {
+    // A title the page drew itself has its picture already.
+    let undrawn = |c: &&Clip| !c.text.trim().is_empty() && c.file.is_none();
+    for c in seq.clips.iter().filter(undrawn) {
         titles.insert(c.id.clone(), title(ctx, &c.text, width)?);
     }
     let mut missing = Vec::new();

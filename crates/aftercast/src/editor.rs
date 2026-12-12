@@ -43,6 +43,7 @@ use crate::error::{AppError, Result};
 use crate::{agent, project_cmd, secret, sessions_view};
 
 mod assets;
+mod elements;
 mod motion;
 mod seq;
 
@@ -474,6 +475,7 @@ pub fn run(
         .route("/media/audio", get(audio))
         .route("/media/out", get(out_file))
         .merge(assets::routes())
+        .merge(elements::routes())
         .merge(motion::routes())
         .merge(seq::routes())
         .layer(middleware::from_fn_with_state(app.clone(), remember))
@@ -560,15 +562,23 @@ async fn page() -> Html<String> {
     )
 }
 
-async fn font(axum::extract::Path(name): axum::extract::Path<String>) -> Response {
-    let Some((_, bytes)) = FONTS.iter().find(|(file, _)| *file == name) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
+async fn font(
+    State(app): State<Arc<App>>,
+    axum::extract::Path(name): axum::extract::Path<String>,
+) -> Response {
     let head = [
         (header::CONTENT_TYPE, "font/woff2"),
         (header::CACHE_CONTROL, "max-age=31536000, immutable"),
     ];
-    (head, *bytes).into_response()
+    if let Some((_, bytes)) = FONTS.iter().find(|(file, _)| *file == name) {
+        return (head, *bytes).into_response();
+    }
+    // One of the home's: a bare file name of a font, nothing that walks elsewhere.
+    let plain = name.ends_with(".woff2") && !name.contains(['/', '\\', ':']);
+    match plain.then(|| fs::read(app.home.root().join("fonts").join(&name))) {
+        Some(Ok(bytes)) => (head, bytes).into_response(),
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 async fn project(State(app): State<Arc<App>>) -> Api {

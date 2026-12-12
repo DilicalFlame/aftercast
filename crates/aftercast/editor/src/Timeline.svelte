@@ -9,6 +9,7 @@
   import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, lanes, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, transMenu, split, duplicate, removeClip, replaceAsset, clipById } from "./seq.svelte.js";
   import Num from "./Num.svelte";
   import { RULER } from "./wave.js";
+  import { add } from "./elements.svelte.js";
   import { saveSeq } from "./core.svelte.js";
 
   let { detail = $bindable() } = $props();
@@ -103,6 +104,11 @@
     const r = body.getBoundingClientRect(); seekTo(un(axis.start + ((e.clientX - r.left) / W) * axis.span));
   }
   const at = e => { const r = body.getBoundingClientRect(); return un(axis.start + ((e.clientX - r.left) / W) * axis.span); };
+  function drop(e, t) { // from the side panel onto a video track: there, from then
+    e.preventDefault();
+    const it = e.dataTransfer.getData("application/x-element");
+    if (it && t.kind === "video") add(JSON.parse(it), { at: at(e), track: t.id });
+  }
   function laneCtx(e, t) { e.preventDefault(); e.stopPropagation(); if (e.target.closest(".clip")) return; menu(e, laneMenu(e, t.id, at(e))); }
   function clipCtx(e, c) { e.preventDefault(); e.stopPropagation(); menu(e, clipMenu(e, c)); }
   function headCtx(e, t) { e.preventDefault(); e.stopPropagation(); menu(e, laneMenu(e, t.id, audio.currentTime)); }
@@ -165,7 +171,7 @@
     {#each rows.filter(r => r.t) as r (r.t.id)}
       {@const t = r.t}
       <div class="lane" class:off={t.off} class:audio={t.kind === "audio"} class:scenes={t.id === scenesTrack()} data-track={t.id} style:top="{r.top}px" style:height="{r.h}px"
-        onpointerdown={e => lane(e, t)} oncontextmenu={e => laneCtx(e, t)} ondblclick={e => { if (e.target === e.currentTarget) { const s = at(e); pick(e, t.kind === "audio", a => addClip(t.id, s, a)); } }}>
+        onpointerdown={e => lane(e, t)} ondragover={e => e.preventDefault()} ondrop={e => drop(e, t)} oncontextmenu={e => laneCtx(e, t)} ondblclick={e => { if (e.target === e.currentTarget) { const s = at(e); pick(e, t.kind === "audio", a => addClip(t.id, s, a)); } }}>
         {#each r.clips as { c, lane: at_ } (c.id)}
           {@const x = X(c.start)}
           {@const w = X(c.end) - x}
