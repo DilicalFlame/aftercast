@@ -6,7 +6,7 @@
   import Stage from "./Stage.svelte";
   import Add from "./Add.svelte";
   import ClipPanel from "./ClipPanel.svelte";
-  import { sync, tlx, choose } from "./seq.svelte.js";
+  import { exportVideo, sync, tlx, choose } from "./seq.svelte.js";
   import { preview, mixer } from "./seq.svelte.js";
   import { lim, r3, pts, withPts, view, moving, shaped, paintUp, hidden } from "./layers.js";
   // Videos: the shorts, clips and topic videos cut from the recording. Each is a title and
@@ -639,6 +639,7 @@
         {#if sel}<input type="range" class="grow" min="0" max={sel.length} step="0.05" value={free ? 0 : pos} aria-label="Where in the video" disabled={mode !== "preview"} oninput={e => seekItem(+e.target.value)}>{:else}<span class="grow"></span>{/if}
         <button class="tx" aria-pressed={round} title="At its end the video plays again" onclick={() => (round = !round)}>Loop</button>
         {#if P.picture && sel?.item.kind === "full" && mode === "preview"}<button class="tx" aria-pressed={onCanvas} title="Put text, shapes and pictures over the recording" onclick={() => (onCanvas = !onCanvas)}>Canvas</button>{/if}
+        {#if P.picture && canvas}<button class="tx" disabled={app.job?.running} title="The whole edit with what is on the canvas, at full size. The Export on the right leaves the canvas out of a camera recording." onclick={exportVideo}>Export with canvas</button>{/if}
         {#if canvas}<button class="tx" aria-pressed={words} title="The stretches and words of the video, under the timeline" onclick={() => (words = !words)}>Words</button>{/if}
         <small class="mono">recording {clock(source)}</small>
         <div class="seg" aria-label="What shows">
