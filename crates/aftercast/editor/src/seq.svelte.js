@@ -312,6 +312,31 @@ export async function pasteClip(at = ax(audio.currentTime)) {
     paste(got.clips, at);
   } catch (e) { fail(e); }
 }
+/* ---- a file brought into the project, put on the timeline ---- */
+// At `at` seconds of the video (past its end: the video goes on for it). A video brings its
+// picture and, on a sound track, its sound; the two move as one.
+export function addImport(f, at = ax(audio.currentTime), track) {
+  const s = copy();
+  if (at >= total() - 0.2) at = total();
+  const len = f.len ?? 5, start = +recAt(at).toFixed(3), end = +recAt(at + len).toFixed(3);
+  const on = s.tracks.find(t => t.id === track), label = f.name.slice(0, 80);
+  const made = [], lay = (t, more) => { const c = { id: newId("c"), track: t, start, end, file: f.file, label, ...more }; s.clips.push(c); made.push(c); };
+  const sounds = () => {
+    if (on?.kind === "audio") return on.id;
+    if (!s.tracks.some(t => t.id === "a4")) s.tracks.push({ id: "a4", kind: "audio", name: "Audio" });
+    return "a4";
+  };
+  if (f.kind !== "audio" && on?.kind !== "audio") {
+    const v = on?.id ?? (s.tracks.find(t => t.kind === "video" && t.id !== scenesTrack() && !t.lock) ?? s.tracks.find(t => t.kind === "video")).id;
+    lay(v, f.kind === "video" ? { fit: "contain" } : { place: [0.2, 0.2, 0.6, 0] });
+  }
+  if (f.kind === "audio" || (f.kind === "video" && f.sound)) lay(sounds(), {});
+  if (!made.length) return toast("It has no sound for a sound track.");
+  if (made.length > 1) { const g = newId("g"); for (const c of made) c.group = g; }
+  tlx.clip = made[0].id; tlx.sel = made.map(c => c.id); saveGrown(s, at + len);
+}
+export const hearClip = id => { toast("Listening to it. Its words join the transcript."); start("/api/clip/hear", { id }); };
+export const canHear = c => ["audio", "video"].includes(media(c)?.kind);
 export function group(on) { // the clips in hand, picked and moved as one from here on
   const ids = picked(); if (on && ids.length < 2) return toast("Pick two or more first (Shift click).");
   const s = copy(), g = on ? newId("g") : undefined;
@@ -489,6 +514,7 @@ export function clipMenu(e, c) {
     k === "audio" && [c.loop ? "Play once" : "Loop", set(x => { x.loop = !x.loop; })],
     k === "video" && !scene && ["Keyframe at the playhead", () => toggleKey(c), "G"], "-",
     ["Split at the playhead", () => split(c.id), "B"],
+    canHear(c) && ["Add its words to the transcript", () => hearClip(c.id)],
     ["Copy", () => copyClips(), "Ctrl C"],
     ["Duplicate", () => duplicate(c.id)],
     ["Settings", () => openPanel("clip")],

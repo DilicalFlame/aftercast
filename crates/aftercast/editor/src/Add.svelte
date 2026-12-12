@@ -3,9 +3,9 @@
   // a drag puts it where it is let go (on the picture, or on a track).
   import { onMount } from "svelte";
   import Icon from "./Icon.svelte";
-  import { app, ui, audio, api, start, fail } from "./core.svelte.js";
+  import { app, ui, audio, api, start, fail, toast, clock } from "./core.svelte.js";
   import { add, addFile, fonts, loadFonts, installFonts, paint, SHAPES, OVERLAYS, STICKERS, addSticker, TEMPLATES, addTemplate, favorites, loadFavorites, addFavorite, removeFavorite } from "./elements.svelte.js";
-  import { pick, addClip, scenesTrack, forgetLibrary } from "./seq.svelte.js";
+  import { pick, addClip, scenesTrack, forgetLibrary, addImport } from "./seq.svelte.js";
 
   let { tab } = $props();
   // Kept as `folder/name`: by folder, the loose ones first.
@@ -29,6 +29,24 @@
     const tracks = app.Q.seq.tracks, t = audioToo ? tracks.find(x => x.kind === "audio") : tracks.find(x => x.kind === "video" && x.id !== scenesTrack() && !x.lock) ?? tracks.find(x => x.kind === "video");
     if (t) addClip(t.id, audio.currentTime, a);
   });
+  /* ---- the project's own files: brought in, placed, and starred into the library ---- */
+  let files = $state([]), bringing = $state("");
+  const reload = () => api("/api/import").then(got => (files = got.files), fail);
+  $effect(() => { if (tab === "media") reload(); });
+  async function take(list) {
+    for (const f of [...list]) {
+      bringing = f.name;
+      try {
+        const r = await fetch("/api/import?name=" + encodeURIComponent(f.name), { method: "POST", headers: { "x-aftercast": "1" }, body: f });
+        if (!r.ok) throw new Error(await r.text());
+      } catch (e) { fail(e); }
+    }
+    bringing = ""; reload();
+  }
+  const src = f => "/media/import?name=" + encodeURIComponent(f.name);
+  const keep = f => api("/api/import/keep", { name: f.name }).then(() => toast("In your library, under favorites."), fail);
+  const forget = f => api("/api/import/remove", { name: f.name }).then(reload, fail);
+  const lift = (e, f) => e.dataTransfer.setData("application/x-import", JSON.stringify(f));
   // Stickers brought in from Telegram: the library's own branch, looked at again after a job.
   let stickers = $state([]);
   $effect(() => { if (tab === "stickers" && !app.job?.running) api("/api/assets").then(got => { forgetLibrary(); stickers = got.assets.filter(a => a.branch === "stickers").reverse(); }, fail); });
@@ -89,9 +107,25 @@
       </div>
     {:else}<p class="empty">Pick clips on the canvas or timeline, then Save.</p>{/each}
   {:else if tab === "media"}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="imports" ondragover={e => e.preventDefault()} ondrop={e => { e.preventDefault(); if (e.dataTransfer.files.length) take(e.dataTransfer.files); }}>
+      <label class="btn primary">{bringing ? `Bringing in ${bringing}…` : "Import"}<input type="file" accept="video/*,audio/*,image/*,.mkv" multiple hidden disabled={!!bringing} onchange={e => { take(e.target.files).then(() => (e.target.value = "")); }} /></label>
+      <div class="tiles wide">
+        {#each files as f (f.name)}
+          <figure>
+            <button class="shot" draggable="true" ondragstart={e => lift(e, f)} title="{f.name}: click to put it at the playhead, or drag it onto a track" onclick={() => addImport(f)}>
+              {#if f.kind === "video"}<!-- svelte-ignore a11y_media_has_caption --><video src="{src(f)}#t=0.5" preload="metadata" muted draggable="false"></video>
+              {:else if f.kind === "audio"}<span class="wavemark">♪</span>
+              {:else}<img src={src(f)} alt="" loading="lazy" draggable="false" />{/if}
+              <small>{f.name}</small>{#if f.len}<i>{clock(f.len, 0)}</i>{/if}
+            </button>
+            <button class="star" aria-label="Keep {f.name} in the library" title="Keep it in your library, for every project" onclick={() => keep(f)}><Icon name="star" size={13} /></button>
+            <button class="gone" aria-label="Remove {f.name}" title="Remove it from the project" onclick={() => forget(f)}>✕</button>
+          </figure>
+        {/each}
+      </div>
+    </div>
     <button class="btn" onclick={e => media(e, false)}>Picture or video from the library</button>
     <button class="btn" onclick={e => media(e, true)}>Sound or music</button>
-    <label class="btn">Upload a picture<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onchange={e => { for (const f of e.target.files) addFile(f); e.target.value = ""; }} /></label>
-    <p class="empty">Picture files can also be dropped straight onto the canvas.</p>
   {/if}
 </div>

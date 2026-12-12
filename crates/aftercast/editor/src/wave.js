@@ -107,6 +107,14 @@ function snap(s, e, width) { // to the edge of a line or a word within a few pix
 
 // The pointer on the two canvases: drag selects, the ruler and the overview move the playhead,
 // the wheel scrolls and with Ctrl zooms.
+// The wheel over a stretch of the time axis `box`: along it, or with Ctrl closer and further,
+// about the pointer (`here`) or the middle.
+export function wheelAlong(e, box, here = true) {
+  e.preventDefault(); const r = box.getBoundingClientRect(), unit = e.deltaMode ? 33 : 1;
+  if (e.ctrlKey || e.metaKey) zoom(Math.exp(e.deltaY * unit * (Math.abs(e.deltaY * unit) < 50 ? 0.01 : 0.002)), here ? (e.clientX - r.left) / r.width : null);
+  else view(tl.start + (((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * unit) / r.width) * tl.span * 1.5);
+  tl.hold = performance.now() + 2500;
+}
 export function wire(cv, top) {
   const at = wavePoint;
   const edge = p => (pickOn() ? ui.pick.findIndex(s => Math.abs(((ax(s) - tl.start) / tl.span) * p.w - p.x) <= 5) : -1); // the end of the selection under the pointer
@@ -128,12 +136,7 @@ export function wire(cv, top) {
     const n = lineAt(p.s), c = P.chunks[n - 1];
     if (c && p.s < c.e) setPick(c.s, c.e); else setPick(c ? c.e : 0, P.chunks[n] ? P.chunks[n].s : P.duration);
   });
-  const wheel = e => {
-    e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(), unit = e.deltaMode ? 33 : 1;
-    if (e.ctrlKey || e.metaKey) zoom(Math.exp(e.deltaY * unit * (Math.abs(e.deltaY * unit) < 50 ? 0.01 : 0.002)), e.currentTarget === cv ? (e.clientX - r.left) / r.width : null);
-    else view(tl.start + (((Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * unit) / r.width) * tl.span * 1.5);
-    tl.hold = performance.now() + 2500;
-  };
+  const wheel = e => wheelAlong(e, e.currentTarget, e.currentTarget === cv);
   cv.addEventListener("wheel", wheel, { passive: false });
   top.addEventListener("wheel", wheel, { passive: false });
   top.addEventListener("pointerdown", e => {

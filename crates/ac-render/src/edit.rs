@@ -807,7 +807,11 @@ fn detect(
 pub fn gaps(chunks: &[Chunk], removed: &[[f64; 2]], duration: f64) -> Vec<[f64; 2]> {
     let mut gaps = Vec::new();
     let mut at = 0.0;
-    for c in chunks.iter().filter(|c| !c.is_noise()) {
+    // Lines heard past the recording's end (see [`hear_file`]) lie in no pause of it.
+    for c in chunks
+        .iter()
+        .filter(|c| !c.is_noise() && c.start < duration)
+    {
         // The parts of the chunk no cut took: a cut by times can take half a chunk.
         let mut from = c.start;
         for r in removed.iter().filter(|r| r[1] > c.start && r[0] < c.end) {
@@ -1181,6 +1185,56 @@ pub fn split(ctx: &mut Ctx, n: usize) -> Result<std::ops::RangeInclusive<usize>>
     Ok(n..=n + count - 1)
 }
 
+/// The words of a sound laid on the timeline, written into the transcript at the seconds it
+/// plays (`at`, of the recording, past its end too): `file` from its second `from`. The
+/// lines that were there are replaced, every other line stays. Returns how many came.
+pub fn hear_file(ctx: &mut Ctx, file: &Path, from: f64, at: [f64; 2]) -> Result<usize> {
+    let mut all = chunks(ctx, false)?;
+    let length = at[1] - at[0];
+    if length < CHUNK_MIN_S {
+        return Err("too short to hear".into());
+    }
+    let wav = ctx.derived("heard.wav");
+    ctx.begin_task("pauses", ctx.derived("logs/edit.log"));
+    let (ss, t) = (format!("{from:.3}"), format!("{length:.3}"));
+    let mut args: Vec<OsString> = vec!["-ss".into(), ss.into(), "-t".into(), t.into()];
+    args.extend(["-i".into(), file.into()]);
+    args.extend(["-vn", "-ac", "1", "-ar", "16000"].map(OsString::from));
+    args.extend(["-y".into(), wav.clone().into()]);
+    let cut = tool::ffmpeg(ctx, args, length);
+    let quiet = cut.and_then(|_| {
+        let filter = format!("silencedetect=noise={CHUNK_NOISE_DB}dB:d={CHUNK_GAP_S}");
+        let mut args: Vec<OsString> = vec!["-i".into(), wav.clone().into(), "-af".into()];
+        args.extend([filter.into(), "-f".into(), "null".into(), "-".into()]);
+        tool::ffmpeg(ctx, args, length)
+    });
+    ctx.end();
+    let spans = voiced(&detected(&quiet?), 0.0, length);
+    let heard = if spans.is_empty() {
+        Err("nothing but silence in it".to_owned())
+    } else {
+        transcribe_in(ctx, &wav, Vec::new(), &spans, false)
+    };
+    let _ = fs::remove_file(&wav);
+    let mut parts = heard?.chunks;
+    fix_terms(ctx, &mut parts)?;
+    for c in &mut parts {
+        (c.start, c.end) = (c.start + at[0], c.end + at[0]);
+        for w in &mut c.words {
+            (w.s, w.e) = (w.s + at[0], w.e + at[0]);
+        }
+    }
+    let count = parts.len();
+    all.chunks.retain(|c| {
+        let middle = (c.start + c.end) / 2.0;
+        middle < at[0] || middle >= at[1]
+    });
+    all.chunks.extend(parts);
+    all.chunks.sort_by(|a, b| a.start.total_cmp(&b.start));
+    save_lines(ctx, &all)?;
+    Ok(count)
+}
+
 /// Hears the speech from `span[0]` to `span[1]` again, widened to whole lines, with its
 /// pauses found afresh: for a stretch a model got wrong, or to try another model on it (the
 /// one `ctx` names). Later chunks are numbered on; cuts are times, so they stay. Returns how
@@ -1243,6 +1297,19 @@ pub fn chunks_stale(ctx: &Ctx) -> bool {
 /// the spans heard are kept in `derived/chunks.part.jsonl` as they come, so a run that was
 /// stopped goes on from there (as long as the audio, the model and the language are the same).
 fn transcribe(ctx: &mut Ctx, spans: &[[f64; 2]], resume: bool) -> Result<Chunks> {
+    let speech = ctx.speech();
+    let mute = ac_post::mute(ctx)?;
+    transcribe_in(ctx, &speech, mute, spans, resume)
+}
+
+/// [`transcribe`] of any sound file, its times that file's own.
+fn transcribe_in(
+    ctx: &mut Ctx,
+    speech: &Path,
+    mute: Vec<OsString>,
+    spans: &[[f64; 2]],
+    resume: bool,
+) -> Result<Chunks> {
     let tasks = ctx.derived("chunks.tasks.json");
     let out = ctx.derived("chunks.out.json");
     let part = ctx.derived("chunks.part.jsonl");
@@ -1263,14 +1330,14 @@ fn transcribe(ctx: &mut Ctx, spans: &[[f64; 2]], resume: bool) -> Result<Chunks>
         "--language".into(),
         ctx.language().into(),
         "--in".into(),
-        ctx.speech().into(),
+        speech.into(),
         "--out".into(),
         out.clone().into(),
     ];
     if models.exists() {
         args.extend(["--models".into(), models.into()]);
     }
-    args.extend(ac_post::mute(ctx)?);
+    args.extend(mute);
     if resume {
         let audio = fs::metadata(ctx.speech()).ok();
         let key = format!(

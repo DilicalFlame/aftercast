@@ -7,8 +7,10 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ac_core::config::Config;
+use ac_library::assets as lib;
 use ac_render::seq::{self, Sequence};
-use axum::extract::{Path as UrlPath, State};
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -23,6 +25,18 @@ pub fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/api/seq", get(load).post(save))
         .route("/api/paste/part", axum::routing::post(part))
+        // ponytail: a file is held in memory while it is written; stream it if files of
+        // many gigabytes come.
+        .route(
+            "/api/import",
+            get(imports)
+                .post(import)
+                .layer(DefaultBodyLimit::max(4 << 30)),
+        )
+        .route("/api/import/keep", axum::routing::post(import_keep))
+        .route("/api/import/remove", axum::routing::post(import_remove))
+        .route("/media/import", get(import_file))
+        .route("/api/clip/hear", axum::routing::post(hear_clip))
         .route("/api/paste/files", axum::routing::post(copied))
         .route("/api/seq/render", post(render))
         .route("/api/board/fill", post(fill))
@@ -138,6 +152,151 @@ async fn part(State(app): State<Arc<App>>, Json(req): Json<PartReq>) -> Api {
 }
 
 #[derive(Deserialize)]
+struct HearClipReq {
+    id: String,
+}
+
+/// The words of a clip's sound, into the transcript where it plays: a job, one step of undo.
+async fn hear_clip(State(app): State<Arc<App>>, Json(req): Json<HearClipReq>) -> Api {
+    app.start("hear", move |ctx| {
+        let home = ctx.home.clone();
+        let s = seq::load(&ctx.dir)?;
+        let clip = s
+            .clips
+            .iter()
+            .find(|c| c.id == req.id)
+            .ok_or("that clip is gone")?;
+        let media = board_cmd::media(&home, &ctx.dir, &s);
+        let m = media.get(&clip.id).ok_or("the clip's file is not found")?;
+        let (file, from) = (m.path.clone(), m.from + clip.from);
+        let at = [clip.start, clip.end];
+        super::keeping_lines(ctx, |ctx| {
+            ac_render::edit::hear_file(ctx, &file, from, at).map(drop)
+        })
+    })
+}
+
+/// A file's name as one kept in the project: nothing that walks elsewhere.
+fn plain(name: &str) -> std::result::Result<String, (StatusCode, String)> {
+    let name: String = name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || " -_.()".contains(*c))
+        .collect();
+    let name = name.trim().trim_start_matches('.').to_owned();
+    if lib::kind_of(Path::new(&name)).is_none() {
+        return Err(refuse("Only video, sound and picture files"));
+    }
+    Ok(name)
+}
+
+#[derive(Deserialize)]
+struct NameReq {
+    name: String,
+}
+
+/// A file brought into the project (`imports/`): the body is the file.
+async fn import(State(app): State<Arc<App>>, Query(req): Query<NameReq>, body: Bytes) -> Api {
+    let dir = app.edit_dir()?.join("imports");
+    fs::create_dir_all(&dir).map_err(refuse)?;
+    let name = plain(&req.name)?;
+    let (stem, ext) = name.rsplit_once('.').unwrap_or((&name, ""));
+    // The same file again is the one already there; another of its name gets a number.
+    let mut to = dir.join(&name);
+    let mut n = 1;
+    while to.exists() && fs::read(&to).ok().as_deref() != Some(&body[..]) {
+        n += 1;
+        to = dir.join(format!("{stem} {n}.{ext}"));
+    }
+    fs::write(&to, &body).map_err(refuse)?;
+    let kept = to.file_name().and_then(|n| n.to_str()).unwrap_or(&name);
+    Ok(Json(json!({ "name": kept })))
+}
+
+/// What the project has brought in: each file with its length, size and whether it sounds.
+async fn imports(State(app): State<Arc<App>>) -> Api {
+    let dir = app.dir().map_err(refuse)?.join("imports");
+    let config = Config::load(&app.config_path).map_err(refuse)?;
+    let ffprobe = config.paths.ffmpeg.with_file_name("ffprobe");
+    let mut files: Vec<_> = fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    files.sort();
+    let all: Vec<Value> = tokio::task::block_in_place(|| {
+        files
+            .iter()
+            .filter_map(|path| {
+                let kind = lib::kind_of(path)?;
+                let name = path.file_name()?.to_str()?;
+                let probed = std::process::Command::new(&ffprobe)
+                    .args(["-v", "error", "-of", "json"])
+                    .args([
+                        "-show_entries",
+                        "format=duration:stream=codec_type,width,height",
+                    ])
+                    .arg(path)
+                    .output()
+                    .ok()?;
+                let v: Value = serde_json::from_slice(&probed.stdout).ok()?;
+                let streams = v["streams"].as_array()?;
+                let seen = streams.iter().find(|s| s["codec_type"] == "video");
+                let len: Option<f64> = v["format"]["duration"]
+                    .as_str()
+                    .and_then(|d| d.parse().ok());
+                Some(json!({
+                    "name": name, "file": format!("imports/{name}"), "kind": kind,
+                    "len": len.filter(|_| kind != "image"),
+                    "w": seen.map(|s| &s["width"]), "h": seen.map(|s| &s["height"]),
+                    "sound": streams.iter().any(|s| s["codec_type"] == "audio"),
+                }))
+            })
+            .collect()
+    });
+    Ok(Json(json!({ "files": all })))
+}
+
+async fn import_file(
+    State(app): State<Arc<App>>,
+    Query(req): Query<NameReq>,
+    headers: HeaderMap,
+) -> Response {
+    let found = plain(&req.name).ok().zip(app.dir().ok());
+    match found {
+        Some((name, dir)) => file(&dir.join("imports").join(name), &headers),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// A star on an imported file: a copy into the library (`favorites`), where every project
+/// finds it. The watcher takes it in.
+async fn import_keep(State(app): State<Arc<App>>, Json(req): Json<NameReq>) -> Api {
+    let name = plain(&req.name)?;
+    let from = app.dir().map_err(refuse)?.join("imports").join(&name);
+    let to = crate::assets_cmd::library_dir(&app.home).join("favorites");
+    fs::create_dir_all(&to).map_err(refuse)?;
+    fs::copy(from, to.join(&name)).map_err(refuse)?;
+    Ok(Json(json!({})))
+}
+
+/// An imported file taken out of the project; refused while a clip plays it.
+async fn import_remove(State(app): State<Arc<App>>, Json(req): Json<NameReq>) -> Api {
+    let dir = app.edit_dir()?;
+    let name = plain(&req.name)?;
+    let used = format!("imports/{name}");
+    let s = seq::load(&dir).map_err(refuse)?;
+    if s.clips.iter().any(|c| c.file.as_deref() == Some(&used)) {
+        return Err(refuse("It is on the timeline: delete its clips first"));
+    }
+    fs::remove_file(dir.join(used)).map_err(refuse)?;
+    Ok(Json(json!({})))
+}
+
+#[derive(Deserialize)]
 struct CopyReq {
     /// The project the clips were copied from, and the files they play in it.
     source: String,
@@ -151,11 +310,16 @@ async fn copied(State(app): State<Arc<App>>, Json(req): Json<CopyReq>) -> Api {
     let from = crate::session_dir(&app.home, &config, Some(&req.source)).map_err(refuse)?;
     for file in &req.files {
         // Only what a project keeps of its own: nothing that walks elsewhere.
-        let name = file.strip_prefix("elements/").unwrap_or("..");
-        if name.contains(['/', '\\']) || name.contains("..") {
+        let Some((folder, name)) = file.split_once('/') else {
+            continue;
+        };
+        if !["elements", "imports"].contains(&folder)
+            || name.contains(['/', '\\'])
+            || name.contains("..")
+        {
             continue;
         }
-        fs::create_dir_all(dir.join("elements")).map_err(refuse)?;
+        fs::create_dir_all(dir.join(folder)).map_err(refuse)?;
         if !dir.join(file).is_file() {
             fs::copy(from.join(file), dir.join(file)).map_err(refuse)?;
         }

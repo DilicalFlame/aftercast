@@ -6,10 +6,10 @@
   import { onMount } from "svelte";
   import { view, app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, lanes, setTail, recAt, saveGrown, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, transMenu, clipById } from "./seq.svelte.js";
+  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, lanes, setTail, recAt, saveGrown, addImport, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, transMenu, clipById } from "./seq.svelte.js";
   import ClipBar from "./ClipBar.svelte";
   import Num from "./Num.svelte";
-  import { RULER } from "./wave.js";
+  import { wheelAlong, RULER } from "./wave.js";
   import { add } from "./elements.svelte.js";
   import { saveSeq } from "./core.svelte.js";
 
@@ -126,6 +126,8 @@
   const at = e => { const r = body.getBoundingClientRect(); return un(axis.start + ((e.clientX - r.left) / W) * axis.span); };
   function drop(e, t) { // from the side panel onto a video track: there, from then
     e.preventDefault();
+    const file = e.dataTransfer.getData("application/x-import");
+    if (file) return addImport(JSON.parse(file), ax(at(e)), t.id);
     const it = e.dataTransfer.getData("application/x-element");
     if (it && t.kind === "video") add(JSON.parse(it), { at: at(e), track: t.id });
   }
@@ -147,6 +149,12 @@
     addEventListener("pointermove", move); addEventListener("pointerup", up, { once: true });
   }
   let endAt = $derived.by(() => { axis; return X(app.P.duration) + ((pull ?? 0) / axis.span) * W; });
+  /* ---- the wheel moves along from anywhere on the timeline, not only over the waveform ---- */
+  $effect(() => {
+    const el = body, over = e => { if (e.target !== detail) wheelAlong(e, el); };
+    el.addEventListener("wheel", over, { passive: false });
+    return () => el.removeEventListener("wheel", over);
+  });
   /* ---- resizing the timeline ---- */
   function resize(e) {
     const y0 = e.clientY, h0 = tlx.height;
@@ -230,7 +238,7 @@
       </div>
     {/each}
     {#if app.Q && (pull != null || endAt <= W + 30)}
-      <div class="tlend" class:pulled={pull != null} style:left="{Math.min(W - 8, endAt)}px" style:top="{RULER}px" title="The end of the video: drag it to make the video longer, or back" onpointerdown={stretch}>
+      <div class="tlend" class:pulled={pull != null} style:left="{Math.min(W - 8, endAt)}px" title="The end of the video: drag it to make the video longer, or back" onpointerdown={stretch}>
         {#if pull != null}<span>{pull >= 0 ? "+" : ""}{pull} s</span>{/if}</div>
     {/if}
     {#if barAt}<ClipBar x={barAt.x} y={barAt.y} />{/if}
