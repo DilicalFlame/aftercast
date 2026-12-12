@@ -1005,6 +1005,8 @@ body.editing .skins { display: flex; flex-direction: column; gap: 14px; align-se
 </main>
 <script>
 "use strict";
+// `aftercast overlay edit` opens the page as the editor alone.
+const EDIT_ONLY = new URLSearchParams(location.search).has("edit");
 const $ = (id) => document.getElementById(id);
 const store = {
   get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
@@ -1215,7 +1217,7 @@ async function poll() {
   try {
     const f = await (await fetch("/rehearse/feed", { cache: "no-store" })).json();
     $("title").textContent = f.title;
-    document.title = f.title + " · aftercast rehearse";
+    if (!EDIT_ONLY) document.title = f.title + " · aftercast rehearse";
     const text = f.description || "(no description pushed yet)";
     if (text !== shownDesc) { shownDesc = text; $("desc").innerHTML = descHtml(text); fitDesc(); }
     $("draft").hidden = !f.draft;
@@ -3259,6 +3261,13 @@ $("edit").onclick = async () => {
     status("bad", "Could not load the browser sources: " + e);
   }
 };
+// `aftercast overlay edit`: the editor on its own (no rehearsal to go back to). After the
+// whole script has run, so everything the editor uses is defined.
+if (EDIT_ONLY) {
+  $("edit").hidden = true;
+  document.title = "Overlays · aftercast";
+  setTimeout(() => $("edit").onclick(), 0);
+}
 document.addEventListener("keydown", (e) => {
   if (!editing || e.target.closest?.("input, select, textarea")) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); return e.shiftKey ? redo() : undo(); }

@@ -236,6 +236,9 @@ fn run(cli: Cli) -> Result<u8> {
         Some(Command::Motion { action }) => motion_cmd::run(&home, &config_path, action),
         Some(Command::Skills { action }) => skills_cmd::run(action),
         Some(Command::Overlay {
+            action: OverlayAction::Edit { no_open },
+        }) => runtime()?.block_on(overlay_editor(&home, &config_path, &cli, no_open)),
+        Some(Command::Overlay {
             action:
                 OverlayAction::New {
                     id,
@@ -786,8 +789,47 @@ fn library(home: &Home, config_path: &std::path::Path, action: cli::LibraryActio
 }
 
 /// Opens the rehearse page in the default browser.
+/// `aftercast overlay edit`: what a rehearse runs for its page (OBS, the overlays, the server),
+/// with no session begun (the unstarted one is dropped on the way out) and no TUI, until
+/// Ctrl+C.
+async fn overlay_editor(
+    home: &Home,
+    config_path: &std::path::Path,
+    cli: &Cli,
+    no_open: bool,
+) -> Result<u8> {
+    let config = ac_core::Config::load(config_path)?;
+    let handles = live::start(
+        home,
+        config_path,
+        live::Options {
+            link: None,
+            mock: cli.mock.as_deref(),
+            allow_ended: false,
+            series: None,
+            rehearse: true,
+            record: false,
+            begin: false,
+        },
+    )
+    .await?;
+    let url = format!("http://127.0.0.1:{}/rehearse?edit", config.overlay.port);
+    if !no_open {
+        open_page(&url);
+    }
+    println!("overlay editor: {url}\nCtrl+C ends it");
+    let _ = tokio::signal::ctrl_c().await;
+    let _ = handles.commands.send(ac_core::command::Command::Quit);
+    let _ = handles.controller.await;
+    Ok(exit::OK)
+}
+
 fn open_rehearse_page(port: u16) {
-    let url = format!("http://127.0.0.1:{port}/rehearse");
+    open_page(&format!("http://127.0.0.1:{port}/rehearse"));
+}
+
+fn open_page(url: &str) {
+    let url = url.to_owned();
     #[cfg(windows)]
     let opened = std::process::Command::new("cmd")
         .args(["/C", "start", "", &url])

@@ -565,6 +565,12 @@ pub enum ProjectAction {
 
 #[derive(Debug, Subcommand)]
 pub enum OverlayAction {
+    /// The overlay editor on its own: OBS and the overlays, no session; Ctrl+C ends it
+    Edit {
+        /// Print the address instead of opening the browser
+        #[arg(long)]
+        no_open: bool,
+    },
     /// Create a new overlay project, ready for `plugin add`
     New {
         /// The overlay's id: 1 to 32 of a-z 0-9 - _
