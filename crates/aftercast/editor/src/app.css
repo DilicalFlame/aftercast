@@ -852,3 +852,10 @@ aside.drawer .resize { left: auto; right: -3px; }
 .stage .guide.v { top: 0; bottom: 0; border-left: 1px dashed var(--amber); }
 .stage .guide.h { left: 0; right: 0; border-top: 1px dashed var(--amber); }
 .stage .handles.also { outline-style: dashed; }
+/* On the canvas the picture is the main thing: it has what the timeline does not. */
+.vstage.oncanvas { grid-template-rows: minmax(220px, 1fr) auto auto; }
+.vstage.oncanvas.words { grid-template-rows: minmax(220px, 1.4fr) auto auto minmax(0, 1fr); }
+.vwork[hidden] { display: none; }
+.vtimeline { max-height: 46vh; overflow-y: auto; }
+.rulerhead { display: flex; align-items: center; padding: 0 6px; }
+.rulerhead .num { font-size: 11px; height: 18px; }

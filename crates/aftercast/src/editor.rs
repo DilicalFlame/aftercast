@@ -645,6 +645,12 @@ fn state(app: &App) -> std::result::Result<Value, String> {
         }
         None => (edit::removed(&cuts), edit::plan(&cuts, c, duration)),
     };
+    // What the video goes on past the recording's end, when no one video is open.
+    let tail = match &scope {
+        None => ac_render::seq::load(&ctx.dir).map_or(0.0, |s| s.tail),
+        Some(_) => 0.0,
+    };
+    let plan = ac_render::seq::with_tail(plan, duration, tail);
     let span = scope.as_ref().map(|_| {
         let first = plan.first().map_or(0.0, |s| s.start);
         [first, plan.last().map_or(duration, |s| s.end)]
@@ -689,7 +695,9 @@ fn state(app: &App) -> std::result::Result<Value, String> {
     out.as_object_mut().expect("an object").extend(
         json!({
             "ready": true,
-            "duration": duration,
+            "duration": duration + tail,
+            "recorded": duration,
+            "tail": tail,
             "length": edit::length(&plan),
             "voice": ctx.config.post.clean && ctx.media("vocals.flac").exists(),
             "picture": ctx.master().is_ok_and(|m| m.width > 0),

@@ -42,6 +42,10 @@ pub struct Sequence {
     /// The voice's level (the edit, track A1): 1 as it is.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub voice: f64,
+    /// Seconds the video goes on after the recording ends: silence and black, but for
+    /// what the tracks put there. Clips there are at seconds past the recording's length.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tail: f64,
 }
 
 impl Default for Sequence {
@@ -52,8 +56,21 @@ impl Default for Sequence {
             tracks: tracks(),
             clips: Vec::new(),
             voice: 1.0,
+            tail: 0.0,
         }
     }
+}
+
+/// The plan with the seconds added after the recording's end ([`Sequence::tail`]).
+pub fn with_tail(mut plan: Vec<Seg>, recorded: f64, tail: f64) -> Vec<Seg> {
+    if tail > 0.0 {
+        plan.push(Seg {
+            start: recorded,
+            end: recorded + tail,
+            speed: 1.0,
+        });
+    }
+    plan
 }
 
 fn size() -> [u32; 2] {
@@ -813,7 +830,8 @@ fn seen_of(dir: &Path) -> String {
         .filter(|c| tracks.iter().any(|t| t.id == c.track))
         .collect();
     let cuts = fs::read_to_string(dir.join(".trash/cuts.json")).unwrap_or_default();
-    let seen = serde_json::to_string(&(seq.size, seq.fps, tracks, clips)).unwrap_or_default();
+    let seen =
+        serde_json::to_string(&(seq.size, seq.fps, seq.tail, tracks, clips)).unwrap_or_default();
     hash(&(seen + &cuts))
 }
 
@@ -853,10 +871,12 @@ fn scenes(
     (seq, plan, length): (&Sequence, &[Seg], f64),
     shots: &[Shot],
     media: &[Option<(Media, Fit, Move)>],
-    base: Option<&Path>,
+    // The recording's picture and how long it is: past that a gap is black.
+    base: Option<(&Path, f64)>,
     look: &Look,
     dir: &Path,
 ) -> Result<(PathBuf, Vec<(String, f64, f64)>)> {
+    let under = |s: &Shot| base.filter(|b| s.from < b.1 - 0.05).map(|b| b.0);
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let fps = look.fps;
     let mut list = String::new();
@@ -906,7 +926,7 @@ fn scenes(
             clip(shot),
             shot,
             mine(shot),
-            base,
+            under(shot),
             w0,
             len,
             span,
@@ -921,7 +941,7 @@ fn scenes(
                 clip(prev),
                 prev,
                 mine(prev),
-                base,
+                under(prev),
                 prev.to - prev.from,
                 d,
                 pspan,
@@ -1215,13 +1235,17 @@ fn sound(
             }
         }
     }
-    // The voice at its level; the ducking still hears it as it is.
-    let level = format!("volume={:.3}", seq.voice.max(0.0));
+    // The voice at its level; the ducking still hears it as it is. Silent after it ends,
+    // to the video's end.
+    let level = format!(
+        "volume={:.3},apad=whole_dur={length:.3}",
+        seq.voice.max(0.0)
+    );
     let voice = if ducked.is_empty() {
         format!("[{from}]aresample=48000,aformat=channel_layouts=stereo,{level}[voice];")
     } else {
         format!(
-            "[{from}]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v0][key];\n[v0]{level}[voice];"
+            "[{from}]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v0][key0];\n[key0]apad=whole_dur={length:.3}[key];\n[v0]{level}[voice];"
         )
     };
     let _ = writeln!(g, "{voice}");
@@ -1448,7 +1472,7 @@ pub fn over(
         (&seq, plan, length),
         &shots,
         &media,
-        Some(file),
+        Some((file, length)),
         &look,
         &work,
     );
@@ -1542,7 +1566,8 @@ pub fn render(
     ctx.share(0.0, 0.1);
     let voice = edit::voice(ctx)?;
     let (raw, loudness) = edit::voice_raw(ctx)?;
-    let plan = edit::plan_for(ctx)?;
+    let recorded = ctx.master()?.duration_s;
+    let plan = with_tail(edit::plan_for(ctx)?, recorded, seq.tail);
     let length = edit::length(&plan);
     let picture = ctx.master()?.width > 0;
     let look = Look::of(&seq, draft);
@@ -1571,7 +1596,7 @@ pub fn render(
         (&seq, &plan, length),
         &shots,
         &media,
-        picture.then_some(voice.as_path()),
+        picture.then_some((voice.as_path(), length - seq.tail)),
         &look,
         &cache,
     );
@@ -1751,7 +1776,9 @@ fn lay_back(
     draft: bool,
     (of, seen): (String, String),
 ) -> Result<()> {
-    let length = ctx.master()?.duration_s;
+    // The recording's length, and past it when the video goes on.
+    let recorded = ctx.master()?.duration_s;
+    let length = plan.last().map_or(recorded, |s| s.end.max(recorded));
     let file = if draft { PICTURE_DRAFT } else { PICTURE };
     let out = ctx.dir.join(file);
     let work = ctx.derived(if draft {

@@ -42,6 +42,7 @@
   let vid = $derived(canvas ? audio : vids[front]);
   $effect(() => { ui.canvas = canvas; if (canvas) for (const v of vids) v?.pause(); return () => { if (ui.canvas) audio.pause(); ui.canvas = false; }; });
   let slot = $state();
+  let words = $state(false); // on the canvas, the stretches and words under the timeline
   let shelf = $state("videos"); // the canvas's left column: the videos, or what can be put on one
   $effect(() => { ui.tlSlot = slot ?? null; return () => (ui.tlSlot = null); });
   let at = 0, cur = $state(0); // the stretch that plays, and the same for what draws from it
@@ -577,7 +578,7 @@
   {#if V && !V.ready}
     <div class="vstage"><div class="empty"><p>The recording has to be prepared before videos can be cut from it.</p><button class="btn" onclick={() => show("prepare")}>Prepare</button></div></div>
   {:else if V}
-    <div class="vstage">
+    <div class="vstage" class:oncanvas={canvas} class:words={canvas && words}>
       <div class="vscreen" class:two={!!up && mode === "preview"}>
         {#if canvas}
           <div class="canvas">
@@ -630,6 +631,7 @@
         <div class="clock"><b class="mono">{clock(sel && !free ? pos : source)}</b><small>{sel && !free ? "of " + clock(sel.length) : "in the recording"}</small></div>
         {#if sel}<input type="range" class="grow" min="0" max={sel.length} step="0.05" value={free ? 0 : pos} aria-label="Where in the video" disabled={mode !== "preview"} oninput={e => seekItem(+e.target.value)}>{:else}<span class="grow"></span>{/if}
         <button class="tx" aria-pressed={round} title="At its end the video plays again" onclick={() => (round = !round)}>Loop</button>
+        {#if canvas}<button class="tx" aria-pressed={words} title="The stretches and words of the video, under the timeline" onclick={() => (words = !words)}>Words</button>{/if}
         <small class="mono">recording {clock(source)}</small>
         <div class="seg" aria-label="What shows">
           <button aria-pressed={mode === "preview"} onclick={() => (mode = "preview")}>Preview</button>
@@ -644,7 +646,7 @@
         <b style:left="{(source / V.duration) * 100}%"></b>
       </div>
       {/if}
-      <div class="vwork">
+      <div class="vwork" hidden={canvas && !words}>
         {#if sel}
           {#each sel.errors as e}<p class="note bad">{e}</p>{/each}
           <div class="vtl" title="The video's stretches in order">

@@ -814,7 +814,7 @@ impl Timeline {
             .unwrap_or_default();
         words.sort_by(|a, b| a.start.total_cmp(&b.start));
         Ok(Self {
-            duration: master.duration_s,
+            duration: master.duration_s + added_end(ctx),
             fps: master.fps,
             words,
             redacted: of(SegmentKind::Redacted),
@@ -1144,6 +1144,16 @@ pub fn one_framing(list: &mut Suggestions) {
     }
 }
 
+/// What a video made from the timeline goes on for past the recording's end.
+fn added_end(ctx: &Ctx) -> f64 {
+    let sound_only = ctx.master().is_ok_and(|m| m.width == 0);
+    if sound_only {
+        seq::load(&ctx.dir).map_or(0.0, |s| s.tail)
+    } else {
+        0.0
+    }
+}
+
 /// The id of the full video.
 pub const FULL: &str = "full";
 
@@ -1160,7 +1170,7 @@ pub fn full_plan(ctx: &Ctx) -> Option<Vec<edit::Seg>> {
         (s.start, s.end) = (hundredth(s.start), hundredth(s.end).min(length));
     }
     plan.retain(|s| s.end - s.start >= 0.01);
-    Some(plan)
+    Some(seq::with_tail(plan, hundredth(length), added_end(ctx)))
 }
 
 /// Puts the full video first in `list`: the recording as the edit leaves it, every stretch

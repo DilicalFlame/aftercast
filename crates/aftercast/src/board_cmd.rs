@@ -148,6 +148,12 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
                 println!("{l}");
             }
         }
+        A::Tail { seconds } => {
+            let mut s = seq::load(&dir).map_err(usage)?;
+            s.tail = seconds.clamp(0.0, 3600.0);
+            seq::save(&dir, &s).map_err(usage)?;
+            println!("the video goes on {:.2} s after the recording", s.tail);
+        }
         A::Render { draft } => {
             let mut ctx = Ctx::open(home.clone(), config, &dir).map_err(usage)?;
             let (out, missing) = render(home, &mut ctx, draft).map_err(usage)?;

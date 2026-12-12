@@ -6,14 +6,17 @@
   import { onMount } from "svelte";
   import { app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, lanes, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, transMenu, split, duplicate, removeClip, replaceAsset, clipById } from "./seq.svelte.js";
+  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, lanes, setTail, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, transMenu, split, duplicate, removeClip, replaceAsset, clipById } from "./seq.svelte.js";
   import Num from "./Num.svelte";
   import { RULER } from "./wave.js";
   import { add } from "./elements.svelte.js";
   import { saveSeq } from "./core.svelte.js";
 
   let { detail = $bindable() } = $props();
-  const VH = 46, AH = 32, WORDS = 18;
+  // In Video the video tracks are the large ones and the voice is a strip; in Audio the
+  // other way about.
+  let VH = $derived(ui.canvas ? 62 : 46);
+  const AH = 32, WORDS = 18;
   let W = $state(0), body = $state();
   // The axis as the waveform has it, followed every frame (it scrolls and zooms by itself).
   let axis = $state({ start: 0, span: 30, rev: 0, orig: false }), now = $state(0);
@@ -36,9 +39,9 @@
   const count = t => Math.max(1, ...lay[t.id].map(x => x.lane + 1));
   const tall = t => (t.kind === "video" ? VH : AH) + (count(t) - 1) * MORE[t.kind];
   let fixed = $derived(RULER + tracks.reduce((s, t) => s + tall(t), 0));
-  let H = $derived(Math.max(tlx.height, fixed + 64));
+  let H = $derived(ui.canvas ? fixed + 52 : Math.max(tlx.height, fixed + 64));
   let rows = $derived.by(() => { // every row's place: video tracks, the voice, sound tracks
-    const voice = H - fixed;
+    const voice = H - fixed; // a strip in Video, what is left in Audio
     let y = RULER; const out = [];
     const add = t => { const h = tall(t), n = count(t); out.push({ t, top: y, h, n, clips: lay[t.id] }); y += h; };
     for (const t of vids) add(t);
@@ -150,7 +153,9 @@
 <div class="tl" style:height="{H}px">
   <div class="tlgrip" title="Drag to resize the timeline" onpointerdown={resize}></div>
   <div class="heads">
-    <div class="rulerhead" style:height="{RULER}px"></div>
+    <div class="rulerhead" style:height="{RULER}px">
+      <Num value={app.Q?.seq.tail ?? 0} min={0} max={3600} step={0.5} unit="s" label="end +" title="Seconds the video goes on after the recording ends. Drag, or type an exact number." onchange={setTail} />
+    </div>
     {#each rows as r (r.t?.id ?? "voice")}
       {#if r.voice}
         <div class="head voice" style:height="{r.h}px"><b>A1</b><span>Voice</span>

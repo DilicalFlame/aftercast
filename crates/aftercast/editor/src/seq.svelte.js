@@ -3,7 +3,7 @@
 // Clips keep recording seconds (they stay with their words through cuts); the page draws
 // and plays them at the edit's own seconds.
 import { tick } from "svelte";
-import { app, ui, api, fail, toast, start, audio, ax, un, toEdit, clock, esc, saveSeq, sendAsk, openPanel, canAsk, q, lineAt } from "./core.svelte.js";
+import { app, ui, api, fail, toast, start, audio, ax, un, toEdit, clock, esc, saveSeq, load, loadVideos, sendAsk, openPanel, canAsk, q, lineAt } from "./core.svelte.js";
 import { float, closePop, menu } from "./pop.js";
 
 export const tlx = $state({
@@ -273,6 +273,12 @@ export function addClip(track, at, a) {
 }
 export function replaceAsset(id, a) { change(id, c => { c.asset = a.id; delete c.file; c.from = 0; c.label = (a.caption || a.title || c.label || "").slice(0, 80); }); }
 export function setTrack(id, change, how = saveSeq) { const s = copy(), t = s.tracks.find(x => x.id === id); if (!t) return; Object.assign(t, change); how(s); }
+// The video goes on this many seconds after the recording: the edit is longer by them.
+export async function setTail(seconds) {
+  const s = copy(), tail = Math.max(0, +seconds.toFixed(2));
+  if (tail) s.tail = tail; else delete s.tail;
+  await saveSeq(s); await load(); await loadVideos();
+}
 export function addTrack(kind) {
   const s = copy(), n = s.tracks.filter(t => t.kind === kind).length + (kind === "audio" ? 2 : 1), id = (kind === "audio" ? "a" : "v") + n;
   if (s.tracks.some(t => t.id === id)) return;

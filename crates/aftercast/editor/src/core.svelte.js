@@ -1,5 +1,6 @@
 // What the page knows and does: the state every part reads, and the edit, the playback and
 // the jobs that change it. The parts (the .svelte files) draw from it and redraw by themselves.
+import { audio } from "./player.js";
 import { tick } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
 import { paintDetail, paintPlayhead } from "./wave.js";
@@ -67,8 +68,8 @@ export const skipped = new SvelteSet(); // finds of Review passed over
 // What nothing draws from: `rev` grows whenever what the waveforms show has changed.
 export const nr = { rev: 0, span: null, scrolled: 0, peaks: null, sound: "", pointer: { clientX: 0, clientY: 0 }, wave: null }; // wave: the voice's band on the timeline, {top, bottom} in pixels
 export const tl = { start: 0, span: 30, hold: 0, set: false }; // seconds of the waveform's axis; hold: no page turns before this
-export const audio = new Audio(); audio.preload = "auto";
-audio.onplay = audio.onpause = () => (ui.playing = !audio.paused);
+export { audio } from "./player.js";
+audio.onchange = () => (ui.playing = !audio.paused);
 export const KIND = {
   mark: ["Marks", "green", "mark"], retake: ["Retakes", "amber", "retake"], false_start: ["False starts", "violet", "false start"],
   cue: ["Cue words", "teal", "cue"], mumble: ["Mumbles", "teal", "mumble"], slow: ["Slow lines", "dim", "slow"],
@@ -560,7 +561,8 @@ export async function load() {
   if (p.ready && ui.view === "videos") loadVideos();
   if (p.ready) await loadSeq();
   if (p.ready) {
-    const v = p.name + " " + p.duration; // another project, or more audio in this one: the player loads it
+    const v = p.name + " " + (p.recorded ?? p.duration); // another project, or more audio in this one: the player loads it
+    audio.span(app.P?.recorded ?? Infinity, app.P?.duration ?? 0);
     if (nr.sound !== v) { nr.sound = v; audio.src = "/media/audio?v=" + encodeURIComponent(v); }
     const r = await fetch("/api/peaks");
     if (r.ok) {

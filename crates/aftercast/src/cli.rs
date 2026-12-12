@@ -385,6 +385,8 @@ pub enum BoardAction {
         #[arg(long)]
         videos: bool,
     },
+    /// Have the video go on this many seconds after the recording ends (0: end with it)
+    Tail { seconds: f64 },
     /// Render the timeline over the edit: --draft for a quick low resolution one
     Render {
         #[arg(long)]
