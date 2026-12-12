@@ -1068,10 +1068,10 @@ h3 small { color: var(--faint); font-weight: 400; margin-left: 4px; }
 /* Canvas, and the preview beside it */
 .preview { display: contents; }
 .preview[hidden] { display: none; }
-.vscreen.both { grid-template-columns: minmax(0, 1.7fr) minmax(180px, 1fr); container-type: normal; }
-.vscreen.both .preview { justify-self: stretch; align-self: stretch; display: grid; gap: 8px; min-height: 0; height: 100%; padding: 8px; box-sizing: border-box; grid-auto-rows: minmax(0, 1fr); place-items: center; container-type: size; border-left: 1px solid var(--line); }
-.vscreen.both .preview .vframe { width: min(100%, 100cqh * var(--aspect)); max-height: 100%; }
-.vscreen.both .preview .upframe { width: min(100%, 100cqh * 9 / 16); height: auto; min-height: 0; }
+.vscreen.both { grid-template-columns: minmax(0, 1.7fr) minmax(220px, 1fr); container-type: normal; }
+.vscreen.both .preview { justify-self: stretch; align-self: stretch; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 8px; min-width: 0; min-height: 0; padding: 8px; box-sizing: border-box; border-left: 1px solid var(--line); }
+.vscreen.both .preview .vframe { width: 100%; max-height: 100%; flex: none; }
+.vscreen.both .preview .upframe { flex: 1 1 0; height: auto; min-height: 0; max-width: 100%; }
 .vscreen.both .canvas { justify-self: stretch; align-self: stretch; }
 
 .versions { display: grid; gap: 1px; width: 300px; max-height: min(60vh, 480px); overflow: auto; }

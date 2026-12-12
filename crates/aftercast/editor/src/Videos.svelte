@@ -245,15 +245,6 @@
   let win = $derived((9 / 16 / (V?.aspect ?? 16 / 9)) * 100), drag = $state(null);
   let left = $derived((100 - win) * (drag ?? up?.x ?? 0.5));
   function slide(e) { const r = e.currentTarget.parentElement.getBoundingClientRect(), w = win / 100; drag = Math.max(0, Math.min(1, ((e.clientX - r.left) / r.width - w / 2) / (1 - w))); }
-  function slideUp(e) { // on the upright preview: the picture follows the hand; a click plays
-    const el = e.currentTarget, x0 = e.clientX, from = up?.x ?? 0.5, wide = (el.getBoundingClientRect().width * (100 - win)) / win;
-    if (!up || up.fit || layers) return toggle();
-    let moved = false;
-    el.setPointerCapture(e.pointerId);
-    const move = ev => { if (!moved && Math.abs(ev.clientX - x0) < 4) return; moved = true; drag = Math.max(0, Math.min(1, from - (ev.clientX - x0) / wide)); };
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", () => { el.removeEventListener("pointermove", move); if (moved) slid(); else toggle(); }, { once: true });
-  }
   const slid = () => { if (drag != null) save({ vertical: { ...up, x: +drag.toFixed(3) } }).then(() => (drag = null)); };
   /* ---- upright, as it will be: the frame drawn from the picture, layer by layer ---- */
   const W = 540, H = 960;
@@ -693,7 +684,7 @@
         {/if}
         <!-- svelte-ignore a11y_media_has_caption -->
         <div class="preview" hidden={board && !(previewable && beside)}>
-        <div class="vframe" style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9} hidden={board && !!up && !layers}>
+        <div class="vframe" style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9}>
           {#each [0, 1] as i}<video muted class:waits={i !== front} disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback noplaybackrate" bind:this={vids[i]} {src} preload="auto" onclick={toggle} onloadedmetadata={() => i === front && loaded()} onseeking={() => i === front && seeked()}></video>{/each}
           <audio bind:this={snd} src={audio.src} preload="auto"></audio>
           {#if ui.scrub && ui.pic === "ok"}<video class="scrubpic" bind:this={sv} src="/media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture disableremoteplayback hidden={!scrub}></video>{/if}
@@ -719,7 +710,7 @@
         </div>
         {#if up}
           <div class="upframe" title="The video as it will be">
-            <canvas bind:this={cv} width={W} height={H} title="Drag sideways to choose what of the wide picture is kept" onpointerdown={slideUp}></canvas>
+            <canvas bind:this={cv} width={W} height={H} onclick={toggle}></canvas>
             {@render burnt(true)}
             {#each layers ?? [] as l, k}
               <!-- svelte-ignore a11y_no_static_element_interactions -->
