@@ -57,12 +57,27 @@
   const LEAD = 0.5; // seconds it runs before the cut
   const waits = () => vids[front ^ 1];
   let rolling = null, lag = 0; // the start it runs up to; how far behind it tends to arrive
+  // The sound is a player of its own, sent to each stretch as Audio sends its player: the two
+  // pictures changing places at a cut arrive only about on time, which is seen less than heard.
+  let snd = $state();
+  function hear() {
+    if (!snd || !vid) return;
+    const t = vid.currentTime;
+    snd.muted = !free && cuts()[at]?.speed > 4; // as exported: no sound on a stretch that fast
+    if (snd.playbackRate !== vid.playbackRate) snd.playbackRate = vid.playbackRate;
+    if (mode !== "preview" || vid.paused) {
+      if (!snd.paused) snd.pause();
+      if (!snd.seeking && Math.abs(snd.currentTime - t) > 0.05) snd.currentTime = t;
+    } else if (snd.paused) { snd.currentTime = t; snd.play().catch(() => {}); }
+    else if (!vid.seeking && !snd.seeking && Math.abs(snd.currentTime - t) > 0.35) snd.currentTime = t;
+  }
   function jump(t) {
     if (Math.abs(vid.currentTime - t) < 0.05) return; // one stretch follows on the other
     const next = waits();
     if (next && rolling === t && !next.paused && !next.seeking && Math.abs(next.currentTime - t) < 0.3) {
       lag = lim(lag + (t - next.currentTime) / 2, -0.2, 0.3);
       const old = vid; front ^= 1; old.pause();
+      if (snd) snd.currentTime = t;
     } else vid.currentTime = t;
     rolling = null;
   }
@@ -78,6 +93,7 @@
     else if (Math.abs(next.currentTime - park) >= 0.05) next.currentTime = park;
   }
   function frame() {
+    hear();
     if (!vid || mode !== "preview") return;
     if (cur !== at) cur = at;
     // While the picture is still finding a place, its small copy shows it: that one is there at once.
@@ -87,7 +103,7 @@
     paint(); ready();
     const cs = cuts(), t = vid.currentTime; source = t; playing = !vid.paused;
     if (free || !cs.length) {
-      vid.playbackRate = 1; vid.muted = false;
+      vid.playbackRate = 1;
       if (loopAt && !vid.paused && !vid.seeking && t >= loopAt[1]) vid.currentTime = loopAt[0];
       return;
     }
@@ -96,14 +112,13 @@
       const next = cs[at + 1];
       if (t >= loopAt[1] || (t >= c.end && !(next && next.start >= c.end - 0.001 && next.start < loopAt[1]))) { loopFrom(); return; }
     }
-    if (!vid.paused && !vid.seeking && t >= c.end) {
+    if (!vid.paused && !vid.seeking && t + 0.02 >= c.end) {
       if (at + 1 < cs.length) { c = cs[++at]; jump(c.start); }
       else if (round) { c = cs[(at = 0)]; jump(c.start); }
       else { vid.pause(); at = 0; vid.currentTime = cs[0].start; pos = 0; return; }
     }
     if (stopAt && !vid.paused && at === stopAt[0] && vid.currentTime >= Math.min(stopAt[1], c.end)) { vid.pause(); stopAt = null; }
     const rate = Math.min(16, c.speed); if (Math.abs(vid.playbackRate - rate) > 0.01) vid.playbackRate = rate;
-    vid.muted = c.speed > 4; // as exported: no sound on a stretch that fast
     pos = before(at) + Math.max(0, Math.min(c.end, vid.currentTime) - c.start) / c.speed;
   }
   // The made video is of the timeline as it was (a track muted since): made again, the small
@@ -111,7 +126,7 @@
   onMount(() => { loadVideos().then(() => { if (app.V?.stale && !app.job?.running) { ui.toVideos = true; toast("The timeline changed. Making the video again."); start("/api/seq/render", { draft: true }); } }); });
   onMount(() => { // on leaving, Edit is where this was looking
     let id; const loop = () => { id = requestAnimationFrame(loop); frame(); }; loop();
-    return () => { cancelAnimationFrame(id); if (source > 0 && app.P) seekTo(source); if (playing && mode === "preview" && ui.view !== "home") audio.play().catch(() => {}); };
+    return () => { cancelAnimationFrame(id); snd?.pause(); if (source > 0 && app.P) seekTo(source); if (playing && mode === "preview" && ui.view !== "home") audio.play().catch(() => {}); };
   });
   $effect(() => { if (!app.job?.running) wantPicture(); });
   // The picture by when it was made: the full size one replaces the small one when it is done.
@@ -523,7 +538,8 @@
       <div class="vscreen" class:two={!!up && mode === "preview"}>
         <!-- svelte-ignore a11y_media_has_caption -->
         <div class="vframe" style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9} hidden={mode !== "preview"}>
-          {#each [0, 1] as i}<video class:waits={i !== front} disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback noplaybackrate" bind:this={vids[i]} {src} preload="auto" onclick={toggle} onloadedmetadata={() => i === front && loaded()}></video>{/each}
+          {#each [0, 1] as i}<video muted class:waits={i !== front} disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback noplaybackrate" bind:this={vids[i]} {src} preload="auto" onclick={toggle} onloadedmetadata={() => i === front && loaded()} onseeking={() => i === front && snd && (snd.currentTime = vids[i].currentTime)}></video>{/each}
+          <audio bind:this={snd} {src} preload="auto"></audio>
           {#if ui.scrub && ui.pic === "ok"}<video class="scrubpic" bind:this={sv} src="/media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture disableremoteplayback hidden={!scrub}></video>{/if}
           {#if !up}{@render burnt(false)}{/if}
           {#if layers && ui.pic === "ok"}

@@ -4,8 +4,8 @@
   // preview played in step with the edit. With nothing on the timeline of a voice recording:
   // an empty storyboard to start from.
   import { onMount } from "svelte";
-  import { app, ui, audio, toEdit, clock, doing } from "./core.svelte.js";
-  import { tlx, setMode, laid, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip, keyed } from "./seq.svelte.js";
+  import { app, ui, audio, toEdit, lineAt, clock, doing } from "./core.svelte.js";
+  import { tlx, setMode, laid, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip, keyed, clipUrl } from "./seq.svelte.js";
 
   let { base = false } = $props(); // the recording's own picture shows under it
   let Q = $derived(app.Q), job = $derived(app.job);
@@ -67,11 +67,19 @@
 
   /* ---- keeping videos and sounds in step with the playhead ---- */
   let stage = $state(), pv = $state();
-  const sounds = new Map(); // clip id: its player
+  const sounds = new Map(); // what a clip plays: its player, level and place
+  // Through Web Audio, so a level above 1 and a place between the speakers are heard as exported.
+  let sound;
+  function player(url) {
+    sound ??= new AudioContext();
+    const a = new Audio(url), pan = sound.createStereoPanner(), gain = sound.createGain();
+    a.preload = "auto"; sound.createMediaElementSource(a).connect(pan).connect(gain).connect(sound.destination);
+    return { a, pan: pan.pan, gain: gain.gain };
+  }
   onMount(() => {
     let id; const loop = () => { id = requestAnimationFrame(loop); step(); };
     loop();
-    return () => { cancelAnimationFrame(id); for (const a of sounds.values()) a.pause(); sounds.clear(); };
+    return () => { cancelAnimationFrame(id); for (const p of sounds.values()) p.a.pause(); sounds.clear(); sound?.close(); };
   });
   function step() {
     const now = toEdit(audio.currentTime), playing = !audio.paused && ui.view === "edit";
@@ -85,17 +93,24 @@
       if (t.kind !== "audio" || t.off) continue;
       for (const x of laid(t.id)) {
         if (now < x.a || now >= x.b) continue;
-        on.add(x.c.id);
-        let a = sounds.get(x.c.id);
-        if (!a) { a = new Audio("/media/clip/" + encodeURIComponent(x.c.id)); a.preload = "auto"; sounds.set(x.c.id, a); }
+        const url = clipUrl(x.c);
+        on.add(url);
+        let p = sounds.get(url);
+        if (!p) sounds.set(url, (p = player(url)));
+        const a = p.a;
+        if (playing && sound.state === "suspended") sound.resume();
         // Its level, its track's, against the voice's (a voice above 1 is heard as the rest lower).
         const tr = t.gain ?? 1, v = Q.seq.voice ?? 1;
-        a.loop = !!x.c.loop; a.volume = Math.max(0, Math.min(1, ((x.c.gain ?? 1) * tr * (x.c.duck ? 0.55 : 1)) / Math.max(1, v)));
+        const s = audio.currentTime, line = app.P.chunks[lineAt(s) - 1], speaking = line && !line.cut && s < line.e + 0.5;
+        const k = now - x.a, len = x.b - x.a, ease = (f, min) => Math.max(min, Math.min(f ?? 0, len / 2));
+        const fade = Math.max(0, Math.min(1, k / ease(x.c.fade_in, 0.01), (len - k) / ease(x.c.fade_out, 0.02)));
+        a.loop = !!x.c.loop; p.pan.value = Math.max(-1, Math.min(1, x.c.pan ?? 0));
+        p.gain.value = Math.max(0, ((x.c.gain ?? 1) * tr * (x.c.duck && speaking ? 0.55 : 1) * fade) / Math.max(1, v));
         let want = (x.c.from || 0) + (now - x.a); if (a.loop && a.duration) want %= a.duration;
         sync(a, want, playing);
       }
     }
-    for (const [k, a] of sounds) if (!on.has(k) && !a.paused) a.pause();
+    for (const [k, p] of sounds) if (!on.has(k) && !p.a.paused) p.a.pause();
   }
   function sync(el, t, playing) {
     if (el.readyState < 1) return;
@@ -112,7 +127,7 @@
       {@const s = look(l)}
       {@const tried = tlx.try?.id === l.c.id ? tlx.try.asset : null}
       {@const m = tried ? { kind: tried.kind, from: tried.start || 0, found: true } : media(l.c)}
-      {@const src = tried ? `/asset/file/${tried.id}` : `/media/clip/${encodeURIComponent(l.c.id)}`}
+      {@const src = tried ? `/asset/file/${tried.id}` : clipUrl(l.c)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div class="layer" class:over={!l.scene} class:boxed={!!l.c.place?.[3]} class:text={!!l.c.text} style={l.scene ? "inset:0" : place(l)} style:transform={s.outer} style:opacity={s.op} style:clip-path={s.clip || null} style:filter={s.blur ? `blur(${s.blur}px)` : null} ondblclick={() => showClip(l.c.id)}>
         {#if l.c.fit === "contain" && m?.kind !== "audio"}<img class="bg" src={tried ? `/asset/thumb/${tried.id}` : src} alt="" />{/if}

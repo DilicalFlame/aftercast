@@ -51,6 +51,8 @@ export const clipsOn = id => (app.Q?.seq.clips ?? []).filter(c => c.track === id
 export const clipById = id => app.Q?.seq.clips.find(c => c.id === id);
 export const trackOf = c => app.Q?.seq.tracks.find(t => t.id === c.track);
 export const media = c => app.Q?.media[c.id];
+// What a clip plays. The address says which, so a replaced clip (or one put back) is loaded anew.
+export const clipUrl = c => `/media/clip/${encodeURIComponent(c.id)}?v=${encodeURIComponent(c.asset ?? c.file ?? "")}`;
 export const scenesTrack = () => [...(app.Q?.seq.tracks ?? [])].reverse().find(t => t.kind === "video" && !t.off)?.id;
 export const copy = () => JSON.parse(JSON.stringify(app.Q.seq));
 const newId = p => p + Date.now().toString(36) + Math.floor(Math.random() * 36).toString(36);
