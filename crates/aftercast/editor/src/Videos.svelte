@@ -3,7 +3,7 @@
   import Chat from "./Chat.svelte";
   import Panels from "./Panels.svelte";
   import Join from "./Join.svelte";
-  import { exportVideo, mixer } from "./seq.svelte.js";
+  import { preview, mixer } from "./seq.svelte.js";
   import { lim, r3, pts, withPts, view, moving, shaped, paintUp, hidden } from "./layers.js";
   // Videos: the shorts, clips and topic videos cut from the recording. Each is a title and
   // stretches of the recording in order; it plays here straight from the recording, as it
@@ -143,7 +143,7 @@
   }
   // The made video looks unlike the timeline now: brought up to date, only the pieces that
   // changed. A change to sounds alone waits for an export (they are played beside it here).
-  onMount(() => { loadVideos().then(() => { if (app.V?.redraw && !app.job?.running) { toast("Updating the video where the timeline changed."); exportVideo(); } }); });
+  onMount(() => { loadVideos().then(() => { if (app.V?.redraw && !app.job?.running) { toast("Updating the small preview. Export makes it full size."); preview(); } }); });
   onMount(() => { // on leaving, Edit is where this was looking
     let id; const loop = () => { id = requestAnimationFrame(loop); frame(); }; loop();
     return () => { cancelAnimationFrame(id); snd?.pause(); sounds.close(); if (source > 0 && app.P) seekTo(source); if (playing && mode === "preview" && ui.view !== "home") audio.play().catch(() => {}); };
@@ -151,7 +151,7 @@
   $effect(() => { if (!app.job?.running) wantPicture(); });
   // The picture by when it was made: the full size one replaces the small one when it is done.
   let src = $derived(ui.pic === "ok" ? "/media/video?v=" + encodeURIComponent(P.name) + "-" + (P.videos ?? "") : ui.pic === "none" ? "/media/audio" : undefined);
-  let making = $derived(app.job?.running && app.job.kind === "video" ? Math.round(app.job.fraction * 100) : -1);
+  let making = $derived(app.job?.running && app.job.kind === "preview" ? Math.round(app.job.fraction * 100) : -1);
   function loaded() {
     const cs = cuts();
     if (ui.carry) { ui.carry = false; free = true; vid.currentTime = audio.currentTime; vid.play().catch(() => {}); }
@@ -578,7 +578,7 @@
             <div class="window" title="What the upright video shows. Drag it." style:left="{left}%" style:width="{win}%"
               onpointerdown={e => { e.currentTarget.setPointerCapture(e.pointerId); slide(e); }} onpointermove={e => e.buttons && slide(e)} onpointerup={slid}></div>
           {/if}
-          {#if P.videos_draft}<div class="small" title="Shorts and clips are exported from the full size video">{making >= 0 ? `Small preview: the full size video is being made, ${making}%` : "Small preview"}{#if making < 0}<button class="tx" onclick={exportVideo}>Make it full size</button>{/if}</div>{/if}
+          {#if P.videos_draft}<div class="small" title="An export makes the video at full size first">{making >= 0 ? `Updating the small preview, ${making}%` : "Small preview"}</div>{/if}
           {#if ui.pic === "making"}<div class="wait">Getting the picture ready{app.job?.kind === "picture" && app.job.fraction ? " " + Math.round(app.job.fraction * 100) + "%" : ""}. This happens once for a recording.</div>{/if}
         </div>
         {#if up && mode === "preview"}
