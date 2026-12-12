@@ -71,6 +71,9 @@ the speaker stays on screen most of the time; memes and reactions are short (1 t
 3. Overlays (a title, a lower third, a sticker) go straight into `ai/timeline.json` on
    track `v2`: `{"id":"t1","track":"v2","start":12.0,"end":16.0,"file":"ai/motion/title/out/title.mp4","place":[0.05,0.7,0.4,0],"fade_in":0.3,"fade_out":0.3}`
    (`place` is x, y, width, height as fractions; height 0 keeps the shape; times are
-   recording seconds as `edit text` prints them).
+   recording seconds as `edit text` prints them). A plain title needs no file:
+   `"text":"Line one\nLine two"` with `"place":[0,0.72,1,0]` (white, centred). To move or
+   fade one, give `keys`: `[{"at":0,"x":0,"y":0.72},{"at":1.5,"x":0,"y":0.6,"opacity":0.4}]`
+   (`at` is seconds into the clip).
 
 End with a short plain report: how many scenes, the weak ones you left, what you made.

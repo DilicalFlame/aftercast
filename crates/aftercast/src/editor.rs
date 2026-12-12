@@ -671,6 +671,8 @@ fn state(app: &App) -> std::result::Result<Value, String> {
             "length": edit::length(&plan),
             "voice": ctx.config.post.clean && ctx.media("vocals.flac").exists(),
             "picture": ctx.master().is_ok_and(|m| m.width > 0),
+            // A picture to cut videos from: recorded, or made from the timeline.
+            "videos": ctx.shown().is_ok_and(|m| m.width > 0),
             "chunks": chunks,
             "removed": removed,
             "muted": if scope.is_some() { Vec::new() } else { edit::muted(&cuts) },
@@ -1585,9 +1587,9 @@ async fn videos(State(app): State<Arc<App>>) -> Api {
         .collect();
     Ok(Json(json!({
         "ready": true,
-        "picture": ctx.master().is_ok_and(|m| m.width > 0),
+        "picture": ctx.shown().is_ok_and(|m| m.width > 0),
         "aspect": ctx
-            .master()
+            .shown()
             .ok()
             .filter(|m| m.height > 0)
             .map(|m| f64::from(m.width) / f64::from(m.height)),
@@ -1794,7 +1796,7 @@ fn seekable(path: &Path) -> bool {
 /// The file the page shows the picture from: the recording, or its copy; none: the copy
 /// has to be made first.
 fn picture(ctx: &Ctx) -> std::result::Result<Option<PathBuf>, String> {
-    let master = ctx.master_video()?;
+    let master = ctx.shown_video()?;
     if seekable(&master) {
         return Ok(Some(master));
     }
@@ -1810,7 +1812,7 @@ async fn make_picture(State(app): State<Arc<App>>) -> Api {
         if picture(ctx)?.is_some() {
             return Ok(());
         }
-        let master = ctx.master_video()?;
+        let master = ctx.shown_video()?;
         let length = ctx.master()?.duration_s;
         let (part, copy) = (
             ctx.dir.join("media/preview.part.mp4"),
@@ -1844,7 +1846,7 @@ async fn video(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     let Ok(ctx) = app.ctx() else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    if !ctx.master().is_ok_and(|m| m.width > 0) {
+    if !ctx.shown().is_ok_and(|m| m.width > 0) {
         return StatusCode::NOT_FOUND.into_response();
     }
     match picture(&ctx) {
@@ -1871,10 +1873,10 @@ async fn scrub(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
         return file(&copy, &headers);
     }
     let Some(from) = ctx
-        .master()
+        .shown()
         .ok()
         .filter(|m| m.width > 0)
-        .and(ctx.master_video().ok())
+        .and(ctx.shown_video().ok())
     else {
         return StatusCode::NOT_FOUND.into_response();
     };

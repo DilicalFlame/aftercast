@@ -160,6 +160,30 @@ impl Ctx {
         Ok(self.dir.join(m.path))
     }
 
+    /// The picture the videos are cut from: the recording's own, or for a recording of
+    /// sound alone the one its timeline made, laid back on the recording's time
+    /// (`derived/seq/picture.json`, written by the timeline's full export).
+    pub fn shown(&self) -> Result<Master> {
+        let mut m = self.master()?;
+        if m.width == 0
+            && let Ok(text) = fs::read_to_string(self.derived("seq/picture.json"))
+            && let Ok(p) = serde_json::from_str::<serde_json::Value>(&text)
+            && let Some(path) = p["path"].as_str()
+            && self.dir.join(path).is_file()
+        {
+            m.path = path.to_owned();
+            m.width = p["width"].as_u64().unwrap_or(0) as u32;
+            m.height = p["height"].as_u64().unwrap_or(0) as u32;
+            m.fps = p["fps"].as_f64().unwrap_or(m.fps);
+        }
+        Ok(m)
+    }
+
+    /// The file of [`Ctx::shown`].
+    pub fn shown_video(&self) -> Result<PathBuf> {
+        Ok(self.dir.join(self.shown()?.path))
+    }
+
     /// Wall time to master seconds; `None` outside every recording.
     pub fn rec(&self, t: Timestamp) -> Option<f64> {
         rec_t(&self.recordings, t)

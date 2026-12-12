@@ -180,11 +180,46 @@ pub struct Clip {
     /// Quieter while the voice speaks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub duck: bool,
+    /// A title: words drawn on the frame, in place of an asset or a file.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    /// An overlay's keyframes: where it is and how opaque, at seconds into it (of the
+    /// edit), changing evenly from one to the next. Its size stays the place's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<Key>,
     /// The storyboard's scene it was made for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scene: Option<u32>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Key {
+    /// Seconds into the clip, as the edit plays it.
+    pub at: f64,
+    pub x: f64,
+    pub y: f64,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub opacity: f64,
+}
+
+/// An ffmpeg expression of `var` through `points` (time, value), even between them and
+/// held before the first and after the last.
+fn eased(points: &[(f64, f64)], var: &str) -> String {
+    let Some(&(_, last)) = points.last() else {
+        return "0".into();
+    };
+    let mut e = format!("{last:.4}");
+    for w in points.windows(2).rev() {
+        let ((t0, v0), (t1, v1)) = (w[0], w[1]);
+        let dt = (t1 - t0).max(0.001);
+        e = format!(
+            "if(lt({var},{t1:.4}),{v0:.4}+({:.4})*({var}-{t0:.4})/{dt:.4},{e})",
+            v1 - v0
+        );
+    }
+    format!("if(lt({var},{:.4}),{:.4},{e})", points[0].0, points[0].1)
 }
 
 impl Clip {
@@ -208,6 +243,8 @@ impl Clip {
             opacity: 1.0,
             repeat: false,
             duck: false,
+            text: String::new(),
+            keys: Vec::new(),
             scene: None,
             label: String::new(),
         }
@@ -819,7 +856,37 @@ fn compose(
             let fi = c.fade_in.min(dur / 2.0);
             let fo = c.fade_out.min(dur / 2.0);
             let mut fades = String::new();
-            if c.opacity < 1.0 {
+            let mut keys = c.keys.clone();
+            keys.sort_by(|p, q| p.at.total_cmp(&q.at));
+            let (mut x, mut y) = (
+                format!("{}", (px * f64::from(w)).round()),
+                format!("{}", (py * f64::from(h)).round()),
+            );
+            if !keys.is_empty() {
+                let along = |f: &dyn Fn(&Key) -> f64| -> Vec<(f64, f64)> {
+                    keys.iter().map(|k| (a + k.at, f(k))).collect()
+                };
+                x = format!(
+                    "'{}'",
+                    eased(&along(&|k| (k.x * f64::from(w)).round()), "t")
+                );
+                y = format!(
+                    "'{}'",
+                    eased(&along(&|k| (k.y * f64::from(h)).round()), "t")
+                );
+            }
+            // ponytail: geq for changing opacity is slow on a big overlay; a lut by time if it shows.
+            if keys.iter().any(|k| (k.opacity - c.opacity).abs() > 0.001) {
+                let o: Vec<(f64, f64)> = keys
+                    .iter()
+                    .map(|k| (k.at, k.opacity.clamp(0.0, 1.0)))
+                    .collect();
+                let _ = write!(
+                    fades,
+                    ",geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='alpha(X,Y)*({})'",
+                    eased(&o, "T")
+                );
+            } else if c.opacity < 1.0 {
                 let _ = write!(fades, ",colorchannelmixer=aa={:.3}", c.opacity.max(0.0));
             }
             if fi > 0.0 {
@@ -831,8 +898,6 @@ fn compose(
             let _ = writeln!(
                 g,
                 "{src},tpad=stop_mode=clone:stop_duration={dur:.3},trim=duration={dur:.3},{size},format=yuva420p{fades},setpts=PTS+{a:.4}/TB[o{n}];\n[{v}][o{n}]overlay=x={x}:y={y}:eof_action=pass[v{n}];",
-                x = (px * f64::from(w)).round(),
-                y = (py * f64::from(h)).round(),
             );
             v = format!("v{n}");
             n += 1;
@@ -932,6 +997,10 @@ pub fn render(
     let length = edit::length(&plan);
     let picture = ctx.master()?.width > 0;
     let look = Look::of(&seq, draft);
+    let mut titles = std::collections::HashMap::new();
+    for c in seq.clips.iter().filter(|c| !c.text.trim().is_empty()) {
+        titles.insert(c.id.clone(), title(ctx, &c.text, seq.size[0])?);
+    }
     let mut missing = Vec::new();
     let media: Vec<Option<(Media, Fit, Move)>> = seq
         .clips
@@ -945,7 +1014,14 @@ pub fn render(
             if off {
                 return None;
             }
-            let m = resolve(c);
+            let m = titles
+                .get(&c.id)
+                .map(|p| Media {
+                    path: p.clone(),
+                    from: 0.0,
+                    kind: MediaKind::Image,
+                })
+                .or_else(|| resolve(c));
             if m.is_none() {
                 missing.push(if c.label.is_empty() {
                     c.id.clone()
@@ -1042,7 +1118,183 @@ pub fn render(
         return Err(e);
     }
     fs::rename(&part, &out).map_err(|e| format!("{}: {e}", out.display()))?;
+    if !draft && !picture {
+        lay_back(ctx, &out, &plan, &look)?;
+    }
     Ok((out, missing))
+}
+
+/// A title's picture: its words drawn once, white on a clear frame as wide as the timeline.
+fn title(ctx: &mut Ctx, text: &str, w: u32) -> Result<PathBuf> {
+    let font = ctx.config.overlay.font_sans.clone();
+    let out = ctx.derived(&format!(
+        "seq/titles/{}.png",
+        hash(&format!("{text}\n{font}\n{w}"))
+    ));
+    if out.exists() {
+        return Ok(out);
+    }
+    fs::create_dir_all(out.parent().expect("has a parent")).map_err(|e| e.to_string())?;
+    let face = font_file(&font).map_or_else(
+        || format!("font='{font}'"),
+        |f| format!("fontfile={}", quoted(&f)),
+    );
+    let size = w / 18;
+    let step = size * 3 / 2;
+    let lines: Vec<&str> = text.trim().lines().map(str::trim).collect();
+    let h = (step * lines.len() as u32 + size / 2).div_ceil(2) * 2;
+    // Each line drawn alone, so each is centred and no line break is drawn as a glyph.
+    let mut draw = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let words = out.with_extension(format!("{i}.txt"));
+        fs::write(&words, line).map_err(|e| e.to_string())?;
+        draw.push(format!(
+            "drawtext=textfile={}:{face}:fontsize={size}:fontcolor=white:x=(w-tw)/2:y={}:shadowcolor=black@0.55:shadowx=2:shadowy=3",
+            quoted(&words),
+            size / 4 + step * i as u32
+        ));
+    }
+    let draw = draw.join(",");
+    let args: Vec<OsString> = [
+        "-f".into(),
+        "lavfi".into(),
+        "-i".into(),
+        format!("color=c=black@0.0:s={w}x{h},format=rgba"),
+        "-vf".into(),
+        draw,
+        "-frames:v".into(),
+        "1".into(),
+    ]
+    .into_iter()
+    .map(OsString::from)
+    .chain([out.clone().into()])
+    .collect();
+    tool::ffmpeg(ctx, args, 0.0)?;
+    Ok(out)
+}
+
+/// A bold face of `name` among the installed fonts, else a bold one Windows has: ffmpeg
+/// builds without fontconfig cannot find a font by name (and some crash trying).
+fn font_file(name: &str) -> Option<PathBuf> {
+    let want = name.replace(' ', "").to_lowercase();
+    let dirs = [
+        std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Microsoft/Windows/Fonts")),
+        std::env::var_os("WINDIR").map(|d| PathBuf::from(d).join("Fonts")),
+    ];
+    let files: Vec<PathBuf> = dirs
+        .into_iter()
+        .flatten()
+        .filter_map(|d| fs::read_dir(d).ok())
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("ttf") || e.eq_ignore_ascii_case("otf"))
+        })
+        .collect();
+    let named = |p: &&PathBuf, part: &str| {
+        let n = p
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_lowercase();
+        n.starts_with(part)
+    };
+    let bold = |p: &&PathBuf| p.to_string_lossy().to_lowercase().contains("bold");
+    files
+        .iter()
+        .filter(|p| named(p, &want))
+        .max_by_key(|p| (bold(p), std::cmp::Reverse(p.as_os_str().len())))
+        .or_else(|| {
+            files
+                .iter()
+                .find(|p| named(p, "segoeuib") || named(p, "arialbd"))
+        })
+        .cloned()
+}
+
+/// Where the made video's picture and sound lie on the recording.
+pub const PICTURE: &str = "derived/seq/picture.mp4";
+
+/// An expression of the recording's second at the edit's second `T`: each kept stretch
+/// moved back to where it was recorded.
+fn recorded_at(plan: &[Seg]) -> String {
+    let mut e = 0.0;
+    let mut terms = Vec::new();
+    for s in plan {
+        let len = (s.end - s.start) / s.speed;
+        terms.push(format!(
+            "gte(T,{e:.4})*lt(T,{:.4})*({:.4}+(T-{e:.4})*{:.4})",
+            e + len,
+            s.start,
+            s.speed
+        ));
+        e += len;
+    }
+    if terms.is_empty() {
+        "T".into()
+    } else {
+        terms.join("+")
+    }
+}
+
+/// Lays the made video back on the recording's time: what the edit cut holds its last
+/// frame in silence. Videos (shorts, clips, the full one) are then cut from it as from a
+/// recorded picture ([`ac_post::Ctx::shown`]).
+// ponytail: made again in whole with each full export; per stretch if exports get long.
+fn lay_back(ctx: &mut Ctx, made: &Path, plan: &[Seg], look: &Look) -> Result<()> {
+    let length = ctx.master()?.duration_s;
+    let out = ctx.dir.join(PICTURE);
+    let part = out.with_extension("part.mp4");
+    let at = recorded_at(plan);
+    let filter = ctx.derived("seq/picture.filter");
+    fs::write(
+        &filter,
+        format!(
+            "[0:v]setpts='({at})/TB',fps={fps}:start_time=0,tpad=stop_mode=clone:stop=-1[v];\n[0:a]asetpts='({at})/TB',aresample=48000:async=1:first_pts=0,apad[a]",
+            fps = look.fps
+        ),
+    )
+    .map_err(|e| e.to_string())?;
+    let mut args: Vec<OsString> = vec![
+        "-i".into(),
+        made.into(),
+        "-/filter_complex".into(),
+        filter.into(),
+        "-map".into(),
+        "[v]".into(),
+        "-map".into(),
+        "[a]".into(),
+    ];
+    args.extend(crate::video_codec(ctx).into_iter().map(OsString::from));
+    args.extend(
+        [
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-t",
+            &format!("{length:.3}"),
+            "-movflags",
+            "+faststart",
+        ]
+        .map(OsString::from),
+    );
+    args.push(part.clone().into());
+    ctx.begin_task("picture", ctx.derived("logs/seq.log"));
+    let r = tool::ffmpeg(ctx, args, length);
+    ctx.end();
+    if let Err(e) = r {
+        let _ = fs::remove_file(&part);
+        return Err(e);
+    }
+    fs::rename(&part, &out).map_err(|e| format!("{}: {e}", out.display()))?;
+    // The editor's small copy for scrubbing was of the picture before.
+    let _ = fs::remove_file(ctx.dir.join("media/scrub.mp4"));
+    let about =
+        serde_json::json!({ "path": PICTURE, "width": look.w, "height": look.h, "fps": look.fps });
+    fs::write(ctx.derived("seq/picture.json"), about.to_string()).map_err(|e| e.to_string())
 }
 
 /// Whether the preview is missing or older than the timeline or the edit.
@@ -1123,6 +1375,20 @@ mod tests {
     #[test]
     fn paths_are_quoted_for_filters() {
         assert_eq!(quoted(Path::new(r"P:\a\b c.mp3")), r"'P\:/a/b c.mp3'");
+    }
+
+    #[test]
+    fn keys_ease_between_and_hold_outside() {
+        let e = eased(&[(1.0, 10.0), (3.0, 30.0)], "t");
+        assert_eq!(
+            e,
+            "if(lt(t,1.0000),10.0000,if(lt(t,3.0000),10.0000+(20.0000)*(t-1.0000)/2.0000,30.0000))"
+        );
+        let r = recorded_at(&[seg(0.0, 2.0), seg(5.0, 6.0)]);
+        assert!(
+            r.contains("gte(T,2.0000)*lt(T,3.0000)*(5.0000+(T-2.0000)*1.0000)"),
+            "{r}"
+        );
     }
 
     #[test]

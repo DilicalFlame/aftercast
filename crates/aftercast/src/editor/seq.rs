@@ -54,8 +54,8 @@ fn state(app: &App) -> Result<Value, String> {
             (
                 c.id.clone(),
                 json!({
-                    "found": m.is_some(),
-                    "kind": kind,
+                    "found": m.is_some() || !c.text.trim().is_empty(),
+                    "kind": if c.text.trim().is_empty() { kind } else { Some("text".into()) },
                     "from": m.map_or(0.0, |m| m.from),
                     "len": a.as_ref().and_then(|a| a.length()),
                     "w": a.as_ref().and_then(|a| a.width),

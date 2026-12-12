@@ -48,8 +48,8 @@ pub enum Reason {
 }
 
 pub fn run(ctx: &mut Ctx) -> Result<()> {
-    let master = ctx.master()?;
-    let video = ctx.master_video()?;
+    let master = ctx.shown()?;
+    let video = ctx.shown_video()?;
     let p = ctx.config.post.clone();
     let duration = master.duration_s;
     if master.width == 0 {

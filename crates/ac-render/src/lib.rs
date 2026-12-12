@@ -1147,9 +1147,11 @@ pub fn full_plan(ctx: &Ctx) -> Option<Vec<edit::Seg>> {
     let cuts = edit::load(&ctx.dir).ok()?;
     let lines: edit::Chunks = read_json(&ctx.derived("chunks.json")).ok()?;
     let hundredth = |t: f64| (t * 100.0).round() / 100.0;
-    let mut plan = edit::plan(&cuts, &lines.chunks, edit::duration(ctx).ok()?);
+    let length = edit::duration(ctx).ok()?;
+    let mut plan = edit::plan(&cuts, &lines.chunks, length);
     for s in &mut plan {
-        (s.start, s.end) = (hundredth(s.start), hundredth(s.end));
+        // Rounded, but never past the recording's end (507.7376 is not 507.74).
+        (s.start, s.end) = (hundredth(s.start), hundredth(s.end).min(length));
     }
     plan.retain(|s| s.end - s.start >= 0.01);
     Some(plan)
@@ -1248,8 +1250,8 @@ pub fn out_dir(session_dir: &Path, item: &Item) -> PathBuf {
 fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<Outcome> {
     let item = &c.item;
     let dir = out_dir(&ctx.dir, item);
-    let master = std::path::absolute(ctx.master_video()?).map_err(|e| e.to_string())?;
-    let m = ctx.master()?;
+    let master = std::path::absolute(ctx.shown_video()?).map_err(|e| e.to_string())?;
+    let m = ctx.shown()?;
     let audio_only = m.width == 0;
     let clip = if audio_only { AUDIO } else { VIDEO };
     let keys_mode = if item.keys_overlay && !audio_only {
