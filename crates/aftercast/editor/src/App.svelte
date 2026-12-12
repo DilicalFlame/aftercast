@@ -19,7 +19,15 @@
   onMount(() => { load().then(poll, fail); });
   $effect(() => { ui.video; ui.folder; untrack(() => { if (app.P?.ready && (app.P.scope?.id ?? "full") !== (ui.video ?? "full")) scope(); }); });
 
-  function tab(v) { if (v !== "prepare" && v !== "library" && v !== "motion" && !P?.ready) return toast("Prepare the project first."); show(v); }
+  function tab(v) {
+    if (v !== "prepare" && v !== "library" && v !== "motion" && !P?.ready) return toast("Prepare the project first.");
+    // A video made from the timeline but not at full size yet: made now, and Videos opens after.
+    if (v === "videos" && !P.videos) {
+      if (app.job?.running) return toast("Wait for what is running to finish.");
+      ui.toVideos = true; toast("Making the video at full size. Videos opens when it is ready."); return exportVideo();
+    }
+    show(v);
+  }
   function keys(e) {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); return palette(); }
     // A slider or a button in focus is no place to type: Ctrl Z and Ctrl Y are the edit's.
@@ -49,7 +57,7 @@
   <div class="seg" role="tablist" aria-label="View" hidden={home}>
     <button role="tab" aria-selected={ui.view === "prepare"} onclick={() => tab("prepare")}>Prepare{#if P?.lines_stale || P?.audio_stale}<i class="dot"></i>{/if}</button>
     <button role="tab" aria-selected={ui.view === "edit"} onclick={() => tab("edit")}>Edit</button>
-    <button role="tab" aria-selected={ui.view === "videos"} disabled={P?.ready && !P.videos} title={P?.ready && !P.videos ? "Export the video first: shorts and clips are cut from it" : "Shorts, clips and the full video, cut from the picture"} onclick={() => tab("videos")}>Videos</button>
+    <button role="tab" aria-selected={ui.view === "videos"} disabled={P?.ready && !P.videos && !app.Q?.seq.clips.length} title={P?.ready && !P.videos ? (app.Q?.seq.clips.length ? "Makes the video at full size, then opens: shorts and clips are cut from it" : "Make a video first: plan the storyboard, or record one") : "Shorts, clips and the full video, cut from the picture"} onclick={() => tab("videos")}>Videos</button>
     <button role="tab" aria-selected={ui.view === "motion"} onclick={() => tab("motion")}>Motion</button>
     <button role="tab" aria-selected={ui.view === "library"} onclick={() => tab("library")}>Library</button>
   </div>

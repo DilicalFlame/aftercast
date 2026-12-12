@@ -1,7 +1,7 @@
 <script>
   // The clip in hand: what it plays, where it sits, how it comes in and moves, its level.
   import { app, clock, toEdit, seekTo } from "./core.svelte.js";
-  import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, pick, replaceAsset, MOVES, picked, keyed, into, setKeyed, toggleKey } from "./seq.svelte.js";
+  import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, pick, replaceAsset, MOVES, picked, keyed, into, setKeyed, toggleKey, dB, gainOf, alternatives } from "./seq.svelte.js";
   import { audio } from "./core.svelte.js";
   import Num from "./Num.svelte";
 
@@ -9,6 +9,9 @@
   let t = $derived(c && trackOf(c)), m = $derived(c && media(c));
   let video = $derived(t?.kind === "video"), scene = $derived(t?.id === scenesTrack());
   const set = (k, v) => change(c.id, x => { if (v === undefined || v === null || v === "") delete x[k]; else x[k] = v; });
+  // What could replace it, looked for when another clip is taken in hand.
+  let alts = $state(null), altFor = null;
+  $effect(() => { const x = c; if (!x || x.text || x.id + x.asset === altFor) return; altFor = x.id + x.asset; alts = null; alternatives(x).then(l => { if (altFor === x.id + x.asset) alts = l; }).catch(() => (alts = [])); });
   let tin = $derived((c?.into ?? "cut").split(/\s+/));
   let n = $derived(picked().length);
   // The playhead, followed: the values of an animated clip are those at it.
@@ -79,7 +82,10 @@
         </div>
       {/if}
     {:else}
-      <div class="cpf"><span>Level</span><Num value={Math.round((c.gain ?? 1) * 100)} min={0} max={200} step={1} unit="%" onchange={v => set("gain", v === 100 ? null : v / 100)} /></div>
+      <div class="cpf"><span>Volume</span><Num value={dB(c.gain ?? 1)} min={-40} max={12} step={0.5} unit="dB" title="Against the voice: 0 as the file is; drag or type" onchange={d => set("gain", gainOf(d) === 1 ? null : gainOf(d))} />
+        <div class="seg">{#each [["Quiet", -14], ["Under", -8], ["Even", 0], ["Loud", 4]] as [n, d]}<button aria-pressed={Math.abs(dB(c.gain ?? 1) - d) < 0.3} title="{d} dB" onclick={() => set("gain", d ? gainOf(d) : null)}>{n}</button>{/each}</div>
+      </div>
+      <div class="cpf"><span>Pan</span><Num value={Math.round((c.pan ?? 0) * 100)} min={-100} max={100} step={5} unit="" title="-100 left, 0 the middle, 100 right" onchange={v => set("pan", v ? v / 100 : null)} /></div>
       <div class="cpf"><span></span>
         <label class="chk"><input type="checkbox" checked={!!c.duck} onchange={e => set("duck", e.target.checked || null)} /> Duck under the voice</label>
         <label class="chk"><input type="checkbox" checked={!!c.loop} onchange={e => set("loop", e.target.checked || null)} /> Loop</label>
@@ -93,6 +99,22 @@
     {/if}
     {#if m?.kind === "video" || m?.kind === "audio"}
       <div class="cpf"><span>From</span><Num value={c.from ?? 0} min={0} step={0.1} unit="s" title="Seconds into its file where it starts" onchange={v => set("from", v || null)} /></div>
+    {/if}
+    {#if !c.text}
+      <div class="cpf alts"><span>Others</span>
+        {#if alts === null}<small class="mono">looking…</small>
+        {:else if !alts.length}<small class="mono">none found</small>
+        {:else}
+          <div class="altlist" class:snd={!video}>
+            {#each alts as a (a.id)}
+              <button title="Use this: {a.caption || a.title || "a" + a.id}" onclick={() => replaceAsset(c.id, a)}>
+                {#if video}<img loading="lazy" src="/asset/thumb/{a.id}" alt="" />{:else}{(a.title || a.caption || "a" + a.id).slice(0, 40)}{/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
+        <button class="tx" onclick={e => pick(e, !video, a => replaceAsset(c.id, a), c.label || "")}>Search…</button>
+      </div>
     {/if}
     <label class="cpf"><span>Name</span><input type="text" value={c.label ?? ""} onchange={e => set("label", e.target.value.trim() || null)} /></label>
   {/if}

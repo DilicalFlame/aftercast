@@ -637,7 +637,7 @@ textarea.readme { width: 100%; min-height: 46vh; resize: vertical; font-size: 12
 .vright .pane.mnotes { flex: 1; }
 
 /* The timeline: track heads on the left, one ruler and playhead over every track */
-.tl { position: relative; display: grid; grid-template-columns: 150px minmax(0, 1fr); border-top: 1px solid var(--line); }
+.tl { position: relative; display: grid; grid-template-columns: 196px minmax(0, 1fr); border-top: 1px solid var(--line); }
 .tlgrip { position: absolute; left: 0; right: 0; top: -4px; height: 7px; cursor: ns-resize; z-index: 3; }
 .tlgrip:hover { background: color-mix(in srgb, var(--blue) 35%, transparent); }
 .heads { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
@@ -669,7 +669,22 @@ textarea.readme { width: 100%; min-height: 46vh; resize: vertical; font-size: 12
 .clip.sound .cl { background: none; color: #bfe5dc; }
 .clip .tr { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 65%, transparent), transparent); pointer-events: none; }
 .clip .mv { position: absolute; right: 4px; top: 1px; font-size: 11px; color: #fff; text-shadow: 0 0 3px #000; font-style: normal; pointer-events: none; }
-.clip .gain { position: absolute; left: 0; right: 0; height: 1px; background: rgba(255, 255, 255, .3); pointer-events: none; }
+/* A sound's level: a line to drag, its hit area wider than it looks */
+.clip .gain { position: absolute; left: 0; right: 0; height: 9px; margin-bottom: -4px; cursor: ns-resize; z-index: 2; background: linear-gradient(transparent 4px, rgba(255, 255, 255, .55) 4px, rgba(255, 255, 255, .55) 5px, transparent 5px); }
+.clip .gain:hover { background: linear-gradient(transparent 3px, var(--amber) 3px, var(--amber) 6px, transparent 6px); }
+.clip .db { position: absolute; right: 4px; top: 0; font: 600 10px var(--mono); color: var(--amber); z-index: 3; pointer-events: none; }
+.head .num { width: 58px; flex: none; font-size: 11px; height: 20px; }
+.head.voice { flex-wrap: wrap; align-content: flex-start; }
+.head.voice .num { margin-left: 26px; }
+/* Canva-like: a + where something can go, the join between scenes, the clip's tools */
+.addhere { position: absolute; top: 50%; width: 20px; height: 20px; margin-top: -10px; background: var(--raise); border: 1px solid var(--line); color: var(--dim); font-size: 14px; line-height: 1; z-index: 2; }
+.addhere:hover { color: var(--text); border-color: var(--accent); }
+.join { position: absolute; top: 50%; width: 18px; height: 22px; margin-top: -11px; background: #15171b; border: 1px solid var(--line); color: var(--faint); font-size: 11px; z-index: 3; opacity: .85; }
+.join.set { color: var(--accent); }
+.join:hover { opacity: 1; color: var(--text); border-color: var(--accent); }
+.handbar { position: absolute; z-index: 4; display: flex; background: var(--raise); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
+.handbar button { width: 28px; height: 17px; line-height: 1; font-size: 13px; color: var(--dim); }
+.handbar button:hover { color: var(--text); background: var(--hover); }
 
 /* The program monitor */
 .monitor.voice { display: block; }
@@ -710,6 +725,13 @@ textarea.readme { width: 100%; min-height: 46vh; resize: vertical; font-size: 12
 .cpf > span:first-child { width: 56px; color: var(--dim); flex: none; }
 .cpf select, .cpf input[type=text] { background: var(--bg); border: 1px solid var(--line); padding: 3px 6px; flex: 1; min-width: 0; }
 .cpf .seg button { padding: 2px 7px; font-size: 12px; }
+.cpf.alts { align-items: flex-start; }
+.altlist { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; flex: 1; min-width: 0; }
+.altlist button { aspect-ratio: 16 / 9; background: #000; overflow: hidden; padding: 0; }
+.altlist button:hover { outline: 1px solid var(--accent); }
+.altlist img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.altlist.snd { grid-template-columns: 1fr; }
+.altlist.snd button { aspect-ratio: auto; text-align: left; padding: 3px 8px; background: var(--raise); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chk { display: flex; align-items: center; gap: 4px; color: var(--dim); }
 .clipp .empty, .board .empty { color: var(--faint); margin: 8px 0; }
 .board .bstyle { color: var(--dim); margin: 0; font-size: 12px; }

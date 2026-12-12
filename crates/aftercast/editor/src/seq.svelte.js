@@ -39,6 +39,11 @@ export function moved(m, p) {
   }
 }
 
+/* ---- levels, in decibels to the eye, as gains in the file ---- */
+export const dB = g => (g > 0.001 ? Math.round(20 * Math.log10(g) * 10) / 10 : -60);
+export const gainOf = d => (d <= -59.9 ? 0 : +Math.pow(10, d / 20).toFixed(4));
+export function setVoice(d) { const s = copy(); s.voice = gainOf(d); if (s.voice === 1) delete s.voice; saveSeq(s); }
+
 /* ---- the timeline as it stands ---- */
 export const seq = () => app.Q?.seq;
 export const clipsOn = id => (app.Q?.seq.clips ?? []).filter(c => c.track === id);
@@ -193,7 +198,7 @@ export const exportVideo = () => start("/api/seq/render", { draft: false });
 /* ---- the asset picker: pictures by likeness, sounds by their words ---- */
 let all = null; // the library, by id, once asked for
 async function library() { if (!all) { const got = await api("/api/assets"); all = new Map(got.assets.map(a => [a.id, a])); } return all; }
-export async function pick(e, sounds, done) {
+export async function pick(e, sounds, done, first = "") {
   const el = float(`<input id="pickq" placeholder="${sounds ? "Sounds: whoosh, rain, piano" : "What is in the picture"}" autocomplete="off"><div class="found"></div>`, "picker", () => [e.clientX - 160, e.clientY - 330]);
   const box = el.querySelector(".found"), input = el.querySelector("input");
   input.focus();
@@ -216,10 +221,24 @@ export async function pick(e, sounds, done) {
       if (me === n) show(list);
     } catch (err) { fail(err); }
   };
+  if (first) { input.value = first; find(); }
   let timer; input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(find, sounds ? 150 : 450); });
   input.addEventListener("keydown", ev => { if (ev.key === "Escape") closePop(); if (ev.key === "Enter") find(); });
   box.addEventListener("click", async ev => { const b = ev.target.closest("button[data-id]"); if (!b) return; const a = (await library()).get(+b.dataset.id); closePop(); done(a); });
 }
+
+// What could stand in for a clip: pictures that look like it, sounds named like it.
+export async function alternatives(c) {
+  const lib = await library(), m = media(c);
+  if (m?.kind === "audio") {
+    const words = (c.label || lib.get(c.asset)?.title || "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 2);
+    return [...lib.values()].filter(a => a.kind === "audio" && a.id !== c.asset).map(a => [a, words.filter(w => `${a.title} ${a.caption} ${a.tags}`.toLowerCase().includes(w)).length]).filter(x => x[1]).sort((p, r) => r[1] - p[1]).slice(0, 12).map(x => x[0]);
+  }
+  const ids = c.asset ? (await api("/api/assets/find?like=" + c.asset)).ids : c.label ? (await api("/api/assets/find?q=" + encodeURIComponent(c.label))).ids : [];
+  return ids.slice(0, 12).map(id => lib.get(id)).filter(Boolean);
+}
+// How a scene comes in, chosen from the transitions.
+export const transMenu = (e, c) => menu(e, app.Q.transitions.map(n => [n === (trans(c.into)?.name ?? "cut") ? "● " + n : n, () => change(c.id, x => { x.into = n === "cut" ? null : n; })]));
 
 /* ---- menus ---- */
 export function clipMenu(e, c) {
@@ -230,7 +249,7 @@ export function clipMenu(e, c) {
   return [
     ["Play from its start", () => { audio.currentTime = c.start; audio.play(); }],
     ["Replace…", () => pick(e, k === "audio", a => replaceAsset(c.id, a))], "-",
-    scene && [`Transition in: ${tr}`, () => menu(e, app.Q.transitions.map(n => [n, set(x => { x.into = n === "cut" ? null : n; })]))],
+    scene && [`Transition in: ${tr}`, () => transMenu(e, c)],
     k === "video" && [`Move: ${c.move || "none"}`, () => menu(e, MOVES.map(m => [m, set(x => { x.move = m === "none" ? undefined : m; })]))],
     k === "video" && [c.fit === "contain" ? "Fill the frame" : "Show it whole", set(x => { x.fit = x.fit === "contain" ? undefined : "contain"; })],
     k === "audio" && [c.duck ? "Do not duck under the voice" : "Duck under the voice", set(x => { x.duck = !x.duck; })],

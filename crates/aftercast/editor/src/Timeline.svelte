@@ -6,7 +6,8 @@
   import { onMount } from "svelte";
   import { app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, settle, picked, choose } from "./seq.svelte.js";
+  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, settle, picked, choose, dB, gainOf, setVoice, laid, transMenu, split, duplicate, removeClip, replaceAsset, clipById } from "./seq.svelte.js";
+  import Num from "./Num.svelte";
   import { RULER } from "./wave.js";
   import { saveSeq } from "./core.svelte.js";
 
@@ -102,6 +103,30 @@
     const move = ev => setHeight(h0 - (ev.clientY - y0));
     addEventListener("pointermove", move); addEventListener("pointerup", () => removeEventListener("pointermove", move), { once: true });
   }
+  /* ---- a sound's level, dragged on the clip: top +12 dB, bottom -40 dB ---- */
+  const TOP = 12, LOW = -40, lvl = c => Math.max(0, Math.min(100, ((Math.max(LOW, dB(c.gain ?? 1)) - LOW) / (TOP - LOW)) * 100));
+  let showDb = $state(null); // { id, d } while dragged
+  function level(e, c) {
+    if (e.button) return; e.stopPropagation(); e.preventDefault(); choose(c.id);
+    const r = e.currentTarget.parentElement.getBoundingClientRect();
+    const move = ev => {
+      const f = 1 - Math.max(0, Math.min(1, (ev.clientY - r.top - 3) / (r.height - 6))), d = Math.round((LOW + f * (TOP - LOW)) * 2) / 2;
+      const s = copy(), x = s.clips.find(y => y.id === c.id); x.gain = gainOf(d); if (x.gain === 1) delete x.gain;
+      app.Q = { ...app.Q, seq: s }; showDb = { id: c.id, d };
+    };
+    const up = () => { removeEventListener("pointermove", move); if (showDb) saveSeq(JSON.parse(JSON.stringify(app.Q.seq))); showDb = null; };
+    addEventListener("pointermove", move); addEventListener("pointerup", up, { once: true });
+  }
+  /* ---- the joins between scenes: their transitions, chosen there ---- */
+  let joins = $derived.by(() => { axis; const id = scenesTrack(); if (!id) return []; const l = laid(id); return l.slice(1).map((x, i) => (x.a - l[i].b < 0.05 ? x.c : null)).filter(Boolean); });
+  /* ---- adding on an empty place: a + follows the pointer there ---- */
+  let hov = $state(null); // { track, x, t }
+  function hover(e, t) { if (e.target !== e.currentTarget || t.lock) { if (e.target === e.currentTarget) hov = null; return; } const r = body.getBoundingClientRect(); hov = { track: t.id, x: e.clientX - r.left, t: at(e) }; }
+  /* ---- the clip in hand: its tools above it ---- */
+  let hand = $derived.by(() => {
+    const c = tlx.clip && clipById(tlx.clip), r = c && rows.find(x => x.t?.id === c.track); if (!r) return null;
+    const x = Math.max(0, Math.min(W - 190, X(c.start))); return { c, x, y: 0, audio: r.t.kind === "audio", scene: r.t.id === scenesTrack() };
+  });
   const name = t => (t.kind === "video" ? "V" : "A") + (t.kind === "video" ? vids.length - vids.indexOf(t) : auds.indexOf(t) + 2);
   const mk = c => media(c);
   const tip = c => `${c.label || mk(c)?.name || c.id}\n${clock(toEdit(c.start))} to ${clock(toEdit(c.end))}${c.into ? "\nin: " + c.into : ""}${c.move ? "\nmoves " + c.move : ""}`;
@@ -114,10 +139,13 @@
     <div class="rulerhead" style:height="{RULER}px"></div>
     {#each rows as r (r.t?.id ?? "voice")}
       {#if r.voice}
-        <div class="head voice" style:height="{r.h}px"><b>A1</b><span>Voice</span></div>
+        <div class="head voice" style:height="{r.h}px"><b>A1</b><span>Voice</span>
+          <Num value={dB(app.Q?.seq.voice ?? 1)} min={-30} max={12} step={0.5} unit="dB" title="The voice's level; drag or type. Effects and music are heard against it." onchange={setVoice} />
+        </div>
       {:else}
         <div class="head" class:off={r.t.off} style:height="{r.h}px" oncontextmenu={e => headCtx(e, r.t)}>
           <b>{name(r.t)}</b><span>{r.t.name}</span>
+          {#if r.t.kind === "audio"}<Num value={dB(r.t.gain ?? 1)} min={-40} max={12} step={0.5} unit="dB" title="The track's level, over each clip's own" onchange={d => setTrack(r.t.id, { gain: gainOf(d) === 1 ? undefined : gainOf(d) })} />{/if}
           <button class="ic" aria-pressed={!r.t.off} title={r.t.kind === "audio" ? (r.t.off ? "Unmute" : "Mute") : r.t.off ? "Show" : "Hide"} onclick={() => setTrack(r.t.id, { off: !r.t.off })}>{r.t.kind === "audio" ? (r.t.off ? "M" : "♪") : r.t.off ? "○" : "◉"}</button>
           <button class="ic" aria-pressed={!!r.t.lock} title={r.t.lock ? "Unlock" : "Lock"} onclick={() => setTrack(r.t.id, { lock: !r.t.lock })}>{r.t.lock ? "■" : "□"}</button>
         </div>
@@ -129,7 +157,7 @@
     {#each rows.filter(r => r.t) as r (r.t.id)}
       {@const t = r.t}
       <div class="lane" class:off={t.off} class:audio={t.kind === "audio"} class:scenes={t.id === scenesTrack()} data-track={t.id} style:top="{r.top}px" style:height="{r.h}px"
-        onpointerdown={e => lane(e, t)} oncontextmenu={e => laneCtx(e, t)} ondblclick={e => { if (e.target === e.currentTarget) { const s = at(e); pick(e, t.kind === "audio", a => addClip(t.id, s, a)); } }}>
+        onpointerdown={e => lane(e, t)} onpointermove={e => hover(e, t)} onpointerleave={() => (hov = null)} oncontextmenu={e => laneCtx(e, t)} ondblclick={e => { if (e.target === e.currentTarget) { const s = at(e); pick(e, t.kind === "audio", a => addClip(t.id, s, a)); } }}>
         {#each clipsOn(t.id) as c (c.id)}
           {@const x = X(c.start)}
           {@const w = X(c.end) - x}
@@ -143,13 +171,31 @@
               {#if tr}<i class="tr" style:width="{Math.max(6, (tr.d / axis.span) * W)}px" title="in: {c.into}"></i>{/if}
               {#if w > 34}<span class="cl">{#if c.scene}<b>{c.scene}</b>{/if}{#if c.text}<b>T</b>{c.text.split("\n")[0]}{:else}{c.label || m?.name || ""}{/if}</span>{/if}
               {#each c.keys ?? [] as k}<i class="kf" style:left="{(k.at / axis.span) * W}px" title="Keyframe at {k.at.toFixed(2)} s"></i>{/each}
-              {#if t.kind === "audio" && w > 20}<i class="gain" style:bottom="{Math.min(1, (c.gain ?? 1)) * 70 + 10}%"></i>{/if}
+              {#if t.kind === "audio" && w > 20}<i class="gain" style:bottom="{lvl(c)}%" title="{dB(c.gain ?? 1)} dB: drag up or down" onpointerdown={e => level(e, c)}></i>{#if showDb?.id === c.id}<b class="db">{showDb.d > 0 ? "+" : ""}{showDb.d} dB</b>{/if}{/if}
               {#if c.move && w > 18}<i class="mv">{{ in: "+", out: "−", left: "←", right: "→", up: "↑", down: "↓" }[c.move] ?? ""}</i>{/if}
             </div>
           {/if}
         {/each}
+        {#if hov?.track === t.id && !held}<button class="addhere" style:left="{hov.x - 10}px" title={t.kind === "audio" ? "Add a sound here" : "Add a picture here"} onpointerdown={e => e.stopPropagation()} onclick={e => { const s = hov.t; pick(e, t.kind === "audio", a => addClip(t.id, s, a)); }}>+</button>{/if}
+        {#if t.id === scenesTrack()}
+          {#each joins as c (c.id)}
+            {@const jx = X(c.start)}
+            {#if jx > -10 && jx < W + 10}<button class="join" class:set={!!c.into} style:left="{jx - 9}px" title="Transition: {c.into || "cut"} (click to change)" onpointerdown={e => e.stopPropagation()} onclick={e => transMenu(e, c)}>{c.into ? "⋈" : "|"}</button>{/if}
+          {/each}
+        {/if}
       </div>
     {/each}
+    {#if hand && !held}
+      {@const c = hand.c}
+      <div class="handbar" style:left="{hand.x}px" style:top="{hand.y}px" onpointerdown={e => e.stopPropagation()}>
+        {#if !c.text}<button title="Replace with something else" onclick={e => pick(e, hand.audio, a => replaceAsset(c.id, a), c.label || "")}>⟳</button>{/if}
+        {#if hand.scene}<button title="Transition in: {c.into || "cut"}" onclick={e => transMenu(e, c)}>⋈</button>{/if}
+        <button title="Split at the playhead (B)" onclick={() => split(c.id)}>✂</button>
+        <button title="Duplicate" onclick={() => duplicate(c.id)}>⧉</button>
+        <button title="Settings: level, fades, place" onclick={() => showClip(c.id)}>⚙</button>
+        <button title="Delete (Del); Shift Del closes the gap" onclick={e => removeClip(picked(), e.shiftKey)}>✕</button>
+      </div>
+    {/if}
     {#if !tracks.length}<div class="lane hint" style:top="{RULER}px" style:height="{VH}px"><button class="tx" onclick={() => addTrack("video")}>Add a track</button></div>{/if}
   </div>
 </div>

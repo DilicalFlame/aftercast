@@ -412,6 +412,7 @@ export async function poll() {
       if (job.kind === "calibrate") { await loadPublish(); if (!job.error && !job.stopped) toast(`Measured: the video runs ${(app.Pub.offset_ms / 1000).toFixed(1)} s behind. The chapters are moved.`); }
       if (job.kind === "picture") { ui.pic = job.error || job.stopped ? "" : "ok"; if (ui.pic) wantScrub(); }
       await load();
+      if (job.kind === "video" && ui.toVideos) { ui.toVideos = false; if (!job.error && !job.stopped && app.P?.videos) show("videos"); }
       // The storyboard found its pictures: the preview to watch is made next.
       if (job.kind === "fill" && !job.error && !job.stopped && app.Q?.seq.clips.length) return start("/api/seq/render", { draft: true });
       if (claude && app.V) await loadVideos();
