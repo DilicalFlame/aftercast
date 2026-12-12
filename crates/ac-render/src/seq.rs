@@ -208,6 +208,9 @@ pub struct Clip {
     /// Turned about its middle, in degrees clockwise.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rotate: f64,
+    /// Tilted in space, in degrees: how far the top goes back, and the right side.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub tilt: [f64; 2],
     /// Its filters.
     #[serde(default, skip_serializing_if = "is_default")]
     pub grade: Grade,
@@ -382,6 +385,90 @@ fn turned(deg: f64) -> String {
     format!(",format=yuva420p,rotate={a:.5}:ow=rotw({a:.5}):oh=roth({a:.5}):c=black@0")
 }
 
+/// A `w` by `h` picture tilted in space, about its middle: `ax` degrees about its level
+/// axis, `ay` about its upright one, seen from 1.6 times its longer side away, as the
+/// preview's CSS `perspective` has it. It comes out as large as it then looks.
+fn tilted([ax, ay]: [f64; 2], (w, h): (u32, u32)) -> String {
+    if ax == 0.0 && ay == 0.0 {
+        return String::new();
+    }
+    let (a, b) = (
+        ax.clamp(-60.0, 60.0).to_radians(),
+        ay.clamp(-60.0, 60.0).to_radians(),
+    );
+    let (w, h) = (f64::from(w), f64::from(h));
+    let d = 1.6 * w.max(h);
+    // Flat (x, y, 1) from the middle, to (u q, v q, q) on the screen.
+    let m = [
+        [d * b.cos(), 0.0, 0.0],
+        [d * a.sin() * b.sin(), d * a.cos(), 0.0],
+        [a.cos() * b.sin(), -a.sin(), d],
+    ];
+    let through = |m: &[[f64; 3]; 3], x: f64, y: f64| {
+        let row = |r: [f64; 3]| r[0] * x + r[1] * y + r[2];
+        (row(m[0]) / row(m[2]), row(m[1]) / row(m[2]))
+    };
+    let corners =
+        |w: f64, h: f64| [(-w, -h), (w, -h), (-w, h), (w, h)].map(|(x, y)| (x / 2.0, y / 2.0));
+    let reach = corners(w, h)
+        .map(|(x, y)| through(&m, x, y))
+        .iter()
+        .fold((0.0_f64, 0.0_f64), |r, p| {
+            (r.0.max(p.0.abs()), r.1.max(p.1.abs()))
+        });
+    let even = |v: f64| (v.ceil() as u32).div_ceil(2) * 2;
+    let (ow, oh) = (even(2.0 * reach.0), even(2.0 * reach.1));
+    // The canvas it is read from: the picture with nothing round it, at least as large
+    // as what comes out.
+    let (pw, ph) = (ow.max(w as u32) + 4, oh.max(h as u32) + 4);
+    // The adjugate: the inverse to a factor, which does not matter here.
+    let minor = |r: usize, c: usize| {
+        m[(r + 1) % 3][(c + 1) % 3] * m[(r + 2) % 3][(c + 2) % 3]
+            - m[(r + 1) % 3][(c + 2) % 3] * m[(r + 2) % 3][(c + 1) % 3]
+    };
+    let inverse = [0, 1, 2].map(|r| [0, 1, 2].map(|c| minor(c, r)));
+    // Which points of that canvas are seen at the corners of what comes out.
+    let from: Vec<String> = corners(f64::from(pw), f64::from(ph))
+        .iter()
+        .enumerate()
+        .map(|(i, &(x, y))| {
+            let (u, v) = through(&inverse, x, y);
+            format!(
+                "x{i}={:.2}:y{i}={:.2}",
+                u + f64::from(pw) / 2.0,
+                v + f64::from(ph) / 2.0
+            )
+        })
+        .collect();
+    format!(
+        ",format=yuva420p,pad={pw}:{ph}:(ow-iw)/2:(oh-ih)/2:color=black@0,perspective={}:interpolation=linear,crop={ow}:{oh}",
+        from.join(":")
+    )
+}
+
+/// What is done to a clip's picture, at its box's size, for a still of it in a frame `w`
+/// wide: crop, flips, filters, opacity, tilt and turn. `bh` 0: the picture's own height.
+pub fn still(c: &Clip, w: u32, (bw, bh): (u32, u32)) -> String {
+    let bh = if (c.rotate != 0.0 || c.tilt != [0.0; 2]) && bh == 0 {
+        bw
+    } else {
+        bh
+    };
+    let size = if bh > 0 {
+        format!("scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh}")
+    } else {
+        format!("scale={bw}:-2")
+    };
+    let mut f = format!("format=rgba{},{size},format=yuva420p", cut_and_flip(c));
+    f.push_str(&c.grade.filters(w));
+    if c.opacity < 1.0 {
+        let _ = write!(f, ",colorchannelmixer=aa={:.3}", c.opacity.max(0.0));
+    }
+    f.push_str(&tilted(c.tilt, (bw, bh)));
+    f.push_str(&turned(c.rotate));
+    f
+}
+
 /// A side of a box, a fraction of the frame's, in even pixels.
 fn even(part: f64, of: u32) -> u32 {
     ((part * f64::from(of) / 2.0).round() as u32).max(1) * 2
@@ -436,6 +523,7 @@ impl Clip {
             place: None,
             opacity: 1.0,
             rotate: 0.0,
+            tilt: [0.0; 2],
             grade: Grade::default(),
             crop: None,
             flip_x: false,
@@ -850,7 +938,7 @@ fn part(
         look.over()
     };
     // Moved, sized or turned: made at its box's size, then laid on black.
-    let boxed = clip.filter(|c| c.place.is_some() || c.rotate != 0.0);
+    let boxed = clip.filter(|c| c.place.is_some() || c.rotate != 0.0 || c.tilt != [0.0; 2]);
     let [px, py, pw, ph] = boxed.and_then(|c| c.place).unwrap_or([0.0, 0.0, 1.0, 1.0]);
     let (fw, fh) = (even(pw, w), even(if ph > 0.0 { ph } else { pw }, h));
     let (bw, bh) = (fw * k, fh * k);
@@ -871,7 +959,7 @@ fn part(
     let chain = match boxed {
         None => format!("[{n}:v]fps={fps}{cut},{fitted}{mv}{grade},{end}"),
         Some(c) => {
-            let turn = turned(c.rotate);
+            let turn = tilted(c.tilt, (fw, fh)) + &turned(c.rotate);
             let (x, y) = (
                 (px * f64::from(w)).round() + f64::from(fw) / 2.0,
                 (py * f64::from(h)).round() + f64::from(fh) / 2.0,
@@ -1209,8 +1297,10 @@ fn overlays(
                 None => [0.0, 0.0, 1.0, 1.0],
             };
             let bw = even(pw, w);
-            // A turned one needs its height to stay centred: without one, the frame's shape.
-            let ph = if c.rotate != 0.0 && ph <= 0.0 { pw } else { ph };
+            // A turned or tilted one needs its height to stay centred: without one, the
+            // frame's shape.
+            let spun = c.rotate != 0.0 || c.tilt != [0.0; 2];
+            let ph = if spun && ph <= 0.0 { pw } else { ph };
             let bh = even(ph, h);
             let size = if ph > 0.0 {
                 format!("scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh}")
@@ -1244,11 +1334,12 @@ fn overlays(
                     eased(&along(&|k| (k.y * f64::from(h)).round()), "t")
                 );
             }
-            let (grade, turn) = (c.grade.filters(w), turned(c.rotate));
+            let grade = c.grade.filters(w);
+            let turn = tilted(c.tilt, (bw, bh)) + &turned(c.rotate);
             let cut = cut_and_flip(c);
             let (dx, dy, zoom) = animated(c, (a - from, b - from), (f64::from(w), f64::from(h)));
             // Turned or zoomed, its picture is another size than its box: kept on its middle.
-            let resized = c.rotate != 0.0 || zoom.is_some();
+            let resized = spun || zoom.is_some();
             let bare = |e: &str| e.trim_matches('\'').to_owned();
             if resized || !dx.is_empty() || !dy.is_empty() {
                 let (mid_x, mid_y) = if resized {
@@ -2090,6 +2181,21 @@ mod tests {
         assert_eq!(edit_at(&plan, 15.0), 10.0);
         assert_eq!(edit_at(&plan, 25.0), 15.0);
         assert_eq!(edit_at(&plan, 99.0), 20.0);
+    }
+
+    #[test]
+    fn a_tilted_picture_is_read_back_from_a_wider_canvas() {
+        assert_eq!(tilted([0.0, 0.0], (400, 200)), "");
+        // Turned about the upright axis: the near side comes out taller than it was.
+        let f = tilted([0.0, 30.0], (400, 200));
+        let out: Vec<u32> = f
+            .rsplit("crop=")
+            .next()
+            .unwrap()
+            .split(':')
+            .map(|n| n.parse().unwrap())
+            .collect();
+        assert!(out[0] < 440 && out[1] > 200, "{f}");
     }
 
     #[test]

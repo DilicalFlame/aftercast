@@ -3,7 +3,7 @@
   // how it comes in and moves, its level. Replace: others that could take its place, found at
   // once, each tried in the monitor (or heard) before it is kept.
   import { app, toast, clock, toEdit, seekTo } from "./core.svelte.js";
-  import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, pick, replaceAsset, MOVES, picked, keyed, into, setKeyed, toggleKey, align, spread, order, dB, gainOf, alternatives, tryAsset, keepTry, live, group, setCrop } from "./seq.svelte.js";
+  import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, pick, replaceAsset, MOVES, picked, keyed, into, setKeyed, toggleKey, align, spread, order, dB, gainOf, alternatives, tryAsset, keepTry, live, group, setCrop, trySeq } from "./seq.svelte.js";
   import { audio } from "./core.svelte.js";
   import Num from "./Num.svelte";
   import { saveFavorite, restyle, fonts, loadFonts, merge, canMerge, redraw, recolour } from "./elements.svelte.js";
@@ -29,16 +29,17 @@
   $effect(() => { let id; const f = () => { id = requestAnimationFrame(f); if (Math.abs(audio.currentTime - now) > 0.01) now = audio.currentTime; }; f(); return () => cancelAnimationFrame(id); });
   let k = $derived.by(() => { now; return c ? keyed(c, into(c)) : null; });
   let onKey = $derived.by(() => { now; return !!c?.keys?.some(y => Math.abs(y.at - into(c)) < 0.05); });
-  // The tilt shown on the pad: as it is kept, or as it is being dragged.
-  let turning = $state(null);
-  let tilt = $derived(turning ?? [clipById(tlx.clip)?.style?.tiltX ?? 0, clipById(tlx.clip)?.style?.tiltY ?? 0]);
+  // The tilt, in degrees back and aside; flat is not kept.
+  let tilt = $derived(c?.tilt ?? [0, 0]);
+  const flat = t => (t[0] || t[1] ? t : null);
   function turn3d(e, c) {
     const pad = e.currentTarget, x0 = e.clientX, y0 = e.clientY, from = tilt;
     const deg = v => Math.round(Math.max(-60, Math.min(60, v)));
-    const move = ev => { turning = [deg(from[0] - ev.clientY + y0), deg(from[1] + ev.clientX - x0)]; };
+    let to = null;
+    const move = ev => { to = [deg(from[0] - ev.clientY + y0), deg(from[1] + ev.clientX - x0)]; set("tilt", flat(to), trySeq); };
     pad.setPointerCapture(e.pointerId);
     pad.addEventListener("pointermove", move);
-    pad.addEventListener("pointerup", async () => { pad.removeEventListener("pointermove", move); if (turning) await restyle(c.id, { tiltX: turning[0], tiltY: turning[1] }); turning = null; }, { once: true });
+    pad.addEventListener("pointerup", () => { pad.removeEventListener("pointermove", move); if (to) set("tilt", flat(to)); }, { once: true });
   }
 </script>
 
@@ -114,15 +115,15 @@
     {/if}
     </details>
     {/if}
-    {#if c.style && c.style.kind !== "draw"}
-    <details class="sec" open><summary>3D tilt</summary>
+    {#if video}
+    <details class="sec" open={!!c.tilt}><summary>3D tilt</summary>
       <div class="tilt">
-        <button class="pad" title="Drag to tilt it in space; double click to set it flat" aria-label="Tilt: {tilt[0]} degrees back, {tilt[1]} degrees aside" onpointerdown={e => turn3d(e, c)} ondblclick={() => restyle(c.id, { tiltX: 0, tiltY: 0 })}>
+        <button class="pad" title="Drag to tilt it in space; double click to set it flat" aria-label="Tilt: {tilt[0]} degrees back, {tilt[1]} degrees aside" onpointerdown={e => turn3d(e, c)} ondblclick={() => set("tilt", null)}>
           <i style:transform="perspective(160px) rotateX({tilt[0]}deg) rotateY({tilt[1]}deg)">Aa</i>
         </button>
         <div>
-          {#each [["tiltX", "back", 0], ["tiltY", "aside", 1]] as [key, label, n]}
-            <Num value={tilt[n]} min={-60} max={60} step={1} unit="°" {label} onchange={v => restyle(c.id, { [key]: v })} />
+          {#each ["back", "aside"] as label, n}
+            <Num value={tilt[n]} min={-60} max={60} step={1} unit="°" {label} {...live((v, how) => set("tilt", flat(tilt.with(n, v)), how))} />
           {/each}
         </div>
       </div>

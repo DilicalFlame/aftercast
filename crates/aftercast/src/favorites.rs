@@ -143,7 +143,6 @@ pub fn save(
 
 /// What it looks like: its pictures laid where they lie, on a dark frame. None of them:
 /// no preview.
-// ponytail: opacity, turning and crop are not shown; a render of the clips would show all
 fn draw(home: &Path, kept: &Favorite, size: [u32; 2], out: &Path, ffmpeg: &Path) {
     let _ = fs::remove_file(out);
     let (w, h) = (640u32, (640 * size[1] / size[0].max(1)) / 2 * 2);
@@ -155,23 +154,19 @@ fn draw(home: &Path, kept: &Favorite, size: [u32; 2], out: &Path, ffmpeg: &Path)
         let Some(file) = &c.clip.file else { continue };
         cmd.arg("-i").arg(folder(home).join("files").join(file));
         n += 1;
-        let fit = match c.clip.place {
-            Some([x, y, pw, ph]) => {
-                let pw = (pw * f64::from(w)).max(2.0);
-                let ph = if ph > 0.0 { ph * f64::from(h) } else { -2.0 };
-                let at = (x * f64::from(w), y * f64::from(h));
-                (format!("scale={pw:.0}:{ph:.0}"), at.0, at.1)
-            }
-            None => (
-                format!("scale={w}:{h}:force_original_aspect_ratio=decrease"),
-                0.0,
-                0.0,
-            ),
-        };
-        graph.push(format!("[{n}:v]{}[s{n}]", fit.0));
+        // Its box, and the middle of it: what is turned or tilted stays on its middle.
+        let [x, y, pw, ph] = c.clip.place.unwrap_or([0.0, 0.0, 1.0, 1.0]);
+        let even = |v: f64| ((v / 2.0).round().max(1.0) as u32) * 2;
+        let bw = even(pw * f64::from(w));
+        let bh = if ph > 0.0 { even(ph * f64::from(h)) } else { 0 };
+        let mid = (
+            x * f64::from(w) + f64::from(bw) / 2.0,
+            y * f64::from(h) + f64::from(if bh > 0 { bh } else { bw * h / w }) / 2.0,
+        );
+        graph.push(format!("[{n}:v]{}[s{n}]", seq::still(&c.clip, w, (bw, bh))));
         graph.push(format!(
-            "[{last}][s{n}]overlay={:.0}:{:.0}[o{n}]",
-            fit.1, fit.2
+            "[{last}][s{n}]overlay=x={:.0}-w/2:y={:.0}-h/2[o{n}]",
+            mid.0, mid.1
         ));
         last = format!("o{n}");
     }
