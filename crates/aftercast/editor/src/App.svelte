@@ -24,10 +24,10 @@
     // A video made from the timeline but not at full size yet: made now. Videos opens at once
     // on the small one from the preview, and takes the full one when it is done.
     if (v === "videos" && !P.videos && !app.job?.running) { // the quick preview first: Videos opens on it
-      ui.toVideos = true; toast("Making a quick preview. Videos opens on it, and the full size video follows.");
+      ui.toVideos = true; toast("Making a quick preview. Video opens on it, and the full size video follows.");
       return start("/api/seq/render", { draft: true });
     }
-    if (v === "videos" && P.videos_draft && !app.job?.running) { exportVideo(); toast("Making the video at full size. Until then Videos shows the small preview."); }
+    if (v === "videos" && P.videos_draft && !app.job?.running) { exportVideo(); toast("Making the video at full size. Until then Video shows the small preview."); }
     else if (v === "videos" && !P.videos) return toast("Wait for what is running to finish.");
     show(v);
   }
@@ -59,8 +59,8 @@
   {/if}
   <div class="seg" role="tablist" aria-label="View" hidden={home}>
     <button role="tab" aria-selected={ui.view === "prepare"} onclick={() => tab("prepare")}>Prepare{#if P?.lines_stale || P?.audio_stale}<i class="dot"></i>{/if}</button>
-    <button role="tab" aria-selected={ui.view === "edit"} onclick={() => tab("edit")}>Edit</button>
-    <button role="tab" aria-selected={ui.view === "videos"} disabled={P?.ready && !P.videos && !app.Q?.seq.clips.length} title={P?.ready && !P.videos ? (app.Q?.seq.clips.length ? "Makes the video at full size, then opens: shorts and clips are cut from it" : "Make a video first: plan the storyboard, or record one") : "Shorts, clips and the full video, cut from the picture"} onclick={() => tab("videos")}>Videos</button>
+    <button role="tab" aria-selected={ui.view === "edit"} onclick={() => tab("edit")}>Audio</button>
+    <button role="tab" aria-selected={ui.view === "videos"} disabled={P?.ready && !P.videos && !app.Q?.seq.clips.length} title={P?.ready && !P.videos ? (app.Q?.seq.clips.length ? "Makes the video at full size, then opens: shorts and clips are cut from it" : "Make a video first: plan the storyboard, or record one") : "Shorts, clips and the full video, cut from the picture"} onclick={() => tab("videos")}>Video</button>
     <button role="tab" aria-selected={ui.view === "motion"} onclick={() => tab("motion")}>Motion</button>
     <button role="tab" aria-selected={ui.view === "library"} onclick={() => tab("library")}>Library</button>
   </div>

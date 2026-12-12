@@ -30,7 +30,7 @@
 
 <div id="clippanel" class="clipp">
   {#if !c}
-    <p class="empty">Click a clip on the timeline to set it here, or to replace it with another.<br />Double click an empty track, or its +, to add one.</p>
+    <p class="empty">Click a clip on the timeline to set it here, or to replace it with another.<br />Right click an empty track to add one.</p>
   {:else}
     <div class="cphead">
       {#if video && c.asset && m?.thumb}<img src="/asset/thumb/{c.asset}" alt="" />{/if}

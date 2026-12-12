@@ -15,10 +15,11 @@
   const VH = 46, AH = 32, WORDS = 18;
   let W = $state(0), body = $state();
   // The axis as the waveform has it, followed every frame (it scrolls and zooms by itself).
-  let axis = $state({ start: 0, span: 30, rev: 0, orig: false });
+  let axis = $state({ start: 0, span: 30, rev: 0, orig: false }), now = $state(0);
   onMount(() => {
     let id; const loop = () => {
       id = requestAnimationFrame(loop);
+      now = audio.currentTime;
       if (tl.start !== axis.start || tl.span !== axis.span || nr.rev !== axis.rev || ui.original !== axis.orig) axis = { start: tl.start, span: tl.span, rev: nr.rev, orig: ui.original };
     }; loop();
     return () => cancelAnimationFrame(id);
@@ -119,10 +120,8 @@
   }
   /* ---- the joins between scenes: their transitions, chosen there ---- */
   let joins = $derived.by(() => { axis; const id = scenesTrack(); if (!id) return []; const l = laid(id); return l.slice(1).map((x, i) => (x.a - l[i].b < 0.05 ? x.c : null)).filter(Boolean); });
-  /* ---- adding on an empty place: a + follows the pointer there ---- */
-  let hov = $state(null); // { track, x, t }
-  function hover(e, t) { if (e.target !== e.currentTarget || t.lock) { if (e.target === e.currentTarget) hov = null; return; } const r = body.getBoundingClientRect(); hov = { track: t.id, x: e.clientX - r.left, t: at(e) }; }
   /* ---- the clip in hand: its tools above it ---- */
+  let head = $derived.by(() => { axis; return X(now); });
   let hand = $derived.by(() => {
     const c = tlx.clip && clipById(tlx.clip), r = c && rows.find(x => x.t?.id === c.track); if (!r) return null;
     const x = Math.max(0, Math.min(W - 190, X(c.start))); return { c, x, y: 0, audio: r.t.kind === "audio", scene: r.t.id === scenesTrack() };
@@ -157,7 +156,7 @@
     {#each rows.filter(r => r.t) as r (r.t.id)}
       {@const t = r.t}
       <div class="lane" class:off={t.off} class:audio={t.kind === "audio"} class:scenes={t.id === scenesTrack()} data-track={t.id} style:top="{r.top}px" style:height="{r.h}px"
-        onpointerdown={e => lane(e, t)} onpointermove={e => hover(e, t)} onpointerleave={() => (hov = null)} oncontextmenu={e => laneCtx(e, t)} ondblclick={e => { if (e.target === e.currentTarget) { const s = at(e); pick(e, t.kind === "audio", a => addClip(t.id, s, a)); } }}>
+        onpointerdown={e => lane(e, t)} oncontextmenu={e => laneCtx(e, t)} ondblclick={e => { if (e.target === e.currentTarget) { const s = at(e); pick(e, t.kind === "audio", a => addClip(t.id, s, a)); } }}>
         {#each clipsOn(t.id) as c (c.id)}
           {@const x = X(c.start)}
           {@const w = X(c.end) - x}
@@ -176,7 +175,6 @@
             </div>
           {/if}
         {/each}
-        {#if hov?.track === t.id && !held}<button class="addhere" style:left="{hov.x - 10}px" title={t.kind === "audio" ? "Add a sound here" : "Add a picture here"} onpointerdown={e => e.stopPropagation()} onclick={e => { const s = hov.t; pick(e, t.kind === "audio", a => addClip(t.id, s, a)); }}>+</button>{/if}
         {#if t.id === scenesTrack()}
           {#each joins as c (c.id)}
             {@const jx = X(c.start)}
@@ -185,6 +183,7 @@
         {/if}
       </div>
     {/each}
+    {#if head >= 0 && head <= W}<i class="playhead" style:left="{head}px" style:top="{RULER}px"></i>{/if}
     {#if hand && !held}
       {@const c = hand.c}
       <div class="handbar" style:left="{hand.x}px" style:top="{hand.y}px" onpointerdown={e => e.stopPropagation()}>

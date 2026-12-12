@@ -405,7 +405,7 @@ export async function poll() {
       else if (job.kind === "video") {
         // A recording of sound alone has its picture now: Videos cuts shorts from it.
         if (!app.P?.picture) { ui.pic = ""; ui.scrub = false; wantPicture(); }
-        toast(`Exported. <a href="/media/final" target="_blank">Play the file</a>${app.P?.picture ? "" : " Videos can cut shorts from it now."}`);
+        toast(`Exported. <a href="/media/final" target="_blank">Play the file</a>${app.P?.picture ? "" : " Video can cut shorts from it now."}`);
       }
       else if (job.kind === "preview") { toast("Preview ready."); if (!app.P?.picture) { ui.pic = ""; ui.scrub = false; wantPicture(); } }
       else if (job.kind !== "picture" && job.kind !== "calibrate") toast("Done.");

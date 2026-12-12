@@ -28,7 +28,7 @@
   const about = () => (sel ? { id: sel.item.id, at: +pos.toFixed(1), layer: layers?.[ly]?.name || undefined } : null); // for Claude: what is open here
   let round = $state(false); // at its end the video plays again
   let sv = $state(), scrub = $state(false); // the small copy of the picture, and whether it shows
-  let vid = $state(), mode = $state("preview"), free = $state(false), playing = $state(false), pos = $state(0), source = $state(0);
+  let vids = $state([]), front = $state(0), vid = $derived(vids[front]), mode = $state("preview"), free = $state(false), playing = $state(false), pos = $state(0), source = $state(0);
   let at = 0, cur = $state(0); // the stretch that plays, and the same for what draws from it
   const cuts = () => sel?.cuts ?? [];
   const span = c => (c.end - c.start) / c.speed;
@@ -51,6 +51,32 @@
     if (free && cuts().length) seekItem(pos);
     vid.play();
   }
+  // A stopped video takes a moment to start, and that is heard at a cut. So a second video
+  // behind the first is already running, muted, up to the next stretch: at the cut they
+  // change places.
+  const LEAD = 0.5; // seconds it runs before the cut
+  const waits = () => vids[front ^ 1];
+  let rolling = null, lag = 0; // the start it runs up to; how far behind it tends to arrive
+  function jump(t) {
+    if (Math.abs(vid.currentTime - t) < 0.05) return; // one stretch follows on the other
+    const next = waits();
+    if (next && rolling === t && !next.paused && !next.seeking && Math.abs(next.currentTime - t) < 0.3) {
+      lag = lim(lag + (t - next.currentTime) / 2, -0.2, 0.3);
+      const old = vid; front ^= 1; old.pause();
+    } else vid.currentTime = t;
+    rolling = null;
+  }
+  function ready() {
+    const cs = cuts(), c = cs[at], after = cs[at + 1] ?? (round ? cs[0] : null), next = waits();
+    if (!next) return;
+    const rate = Math.min(16, after?.speed ?? 1), lead = c ? Math.min(LEAD, span(c)) : 0;
+    const near = !free && !!after && !!c && !vid.paused && Math.abs(after.start - c.end) >= 0.05 && (c.end - vid.currentTime) / c.speed <= lead;
+    if (!near || (rolling != null && rolling !== after.start)) { if (!next.paused) next.pause(); rolling = null; }
+    if (free || !after || rolling != null || next.readyState < 1 || next.seeking) return;
+    const park = Math.max(0, after.start - (lead - lag) * rate);
+    if (near) { if (Math.abs(next.currentTime - park) < 0.1) { next.muted = true; next.playbackRate = rate; next.play().catch(() => {}); rolling = after.start; } }
+    else if (Math.abs(next.currentTime - park) >= 0.05) next.currentTime = park;
+  }
   function frame() {
     if (!vid || mode !== "preview") return;
     if (cur !== at) cur = at;
@@ -58,7 +84,7 @@
     const lag = !!sv && sv.readyState >= 1 && vid.seeking;
     if (lag && !sv.seeking && Math.abs(sv.currentTime - vid.currentTime) > 0.04) sv.currentTime = vid.currentTime;
     if (scrub !== lag) scrub = lag;
-    paint();
+    paint(); ready();
     const cs = cuts(), t = vid.currentTime; source = t; playing = !vid.paused;
     if (free || !cs.length) {
       vid.playbackRate = 1; vid.muted = false;
@@ -71,8 +97,8 @@
       if (t >= loopAt[1] || (t >= c.end && !(next && next.start >= c.end - 0.001 && next.start < loopAt[1]))) { loopFrom(); return; }
     }
     if (!vid.paused && !vid.seeking && t >= c.end) {
-      if (at + 1 < cs.length) { c = cs[++at]; vid.currentTime = c.start; }
-      else if (round) { c = cs[(at = 0)]; vid.currentTime = c.start; }
+      if (at + 1 < cs.length) { c = cs[++at]; jump(c.start); }
+      else if (round) { c = cs[(at = 0)]; jump(c.start); }
       else { vid.pause(); at = 0; vid.currentTime = cs[0].start; pos = 0; return; }
     }
     if (stopAt && !vid.paused && at === stopAt[0] && vid.currentTime >= Math.min(stopAt[1], c.end)) { vid.pause(); stopAt = null; }
@@ -398,19 +424,28 @@
   let saying = $derived(Math.max(0, capWords.findLastIndex(w => w[0] <= pos)));
   // An edge of a stretch dragged on the timeline: the picture shows where it is, and it is kept when let go.
   let trimmed = $state(null);
+  let track = $state(), head = $state(0), scrubbing = false;
+  $effect(() => {
+    const b = track?.children[cur], c = sel?.cuts[cur]; if (!b || !c || free) return;
+    head = b.offsetLeft + lim((pos - before(cur)) / span(c), 0, 1) * b.offsetWidth;
+    const box = track.parentElement;
+    if (!scrubbing && (head < box.scrollLeft || head > box.scrollLeft + box.clientWidth - 20)) box.scrollLeft = head - box.clientWidth * 0.2;
+  });
   function scrubTrack(e) { // the stretches as a seeker: a press goes there, a drag moves through the video
     if (e.button || trimmed) return;
-    const kids = [...e.currentTarget.children].map(b => b.getBoundingClientRect()), was = !vid.paused; vid.pause(); stopAt = loopAt = null;
+    const row = e.currentTarget, was = !vid.paused; vid.pause(); stopAt = loopAt = null;
+    scrubbing = true;
     const to = ev => { // by the stretch under the pointer: a very short one is drawn wider than its time
+      const kids = [...row.children].map(b => b.getBoundingClientRect());
       let i = kids.findIndex(r => ev.clientX < r.right); if (i < 0) i = kids.length - 1;
       seekItem(before(i) + lim((ev.clientX - kids[i].left) / kids[i].width, 0, 0.999) * span(sel.cuts[i]));
     };
-    const done = () => { removeEventListener("pointermove", to); removeEventListener("pointerup", done); if (was) vid.play().catch(() => {}); };
+    const done = () => { removeEventListener("pointermove", to); removeEventListener("pointerup", done); scrubbing = false; if (was) vid.play().catch(() => {}); };
     to(e); addEventListener("pointermove", to); addEventListener("pointerup", done);
   }
   function trim(e, i, which) {
     e.stopPropagation(); e.preventDefault(); if (e.button) return;
-    const r = sel.item.ranges[i], x0 = e.clientX, per = (sel.length / e.currentTarget.closest(".track").getBoundingClientRect().width) * r.speed;
+    const r = sel.item.ranges[i], x0 = e.clientX, per = (sel.length / e.currentTarget.closest(".track").scrollWidth) * r.speed;
     const move = ev => {
       const t = r[which] + (ev.clientX - x0) * per;
       trimmed = { i, which, t: +(which === "start" ? lim(t, 0, r.end - MIN) : lim(t, r.start + MIN, V.duration)).toFixed(2) }; seekSource(trimmed.t);
@@ -485,7 +520,7 @@
       <div class="vscreen" class:two={!!up && mode === "preview"}>
         <!-- svelte-ignore a11y_media_has_caption -->
         <div class="vframe" style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9} hidden={mode !== "preview"}>
-          <video disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback noplaybackrate" bind:this={vid} {src} preload="auto" onclick={toggle} onloadedmetadata={loaded}></video>
+          {#each [0, 1] as i}<video class:waits={i !== front} disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback noplaybackrate" bind:this={vids[i]} {src} preload="auto" onclick={toggle} onloadedmetadata={() => i === front && loaded()}></video>{/each}
           {#if ui.scrub && ui.pic === "ok"}<video class="scrubpic" bind:this={sv} src="/media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture disableremoteplayback hidden={!scrub}></video>{/if}
           {#if !up}{@render burnt(false)}{/if}
           {#if layers && ui.pic === "ok"}
@@ -531,7 +566,7 @@
         <small class="mono">recording {clock(source)}</small>
         <div class="seg" aria-label="What shows">
           <button aria-pressed={mode === "preview"} onclick={() => (mode = "preview")}>Preview</button>
-          <button aria-pressed={mode === "file"} disabled={!sel?.file} title={sel?.file ? "The exported file" : "Not exported yet"} onclick={() => { vid.pause(); mode = "file"; }}>Exported</button>
+          <button aria-pressed={mode === "file"} disabled={!sel?.file} title={sel?.file ? "The exported file" : "Not exported yet"} onclick={() => { vid.pause(); waits()?.pause(); mode = "file"; }}>Exported</button>
         </div>
       </div>
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -544,10 +579,10 @@
           {#each sel.errors as e}<p class="note bad">{e}</p>{/each}
           <div class="vtl" title="The video's stretches in order">
             <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <div class="track" title="Press or drag along the stretches to move through the video" onpointerdown={scrubTrack}>{#each sel.cuts as c, i}<button class:on={i === cur && !free} style:flex-grow={span(c)} onclick={e => { if (!e.detail && !trimmed) seekItem(before(i)); }}>{i + 1}<small>{trimmed?.i === i ? clock(trimmed.t) : clock(span(c), 0) + (c.speed !== 1 ? " · " + c.speed + "x" : "")}</small>
+            <div class="track" bind:this={track} title="Press or drag along the stretches to move through the video" onpointerdown={scrubTrack}>{#each sel.cuts as c, i}<button class:on={i === cur && !free} style:flex-grow={span(c)} onclick={e => { if (!e.detail && !trimmed) seekItem(before(i)); }}>{i + 1}<small>{trimmed?.i === i ? clock(trimmed.t) : clock(span(c), 0) + (c.speed !== 1 ? " · " + c.speed + "x" : "")}</small>
               <!-- svelte-ignore a11y_no_static_element_interactions -->
               <i class="edge l" title="Drag to move where it starts" onpointerdown={e => trim(e, i, "start")}></i><!-- svelte-ignore a11y_no_static_element_interactions --><i class="edge r" title="Drag to move where it ends" onpointerdown={e => trim(e, i, "end")}></i></button>{/each}</div>
-            {#if !free && sel.length}<b style:left="{(pos / sel.length) * 100}%"></b>{/if}
+            {#if !free && sel.length}<b style:left="{head}px"></b>{/if}
           </div>
           {#if layers && !free}<div class="seg vmid"><button aria-pressed={mid === "stretches"} onclick={() => (mid = "stretches")}>Stretches</button><button aria-pressed={mid === "animate"} title="How the layers move while a stretch plays: zoom, pan, hold" onclick={() => (mid = "animate")}>Animate</button></div>{/if}
           {#if mid === "animate" && layers && !free}

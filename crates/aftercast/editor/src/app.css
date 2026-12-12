@@ -245,8 +245,8 @@ input[type=number] { width: 72px; }
 .drop { grid-column: 1 / -1; border: 1px dashed var(--faint); color: var(--dim); text-align: center; padding: 34px 12px; margin-top: 6px; }
 .drop:hover, .over .drop { border-color: var(--accent); color: var(--text); }
 .over #audiostep { border-color: var(--accent); }
-.clip { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 5px 0 0; border-top: 1px solid var(--line); }
-.clip .mono { color: var(--dim); }
+.pclip { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 5px 0 0; border-top: 1px solid var(--line); }
+.pclip .mono { color: var(--dim); }
 
 /* Claude */
 #pane.chat, .vright .pane.chat { min-height: 0; display: grid; grid-template-rows: 1fr auto; padding: 0; overflow: hidden; }
@@ -341,9 +341,9 @@ kbd { font: 11px var(--mono); background: var(--bg); border: 1px solid var(--lin
 .lay i.nw { left: 0; top: 0; cursor: nwse-resize; } .lay i.se { right: 0; bottom: 0; cursor: nwse-resize; }
 .lay i.ne { right: 0; top: 0; cursor: nesw-resize; } .lay i.sw { left: 0; bottom: 0; cursor: nesw-resize; }
 .lay.on i { display: block; }
-.vtl { position: relative; display: grid; gap: 2px; margin: 4px 0 10px; }
+.vtl { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 4px 0 10px; overflow-x: auto; }
 .vtl .track { display: flex; gap: 2px; }
-.vtl .track > * { flex-basis: 0; min-width: 14px; overflow: hidden; white-space: nowrap; text-align: left; padding: 5px 7px; background: var(--raise); border: 1px solid var(--line); }
+.vtl .track > * { flex-basis: 0; min-width: 68px; overflow: hidden; white-space: nowrap; text-align: left; padding: 5px 7px; background: var(--raise); border: 1px solid var(--line); }
 .vtl .track button.on { border-color: var(--accent); }
 .vtl .track small { color: var(--faint); margin-left: 7px; }
 .vtl .thin > * { padding: 1px 7px; font-size: 11px; color: var(--dim); background: none; border-color: transparent; }
@@ -355,6 +355,7 @@ kbd { font: 11px var(--mono); background: var(--bg); border: 1px solid var(--lin
 .vframe { position: relative; width: min(100cqw, 100cqh * var(--aspect)); aspect-ratio: var(--aspect); }
 .vframe[hidden] { display: none; }
 .vframe video { width: 100%; height: 100%; display: block; }
+.vframe video.waits { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
 .vframe .shade { position: absolute; top: 0; bottom: 0; background: rgb(0 0 0 / .62); pointer-events: none; }
 .vframe .window { position: absolute; top: 0; bottom: 0; border: 2px solid var(--accent); cursor: ew-resize; touch-action: none; }
 .vframe .small { position: absolute; left: 8px; top: 8px; z-index: 3; display: flex; gap: 8px; align-items: center; background: rgba(0, 0, 0, .7); color: var(--amber); padding: 3px 8px; font-size: 12px; }
@@ -678,8 +679,7 @@ textarea.readme { width: 100%; min-height: 46vh; resize: vertical; font-size: 12
 .head.voice { flex-wrap: wrap; align-content: flex-start; }
 .head.voice .num { margin-left: 26px; }
 /* Canva-like: a + where something can go, the join between scenes, the clip's tools */
-.addhere { position: absolute; top: 50%; width: 20px; height: 20px; margin-top: -10px; background: var(--raise); border: 1px solid var(--line); color: var(--dim); font-size: 14px; line-height: 1; z-index: 2; }
-.addhere:hover { color: var(--text); border-color: var(--accent); }
+.playhead { position: absolute; bottom: 0; width: 2px; margin-left: -1px; background: var(--text); z-index: 4; pointer-events: none; }
 .join { position: absolute; top: 50%; width: 18px; height: 22px; margin-top: -11px; background: #15171b; border: 1px solid var(--line); color: var(--faint); font-size: 11px; z-index: 3; opacity: .85; }
 .join.set { color: var(--accent); }
 .join:hover { opacity: 1; color: var(--text); border-color: var(--accent); }

@@ -84,7 +84,7 @@
       {:else}<button class="drop" onclick={() => picker.click()}>Drop a recording here, or choose a file</button>{/if}
     {/if}
     {#each clips as c, i}
-      <div class="clip"><span class="grow">{c.name}</span><span class="mono">{c.seconds == null ? "new" : clock(c.seconds, 0)}</span>
+      <div class="pclip"><span class="grow">{c.name}</span><span class="mono">{c.seconds == null ? "new" : clock(c.seconds, 0)}</span>
         {#if !P.stream}<button class="tx" title="Take this clip out" aria-label="Take out {c.name}" onclick={() => change("/api/clips/remove", { index: i })}>×</button>{/if}</div>
     {/each}
     <input type="file" accept="audio/*,.m4a,.flac,.opus,.wav,.mp3,.ogg,.aac" multiple hidden bind:this={picker} onchange={e => addClips([...e.target.files])}>

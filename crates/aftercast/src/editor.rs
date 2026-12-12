@@ -621,7 +621,7 @@ fn state(app: &App) -> std::result::Result<Value, String> {
     let duration = master.duration_s;
     let cuts = edit::load(&ctx.dir)?;
     // A video is open: what the page shows as the edit is that video, the rest of the
-    // recording cut away. Its stretches play at their own pace only in Videos.
+    // recording cut away. Its stretches play at their own pace only in Video.
     let scope = app.scoped(&ctx);
     let (removed, plan) = match &scope {
         Some(item) => {
@@ -1691,10 +1691,10 @@ async fn set_video(State(app): State<Arc<App>>, Json(req): Json<VideoReq>) -> Ap
                 );
                 let (cut, back) = (edit::less(&now, &was), edit::less(&was, &now));
                 if !cut.is_empty() {
-                    edit::push(&ctx.dir, "Cut in Videos", cut, edit::Kind::Cut).map_err(refuse)?;
+                    edit::push(&ctx.dir, "Cut in Video", cut, edit::Kind::Cut).map_err(refuse)?;
                 }
                 if !back.is_empty() {
-                    edit::push(&ctx.dir, "Put back in Videos", back, edit::Kind::Restore)
+                    edit::push(&ctx.dir, "Put back in Video", back, edit::Kind::Restore)
                         .map_err(refuse)?;
                 }
             }
@@ -2596,7 +2596,7 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
     }
     if let Some(v) = &req.video {
         prompt = format!(
-            "The owner is in Videos, looking at the video `{}`, {:.1} s into it{}. This is about \
+            "The owner is in Video, looking at the video `{}`, {:.1} s into it{}. This is about \
              that video unless they say otherwise. Change it with `aftercast video` and look \
              at a frame of what you made before you report.\n\n",
             v.id,
@@ -2657,7 +2657,7 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
          When asked for shorts, clips or topic videos: you are in the project's folder and \
          there is no MCP here; keep the videos already in `ai/suggestions.json` unless told to \
          replace them, check with `aftercast render {name} --dry-run`, and never render: the \
-         owner looks at each one in the page's Videos view and exports from there. Report \
+         owner looks at each one in the page's Video view and exports from there. Report \
          them as a plain list (title, length, where it starts, why), no table. \
          Chapters of a stream are changed with `aftercast chapter --session {name}` \
          (`list`, `add --at <recording seconds> \"title\"`, `move <id> --at <seconds>`, \

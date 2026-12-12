@@ -33,7 +33,7 @@
       cmd("New project", () => newProject()), cmd("Appearance", lookBox),
       ...(P?.open !== false ? [cmd("All projects", () => goSeries(null)), cmd("Prepare", () => show("prepare"))] : []),
       ...(P?.ready ? [cmd("Audio", () => show("edit")), cmd("Export", () => start("/api/export")),
-        cmd("Videos", () => show("videos")), ...Object.entries(PANELS).filter(([id]) => id !== "assistant").map(([id, name]) => cmd(name, tab(id))), cmd("Ask Claude", tab("assistant")), cmd("Keyboard shortcuts", helpPop, "?")] : []),
+        cmd("Video", () => show("videos")), ...Object.entries(PANELS).filter(([id]) => id !== "assistant").map(([id, name]) => cmd(name, tab(id))), cmd("Ask Claude", tab("assistant")), cmd("Keyboard shortcuts", helpPop, "?")] : []),
     ];
   }
   let find = $derived(typed.trim().toLowerCase());

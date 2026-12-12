@@ -104,8 +104,8 @@
           {#if overlap(ui.pick[0], ui.pick[1], P.removed) >= 0.05}<button title="Put what was cut here back in" onclick={() => pickDo("restore")}>Restore</button>{/if}
           <button title="Transcribe this stretch again, with any model" onclick={e => menu(e, hearItems(ui.pick))}>Hear again</button>
           <button title="Ask Claude about this stretch" onclick={() => askAbout(...ui.pick)}>Ask Claude</button>
-          <button title="A short or a clip of this stretch, in Videos" onclick={() => videoFrom(...ui.pick)}>Make a video</button>
-          {#if ui.video}<button title="One more stretch of the video open in Videos" onclick={() => videoFrom(...ui.pick, true)}>Add to the video</button>{/if}
+          <button title="A short or a clip of this stretch, in Video" onclick={() => videoFrom(...ui.pick)}>Make a video</button>
+          {#if ui.video}<button title="One more stretch of the video open in Video" onclick={() => videoFrom(...ui.pick, true)}>Add to the video</button>{/if}
           <button title="Fill the view with the selection (E)" onclick={() => pickDo("zoom")}>Zoom</button>
           <button title="Clear the selection (Esc)" aria-label="Clear the selection" onclick={() => pickDo("clear")}>×</button>
         </div>
