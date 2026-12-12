@@ -3,7 +3,7 @@
   import Chat from "./Chat.svelte";
   import Panels from "./Panels.svelte";
   import Join from "./Join.svelte";
-  import { exportVideo } from "./seq.svelte.js";
+  import { exportVideo, mixer } from "./seq.svelte.js";
   import { lim, r3, pts, withPts, view, moving, shaped, paintUp, hidden } from "./layers.js";
   // Videos: the shorts, clips and topic videos cut from the recording. Each is a title and
   // stretches of the recording in order; it plays here straight from the recording, as it
@@ -57,19 +57,26 @@
   const LEAD = 0.5; // seconds it runs before the cut
   const waits = () => vids[front ^ 1];
   let rolling = null, lag = 0; // the start it runs up to; how far behind it tends to arrive
-  // The sound is a player of its own, sent to each stretch as Audio sends its player: the two
-  // pictures changing places at a cut arrive only about on time, which is seen less than heard.
+  // The sound is what Audio plays, sent to each stretch as Audio sends its player, with the
+  // timeline's sounds beside it: the made picture's own sound is re-timed round the cuts and
+  // hiccups there, and the two pictures changing places arrive only about on time.
   let snd = $state();
+  const sounds = mixer();
   function hear() {
     if (!snd || !vid) return;
     const t = vid.currentTime;
-    snd.muted = !free && cuts()[at]?.speed > 4; // as exported: no sound on a stretch that fast
+    snd.muted = !free && (cuts()[at]?.speed > 4 || P.muted.some(r => t >= r[0] && t < r[1])); // as exported
+    snd.volume = Math.min(1, app.Q?.seq.voice ?? 1);
     if (snd.playbackRate !== vid.playbackRate) snd.playbackRate = vid.playbackRate;
     if (mode !== "preview" || vid.paused) {
       if (!snd.paused) snd.pause();
       if (!snd.seeking && Math.abs(snd.currentTime - t) > 0.05) snd.currentTime = t;
     } else if (snd.paused) { snd.currentTime = t; snd.play().catch(() => {}); }
     else if (!vid.seeking && !snd.seeking && Math.abs(snd.currentTime - t) > 0.35) snd.currentTime = t;
+    sounds.play(snd.currentTime, !snd.paused, !free && mode === "preview");
+  }
+  function seeked() { // a seek by hand; the one at a cut has sent the sound there already
+    if (snd && Math.abs(snd.currentTime - vid.currentTime) > 0.15) snd.currentTime = vid.currentTime;
   }
   function jump(t) {
     if (Math.abs(vid.currentTime - t) < 0.05) return; // one stretch follows on the other
@@ -112,7 +119,8 @@
       const next = cs[at + 1];
       if (t >= loopAt[1] || (t >= c.end && !(next && next.start >= c.end - 0.001 && next.start < loopAt[1]))) { loopFrom(); return; }
     }
-    if (!vid.paused && !vid.seeking && t + 0.02 >= c.end) {
+    const heard = snd && !snd.paused && !snd.seeking ? snd.currentTime : t;
+    if (!vid.paused && !vid.seeking && heard + 0.02 >= c.end) {
       if (at + 1 < cs.length) { c = cs[++at]; jump(c.start); }
       else if (round) { c = cs[(at = 0)]; jump(c.start); }
       else { vid.pause(); at = 0; vid.currentTime = cs[0].start; pos = 0; return; }
@@ -126,7 +134,7 @@
   onMount(() => { loadVideos().then(() => { if (app.V?.stale && !app.job?.running) { ui.toVideos = true; toast("The timeline changed. Making the video again."); start("/api/seq/render", { draft: true }); } }); });
   onMount(() => { // on leaving, Edit is where this was looking
     let id; const loop = () => { id = requestAnimationFrame(loop); frame(); }; loop();
-    return () => { cancelAnimationFrame(id); snd?.pause(); if (source > 0 && app.P) seekTo(source); if (playing && mode === "preview" && ui.view !== "home") audio.play().catch(() => {}); };
+    return () => { cancelAnimationFrame(id); snd?.pause(); sounds.close(); if (source > 0 && app.P) seekTo(source); if (playing && mode === "preview" && ui.view !== "home") audio.play().catch(() => {}); };
   });
   $effect(() => { if (!app.job?.running) wantPicture(); });
   // The picture by when it was made: the full size one replaces the small one when it is done.
@@ -538,8 +546,8 @@
       <div class="vscreen" class:two={!!up && mode === "preview"}>
         <!-- svelte-ignore a11y_media_has_caption -->
         <div class="vframe" style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9} hidden={mode !== "preview"}>
-          {#each [0, 1] as i}<video muted class:waits={i !== front} disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback noplaybackrate" bind:this={vids[i]} {src} preload="auto" onclick={toggle} onloadedmetadata={() => i === front && loaded()} onseeking={() => i === front && snd && (snd.currentTime = vids[i].currentTime)}></video>{/each}
-          <audio bind:this={snd} {src} preload="auto"></audio>
+          {#each [0, 1] as i}<video muted class:waits={i !== front} disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback noplaybackrate" bind:this={vids[i]} {src} preload="auto" onclick={toggle} onloadedmetadata={() => i === front && loaded()} onseeking={() => i === front && seeked()}></video>{/each}
+          <audio bind:this={snd} src={audio.src} preload="auto"></audio>
           {#if ui.scrub && ui.pic === "ok"}<video class="scrubpic" bind:this={sv} src="/media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture disableremoteplayback hidden={!scrub}></video>{/if}
           {#if !up}{@render burnt(false)}{/if}
           {#if layers && ui.pic === "ok"}

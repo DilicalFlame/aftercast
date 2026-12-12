@@ -4,8 +4,8 @@
   // preview played in step with the edit. With nothing on the timeline of a voice recording:
   // an empty storyboard to start from.
   import { onMount } from "svelte";
-  import { app, ui, audio, toEdit, lineAt, clock, doing } from "./core.svelte.js";
-  import { tlx, setMode, laid, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip, keyed, clipUrl } from "./seq.svelte.js";
+  import { app, ui, audio, toEdit, clock, doing } from "./core.svelte.js";
+  import { tlx, setMode, laid, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip, keyed, clipUrl, mixer, sync } from "./seq.svelte.js";
 
   let { base = false } = $props(); // the recording's own picture shows under it
   let Q = $derived(app.Q), job = $derived(app.job);
@@ -67,19 +67,11 @@
 
   /* ---- keeping videos and sounds in step with the playhead ---- */
   let stage = $state(), pv = $state();
-  const sounds = new Map(); // what a clip plays: its player, level and place
-  // Through Web Audio, so a level above 1 and a place between the speakers are heard as exported.
-  let sound;
-  function player(url) {
-    sound ??= new AudioContext();
-    const a = new Audio(url), pan = sound.createStereoPanner(), gain = sound.createGain();
-    a.preload = "auto"; sound.createMediaElementSource(a).connect(pan).connect(gain).connect(sound.destination);
-    return { a, pan: pan.pan, gain: gain.gain };
-  }
+  const sounds = mixer();
   onMount(() => {
     let id; const loop = () => { id = requestAnimationFrame(loop); step(); };
     loop();
-    return () => { cancelAnimationFrame(id); for (const p of sounds.values()) p.a.pause(); sounds.clear(); sound?.close(); };
+    return () => { cancelAnimationFrame(id); sounds.close(); };
   });
   function step() {
     const now = toEdit(audio.currentTime), playing = !audio.paused && ui.view === "edit";
@@ -87,35 +79,7 @@
     if (Math.abs(now - te) > 0.001) te = now;
     if (rendered && pv) sync(pv, now, playing);
     for (const v of stage?.querySelectorAll("video[data-at]") ?? []) sync(v, +v.dataset.from + (now - +v.dataset.at), playing);
-    // Sounds of the sound tracks, while they are under the playhead.
-    const on = new Set();
-    if (Q && !rendered) for (const t of Q.seq.tracks) {
-      if (t.kind !== "audio" || t.off) continue;
-      for (const x of laid(t.id)) {
-        if (now < x.a || now >= x.b) continue;
-        const url = clipUrl(x.c);
-        on.add(url);
-        let p = sounds.get(url);
-        if (!p) sounds.set(url, (p = player(url)));
-        const a = p.a;
-        if (playing && sound.state === "suspended") sound.resume();
-        // Its level, its track's, against the voice's (a voice above 1 is heard as the rest lower).
-        const tr = t.gain ?? 1, v = Q.seq.voice ?? 1;
-        const s = audio.currentTime, line = app.P.chunks[lineAt(s) - 1], speaking = line && !line.cut && s < line.e + 0.5;
-        const k = now - x.a, len = x.b - x.a, ease = (f, min) => Math.max(min, Math.min(f ?? 0, len / 2));
-        const fade = Math.max(0, Math.min(1, k / ease(x.c.fade_in, 0.01), (len - k) / ease(x.c.fade_out, 0.02)));
-        a.loop = !!x.c.loop; p.pan.value = Math.max(-1, Math.min(1, x.c.pan ?? 0));
-        p.gain.value = Math.max(0, ((x.c.gain ?? 1) * tr * (x.c.duck && speaking ? 0.55 : 1) * fade) / Math.max(1, v));
-        let want = (x.c.from || 0) + (now - x.a); if (a.loop && a.duration) want %= a.duration;
-        sync(a, want, playing);
-      }
-    }
-    for (const [k, p] of sounds) if (!on.has(k) && !p.a.paused) p.a.pause();
-  }
-  function sync(el, t, playing) {
-    if (el.readyState < 1) return;
-    if (playing) { if (el.paused) { el.currentTime = Math.max(0, t); el.play().catch(() => {}); } else if (Math.abs(el.currentTime - t) > 0.3) el.currentTime = Math.max(0, t); }
-    else { if (!el.paused) el.pause(); if (Math.abs(el.currentTime - t) > 0.04 && !el.seeking) el.currentTime = Math.max(0, t); }
+    sounds.play(audio.currentTime, playing, !rendered);
   }
 </script>
 
