@@ -5,7 +5,7 @@
   // an empty storyboard to start from.
   import { onMount } from "svelte";
   import { app, ui, audio, toEdit, clock, doing } from "./core.svelte.js";
-  import { tlx, setMode, laid, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip, keyed, clipUrl, mixer, sync } from "./seq.svelte.js";
+  import { tlx, setMode, laid, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip, keyed, clipUrl, mixer, sync, choose, transform, trackOf, saveNow, trySeq } from "./seq.svelte.js";
 
   // base: the recording's own picture shows under it. live: always drawn, with no bar to change
   // that. view: the view it plays in.
@@ -61,11 +61,68 @@
     const l = layers.find(x => x.tr && x.q < 1 && ["flash", "dip"].includes(x.tr.kind));
     return l ? { c: l.tr.kind === "flash" ? "#fff" : "#000", a: 1 - Math.abs(2 * l.q - 1) } : null;
   });
-  const place = l => { // where an overlay is, at its keys
-    const c = l.c; if (!c.place && !c.keys?.length) return "inset:0";
-    const p = c.place ?? [0, 0, 1, 0], k = keyed(c, te - l.a);
-    return `left:${k.x * 100}%;top:${k.y * 100}%;width:${p[2] * 100}%;${p[3] ? `height:${p[3] * 100}%` : ""}`;
+  const place = l => { // where a layer is, at its keys
+    const c = l.c; if (!c.place && !c.keys?.length && !c.rotate) return "inset:0";
+    const p = c.place ?? [0, 0, 1, 0], k = keyed(c, te - l.a), h = p[3] || (l.scene || c.rotate ? p[2] : 0);
+    return `left:${k.x * 100}%;top:${k.y * 100}%;width:${p[2] * 100}%;${h ? `height:${h * 100}%` : ""}`;
   };
+  // Its filters as CSS has them, the transition's blur with them.
+  function filters(c, blur) {
+    const g = c.grade ?? {}, out = [];
+    if ((g.brightness ?? 1) !== 1) out.push(`brightness(${g.brightness})`);
+    if ((g.contrast ?? 1) !== 1) out.push(`contrast(${g.contrast})`);
+    if ((g.saturation ?? 1) !== 1) out.push(`saturate(${g.saturation})`);
+    if (g.blur) out.push(`blur(${g.blur / 19.2}cqw)`);
+    if (blur) out.push(`blur(${blur}px)`);
+    return out.join(" ") || null;
+  }
+
+  /* ---- the canvas: the picture in hand is moved, sized and turned where it shows ---- */
+  let box = $state(null); // the picture in hand, where it is drawn: fractions of the frame
+  function measure() {
+    const el = tlx.clip && !rendered ? stage?.querySelector(`[data-clip="${tlx.clip}"]`) : null;
+    const now = el ? [el.offsetLeft / stage.clientWidth, el.offsetTop / stage.clientHeight, el.offsetWidth / stage.clientWidth, el.offsetHeight / stage.clientHeight] : null;
+    if (String(now) !== String(box)) box = now;
+  }
+  let held = $derived(box && layers.find(l => l.c.id === tlx.clip && l.role === "in"));
+  function grab(e, id, what) { // what: move, size or turn
+    if (e.button || base) return;
+    e.stopPropagation(); e.preventDefault(); choose(id);
+    const l = layers.find(x => x.c.id === id && x.role === "in"); if (!l || trackOf(l.c)?.lock) return;
+    measure(); if (!box) return;
+    // Its own numbers where it has them: measured ones are whole pixels and drift.
+    const at = l.c.place || l.c.keys?.length ? keyed(l.c, te - l.a) : null;
+    const x = at ? at.x : box[0], y = at ? at.y : box[1], w = l.c.place ? l.c.place[2] : box[2], h = l.c.place?.[3] || box[3];
+    const f = stage.getBoundingClientRect(), turn = l.c.rotate || 0;
+    const mx = f.left + (x + w / 2) * f.width, my = f.top + (y + h / 2) * f.height; // its middle
+    const from = Math.hypot(e.clientX - mx, e.clientY - my), x0 = e.clientX, y0 = e.clientY;
+    let moved = false;
+    const move = ev => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
+      moved = true;
+      let p = [x, y, w, h], r = turn;
+      if (what === "move") {
+        // The middle and the edges hold to the frame's.
+        const near = (v, size) => { for (const [t, at] of [[0, 0], [0.5 - size / 2, 0.5], [1 - size, 1]]) if (Math.abs(v - t) < 0.012 && !ev.altKey) return t; return v; };
+        p = [near(x + (ev.clientX - x0) / f.width, w), near(y + (ev.clientY - y0) / f.height, h), w, h];
+      } else if (what === "turn") {
+        r = (Math.atan2(ev.clientY - my, ev.clientX - mx) * 180) / Math.PI - 90; // the handle is under it
+        r = ((r + 540) % 360) - 180;
+        if (!ev.altKey && Math.abs(r - Math.round(r / 15) * 15) < 3) r = Math.round(r / 15) * 15;
+      } else { // about its middle: in its shape, or freely with Shift
+        let nw, nh;
+        if (ev.shiftKey) {
+          const a = (-turn * Math.PI) / 180, dx = ev.clientX - mx, dy = ev.clientY - my;
+          nw = (2 * Math.abs(dx * Math.cos(a) - dy * Math.sin(a))) / f.width; nh = (2 * Math.abs(dx * Math.sin(a) + dy * Math.cos(a))) / f.height;
+        } else { const k = Math.hypot(ev.clientX - mx, ev.clientY - my) / Math.max(1, from); nw = w * k; nh = h * k; }
+        nw = Math.max(0.03, nw); nh = Math.max(0.03, nh);
+        p = [x + (w - nw) / 2, y + (h - nh) / 2, nw, nh];
+      }
+      transform(id, p, r, trySeq);
+    };
+    const up = () => { removeEventListener("pointermove", move); if (moved) saveNow(); };
+    addEventListener("pointermove", move); addEventListener("pointerup", up, { once: true });
+  }
 
   /* ---- keeping videos and sounds in step with the playhead ---- */
   let stage = $state(), pv = $state();
@@ -80,6 +137,7 @@
     const vol = rendered ? 1 : Math.min(1, Q?.seq.voice ?? 1); if (ui.view === view && Math.abs(audio.volume - vol) > 0.001) audio.volume = vol;
     if (Math.abs(now - te) > 0.001) te = now;
     if (rendered && pv) sync(pv, now, playing);
+    measure();
     for (const v of stage?.querySelectorAll("video[data-at]") ?? []) sync(v, +v.dataset.from + (now - +v.dataset.at), playing);
     sounds.play(audio.currentTime, playing, !rendered);
   }
@@ -89,13 +147,14 @@
   {#if rendered}
     <video class="pv" bind:this={pv} src="/media/preview?v={Q.preview.at}" muted preload="auto" disablepictureinpicture></video>
   {:else}
+    <div class="pictures">
     {#each layers as l (l.key + l.role)}
       {@const s = look(l)}
       {@const tried = tlx.try?.id === l.c.id ? tlx.try.asset : null}
       {@const m = tried ? { kind: tried.kind, from: tried.start || 0, found: true } : media(l.c)}
       {@const src = tried ? `/asset/file/${tried.id}` : clipUrl(l.c)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="layer" class:over={!l.scene} class:boxed={!!l.c.place?.[3]} class:text={!!l.c.text} style={l.scene ? "inset:0" : place(l)} style:transform={s.outer} style:opacity={s.op} style:clip-path={s.clip || null} style:filter={s.blur ? `blur(${s.blur}px)` : null} ondblclick={() => showClip(l.c.id)}>
+      <div class="layer" data-clip={l.role === "in" ? l.c.id : null} onpointerdown={e => grab(e, l.c.id, "move")} class:over={!l.scene} class:boxed={!!l.c.place?.[3]} class:text={!!l.c.text} style={place(l)} style:rotate={l.c.rotate ? l.c.rotate + "deg" : null} style:transform={s.outer} style:opacity={s.op} style:clip-path={s.clip || null} style:filter={filters(l.c, s.blur)} ondblclick={() => showClip(l.c.id)}>
         {#if l.c.fit === "contain" && m?.kind !== "audio"}<img class="bg" src={tried ? `/asset/thumb/${tried.id}` : src} alt="" />{/if}
         {#if l.c.text}
           <div class="title">{#each l.c.text.trim().split("\n") as line}<p>{line}</p>{/each}</div>
@@ -107,6 +166,14 @@
       </div>
     {/each}
     {#if flash}<div class="flash" style:background={flash.c} style:opacity={flash.a}></div>{/if}
+    </div>
+    {#if held && !base}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="handles" style:left="{box[0] * 100}%" style:top="{box[1] * 100}%" style:width="{box[2] * 100}%" style:height="{box[3] * 100}%" style:rotate="{held.c.rotate || 0}deg">
+        {#each ["nw", "ne", "sw", "se"] as k}<i class={k} title="Drag to size it (Shift: any shape)" onpointerdown={e => grab(e, held.c.id, "size")}></i>{/each}
+        <i class="turn" title="Drag to turn it (Alt: no snapping)" onpointerdown={e => grab(e, held.c.id, "turn")}></i>
+      </div>
+    {/if}
   {/if}
   {#if !clips.length && !base}
     <div class="board0">

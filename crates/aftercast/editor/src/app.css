@@ -400,7 +400,7 @@ textarea.readme { width: 100%; min-height: 46vh; resize: vertical; font-size: 12
 .canvas.side { grid-template-columns: minmax(0, 1fr) 300px; }
 .canvas > .insp { background: var(--panel); border-top: 0; border-left: 1px solid var(--line); }
 .cfit { min-width: 0; min-height: 0; display: grid; place-items: center; container-type: size; }
-.cframe { width: min(100cqw, 100cqh * 16 / 9); }
+.cframe { width: min(100cqw - 32px, (100cqh - 32px) * 16 / 9); }
 .vrange { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .vrange input[type=text] { width: 92px; font-family: var(--mono); }
 .vrange .n { color: var(--faint); width: 18px; }
@@ -719,6 +719,15 @@ textarea.readme { width: 100%; min-height: 46vh; resize: vertical; font-size: 12
 .stage .layer.over img, .stage .layer.over video { height: auto; object-fit: contain; }
 .stage .layer.over.boxed img, .stage .layer.over.boxed video { height: 100%; object-fit: cover; }
 .stage .flash { position: absolute; inset: 0; pointer-events: none; }
+.stage:not(.base) { container-type: inline-size; overflow: visible; }
+.stage .pictures { position: absolute; inset: 0; overflow: hidden; }
+.stage:not(.base) .layer { cursor: move; touch-action: none; user-select: none; }
+.stage .layer img, .stage .layer video { -webkit-user-drag: none; }
+.stage .handles { position: absolute; z-index: 2; outline: 1px solid var(--accent); pointer-events: none; }
+.stage .handles i { position: absolute; width: 12px; height: 12px; margin: -6px; background: var(--accent); pointer-events: auto; touch-action: none; }
+.stage .handles .nw { left: 6px; top: 6px; cursor: nwse-resize; } .stage .handles .ne { left: calc(100% - 6px); top: 6px; cursor: nesw-resize; }
+.stage .handles .sw { left: 6px; top: calc(100% - 6px); cursor: nesw-resize; } .stage .handles .se { left: calc(100% - 6px); top: calc(100% - 6px); cursor: nwse-resize; }
+.stage .handles .turn { left: 50%; top: calc(100% - 22px); border-radius: 50%; cursor: grab; }
 /* A title as the render draws it: a line a 18th of its width high, each centred */
 .stage .layer.text { container-type: inline-size; overflow: visible; }
 .stage .title { font: 700 calc(100cqw / 18) / 1.5 "Inter", "Segoe UI", sans-serif; color: #fff; text-align: center; text-shadow: 0.02em 0.03em 0 rgba(0, 0, 0, .55); padding-top: calc(100cqw / 72); white-space: pre; }

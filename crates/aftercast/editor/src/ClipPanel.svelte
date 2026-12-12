@@ -102,14 +102,22 @@
       </div>
     {/if}
     {#if video}
+      <div class="cpf"><span>Place</span>
+        <Num value={+(k.x * 100).toFixed(1)} min={-100} max={100} step={0.5} unit="%" label="x" {...live((v, how) => setKeyed(c, "x", v / 100, how))} />
+        <Num value={+(k.y * 100).toFixed(1)} min={-100} max={100} step={0.5} unit="%" label="y" {...live((v, how) => setKeyed(c, "y", v / 100, how))} />
+        {#each ["w", "h"] as key, j}
+          <Num value={+(((c.place ?? [0, 0, 1, scene ? 1 : 0])[j + 2]) * 100).toFixed(1)} min={0} max={400} step={0.5} unit="%" label={key} {...live((v, how) => { const p = [...(c.place ?? [0, 0, 1, scene ? 1 : 0])]; p[j + 2] = v / 100; set("place", p, how); })} />
+        {/each}
+      </div>
+      <div class="cpf"><span>Turn</span><Num value={c.rotate ?? 0} min={-180} max={180} step={1} unit="°" title="Or drag the round handle on the picture" {...live((v, how) => set("rotate", v || null, how))} />
+        <button class="tx" disabled={!c.place && !c.rotate && !c.keys?.length} title="Back to the whole frame, unturned" onclick={() => change(c.id, x => { delete x.place; delete x.rotate; delete x.keys; })}>Reset</button>
+      </div>
+      <div class="cpf"><span>Filters</span>
+        {#each [["brightness", "light", 1, 200], ["contrast", "contrast", 1, 200], ["saturation", "colour", 1, 300], ["blur", "blur", 0, 60]] as [key, label, plain, top]}
+          <Num value={plain ? Math.round((c.grade?.[key] ?? 1) * 100) : (c.grade?.blur ?? 0)} min={0} max={top} step={1} unit={plain ? "%" : ""} {label} {...live((v, how) => change(c.id, x => { const g = { ...x.grade, [key]: plain ? v / 100 : v }; if (g[key] === plain) delete g[key]; if (Object.keys(g).length) x.grade = g; else delete x.grade; }, how))} />
+        {/each}
+      </div>
       {#if !scene}
-        <div class="cpf"><span>Place</span>
-          <Num value={+(k.x * 100).toFixed(1)} min={-100} max={100} step={0.5} unit="%" label="x" {...live((v, how) => setKeyed(c, "x", v / 100, how))} />
-          <Num value={+(k.y * 100).toFixed(1)} min={-100} max={100} step={0.5} unit="%" label="y" {...live((v, how) => setKeyed(c, "y", v / 100, how))} />
-          {#each ["w", "h"] as key, j}
-            <Num value={+(((c.place ?? [0, 0, 1, 0])[j + 2]) * 100).toFixed(1)} min={0} max={100} step={0.5} unit="%" label={key} {...live((v, how) => { const p = [...(c.place ?? [0, 0, 1, 0])]; p[j + 2] = v / 100; set("place", p, how); })} />
-          {/each}
-        </div>
         <div class="cpf"><span>Opacity</span><Num value={Math.round(k.opacity * 100)} min={0} max={100} step={1} unit="%" {...live((v, how) => setKeyed(c, "opacity", v / 100, how))} /></div>
         <div class="cpf"><span>Keys</span>
           <button class="btn small" aria-pressed={onKey} title="A keyframe at the playhead (G): with keys, x, y and opacity change from one to the next" onclick={() => toggleKey(c)}>{onKey ? "◆ Remove key" : "◇ Add key"}</button>

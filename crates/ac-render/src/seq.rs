@@ -188,6 +188,12 @@ pub struct Clip {
     pub place: Option<[f64; 4]>,
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub opacity: f64,
+    /// Turned about its middle, in degrees clockwise.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rotate: f64,
+    /// Its filters.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub grade: Grade,
     /// Played again from the start when it runs out (music under a long stretch).
     #[serde(default, rename = "loop", skip_serializing_if = "std::ops::Not::not")]
     pub repeat: bool,
@@ -206,6 +212,64 @@ pub struct Clip {
     pub scene: Option<u32>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
+}
+
+/// A picture's filters, as CSS has them (the page draws them that way): 1 leaves
+/// brightness, contrast and saturation as they are; blur is in pixels of a frame 1920 wide.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Grade {
+    pub brightness: f64,
+    pub contrast: f64,
+    pub saturation: f64,
+    pub blur: f64,
+}
+
+impl Default for Grade {
+    fn default() -> Self {
+        Self {
+            brightness: 1.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            blur: 0.0,
+        }
+    }
+}
+
+impl Grade {
+    /// Its filters for a frame `w` wide, each led by a comma; nothing when nothing is changed.
+    fn filters(&self, w: u32) -> String {
+        let mut f = String::new();
+        let (b, c) = (self.brightness.max(0.0), self.contrast.max(0.0));
+        if !is_one(&b) || !is_one(&c) {
+            let v = format!("clip((clip(val*{b:.3},0,255)-128)*{c:.3}+128,0,255)");
+            let _ = write!(
+                f,
+                ",format=rgba,lutrgb=r='{v}':g='{v}':b='{v}',format=yuva420p"
+            );
+        }
+        if !is_one(&self.saturation) {
+            let _ = write!(f, ",hue=s={:.3}", self.saturation.clamp(0.0, 10.0));
+        }
+        if self.blur > 0.0 {
+            let _ = write!(f, ",gblur=sigma={:.2}", self.blur * f64::from(w) / 1920.0);
+        }
+        f
+    }
+}
+
+/// `rotate` turns about the middle, the picture's corners kept and nothing round them.
+fn turned(deg: f64) -> String {
+    if deg == 0.0 {
+        return String::new();
+    }
+    let a = deg.to_radians();
+    format!(",format=yuva420p,rotate={a:.5}:ow=rotw({a:.5}):oh=roth({a:.5}):c=black@0")
+}
+
+/// A side of a box, a fraction of the frame's, in even pixels.
+fn even(part: f64, of: u32) -> u32 {
+    ((part * f64::from(of) / 2.0).round() as u32).max(1) * 2
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -256,6 +320,8 @@ impl Clip {
             fade_out: 0.0,
             place: None,
             opacity: 1.0,
+            rotate: 0.0,
+            grade: Grade::default(),
             repeat: false,
             duck: false,
             text: String::new(),
@@ -567,6 +633,7 @@ struct Part {
 
 #[allow(clippy::too_many_arguments)]
 fn part(
+    clip: Option<&Clip>,
     shot: &Shot,
     media: Option<&(Media, Fit, Move)>,
     base: Option<&Path>,
@@ -635,7 +702,11 @@ fn part(
     } else {
         look.over()
     };
-    let (bw, bh) = (w * k, h * k);
+    // Moved, sized or turned: made at its box's size, then laid on black.
+    let boxed = clip.filter(|c| c.place.is_some() || c.rotate != 0.0);
+    let [px, py, pw, ph] = boxed.and_then(|c| c.place).unwrap_or([0.0, 0.0, 1.0, 1.0]);
+    let (fw, fh) = (even(pw, w), even(if ph > 0.0 { ph } else { pw }, h));
+    let (bw, bh) = (fw * k, fh * k);
     let fitted = match fit {
         Fit::Cover => {
             format!("scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh}")
@@ -644,12 +715,27 @@ fn part(
             "split[a{n}][b{n}];[a{n}]scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},boxblur=24:2[g{n}];[b{n}]scale={bw}:{bh}:force_original_aspect_ratio=decrease[f{n}];[g{n}][f{n}]overlay=(W-w)/2:(H-h)/2"
         ),
     };
-    let mv = moving(*motion, w0, span, fps, w, h);
+    let mv = moving(*motion, w0, span, fps, fw, fh);
+    let grade = clip.map_or_else(String::new, |c| c.grade.filters(w));
+    let end = format!(
+        "setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration={d},trim=duration={d},setpts=PTS-STARTPTS[p{n}]"
+    );
+    let chain = match boxed {
+        None => format!("[{n}:v]fps={fps},{fitted}{mv}{grade},{end}"),
+        Some(c) => {
+            let turn = turned(c.rotate);
+            let (x, y) = (
+                (px * f64::from(w)).round() + f64::from(fw) / 2.0,
+                (py * f64::from(h)).round() + f64::from(fh) / 2.0,
+            );
+            format!(
+                "[{n}:v]fps={fps},{fitted}{mv}{grade}{turn}[q{n}];color=c=black:s={w}x{h}:r={fps}[k{n}];[k{n}][q{n}]overlay=x={x}-w/2:y={y}-h/2:shortest=1,{end}"
+            )
+        }
+    };
     Part {
         args,
-        chain: format!(
-            "[{n}:v]fps={fps},{fitted}{mv},setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration={d},trim=duration={d},setpts=PTS-STARTPTS[p{n}]"
-        ),
+        chain,
         stamp: format!(
             "{} {:.4} {:?} {:?} {:.4} {:.4} {}",
             m.path.display(),
@@ -783,12 +869,27 @@ fn scenes(
             What::Clip(i) => media[i].as_ref(),
             What::Gap => None,
         };
-        let mut parts = vec![part(shot, mine(shot), base, w0, len, span, look, 0)];
+        let clip = |s: &Shot| match s.what {
+            What::Clip(i) => Some(&seq.clips[i]),
+            What::Gap => None,
+        };
+        let mut parts = vec![part(
+            clip(shot),
+            shot,
+            mine(shot),
+            base,
+            w0,
+            len,
+            span,
+            look,
+            0,
+        )];
         let mut graph = parts[0].chain.clone();
         let into = shot.into.filter(|_| skip == 0);
         if let (Some((x, d)), Some(prev)) = (into, k.checked_sub(1).map(|j| &shots[j])) {
             let pspan = prev.to - prev.from + d;
             parts.push(part(
+                clip(prev),
                 prev,
                 mine(prev),
                 base,
@@ -946,9 +1047,11 @@ fn overlays(
                 ),
             };
             let [px, py, pw, ph] = c.place.unwrap_or([0.0, 0.0, 1.0, 1.0]);
-            let bw = ((pw * f64::from(w) / 2.0).round() as u32).max(1) * 2;
+            let bw = even(pw, w);
+            // A turned one needs its height to stay centred: without one, the frame's shape.
+            let ph = if c.rotate != 0.0 && ph <= 0.0 { pw } else { ph };
+            let bh = even(ph, h);
             let size = if ph > 0.0 {
-                let bh = ((ph * f64::from(h) / 2.0).round() as u32).max(1) * 2;
                 format!("scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh}")
             } else {
                 format!("scale={bw}:-2")
@@ -975,6 +1078,12 @@ fn overlays(
                     eased(&along(&|k| (k.y * f64::from(h)).round()), "t")
                 );
             }
+            if c.rotate != 0.0 {
+                let bare = |e: &str| e.trim_matches('\'').to_owned();
+                x = format!("'{}-(w-{bw})/2'", bare(&x));
+                y = format!("'{}-(h-{bh})/2'", bare(&y));
+            }
+            let (grade, turn) = (c.grade.filters(w), turned(c.rotate));
             // ponytail: geq for changing opacity is slow on a big overlay; a lut by time if it shows.
             if keys.iter().any(|k| (k.opacity - c.opacity).abs() > 0.001) {
                 let o: Vec<(f64, f64)> = keys
@@ -997,7 +1106,7 @@ fn overlays(
             }
             let _ = write!(
                 g,
-                ";{src},tpad=stop_mode=clone:stop_duration={dur:.3},trim=duration={dur:.3},{size},format=yuva420p{fades},setpts=PTS+({a:.4})/TB[o{n}];[{v}][o{n}]overlay=x={x}:y={y}:eof_action=pass[v{n}]",
+                ";{src},tpad=stop_mode=clone:stop_duration={dur:.3},trim=duration={dur:.3},{size},format=yuva420p{grade}{fades}{turn},setpts=PTS+({a:.4})/TB[o{n}];[{v}][o{n}]overlay=x={x}:y={y}:eof_action=pass[v{n}]",
             );
             v = format!("v{n}");
             n += 1;

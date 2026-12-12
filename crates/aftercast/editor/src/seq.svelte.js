@@ -191,6 +191,22 @@ export function setKeyed(c, field, v, how) {
     x.keys.sort((p, r) => p.at - r.at);
   }, how);
 }
+// A picture as the canvas left it: its box [x, y, w, h] in fractions of the frame, and its
+// turn. With keys, where it is belongs to the key at the playhead.
+export function transform(id, box, rotate, how) {
+  change(id, x => {
+    const p = box.map(v => +v.toFixed(4));
+    if (x.keys?.length) {
+      const k = +into(x).toFixed(2);
+      let key = x.keys.find(y => Math.abs(y.at - k) < 0.05);
+      if (!key) { const now = keyed(x, k); key = { at: Math.max(0, k), x: 0, y: 0, opacity: +now.opacity.toFixed(3) }; if (key.opacity === 1) delete key.opacity; x.keys.push(key); x.keys.sort((a, b) => a.at - b.at); }
+      [key.x, key.y] = p;
+    }
+    if (!x.keys?.length && p.join() === "0,0,1,1") delete x.place; else x.place = p;
+    if (rotate) x.rotate = +rotate.toFixed(1); else delete x.rotate;
+  }, how);
+}
+export const saveNow = () => saveSeq(app.Q.seq); // after a drag that was tried
 export function toggleKey(c) { // a key at the playhead: made, or taken away
   change(c.id, x => {
     const k = +into(x).toFixed(2), now = keyed(x, k);
