@@ -2,11 +2,14 @@
   // The canvas's side panel: what can be put on the video. A click puts it at the playhead,
   // a drag puts it where it is let go (on the picture, or on a track).
   import { onMount } from "svelte";
+  import Icon from "./Icon.svelte";
   import { app, ui, audio, api } from "./core.svelte.js";
   import { add, addFile, fonts, loadFonts, installFonts, paint, SHAPES, OVERLAYS, STICKERS, addSticker, TEMPLATES, addTemplate, favorites, loadFavorites, addFavorite, removeFavorite } from "./elements.svelte.js";
   import { pick, addClip, scenesTrack } from "./seq.svelte.js";
 
   let { tab } = $props();
+  // Kept as `folder/name`: by folder, the loose ones first.
+  let folders = $derived(Object.entries(Object.groupBy(favorites.list, f => f.name.split("/").slice(0, -1).join("/"))).sort(([a], [b]) => a.localeCompare(b)));
   onMount(() => { loadFonts().catch(() => {}); loadFavorites().catch(() => {}); });
   $effect(() => { if (app.job && !app.job.running && app.job.kind === "fonts") loadFonts().catch(() => {}); });
   const TEXTS = [
@@ -59,10 +62,18 @@
   {:else if tab === "saved"}
     <h4>Templates</h4>
     {#each Object.keys(TEMPLATES) as name}<button class="btn" onclick={() => addTemplate(name)}>{name}</button>{/each}
-    <h4>Favourites</h4>
-    {#each favorites.list as f (f.name)}
-      <div class="fav"><button class="btn grow" title="Put it on at the playhead" onclick={() => addFavorite(f.name)}>{f.name}{f.clips > 1 ? ` · ${f.clips}` : ""}</button><button class="tx" aria-label="Forget {f.name}" onclick={() => removeFavorite(f.name)}>✕</button></div>
-    {:else}<p class="empty">Pick clips on the canvas or timeline, then "Favourite" in the panel on the right.</p>{/each}
+    <h4>Saved</h4>
+    {#each folders as [folder, list] (folder)}
+      {#if folder}<h5>{folder}</h5>{/if}
+      <div class="kept">
+        {#each list as f (f.name)}
+          <figure>
+            <button title="Put it on at the playhead" onclick={() => addFavorite(f.name)}>{#if f.preview}<img src="/api/favorite/preview?name={encodeURIComponent(f.name)}" alt="" />{:else}<Icon name="library" size={22} />{/if}<span>{f.name.split("/").at(-1)}{f.clips > 1 ? ` · ${f.clips}` : ""}</span></button>
+            <button class="gone" aria-label="Forget {f.name}" title="Forget it" onclick={() => removeFavorite(f.name)}>✕</button>
+          </figure>
+        {/each}
+      </div>
+    {:else}<p class="empty">Pick clips on the canvas or timeline, then Save.</p>{/each}
   {:else if tab === "media"}
     <button class="btn" onclick={e => media(e, false)}>Picture or video from the library</button>
     <button class="btn" onclick={e => media(e, true)}>Sound or music</button>

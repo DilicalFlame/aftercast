@@ -88,6 +88,10 @@ End with a short plain report: how many scenes, the weak ones you left, what you
   `aftercast shape add drawing.json --at <second of the video> --for 4 --x 0.5 --y 0.8`.
 - `aftercast board tail <seconds>` has the video go on after the recording ends (an end
   card, the music playing out); clips may be placed there.
+- The owner's library of saved overlays and clips: look at it while storyboarding, before
+  making something new. `aftercast favorite list` prints each with a PNG of how it looks
+  (read it). A name as `folder/name` is in a folder. To build your own overlay, draw it
+  with `aftercast shape`, then save the clips it made.
 - Favourites are clips the owner keeps to use again: `aftercast favorite list`, then
   `aftercast favorite add <name> --at <second of the video>`. Save your own with
   `aftercast favorite save <name> <clip id>...`.

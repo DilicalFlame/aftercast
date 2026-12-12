@@ -146,9 +146,9 @@ export const favorites = $state({ list: [] });
 export async function loadFavorites() { favorites.list = (await api("/api/favorites")).favorites; }
 export async function saveFavorite() {
   const ids = picked(); if (!ids.length) return;
-  const name = prompt("Keep as a favourite under what name?", clipById(ids.at(-1))?.label || "");
+  const name = prompt("Name it (folder/name keeps it in a folder)", clipById(ids.at(-1))?.label || "");
   if (!name?.trim()) return;
-  try { await api("/api/favorite", { do: "save", name, ids }); await loadFavorites(); toast("Kept: it is under Saved, on every project."); } catch (e) { fail(e); }
+  try { await api("/api/favorite", { do: "save", name, ids }); await loadFavorites(); toast("Kept: it is in the Library, on every project."); } catch (e) { fail(e); }
 }
 export async function addFavorite(name) {
   try {

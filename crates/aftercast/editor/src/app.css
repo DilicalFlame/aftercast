@@ -870,7 +870,15 @@ aside.drawer .resize { left: auto; right: -3px; }
 .cpf.code textarea { width: 100%; margin-top: 6px; font: 11px/1.4 var(--mono); }
 .add h4 { margin: 10px 0 4px; font-size: 11px; text-transform: uppercase; opacity: .6; }
 .add .tiles img { width: 100%; max-height: 52px; object-fit: contain; }
-.add .fav { display: flex; gap: 4px; }
+.add h5 { margin: 8px 0 4px; font-size: 11px; color: var(--dim); font-weight: 500; }
+.add .kept { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.kept figure { position: relative; margin: 0; }
+.kept figure > button:first-child { display: grid; gap: 4px; width: 100%; padding: 4px; border: 1px solid var(--line); border-radius: var(--r); justify-items: center; color: var(--dim); }
+.kept figure > button:first-child:hover { border-color: var(--accent); color: var(--text); }
+.kept img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: 3px; }
+.kept span { font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kept .gone { position: absolute; top: 6px; right: 6px; padding: 0 5px; border-radius: 3px; background: rgb(0 0 0 / .6); color: #fff; opacity: 0; }
+.kept figure:hover .gone, .kept .gone:focus-visible { opacity: 1; }
 .vlist .shelf button { padding-inline: 2px; flex: 1; min-width: 0; }
 .cframe { position: relative; }
 .cframe .under { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }

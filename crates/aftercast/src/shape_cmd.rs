@@ -116,7 +116,9 @@ pub fn favorite(
     let root = home.root();
     if let FavoriteAction::List = action {
         for f in favorites::list(root) {
-            println!("{} ({} clips)", f.name, f.clips.len());
+            let png = favorites::preview(root, &f.name);
+            let png = png.map_or(String::new(), |p| format!("  {}", p.display()));
+            println!("{} ({} clips){png}", f.name, f.clips.len());
         }
         return Ok(ac_core::exit::OK);
     }
@@ -130,7 +132,8 @@ pub fn favorite(
     let plan = favorites::plan(&mut ctx, &dir).map_err(usage)?;
     match action {
         FavoriteAction::Save { name, ids } => {
-            favorites::save(root, &dir, &plan, &name, &ids).map_err(usage)?;
+            favorites::save(root, &dir, &plan, &name, &ids, &ctx.config.paths.ffmpeg)
+                .map_err(usage)?;
             println!("saved {name:?}");
         }
         FavoriteAction::Add { name, at } => {

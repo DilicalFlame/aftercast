@@ -1,6 +1,7 @@
 //! Favourites: clips kept in the aftercast folder, to put on any project's video again.
 //! `<home>/favorites/<name>.json` holds them, timed from where the first came on, and
-//! `favorites/files/` the pictures and sounds they were made with.
+//! `favorites/files/` the pictures and sounds they were made with, and `<name>.png` what
+//! each looks like. A name as `folder/name` keeps it in a folder.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -93,6 +94,7 @@ pub fn save(
     plan: &[Seg],
     name: &str,
     ids: &[String],
+    ffmpeg: &Path,
 ) -> Result<(), String> {
     let s = seq::load(dir)?;
     let chosen: Vec<&Clip> = s.clips.iter().filter(|c| ids.contains(&c.id)).collect();
@@ -133,10 +135,67 @@ pub fn save(
         clips,
     };
     let text = serde_json::to_string_pretty(&kept).map_err(|e| e.to_string())?;
-    fs::write(file_of(home, name)?, text).map_err(|e| e.to_string())
+    let file = file_of(home, name)?;
+    fs::write(&file, text).map_err(|e| e.to_string())?;
+    draw(home, &kept, s.size, &file.with_extension("png"), ffmpeg);
+    Ok(())
+}
+
+/// What it looks like: its pictures laid where they lie, on a dark frame. None of them:
+/// no preview.
+// ponytail: opacity, turning and crop are not shown; a render of the clips would show all
+fn draw(home: &Path, kept: &Favorite, size: [u32; 2], out: &Path, ffmpeg: &Path) {
+    let _ = fs::remove_file(out);
+    let (w, h) = (640u32, (640 * size[1] / size[0].max(1)) / 2 * 2);
+    let mut cmd = std::process::Command::new(ffmpeg);
+    cmd.args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+        .arg(format!("color=c=0x1d1f26:s={w}x{h}"));
+    let (mut graph, mut last, mut n) = (Vec::new(), "0:v".to_owned(), 0);
+    for c in kept.clips.iter().filter(|k| k.kind == TrackKind::Video) {
+        let Some(file) = &c.clip.file else { continue };
+        cmd.arg("-i").arg(folder(home).join("files").join(file));
+        n += 1;
+        let fit = match c.clip.place {
+            Some([x, y, pw, ph]) => {
+                let pw = (pw * f64::from(w)).max(2.0);
+                let ph = if ph > 0.0 { ph * f64::from(h) } else { -2.0 };
+                let at = (x * f64::from(w), y * f64::from(h));
+                (format!("scale={pw:.0}:{ph:.0}"), at.0, at.1)
+            }
+            None => (
+                format!("scale={w}:{h}:force_original_aspect_ratio=decrease"),
+                0.0,
+                0.0,
+            ),
+        };
+        graph.push(format!("[{n}:v]{}[s{n}]", fit.0));
+        graph.push(format!(
+            "[{last}][s{n}]overlay={:.0}:{:.0}[o{n}]",
+            fit.1, fit.2
+        ));
+        last = format!("o{n}");
+    }
+    if n > 0 {
+        // A preview that cannot be made is only missing.
+        let _ = cmd
+            .args(["-filter_complex", &graph.join(";"), "-map"])
+            .arg(format!("[{last}]"))
+            .args(["-frames:v", "1"])
+            .arg(out)
+            .output();
+    }
+}
+
+/// Where the picture of the favourite `name` is, when it has one.
+pub fn preview(home: &Path, name: &str) -> Option<PathBuf> {
+    let file = file_of(home, name).ok()?.with_extension("png");
+    file.exists().then_some(file)
 }
 
 pub fn remove(home: &Path, name: &str) -> Result<(), String> {
+    if let Some(png) = preview(home, name) {
+        let _ = fs::remove_file(png);
+    }
     fs::remove_file(file_of(home, name)?).map_err(|e| format!("{name}: {e}"))
 }
 

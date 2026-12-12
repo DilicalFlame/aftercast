@@ -5,7 +5,9 @@
 use std::fs;
 use std::sync::Arc;
 
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine as _;
@@ -24,6 +26,7 @@ pub(super) fn routes() -> Router<Arc<App>> {
         )
         .route("/api/shape", post(shape))
         .route("/api/favorites", get(favorite_list))
+        .route("/api/favorite/preview", get(favorite_preview))
         .route("/api/favorite", post(favorite))
         .route("/api/fonts", get(fonts))
         .route("/api/fonts/install", post(install))
@@ -77,11 +80,26 @@ async fn shape(State(app): State<Arc<App>>, Json(req): Json<ShapeReq>) -> Api {
     Ok(Json(json!({ "file": file })))
 }
 
+#[derive(Deserialize)]
+struct Named {
+    name: String,
+}
+
+async fn favorite_preview(State(app): State<Arc<App>>, Query(q): Query<Named>) -> Response {
+    match favorites::preview(app.home.root(), &q.name).and_then(|p| std::fs::read(p).ok()) {
+        Some(png) => ([(header::CONTENT_TYPE, "image/png")], png).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 async fn favorite_list(State(app): State<Arc<App>>) -> Json<Value> {
     let list = favorites::list(app.home.root());
     let names: Vec<Value> = list
         .iter()
-        .map(|f| json!({ "name": f.name, "clips": f.clips.len() }))
+        .map(|f| {
+            let png = favorites::preview(app.home.root(), &f.name).is_some();
+            json!({ "name": f.name, "clips": f.clips.len(), "preview": png })
+        })
         .collect();
     Json(json!({ "favorites": names }))
 }
@@ -106,7 +124,8 @@ async fn favorite(State(app): State<Arc<App>>, Json(req): Json<FavoriteReq>) -> 
     let plan = favorites::plan(&mut ctx, &dir).map_err(refuse)?;
     let ids = match req {
         FavoriteReq::Save { name, ids } => {
-            favorites::save(root, &dir, &plan, &name, &ids).map_err(refuse)?;
+            favorites::save(root, &dir, &plan, &name, &ids, &ctx.config.paths.ffmpeg)
+                .map_err(refuse)?;
             Vec::new()
         }
         FavoriteReq::Add { name, at } => {
