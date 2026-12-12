@@ -68,14 +68,17 @@ const endLive = () => {
   if (live) live.el.classList.remove("live");
   live = null;
 };
-// A key held down types the same thing over and over: from the fourth on it is shown once,
-// with how many times.
-const HELD = 4;
+// The same letter typed again (or a key held down) is shown once, with how many times: from
+// the setting's count on (2 by default, as for key combinations), or never.
+const held = () => {
+  const v = ac.params.get().repeat_from;
+  return v === "never" ? Infinity : Number(v) || 2;
+};
 const draw = (b, text) =>
-  b.replaceChildren(...(text.match(/(.)*/gsu) || []).flatMap((run) => {
+  b.replaceChildren(...(text.match(/(.)\1*/gsu) || []).flatMap((run) => {
     const one = run[0] === " " ? el("span", "space", "␣") : [...run][0];
     const n = [...run].length;
-    return n < HELD ? Array.from({ length: n }, () => (typeof one === "string" ? one : one.cloneNode(true)))
+    return n < held() ? Array.from({ length: n }, () => (typeof one === "string" ? one : one.cloneNode(true)))
       : [one, el("span", "times", `×${n}`)];
   }));
 // Whole bubble (padding, border and cursor) inside the frame. Layout widths, so neither
@@ -146,6 +149,7 @@ const keys = (d) => {
   if (!fits(live.el)) wrap(d.ch);
 };
 ac.on("keys", (m) => { if (m.action === "hide") return; keys(m.data || {}); });
+ac.params.subscribe(() => { if (live) draw(live.el, live.text); });
 
 // The editor's sample (and a skin thumbnail): someone typing, in a loop.
 if (ac.mode !== "live") {

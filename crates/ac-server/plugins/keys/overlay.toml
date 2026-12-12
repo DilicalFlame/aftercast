@@ -41,6 +41,14 @@ name = "Glass"
 id = "minimal"
 name = "Minimal"
 
+[[param]]
+key = "repeat_from"
+type = "select"
+label = "Count a repeated letter from"
+default = "2"
+options = ["2", "3", "4", "never"]
+help = "A letter typed again shows once with ×N, as key combinations do. 2: dd is d×2 (and hello is hel×2o); 4: only held keys."
+
 [[scenario]]
 name = "Sample"
 [scenario.state.keys]
