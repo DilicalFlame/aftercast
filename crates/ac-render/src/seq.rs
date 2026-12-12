@@ -1629,7 +1629,7 @@ fn lay_back(
         let name = format!(
             "{}.mkv",
             hash(&format!(
-                "{seen} {under} {e0:.4} {e1:.4} {}x{} {codec:?}",
+                "{seen} {under} {e0:.4} {e1:.4} {}x{} {codec:?} g",
                 look.w, look.h
             ))
         );
@@ -1657,6 +1657,8 @@ fn lay_back(
             ];
             if map == "[v]" {
                 args.extend(codec.iter().map(OsString::from));
+                // A keyframe a second, so a player that jumps at a cut gets there at once.
+                args.extend(["-g".into(), OsString::from(fps.round().to_string())]);
             } else {
                 args.extend(["-c:a", "pcm_s16le"].map(OsString::from));
             }

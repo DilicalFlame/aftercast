@@ -65,17 +65,26 @@
   // hiccups there, and the two pictures changing places arrive only about on time.
   let snd = $state();
   const sounds = mixer();
+  // While it plays the sound leads and is never pulled back (words would be heard twice): a
+  // picture that is behind after a jump runs faster until it is level.
+  let pace = 1;
   function hear() {
     if (!snd || !vid) return;
     const t = vid.currentTime;
     snd.muted = !free && (cuts()[at]?.speed > 4 || P.muted.some(r => t >= r[0] && t < r[1])); // as exported
     snd.volume = Math.min(1, app.Q?.seq.voice ?? 1);
-    if (snd.playbackRate !== vid.playbackRate) snd.playbackRate = vid.playbackRate;
+    const speed = free ? 1 : Math.min(16, cuts()[at]?.speed ?? 1);
+    if (snd.playbackRate !== speed) snd.playbackRate = speed;
+    pace = 1;
     if (mode !== "preview" || vid.paused) {
       if (!snd.paused) snd.pause();
       if (!snd.seeking && Math.abs(snd.currentTime - t) > 0.05) snd.currentTime = t;
     } else if (snd.paused) { snd.currentTime = t; snd.play().catch(() => {}); }
-    else if (!vid.seeking && !snd.seeking && Math.abs(snd.currentTime - t) > 0.35) snd.currentTime = t;
+    else if (!vid.seeking && !snd.seeking) {
+      const behind = snd.currentTime - t;
+      if (Math.abs(behind) > 1.5) vid.currentTime = snd.currentTime;
+      else if (Math.abs(behind) > 0.08) pace = behind > 0 ? 1.5 : 0.7;
+    }
     sounds.play(snd.currentTime, !snd.paused, !free && mode === "preview");
   }
   function seeked() { // a seek by hand; the one at a cut has sent the sound there already
@@ -87,8 +96,8 @@
     if (next && rolling === t && !next.paused && !next.seeking && Math.abs(next.currentTime - t) < 0.3) {
       lag = lim(lag + (t - next.currentTime) / 2, -0.2, 0.3);
       const old = vid; front ^= 1; old.pause();
-      if (snd) snd.currentTime = t;
     } else vid.currentTime = t;
+    if (snd) snd.currentTime = t;
     rolling = null;
   }
   function ready() {
@@ -113,7 +122,7 @@
     paint(); ready();
     const cs = cuts(), t = vid.currentTime; source = t; playing = !vid.paused;
     if (free || !cs.length) {
-      vid.playbackRate = 1;
+      if (vid.playbackRate !== pace) vid.playbackRate = pace;
       if (loopAt && !vid.paused && !vid.seeking && t >= loopAt[1]) vid.currentTime = loopAt[0];
       return;
     }
@@ -124,12 +133,12 @@
     }
     const heard = snd && !snd.paused && !snd.seeking ? snd.currentTime : t;
     if (!vid.paused && !vid.seeking && heard + 0.02 >= c.end) {
-      if (at + 1 < cs.length) { c = cs[++at]; jump(c.start); }
+      if (at + 1 < cs.length) { const end = c.end; c = cs[++at]; if (Math.abs(c.start - end) >= 0.05) jump(c.start); } // else it follows on
       else if (round) { c = cs[(at = 0)]; jump(c.start); }
       else { vid.pause(); at = 0; vid.currentTime = cs[0].start; pos = 0; return; }
     }
     if (stopAt && !vid.paused && at === stopAt[0] && vid.currentTime >= Math.min(stopAt[1], c.end)) { vid.pause(); stopAt = null; }
-    const rate = Math.min(16, c.speed); if (Math.abs(vid.playbackRate - rate) > 0.01) vid.playbackRate = rate;
+    const rate = Math.min(16, c.speed * pace); if (Math.abs(vid.playbackRate - rate) > 0.01) vid.playbackRate = rate;
     pos = before(at) + Math.max(0, Math.min(c.end, vid.currentTime) - c.start) / c.speed;
   }
   // The made video is of the timeline as it was (a track muted since): made again, the small
