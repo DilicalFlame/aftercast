@@ -1,7 +1,9 @@
 <script>
-  // The clip in hand: what it plays, where it sits, how it comes in and moves, its level.
+  // The inspector, under the monitor: the clip in hand. Settings: what it plays, where it sits,
+  // how it comes in and moves, its level. Replace: others that could take its place, found at
+  // once, each tried in the monitor (or heard) before it is kept.
   import { app, clock, toEdit, seekTo } from "./core.svelte.js";
-  import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, pick, replaceAsset, MOVES, picked, keyed, into, setKeyed, toggleKey, dB, gainOf, alternatives } from "./seq.svelte.js";
+  import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, pick, replaceAsset, MOVES, picked, keyed, into, setKeyed, toggleKey, dB, gainOf, alternatives, tryAsset, keepTry } from "./seq.svelte.js";
   import { audio } from "./core.svelte.js";
   import Num from "./Num.svelte";
 
@@ -9,9 +11,14 @@
   let t = $derived(c && trackOf(c)), m = $derived(c && media(c));
   let video = $derived(t?.kind === "video"), scene = $derived(t?.id === scenesTrack());
   const set = (k, v) => change(c.id, x => { if (v === undefined || v === null || v === "") delete x[k]; else x[k] = v; });
-  // What could replace it, looked for when another clip is taken in hand.
-  let alts = $state(null), altFor = null;
-  $effect(() => { const x = c; if (!x || x.text || x.id + x.asset === altFor) return; altFor = x.id + x.asset; alts = null; alternatives(x).then(l => { if (altFor === x.id + x.asset) alts = l; }).catch(() => (alts = [])); });
+  let tab = $state("set"); // set or swap
+  // What could replace it: looked for when Replace opens, again for words typed.
+  let alts = $state(null), altFor = "", words = $state(""), timer;
+  function look(x, w = "") { const key = x.id + ":" + x.asset + ":" + w; if (key === altFor) return; altFor = key; alts = null; alternatives(x, w, l => { if (altFor === key && l.length) alts = l; }).then(l => { if (altFor === key) alts = l; }, () => (alts = alts ?? [])); }
+  $effect(() => { const x = c; if (x && !x.text && tab === "swap") look(x, words); });
+  $effect(() => { c?.id; tab; return () => tryAsset(null, null); }); // a try ends with the clip or the tab
+  const typed = e => { clearTimeout(timer); const v = e.target.value; timer = setTimeout(() => (words = v), 400); };
+  let trying = $derived(tlx.try && tlx.try.id === c?.id ? tlx.try.asset : null);
   let tin = $derived((c?.into ?? "cut").split(/\s+/));
   let n = $derived(picked().length);
   // The playhead, followed: the values of an animated clip are those at it.
@@ -23,7 +30,7 @@
 
 <div id="clippanel" class="clipp">
   {#if !c}
-    <p class="empty">Click a clip on the timeline.</p>
+    <p class="empty">Click a clip on the timeline to set it here, or to replace it with another.<br />Double click an empty track, or its +, to add one.</p>
   {:else}
     <div class="cphead">
       {#if video && c.asset && m?.thumb}<img src="/asset/thumb/{c.asset}" alt="" />{/if}
@@ -33,8 +40,36 @@
         {#if m && !m.found}<small class="bad">Its file is not found.</small>{/if}
       </div>
     </div>
+    <div class="seg itabs" role="tablist">
+      <button role="tab" aria-selected={tab === "set"} onclick={() => (tab = "set")}>Settings</button>
+      {#if !c.text}<button role="tab" aria-selected={tab === "swap"} onclick={() => (tab = "swap")}>Replace</button>{/if}
+    </div>
+    {#if tab === "swap" && !c.text}
+      <div class="swap">
+        <input type="search" placeholder={video ? "Other words: what should be in the picture" : "Other words: rain, whoosh, piano"} value={words} oninput={typed} />
+        {#if trying}
+          <div class="trying">
+            <span class="grow">Trying <b>{(trying.caption || trying.title || "a" + trying.id).slice(0, 60)}</b>{video ? " in the monitor" : ""}</span>
+            <button class="btn small primary" onclick={keepTry}>Use this</button>
+            <button class="btn small" onclick={() => tryAsset(null, null)}>Back</button>
+          </div>
+        {/if}
+        {#if alts === null}<p class="empty">Looking…</p>
+        {:else if !alts.length}<p class="empty">Nothing found. Try other words.</p>
+        {:else}
+          <div class="grid" class:snd={!video}>
+            {#each alts as a (a.id)}
+              <button class:on={trying?.id === a.id} title="{a.caption || a.title || 'a' + a.id}{a.len ? ' · ' + a.len.toFixed(1) + ' s' : ''} (click to try it, double click to use it)"
+                onclick={() => tryAsset(c, a)} ondblclick={() => { tryAsset(c, a); keepTry(); }}>
+                {#if video}<img loading="lazy" src="/asset/thumb/{a.id}" alt="" />{#if a.kind !== "image"}<small>{a.kind}{a.len ? " " + a.len.toFixed(0) + "s" : ""}</small>{/if}
+                {:else}<span class="pl">▶</span><span class="grow">{(a.title || a.caption || "a" + a.id).slice(0, 60)}</span><small>{a.len ? a.len.toFixed(1) + " s" : ""}</small>{/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {:else}
     <div class="cprow">
-      {#if !c.text}<button class="btn small" onclick={e => pick(e, !video, a => replaceAsset(c.id, a))}>Replace</button>{/if}
       <button class="btn small" title="Play from its start" onclick={() => seekTo(c.start)}>Go to</button>
       <button class="btn small" title="Split at the playhead (B)" onclick={() => split(c.id)}>Split</button>
       <button class="btn small" onclick={() => duplicate(c.id)}>Duplicate</button>
@@ -100,22 +135,7 @@
     {#if m?.kind === "video" || m?.kind === "audio"}
       <div class="cpf"><span>From</span><Num value={c.from ?? 0} min={0} step={0.1} unit="s" title="Seconds into its file where it starts" onchange={v => set("from", v || null)} /></div>
     {/if}
-    {#if !c.text}
-      <div class="cpf alts"><span>Others</span>
-        {#if alts === null}<small class="mono">looking…</small>
-        {:else if !alts.length}<small class="mono">none found</small>
-        {:else}
-          <div class="altlist" class:snd={!video}>
-            {#each alts as a (a.id)}
-              <button title="Use this: {a.caption || a.title || "a" + a.id}" onclick={() => replaceAsset(c.id, a)}>
-                {#if video}<img loading="lazy" src="/asset/thumb/{a.id}" alt="" />{:else}{(a.title || a.caption || "a" + a.id).slice(0, 40)}{/if}
-              </button>
-            {/each}
-          </div>
-        {/if}
-        <button class="tx" onclick={e => pick(e, !video, a => replaceAsset(c.id, a), c.label || "")}>Search…</button>
-      </div>
-    {/if}
     <label class="cpf"><span>Name</span><input type="text" value={c.label ?? ""} onchange={e => set("label", e.target.value.trim() || null)} /></label>
+    {/if}
   {/if}
 </div>

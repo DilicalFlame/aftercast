@@ -8,6 +8,7 @@ import { float, closePop, menu } from "./pop.js";
 
 export const tlx = $state({
   clip: null, // the clip in hand, by id
+  try: null, // { id, asset }: a replacement tried in a clip's place, not kept yet
   sel: [], // every clip picked (Ctrl or Shift click adds), the one in hand among them
   mode: localStorage.getItem("monitor") || "auto", // the monitor: auto, live, rendered
   height: +localStorage.getItem("tlh") || 300, // the timeline's height
@@ -222,21 +223,55 @@ export async function pick(e, sounds, done, first = "") {
     } catch (err) { fail(err); }
   };
   if (first) { input.value = first; find(); }
+  else library().then(lib => { // at once: the project's own, the newest first
+    if (input.value.trim()) return;
+    const mine = new Set(app.Q?.branches ?? []), all = [...lib.values()].filter(a => (sounds ? a.kind === "audio" : a.kind !== "audio"));
+    const own = all.filter(a => [...mine].some(b => a.branch === b || a.branch.startsWith(b + "/")));
+    show((own.length ? own : all).slice(-60).reverse());
+  });
   let timer; input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(find, sounds ? 150 : 450); });
   input.addEventListener("keydown", ev => { if (ev.key === "Escape") closePop(); if (ev.key === "Enter") find(); });
   box.addEventListener("click", async ev => { const b = ev.target.closest("button[data-id]"); if (!b) return; const a = (await library()).get(+b.dataset.id); closePop(); done(a); });
 }
 
-// What could stand in for a clip: pictures that look like it, sounds named like it.
-export async function alternatives(c) {
-  const lib = await library(), m = media(c);
-  if (m?.kind === "audio") {
-    const words = (c.label || lib.get(c.asset)?.title || "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 2);
-    return [...lib.values()].filter(a => a.kind === "audio" && a.id !== c.asset).map(a => [a, words.filter(w => `${a.title} ${a.caption} ${a.tags}`.toLowerCase().includes(w)).length]).filter(x => x[1]).sort((p, r) => r[1] - p[1]).slice(0, 12).map(x => x[0]);
+// What could stand in for a clip, many of them: pictures that look like it and that match its
+// words (or `words` typed), sounds named like it. Those of the project's branches come first.
+// `got` hears the list each time it grows: what looks like it is there at once, the words'
+// matches later (their model loads first).
+export async function alternatives(c, words = "", got = () => {}) {
+  const lib = await library(), m = media(c), sound = m?.kind === "audio" || trackOf(c)?.kind === "audio";
+  const said = words.trim() || c.label || lib.get(c.asset)?.caption || lib.get(c.asset)?.title || "";
+  if (sound) {
+    const ws = said.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 2);
+    const scored = [...lib.values()].filter(a => a.kind === "audio" && a.id !== c.asset)
+      .map(a => [a, ws.filter(w => `${a.title} ${a.caption} ${a.tags} ${a.branch}`.toLowerCase().includes(w)).length]);
+    const hit = scored.filter(x => x[1]).sort((p, r) => r[1] - p[1]).map(x => x[0]);
+    const out = (hit.length ? hit : scored.map(x => x[0])).slice(0, 80); got(out); return out;
   }
-  const ids = c.asset ? (await api("/api/assets/find?like=" + c.asset)).ids : c.label ? (await api("/api/assets/find?q=" + encodeURIComponent(c.label))).ids : [];
-  return ids.slice(0, 12).map(id => lib.get(id)).filter(Boolean);
+  const ask = q => api("/api/assets/find?" + q).then(r => r.ids, () => []);
+  let like = [], said2 = [];
+  // Taken in turns from the two lists: what looks like it, what its words say.
+  const merge = () => {
+    const seen = new Set([c.asset]), out = [];
+    for (let i = 0; out.length < 96 && (i < like.length || i < said2.length); i++)
+      for (const id of [like[i], said2[i]]) if (id != null && !seen.has(id) && lib.get(id) && lib.get(id).kind !== "audio") { seen.add(id); out.push(lib.get(id)); }
+    got(out); return out;
+  };
+  const a = c.asset && !words.trim() ? ask("like=" + c.asset).then(l => { like = l; merge(); }) : null;
+  const b = said ? ask("q=" + encodeURIComponent(said)).then(l => { said2 = l; merge(); }) : null;
+  await Promise.all([a, b]);
+  return merge();
 }
+// A replacement tried before it is kept: the monitor shows it in the clip's place, a sound plays.
+let tryPlayer = null;
+export function tryAsset(c, a) {
+  tlx.try = a ? { id: c.id, asset: a } : null;
+  if (tryPlayer) { tryPlayer.pause(); tryPlayer = null; }
+  if (!a) return;
+  if (a.kind === "audio") { tryPlayer = new Audio("/asset/file/" + a.id); tryPlayer.currentTime = a.start || 0; tryPlayer.volume = Math.min(1, (c.gain ?? 1)); tryPlayer.play().catch(() => {}); return; }
+  if (audio.currentTime < c.start || audio.currentTime >= c.end) audio.currentTime = c.start + Math.min(0.6, (c.end - c.start) / 2); // the monitor at the clip
+}
+export function keepTry() { const t = tlx.try; if (!t) return; replaceAsset(t.id, t.asset); tryAsset(null, null); }
 // How a scene comes in, chosen from the transitions.
 export const transMenu = (e, c) => menu(e, app.Q.transitions.map(n => [n === (trans(c.into)?.name ?? "cut") ? "● " + n : n, () => change(c.id, x => { x.into = n === "cut" ? null : n; })]));
 

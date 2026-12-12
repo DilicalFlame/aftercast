@@ -2,7 +2,7 @@
   // The edit: the whole recording on top, the transcript beside the panel, and under them
   // the transport and the waveform.
   import { onMount, untrack } from "svelte";
-  import { app, ui, dock, audio, wantPicture, frame, clock, ax, overlap, pickOn, pickDo, toggle, setMode, mark, view, zoom, askAbout, videoFrom, loadVideos } from "./core.svelte.js";
+  import { app, ui, dock, setDock, audio, wantPicture, frame, clock, ax, overlap, pickOn, pickDo, toggle, setMode, mark, view, zoom, askAbout, videoFrom, loadVideos } from "./core.svelte.js";
   import { wire } from "./wave.js";
   import { paintUp, lim } from "./layers.js";
   import { menu } from "./pop.js";
@@ -12,6 +12,7 @@
   import Timeline from "./Timeline.svelte";
   import { addTitle } from "./seq.svelte.js";
   import Stage from "./Stage.svelte";
+  import ClipPanel from "./ClipPanel.svelte";
 
   let P = $derived(app.P);
   let detail = $state(), overview;
@@ -49,15 +50,28 @@
     const layers = up.plain ? null : own?.length ? own : mine.length ? mine : null;
     paintUp(upcv.getContext("2d"), pic, W, H, up, layers, c ? lim((t - c.start) / (c.end - c.start), 0, 1) : 0, c ? (c.end - c.start) / c.speed : 0, up.x ?? 0.5);
   }
+  // The columns: the rail, the drawer when open, the lines, the monitor with the inspector.
+  let cols = $derived(["64px", dock.open && "var(--drawer)", "minmax(320px, 1fr)", ui.monitor && (ui.monitor === "large" ? "min(58vw, 1300px)" : dock.mon + "px")].filter(Boolean).join(" "));
+  let moncol = $state();
+  function widen(e) {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const move = ev => { const r = moncol.getBoundingClientRect(); dock.mon = Math.round(Math.max(320, Math.min(innerWidth * 0.65, r.right - ev.clientX))); if (ui.monitor === "large") ui.monitor = "small"; };
+    const el = e.currentTarget, done = () => { el.removeEventListener("pointermove", move); setDock({}); };
+    el.addEventListener("pointermove", move); el.addEventListener("pointerup", done, { once: true });
+  }
   let picked = $derived(pickOn());
   let read = $derived.by(() => { if (!picked) return ""; const [a, b] = ui.pick; return clock(ax(a), 2) + " → " + clock(ax(b), 2) + "   " + (ui.original ? b - a : ax(b) - ax(a)).toFixed(2) + " s"; });
 </script>
 
 <section id="edit" hidden={ui.view !== "edit"}>
   <canvas id="overview" aria-label="Whole recording" bind:this={overview}></canvas>
-  <div class="main" class:wide={ui.monitor === "large" && (ui.pic === "ok" || ui.pic === "none")} class:left={dock.left} style:--dock="{dock.width}px">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="main" style:grid-template-columns={cols} style:--drawer="{dock.width}px">
+    <Dock />
     <Script />
-    <Dock>
+    {#if ui.monitor}
+    <div class="moncol" bind:this={moncol}>
+      <div class="mresize" title="Drag to resize the monitor" onpointerdown={widen}></div>
       {#if ui.monitor && (ui.pic === "none" || (ui.pic && !P.picture))}
         <div class="monitor voice"><Stage /></div>
       {:else if ui.monitor && ui.pic}
@@ -71,7 +85,9 @@
           {:else}<small>Getting the picture ready{app.job?.kind === "picture" && app.job.fraction ? " " + Math.round(app.job.fraction * 100) + "%" : ""}</small>{/if}
         </div>
       {/if}
-    </Dock>
+      <div class="insp"><ClipPanel /></div>
+    </div>
+    {/if}
   </div>
   <footer>
     <div class="transport">

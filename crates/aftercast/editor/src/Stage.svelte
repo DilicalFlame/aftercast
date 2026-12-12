@@ -14,7 +14,7 @@
   let te = $state(0); // the playhead, in seconds of the edit
   // The rendered preview only while it is the timeline as it stands: a change made since is
   // heard and seen live until it is rendered again.
-  let rendered = $derived(!!Q?.preview.at && !Q.preview.stale && tlx.mode !== "live");
+  let rendered = $derived(!!Q?.preview.at && !Q.preview.stale && tlx.mode !== "live" && !tlx.try);
   let busy = $derived(job?.running && ["assistant", "fill", "preview"].includes(job.kind) ? job : null);
 
   /* ---- what shows at the playhead ---- */
@@ -110,16 +110,18 @@
   {:else}
     {#each layers as l (l.key + l.role)}
       {@const s = look(l)}
-      {@const m = media(l.c)}
+      {@const tried = tlx.try?.id === l.c.id ? tlx.try.asset : null}
+      {@const m = tried ? { kind: tried.kind, from: tried.start || 0, found: true } : media(l.c)}
+      {@const src = tried ? `/asset/file/${tried.id}` : `/media/clip/${encodeURIComponent(l.c.id)}`}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div class="layer" class:over={!l.scene} class:boxed={!!l.c.place?.[3]} class:text={!!l.c.text} style={l.scene ? "inset:0" : place(l)} style:transform={s.outer} style:opacity={s.op} style:clip-path={s.clip || null} style:filter={s.blur ? `blur(${s.blur}px)` : null} ondblclick={() => showClip(l.c.id)}>
-        {#if l.c.fit === "contain" && m?.kind !== "audio"}<img class="bg" src="/media/clip/{encodeURIComponent(l.c.id)}" alt="" />{/if}
+        {#if l.c.fit === "contain" && m?.kind !== "audio"}<img class="bg" src={tried ? `/asset/thumb/${tried.id}` : src} alt="" />{/if}
         {#if l.c.text}
           <div class="title">{#each l.c.text.trim().split("\n") as line}<p>{line}</p>{/each}</div>
         {:else if m?.kind === "video"}
-          <video src="/media/clip/{encodeURIComponent(l.c.id)}" data-at={l.a} data-from={(m.from || 0) + (l.c.from || 0)} muted preload="auto" style:transform={s.inner} class:whole={l.c.fit === "contain"} disablepictureinpicture></video>
+          <video {src} data-at={l.a} data-from={(m.from || 0) + (tried ? 0 : l.c.from || 0)} muted preload="auto" style:transform={s.inner} class:whole={l.c.fit === "contain"} disablepictureinpicture></video>
         {:else if m}
-          <img src="/media/clip/{encodeURIComponent(l.c.id)}" alt="" style:transform={s.inner} class:whole={l.c.fit === "contain" || !l.scene} />
+          <img {src} alt="" style:transform={s.inner} class:whole={l.c.fit === "contain" || !l.scene} />
         {/if}
       </div>
     {/each}

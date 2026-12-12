@@ -758,3 +758,46 @@ textarea.readme { width: 100%; min-height: 46vh; resize: vertical; font-size: 12
 .pop.picker .found button.snd { grid-column: 1 / -1; aspect-ratio: auto; background: var(--raise); text-align: left; padding: 4px 8px; }
 .pop.picker .found button.snd small { position: static; background: none; display: block; color: var(--faint); }
 .pop.picker .none { grid-column: 1 / -1; color: var(--faint); }
+
+/* ---- The edit's layout: a rail of panels, its drawer, the lines, the monitor column ---- */
+.main { grid-template-columns: 64px var(--drawer, 380px) minmax(320px, 1fr) 520px; }
+.rail { background: #111316; border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: stretch; padding: 6px 0; gap: 2px; overflow-y: auto; scrollbar-width: none; min-height: 0; }
+.rail button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 2px 7px; color: var(--faint); font-size: 10.5px; line-height: 1.1; }
+.rail button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.rail button span { max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail button:hover { color: var(--text); background: var(--hover); }
+.rail button.on { color: var(--text); background: var(--raise); }
+.rail button.on::after { content: ""; position: absolute; right: 0; top: 8px; bottom: 8px; width: 2px; background: var(--accent); }
+.rail button.under { opacity: .8; }
+.rail button.before { box-shadow: inset 0 2px 0 var(--accent); }
+.rail .n { position: absolute; top: 4px; right: 8px; font: 600 9.5px var(--mono); color: var(--dim); font-style: normal; }
+.rail .more { margin-top: auto; }
+aside.drawer { border-left: 0; border-right: 1px solid var(--line); }
+aside.drawer .resize { left: auto; right: -3px; }
+.dhead { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line); }
+.dhead b { font-weight: 600; }
+.dhead .n { color: var(--faint); font: 12px var(--mono); }
+.stack { grid-template-rows: auto minmax(0, 1fr); }
+.moncol { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border-left: 1px solid var(--line); background: var(--panel); }
+.moncol > .monitor { flex: none; }
+.mresize { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: ew-resize; z-index: 5; }
+.mresize:hover { background: var(--faint); }
+.insp { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--line); scrollbar-gutter: stable; }
+.insp .clipp { padding: 12px 14px 20px; gap: 10px; }
+.insp .cpf > span:first-child { width: 64px; }
+.itabs { align-self: flex-start; }
+.itabs button { padding: 4px 14px; }
+.swap { display: flex; flex-direction: column; gap: 10px; }
+.swap input[type=search] { background: var(--bg); border: 1px solid var(--line); padding: 7px 10px; width: 100%; }
+.swap .trying { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--raise); border: 1px solid var(--accent); }
+.swap .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
+.swap .grid button { position: relative; aspect-ratio: 16 / 9; background: #000; overflow: hidden; padding: 0; outline-offset: -2px; }
+.swap .grid button:hover { outline: 1px solid var(--dim); }
+.swap .grid button.on { outline: 2px solid var(--accent); }
+.swap .grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.swap .grid small { position: absolute; left: 3px; bottom: 2px; font-size: 10px; background: rgba(0, 0, 0, .65); padding: 0 4px; }
+.swap .grid.snd { grid-template-columns: 1fr; gap: 2px; }
+.swap .grid.snd button { aspect-ratio: auto; display: flex; align-items: center; gap: 10px; padding: 7px 10px; background: var(--bg); text-align: left; }
+.swap .grid.snd button.on { background: var(--raise); }
+.swap .grid.snd small { position: static; background: none; color: var(--faint); font-family: var(--mono); }
+.swap .grid.snd .pl { color: var(--teal); font-size: 10px; }

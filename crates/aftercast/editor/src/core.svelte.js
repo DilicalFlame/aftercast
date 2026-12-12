@@ -412,7 +412,10 @@ export async function poll() {
       if (job.kind === "calibrate") { await loadPublish(); if (!job.error && !job.stopped) toast(`Measured: the video runs ${(app.Pub.offset_ms / 1000).toFixed(1)} s behind. The chapters are moved.`); }
       if (job.kind === "picture") { ui.pic = job.error || job.stopped ? "" : "ok"; if (ui.pic) wantScrub(); }
       await load();
-      if (job.kind === "video" && ui.toVideos) { ui.toVideos = false; if (!job.error && !job.stopped && app.P?.videos) show("videos"); }
+      if (job.kind === "preview" && ui.toVideos) { // asked for Videos: open it on the small picture, make the full one
+        ui.toVideos = false;
+        if (!job.error && !job.stopped && app.P?.videos) { show("videos"); return start("/api/seq/render", { draft: false }); }
+      }
       // The storyboard found its pictures: the preview to watch is made next.
       if (job.kind === "fill" && !job.error && !job.stopped && app.Q?.seq.clips.length) return start("/api/seq/render", { draft: true });
       if (claude && app.V) await loadVideos();
@@ -442,8 +445,9 @@ export async function goSeries(slug) { // the list of projects, of one series or
 }
 
 /* ---- the panels beside the lines: which, in what order, in one row of tabs or two ---- */
-export const PANELS = { board: "Storyboard", clip: "Clip", review: "Review", pauses: "Pauses", spelling: "Spelling", history: "History", assistant: "Claude", chapters: "Chapters", description: "Description" };
-export const dock = $state({ top: Object.keys(PANELS), bottom: [], hidden: [], at: { top: "review", bottom: "" }, width: 372, split: 0.55, left: false });
+export const PANELS = { board: "Storyboard", review: "Review", pauses: "Pauses", spelling: "Spelling", history: "History", assistant: "Claude", chapters: "Chapters", description: "Description" };
+// open: the drawer beside the rail shows; mon: the monitor column's width (the inspector under it)
+export const dock = $state({ top: Object.keys(PANELS), bottom: [], hidden: [], at: { top: "review", bottom: "" }, width: 380, split: 0.55, open: true, mon: Math.round(Math.max(420, Math.min(980, innerWidth * 0.34))) });
 try { Object.assign(dock, JSON.parse(localStorage.getItem("dock"))); } catch {}
 function tidy() { // every panel in one place, and each row showing one of its own
   const seen = new Set();
@@ -457,7 +461,9 @@ tidy();
 export const rowOfPanel = id => (dock.bottom.includes(id) ? "bottom" : dock.top.includes(id) ? "top" : "hidden");
 export const panelShown = id => dock.at.top === id || dock.at.bottom === id;
 export function openPanel(id) { // wherever it lives; a hidden one comes back
+  if (id === "clip") { if (!ui.monitor) ui.monitor = "small"; return; } // the inspector, under the monitor
   if (!(id in PANELS)) return;
+  dock.open = true;
   if (rowOfPanel(id) === "hidden") { dock.hidden = dock.hidden.filter(x => x !== id); dock.top.push(id); }
   dock.at[rowOfPanel(id)] = id; ui.tab = id; tidy();
 }

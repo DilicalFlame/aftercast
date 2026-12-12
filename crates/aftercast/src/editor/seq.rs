@@ -74,6 +74,8 @@ fn state(app: &App) -> Result<Value, String> {
         "board": board,
         "media": media,
         "transitions": seq::TRANSITIONS,
+        // The library's branches the project uses: what the picker shows first.
+        "branches": crate::assets_cmd::project_branches(&dir),
         "preview": { "at": modified(&preview), "stale": seq::preview_stale(&dir) },
         "final": { "at": fin.as_deref().and_then(modified) },
     }))

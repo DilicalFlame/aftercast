@@ -23,11 +23,12 @@
     if (v !== "prepare" && v !== "library" && v !== "motion" && !P?.ready) return toast("Prepare the project first.");
     // A video made from the timeline but not at full size yet: made now. Videos opens at once
     // on the small one from the preview, and takes the full one when it is done.
-    if (v === "videos" && (!P.videos || P.videos_draft) && !app.job?.running) {
-      exportVideo();
-      if (!P.videos) { ui.toVideos = true; return toast("Making the video at full size. Videos opens when it is ready."); }
-      toast("Making the video at full size. Until then Videos shows the small preview.");
-    } else if (v === "videos" && !P.videos) return toast("Wait for what is running to finish.");
+    if (v === "videos" && !P.videos && !app.job?.running) { // the quick preview first: Videos opens on it
+      ui.toVideos = true; toast("Making a quick preview. Videos opens on it, and the full size video follows.");
+      return start("/api/seq/render", { draft: true });
+    }
+    if (v === "videos" && P.videos_draft && !app.job?.running) { exportVideo(); toast("Making the video at full size. Until then Videos shows the small preview."); }
+    else if (v === "videos" && !P.videos) return toast("Wait for what is running to finish.");
     show(v);
   }
   function keys(e) {
