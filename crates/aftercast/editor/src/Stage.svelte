@@ -6,7 +6,7 @@
   import { onMount } from "svelte";
   import { app, ui, audio, toEdit, clock, doing } from "./core.svelte.js";
   import { add, addFile } from "./elements.svelte.js";
-  import { tlx, setMode, laid, lanes, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip, keyed, clipUrl, mixer, sync, choose, transform, trackOf, saveNow, trySeq } from "./seq.svelte.js";
+  import { tlx, setMode, laid, lanes, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip, keyed, clipUrl, mixer, sync, choose, transform, place as placeAll, picked, trackOf, saveNow, trySeq } from "./seq.svelte.js";
 
   // base: the recording's own picture shows under it. live: always drawn, with no bar to change
   // that. view: the view it plays in.
@@ -82,6 +82,7 @@
   }
 
   /* ---- the canvas: the picture in hand is moved, sized and turned where it shows ---- */
+  let guides = $state([[], []]); // the lines a move has caught on, across and down
   let box = $state(null); // the picture in hand, where it is drawn: fractions of the frame
   function measure() {
     const el = tlx.clip && !rendered ? stage?.querySelector(`[data-clip="${tlx.clip}"]`) : null;
@@ -91,7 +92,9 @@
   let held = $derived(box && layers.find(l => l.c.id === tlx.clip && l.role === "in"));
   function grab(e, id, what) { // what: move, size or turn
     if (e.button || base) return;
-    e.stopPropagation(); e.preventDefault(); choose(id);
+    e.stopPropagation(); e.preventDefault();
+    if (what === "move" && (e.shiftKey || e.ctrlKey || e.metaKey)) return choose(id, true); // one more in hand
+    if (!picked().includes(id)) choose(id); else tlx.clip = id;
     const l = layers.find(x => x.c.id === id && x.role === "in"); if (!l || trackOf(l.c)?.lock) return;
     measure(); if (!box) return;
     // Its own numbers where it has them: measured ones are whole pixels and drift.
@@ -100,15 +103,26 @@
     const f = stage.getBoundingClientRect(), turn = l.c.rotate || 0;
     const mx = f.left + (x + w / 2) * f.width, my = f.top + (y + h / 2) * f.height; // its middle
     const from = Math.hypot(e.clientX - mx, e.clientY - my), x0 = e.clientX, y0 = e.clientY;
+    // What a move lines up with: the frame, and the other pictures that show.
+    const own = new Set(picked()), boxes = [...stage.querySelectorAll("[data-clip]")].map(el => ({ id: el.dataset.clip, box: [el.offsetLeft / stage.clientWidth, el.offsetTop / stage.clientHeight, el.offsetWidth / stage.clientWidth, el.offsetHeight / stage.clientHeight] }));
+    const others = boxes.filter(o => !own.has(o.id)), along = boxes.filter(o => own.has(o.id) && o.id !== id && !trackOf(layers.find(x => x.c.id === o.id)?.c)?.lock);
+    const marks = axis => [0, 0.5, 1, ...others.flatMap(o => [o.box[axis], o.box[axis] + o.box[axis + 2] / 2, o.box[axis] + o.box[axis + 2]])];
+    const near = (v, size, axis, off) => { // the nearest of its edges or middle to a mark
+      let best = null;
+      if (!off) for (const m of marks(axis)) for (const at of [0, 0.5, 1]) { const d = m - (v + size * at); if (Math.abs(d) < 0.01 && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, m }; }
+      if (best) guides[axis].push(best.m);
+      return v + (best?.d ?? 0);
+    };
     let moved = false;
     const move = ev => {
       if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 3) return;
       moved = true;
       let p = [x, y, w, h], r = turn;
       if (what === "move") {
-        // The middle and the edges hold to the frame's.
-        const near = (v, size) => { for (const [t, at] of [[0, 0], [0.5 - size / 2, 0.5], [1 - size, 1]]) if (Math.abs(v - t) < 0.012 && !ev.altKey) return t; return v; };
-        p = [near(x + (ev.clientX - x0) / f.width, w), near(y + (ev.clientY - y0) / f.height, h), w, h];
+        guides = [[], []];
+        const nx = near(x + (ev.clientX - x0) / f.width, w, 0, ev.altKey), ny = near(y + (ev.clientY - y0) / f.height, h, 1, ev.altKey);
+        p = [nx, ny, w, h];
+        if (along.length) return placeAll([{ id, box: p }, ...along.map(o => ({ id: o.id, box: [o.box[0] + nx - x, o.box[1] + ny - y, o.box[2], o.box[3]] }))], trySeq);
       } else if (what === "turn") {
         r = (Math.atan2(ev.clientY - my, ev.clientX - mx) * 180) / Math.PI - 90; // the handle is under it
         r = ((r + 540) % 360) - 180;
@@ -124,7 +138,7 @@
       }
       transform(id, p, r, trySeq);
     };
-    const up = () => { removeEventListener("pointermove", move); if (moved) saveNow(); };
+    const up = () => { removeEventListener("pointermove", move); guides = [[], []]; if (moved) saveNow(); else if (what === "move") choose(id); };
     addEventListener("pointermove", move); addEventListener("pointerup", up, { once: true });
   }
 
@@ -182,6 +196,11 @@
     {/each}
     {#if flash}<div class="flash" style:background={flash.c} style:opacity={flash.a}></div>{/if}
     </div>
+    {#each guides[0] as g}<i class="guide v" style:left="{g * 100}%"></i>{/each}
+    {#each guides[1] as g}<i class="guide h" style:top="{g * 100}%"></i>{/each}
+    {#each tlx.sel.length > 1 && !base ? layers.filter(l => l.role === "in" && l.c.id !== tlx.clip && tlx.sel.includes(l.c.id)) : [] as l (l.c.id)}
+      <div class="handles also" style={place(l)} style:rotate="{l.c.rotate || 0}deg"></div>
+    {/each}
     {#if held && !base}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="handles" style:left="{box[0] * 100}%" style:top="{box[1] * 100}%" style:width="{box[2] * 100}%" style:height="{box[3] * 100}%" style:rotate="{held.c.rotate || 0}deg">

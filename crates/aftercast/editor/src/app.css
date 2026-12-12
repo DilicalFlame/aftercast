@@ -729,7 +729,7 @@ textarea.readme { width: 100%; min-height: 46vh; resize: vertical; font-size: 12
 .stage .handles i { position: absolute; width: 12px; height: 12px; margin: -6px; background: var(--accent); pointer-events: auto; touch-action: none; }
 .stage .handles .nw { left: 6px; top: 6px; cursor: nwse-resize; } .stage .handles .ne { left: calc(100% - 6px); top: 6px; cursor: nesw-resize; }
 .stage .handles .sw { left: 6px; top: calc(100% - 6px); cursor: nesw-resize; } .stage .handles .se { left: calc(100% - 6px); top: calc(100% - 6px); cursor: nwse-resize; }
-.stage .handles .turn { left: 50%; top: calc(100% - 22px); border-radius: 50%; cursor: grab; }
+.stage .handles .turn { left: 50%; top: calc(100% + 14px); border-radius: 50%; cursor: grab; }
 /* A title as the render draws it: a line a 18th of its width high, each centred */
 .stage .layer.text { container-type: inline-size; overflow: visible; }
 .stage .title { font: 700 calc(100cqw / 18) / 1.5 "Inter", "Segoe UI", sans-serif; color: #fff; text-align: center; text-shadow: 0.02em 0.03em 0 rgba(0, 0, 0, .55); padding-top: calc(100cqw / 72); white-space: pre; }
@@ -848,3 +848,7 @@ aside.drawer .resize { left: auto; right: -3px; }
 .vset { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .vset[hidden] { display: none; }
 .cpf input[type="color"] { width: 28px; height: 24px; padding: 0; border: 1px solid var(--line); background: none; }
+.stage .guide { position: absolute; z-index: 1; pointer-events: none; }
+.stage .guide.v { top: 0; bottom: 0; border-left: 1px dashed var(--amber); }
+.stage .guide.h { left: 0; right: 0; border-top: 1px dashed var(--amber); }
+.stage .handles.also { outline-style: dashed; }

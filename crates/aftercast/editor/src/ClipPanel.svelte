@@ -3,7 +3,7 @@
   // how it comes in and moves, its level. Replace: others that could take its place, found at
   // once, each tried in the monitor (or heard) before it is kept.
   import { app, clock, toEdit, seekTo } from "./core.svelte.js";
-  import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, pick, replaceAsset, MOVES, picked, keyed, into, setKeyed, toggleKey, dB, gainOf, alternatives, tryAsset, keepTry, live } from "./seq.svelte.js";
+  import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, pick, replaceAsset, MOVES, picked, keyed, into, setKeyed, toggleKey, align, spread, order, dB, gainOf, alternatives, tryAsset, keepTry, live } from "./seq.svelte.js";
   import { audio } from "./core.svelte.js";
   import Num from "./Num.svelte";
   import { restyle, fonts, loadFonts } from "./elements.svelte.js";
@@ -103,6 +103,13 @@
       </div>
     {:else if c.style}
       <div class="cpf"><span>Colour</span><input type="color" value={c.style.color} onchange={e => restyle(c.id, { color: e.target.value })} /></div>
+    {/if}
+    {#if video}
+      <div class="cpf"><span title="One picture lines up with the frame; several (Shift click) with each other">Align</span>
+        <div class="seg">{#each [["⇤", "Left", 0, 0], ["↔", "Centre", 0, 0.5], ["⇥", "Right", 0, 1], ["⤒", "Top", 1, 0], ["↕", "Middle", 1, 0.5], ["⤓", "Bottom", 1, 1]] as [g, name, axis, at]}<button title={name} aria-label={name} onclick={() => align(axis, at)}>{g}</button>{/each}</div>
+      </div>
+      {#if n > 2}<div class="cpf"><span>Space</span><button class="btn small" onclick={() => spread(0)}>Evenly across</button><button class="btn small" onclick={() => spread(1)}>Evenly down</button></div>{/if}
+      <div class="cpf"><span>Layer</span><button class="btn small" title="In front of what it overlaps" onclick={() => order(true)}>To front</button><button class="btn small" title="Behind what it overlaps" onclick={() => order(false)}>To back</button></div>
     {/if}
     {#if scene}
       <label class="cpf"><span>In</span>
