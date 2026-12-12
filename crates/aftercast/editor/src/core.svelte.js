@@ -43,6 +43,7 @@ class Store {
   V = $state.raw(null); // the videos cut from the recording
   Prompts = $state.raw([]); // the prompts kept for Claude
   Pub = $state.raw(null); // what the stream shows on YouTube: chapters, description
+  Q = $state.raw(null); // the timeline over the edit, the storyboard, what each clip plays
   job = $state.raw(null); toast = $state.raw(null);
 }
 export const app = new Store();
@@ -63,7 +64,7 @@ export const ui = $state({
 export const unfolded = new SvelteSet(); // cut runs shown line by line, by their first line
 export const skipped = new SvelteSet(); // finds of Review passed over
 // What nothing draws from: `rev` grows whenever what the waveforms show has changed.
-export const nr = { rev: 0, span: null, scrolled: 0, peaks: null, sound: "", pointer: { clientX: 0, clientY: 0 } };
+export const nr = { rev: 0, span: null, scrolled: 0, peaks: null, sound: "", pointer: { clientX: 0, clientY: 0 }, wave: null }; // wave: the voice's band on the timeline, {top, bottom} in pixels
 export const tl = { start: 0, span: 30, hold: 0, set: false }; // seconds of the waveform's axis; hold: no page turns before this
 export const audio = new Audio(); audio.preload = "auto";
 audio.onplay = audio.onpause = () => (ui.playing = !audio.paused);
@@ -87,7 +88,17 @@ export function toast(html, bad, ms = bad ? 9000 : 3000) {
 export const fail = e => toast(esc(e.message || e), true);
 export async function change(path, body) { try { apply(await api(path, body)); } catch (e) { fail(e); } }
 // One step back through the edit, or forward again.
-export async function stepBack(redo) { try { apply(await api("/api/history", { redo })); toast(redo ? "Redone" : "Undone", false, 1200); } catch (e) { toast(esc(e.message || e)); } }
+export async function stepBack(redo) { try { apply(await api("/api/history", { redo })); await loadSeq(); toast(redo ? "Redone" : "Undone", false, 1200); } catch (e) { toast(esc(e.message || e)); } }
+
+/* ---- the timeline: clips on tracks over the edit, in recording seconds (ai/timeline.json) ---- */
+export async function loadSeq() { try { app.Q = await api("/api/seq"); } catch (e) { fail(e); } }
+let saving = Promise.resolve();
+// At once in the page, then on the server, where each save is one step of undo.
+export function saveSeq(seq) {
+  app.Q = { ...app.Q, seq };
+  saving = saving.then(() => api("/api/seq", { seq })).then(got => (app.Q = got), fail);
+  return saving;
+}
 
 /* ---- time: the plan is what plays ---- */
 export function segAt(t) { // index of the stretch holding t, or ~(index of the next one)
@@ -138,7 +149,7 @@ export function apply(p) {
   app.P = p; // what follows is added before anything draws from it
   if (p.open === false) { audio.pause(); ui.view = "home"; return; }
   if (ui.folder !== p.folder) { // another project: nothing of the last one carries over
-    app.V = null; app.Pub = null;
+    app.V = null; app.Pub = null; app.Q = null;
     Object.assign(ui, { folder: p.folder, video: null, pic: "", scrub: false, sel: 0, pick: null, review: 0, spell: -1, fresh: false, draft: "", steps: -1 });
     unfolded.clear(); skipped.clear();
     for (const k of JSON.parse(localStorage.getItem("skipped:" + p.folder) || "[]")) skipped.add(k);
@@ -256,7 +267,7 @@ export const canAsk = () => (theModel().startsWith("groq:") ? groqModels().lengt
 export function sendAsk(text, video) {
   const prompt = (text ?? ui.draft).trim();
   if (!prompt || app.job?.running) return;
-  const body = { prompt, fresh: ui.fresh, model: theModel(), ...(video ? (video.motion ? { motion: video.motion } : { video }) : pickOn() && !ui.noScope ? { range: [...ui.pick] } : {}) };
+  const body = { prompt, fresh: ui.fresh, model: theModel(), ...(video ? (video.board ? { board: true } : video.motion ? { motion: video.motion } : { video }) : pickOn() && !ui.noScope ? { range: [...ui.pick] } : {}) };
   if (ui.fresh && app.A) app.A = { ...app.A, turns: [] };
   ui.fresh = false; ui.draft = ""; if (!video) ui.tab = "assistant";
   start("/api/assistant", body);
@@ -266,6 +277,7 @@ async function chatTick() { // while Claude works: what it did so far, and its c
   app.A = await api("/api/assistant");
   if (app.P?.ready && app.A.ops !== app.P.ops.length) apply(await api("/api/project"));
   if (ui.view === "videos") await loadVideos(); // what it does to a video shows as it goes
+  if (ui.view === "edit" && app.Q) await loadSeq(); // and what it lays on the timeline
 }
 export const kept = (a, b) => app.P.chunks.slice(a - 1, b).filter(c => !c.noise && !c.cut);
 
@@ -388,10 +400,14 @@ export async function poll() {
       else if (job.error) toast(esc(job.error.split("\n")[0]), true);
       else if (job.kind === "export") toast(`Exported. <a href="/media/out" target="_blank">Play the file</a>`);
       else if (job.kind === "videos") toast("Exported.");
+      else if (job.kind === "video") toast(`Exported. <a href="/media/final" target="_blank">Play the file</a>`);
+      else if (job.kind === "preview") toast("Preview ready.");
       else if (job.kind !== "picture" && job.kind !== "calibrate") toast("Done.");
       if (job.kind === "calibrate") { await loadPublish(); if (!job.error && !job.stopped) toast(`Measured: the video runs ${(app.Pub.offset_ms / 1000).toFixed(1)} s behind. The chapters are moved.`); }
       if (job.kind === "picture") { ui.pic = job.error || job.stopped ? "" : "ok"; if (ui.pic) wantScrub(); }
       await load();
+      // The storyboard found its pictures: the preview to watch is made next.
+      if (job.kind === "fill" && !job.error && !job.stopped && app.Q?.seq.clips.length) return start("/api/seq/render", { draft: true });
       if (claude && app.V) await loadVideos();
       if (first && app.P.ready) { // prepared for the first time: on to the edit, by Claude first if asked
         show("edit");
@@ -419,7 +435,7 @@ export async function goSeries(slug) { // the list of projects, of one series or
 }
 
 /* ---- the panels beside the lines: which, in what order, in one row of tabs or two ---- */
-export const PANELS = { review: "Review", pauses: "Pauses", spelling: "Spelling", history: "History", assistant: "Claude", chapters: "Chapters", description: "Description" };
+export const PANELS = { board: "Storyboard", clip: "Clip", review: "Review", pauses: "Pauses", spelling: "Spelling", history: "History", assistant: "Claude", chapters: "Chapters", description: "Description" };
 export const dock = $state({ top: Object.keys(PANELS), bottom: [], hidden: [], at: { top: "review", bottom: "" }, width: 372, split: 0.55, left: false });
 try { Object.assign(dock, JSON.parse(localStorage.getItem("dock"))); } catch {}
 function tidy() { // every panel in one place, and each row showing one of its own
@@ -500,6 +516,7 @@ export async function load() {
   [app.S, app.A] = await Promise.all([api("/api/settings"), api("/api/assistant")]);
   apply(p);
   if (p.ready && ui.view === "videos") loadVideos();
+  if (p.ready) await loadSeq();
   if (p.ready) {
     const v = p.name + " " + p.duration; // another project, or more audio in this one: the player loads it
     if (nr.sound !== v) { nr.sound = v; audio.src = "/media/audio?v=" + encodeURIComponent(v); }

@@ -40,7 +40,7 @@ export function paintDetail(t) {
   const d = devicePixelRatio || 1, r = cv.getBoundingClientRect(), w = Math.round(r.width * d), h = Math.round(r.height * d);
   if (!w || !h) return;
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-  const key = [tl.start, tl.span, w, h, nr.rev].join();
+  const key = [tl.start, tl.span, w, h, nr.rev, nr.wave?.top, nr.wave?.bottom].join();
   if (key !== stillKey) { stillKey = key; still.width = w; still.height = h; paintWave(still.getContext("2d"), w, h, d); }
   const g = cv.getContext("2d"), X = s => ((ax(s) - tl.start) / tl.span) * w;
   g.drawImage(still, 0, 0);
@@ -55,9 +55,10 @@ export function paintDetail(t) {
 function paintWave(g, w, h, d) {
   const P = app.P, peaks = nr.peaks, original = ui.original;
   const X = a => ((a - tl.start) / tl.span) * w, per = tl.span / w, pps = w / d / tl.span; // pps: pixels a second
-  const top = RULER * d, bot = h - WORDS * d, mid = (top + bot) / 2, amp = bot - top - 8 * d;
+  // On the timeline the voice is one band among the tracks (nr.wave); the ruler stays on top.
+  const rt = RULER * d, top = (nr.wave?.top ?? RULER) * d, bot = ((nr.wave?.bottom ?? h / d) - WORDS) * d, mid = (top + bot) / 2, amp = bot - top - 8 * d;
   g.fillStyle = C.bg; g.fillRect(0, 0, w, h);
-  g.fillStyle = "#16181c"; g.fillRect(0, 0, w, top); g.fillRect(0, bot, w, h - bot);
+  g.fillStyle = "#16181c"; g.fillRect(0, 0, w, rt); g.fillRect(0, bot, w, WORDS * d);
   const band = (ranges, color) => { g.fillStyle = color; for (const [s, e] of ranges) { const a = X(ax(s)), b = X(ax(e)); if (b > 0 && a < w && b > a) g.fillRect(a, top, b - a, bot - top); } };
   if (original) band(P.removed, "#0b0c0e");
   band(P.plan.filter(s => s.speed > 1).map(s => [s.start, s.end]), "rgba(106,169,255,.12)");
@@ -79,7 +80,7 @@ function paintWave(g, w, h, d) {
   for (const c of P.chunks) {
     if (c.noise || (c.cut && !original)) continue;
     const a = X(ax(c.s)), b = X(ax(c.e)); if (b < 0 || a > w) continue;
-    if (pps >= 12) { g.fillStyle = C.line; g.fillRect(a, top, d, h - top); }
+    if (pps >= 12) { g.fillStyle = C.line; g.fillRect(a, top, d, bot + WORDS * d - top); }
     g.fillStyle = c.cut ? C.faint : C.dim;
     if (pps >= 60 && c.w.length) {
       c.w.forEach((wd, i) => { const x = X(ax(wd[1])), end = i + 1 < c.w.length ? X(ax(c.w[i + 1][1])) : b + 20 * d; if (g.measureText(wd[0]).width <= end - x - 3 * d) g.fillText(wd[0], x + 2 * d, bot + (WORDS * d) / 2); });
@@ -91,10 +92,10 @@ function paintWave(g, w, h, d) {
   const step = STEPS.find(s => s * pps >= 80) ?? 600, places = step < 0.1 ? 2 : step < 1 ? 1 : 0;
   g.font = `${10 * d}px ${C.mono}`;
   for (let k = Math.floor(tl.start / step); k * step <= tl.start + tl.span; k++) {
-    const x = X(k * step); g.fillStyle = C.faint; g.fillRect(x, top - 7 * d, d, 7 * d); g.fillText(clock(k * step, places), x + 4 * d, top / 2);
-    for (let j = 1; j < 5; j++) g.fillRect(X((k + j / 5) * step), top - 3 * d, d, 3 * d);
+    const x = X(k * step); g.fillStyle = C.faint; g.fillRect(x, rt - 7 * d, d, 7 * d); g.fillText(clock(k * step, places), x + 4 * d, rt / 2);
+    for (let j = 1; j < 5; j++) g.fillRect(X((k + j / 5) * step), rt - 3 * d, d, 3 * d);
   }
-  for (const it of P.items) { const x = X(ax(it.at)); g.fillStyle = C[KIND[it.kind][1]]; g.fillRect(x - 3 * d, top - 6 * d, 6 * d, 6 * d); if (it.kind === "mark") g.fillRect(x - d / 2, top, d, bot - top); }
+  for (const it of P.items) { const x = X(ax(it.at)); g.fillStyle = C[KIND[it.kind][1]]; g.fillRect(x - 3 * d, rt - 6 * d, 6 * d, 6 * d); if (it.kind === "mark") g.fillRect(x - d / 2, rt, d, h - rt); }
 }
 export function wavePoint(e) { const r = q("#detail").getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, s: un(tl.start + ((e.clientX - r.left) / r.width) * tl.span) }; }
 function snap(s, e, width) { // to the edge of a line or a word within a few pixels (Alt: as it falls)

@@ -1,0 +1,140 @@
+<script>
+  // The program monitor: the timeline at the playhead, drawn live (pictures, their moves, the
+  // transitions as near as a page can, overlays, and the sound clips heard), or the rendered
+  // preview played in step with the edit. With nothing on the timeline of a voice recording:
+  // an empty storyboard to start from.
+  import { onMount } from "svelte";
+  import { app, ui, audio, toEdit, clock } from "./core.svelte.js";
+  import { tlx, setMode, laid, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip } from "./seq.svelte.js";
+
+  let { base = false } = $props(); // the recording's own picture shows under it
+  let Q = $derived(app.Q), job = $derived(app.job);
+  let clips = $derived(Q?.seq.clips ?? []);
+  let scenes = $derived(Q?.board?.scenes ?? []);
+  let te = $state(0); // the playhead, in seconds of the edit
+  let rendered = $derived(!!Q?.preview.at && (tlx.mode === "rendered" || (tlx.mode === "auto" && !Q.preview.stale)));
+  let busy = $derived(job?.running && ["assistant", "fill", "preview"].includes(job.kind) ? job : null);
+
+  /* ---- what shows at the playhead ---- */
+  let layers = $derived.by(() => {
+    if (!Q || rendered) return [];
+    const out = [], scene = scenesTrack();
+    for (const t of [...Q.seq.tracks].reverse()) {
+      if (t.kind !== "video" || t.off) continue;
+      const list = laid(t.id), i = list.findIndex(x => te >= x.a && te < x.b);
+      if (i < 0) continue;
+      const cur = list[i], tr = t.id === scene ? trans(cur.c.into) : null, prev = i > 0 && list[i - 1].b >= cur.a - 0.05 ? list[i - 1] : null;
+      const q = tr && prev && te < cur.a + tr.d ? (te - cur.a) / tr.d : 1;
+      const tail = t.id === scene && list[i + 1] ? trans(list[i + 1].c.into)?.d ?? 0 : 0;
+      if (q < 1) out.push({ ...prev, key: prev.c.id, role: "out", q, tr, scene: true, p: (te - prev.a) / (prev.b - prev.a + tr.d) });
+      out.push({ ...cur, key: cur.c.id, role: "in", q, tr, scene: t.id === scene, p: (te - cur.a) / (cur.b - cur.a + tail) });
+    }
+    return out;
+  });
+  // How a layer looks in the middle of a transition (q from 0 to 1).
+  function look(l) {
+    const c = l.c, m = moved(c.move, Math.max(0, Math.min(1, l.p)));
+    let tx = "", op = 1, clip = "", blur = 0;
+    const t = l.tr, q = l.q, inn = l.role === "in";
+    if (t && q < 1) {
+      const side = { left: [100, 0], right: [-100, 0], up: [0, 100], down: [0, -100] }[t.dir] ?? [100, 0];
+      const k = inn ? 1 - q : -q;
+      if (["whip", "push", "cover"].includes(t.kind) && (inn || t.kind !== "cover")) tx = `translate(${side[0] * k}%, ${side[1] * k}%)`;
+      else if (t.kind === "reveal" && !inn) tx = `translate(${-side[0] * q}%, ${-side[1] * q}%)`;
+      if (t.kind === "whip") blur = Math.sin(q * Math.PI) * 9;
+      if (t.kind === "zoom") { tx = inn ? `scale(${1.6 - 0.6 * q})` : `scale(${1 + 0.6 * q})`; op = inn ? q : 1 - q; }
+      if (["flash", "dip"].includes(t.kind)) op = inn ? +(q >= 0.5) : +(q < 0.5);
+      if (["dissolve", "blur", "slice", "wipe"].includes(t.kind) && inn) { op = q; blur = t.kind === "blur" ? (1 - q) * 10 : 0; }
+      if (t.kind === "iris" && inn) clip = `circle(${q * 75}% at 50% 50%)`;
+    }
+    if (!l.scene) { // an overlay: its fades
+      const a = l.a, b = l.b, fi = c.fade_in || 0, fo = c.fade_out || 0;
+      op *= (c.opacity ?? 1) * Math.min(1, fi ? (te - a) / fi : 1, fo ? (b - te) / fo : 1);
+    }
+    return { outer: `${tx}`, inner: m, op, clip, blur };
+  }
+  let flash = $derived.by(() => { // white or black over the frame, at the middle of a flash or a dip
+    const l = layers.find(x => x.tr && x.q < 1 && ["flash", "dip"].includes(x.tr.kind));
+    return l ? { c: l.tr.kind === "flash" ? "#fff" : "#000", a: 1 - Math.abs(2 * l.q - 1) } : null;
+  });
+  const place = c => (c.place ? `left:${c.place[0] * 100}%;top:${c.place[1] * 100}%;width:${c.place[2] * 100}%;${c.place[3] ? `height:${c.place[3] * 100}%` : ""}` : "inset:0");
+
+  /* ---- keeping videos and sounds in step with the playhead ---- */
+  let stage = $state(), pv = $state();
+  const sounds = new Map(); // clip id: its player
+  onMount(() => {
+    let id; const loop = () => { id = requestAnimationFrame(loop); step(); };
+    loop();
+    return () => { cancelAnimationFrame(id); for (const a of sounds.values()) a.pause(); sounds.clear(); };
+  });
+  function step() {
+    const now = toEdit(audio.currentTime), playing = !audio.paused && ui.view === "edit";
+    if (Math.abs(now - te) > 0.001) te = now;
+    if (rendered && pv) sync(pv, now, playing);
+    for (const v of stage?.querySelectorAll("video[data-at]") ?? []) sync(v, +v.dataset.from + (now - +v.dataset.at), playing);
+    // Sounds of the sound tracks, while they are under the playhead.
+    const on = new Set();
+    if (Q && !rendered) for (const t of Q.seq.tracks) {
+      if (t.kind !== "audio" || t.off) continue;
+      for (const x of laid(t.id)) {
+        if (now < x.a || now >= x.b) continue;
+        on.add(x.c.id);
+        let a = sounds.get(x.c.id);
+        if (!a) { a = new Audio("/media/clip/" + encodeURIComponent(x.c.id)); a.preload = "auto"; sounds.set(x.c.id, a); }
+        a.loop = !!x.c.loop; a.volume = Math.max(0, Math.min(1, (x.c.gain ?? 1) * (x.c.duck ? 0.55 : 1)));
+        let want = (x.c.from || 0) + (now - x.a); if (a.loop && a.duration) want %= a.duration;
+        sync(a, want, playing);
+      }
+    }
+    for (const [k, a] of sounds) if (!on.has(k) && !a.paused) a.pause();
+  }
+  function sync(el, t, playing) {
+    if (el.readyState < 1) return;
+    if (playing) { if (el.paused) { el.currentTime = Math.max(0, t); el.play().catch(() => {}); } else if (Math.abs(el.currentTime - t) > 0.3) el.currentTime = Math.max(0, t); }
+    else { if (!el.paused) el.pause(); if (Math.abs(el.currentTime - t) > 0.04 && !el.seeking) el.currentTime = Math.max(0, t); }
+  }
+</script>
+
+<div class="stage" class:base bind:this={stage}>
+  {#if rendered}
+    <video class="pv" bind:this={pv} src="/media/preview?v={Q.preview.at}" muted preload="auto" disablepictureinpicture></video>
+  {:else}
+    {#each layers as l (l.key + l.role)}
+      {@const s = look(l)}
+      {@const m = media(l.c)}
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="layer" class:over={!l.scene} class:boxed={!!l.c.place?.[3]} style={l.scene ? "inset:0" : place(l.c)} style:transform={s.outer} style:opacity={s.op} style:clip-path={s.clip || null} style:filter={s.blur ? `blur(${s.blur}px)` : null} ondblclick={() => showClip(l.c.id)}>
+        {#if l.c.fit === "contain" && m?.kind !== "audio"}<img class="bg" src="/media/clip/{encodeURIComponent(l.c.id)}" alt="" />{/if}
+        {#if m?.kind === "video"}
+          <video src="/media/clip/{encodeURIComponent(l.c.id)}" data-at={l.a} data-from={(m.from || 0) + (l.c.from || 0)} muted preload="auto" style:transform={s.inner} class:whole={l.c.fit === "contain"} disablepictureinpicture></video>
+        {:else if m}
+          <img src="/media/clip/{encodeURIComponent(l.c.id)}" alt="" style:transform={s.inner} class:whole={l.c.fit === "contain" || !l.scene} />
+        {/if}
+      </div>
+    {/each}
+    {#if flash}<div class="flash" style:background={flash.c} style:opacity={flash.a}></div>{/if}
+  {/if}
+  {#if !clips.length && !base}
+    <div class="board0">
+      <div class="frames" aria-hidden="true">{#each Array(6) as _, i}<i class:on={scenes.length > i}></i>{/each}</div>
+      {#if busy}
+        <p>{busy.kind === "assistant" ? "Claude is planning the storyboard" : busy.kind === "fill" ? `Finding pictures and sounds${busy.label ? ": " + busy.label : ""}` : "Rendering the preview"}</p>
+      {:else if scenes.length}
+        <button class="btn primary" onclick={() => fill()}>Find pictures for {scenes.length} scenes</button>
+        <button class="tx" onclick={planBoard}>Plan again</button>
+      {:else}
+        <button class="btn primary" title="Claude plans a scene for every thought, with transitions, sounds and music, and lays them on the timeline" onclick={planBoard}>Plan the storyboard</button>
+      {/if}
+    </div>
+  {/if}
+</div>
+<div class="stagebar">
+  <div class="seg" aria-label="What the monitor shows">
+    <button aria-pressed={!rendered} title="Drawn live from the timeline as you edit" onclick={() => setMode("live")}>Live</button>
+    <button aria-pressed={rendered} disabled={!Q?.preview.at} title={Q?.preview.at ? "The rendered preview" : "Render a preview first"} onclick={() => setMode("rendered")}>Rendered{#if Q?.preview.stale && Q?.preview.at}<i class="dot"></i>{/if}</button>
+  </div>
+  <span class="grow"></span>
+  {#if clips.length}
+    <button class="tx" disabled={job?.running} title="Render the timeline small and quick, to watch it as it will be" onclick={preview}>{Q?.preview.at ? "Render again" : "Render preview"}</button>
+  {/if}
+</div>

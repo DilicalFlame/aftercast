@@ -10,12 +10,14 @@
   import Chat from "./Chat.svelte";
   import Chapters from "./Chapters.svelte";
   import Description from "./Description.svelte";
+  import Board from "./Board.svelte";
+  import ClipPanel from "./ClipPanel.svelte";
 
   let { children } = $props();
-  const VIEW = { review: Review, pauses: Pauses, spelling: Spelling, history: History, assistant: Chat, chapters: Chapters, description: Description };
+  const VIEW = { board: Board, clip: ClipPanel, review: Review, pauses: Pauses, spelling: Spelling, history: History, assistant: Chat, chapters: Chapters, description: Description };
   let P = $derived(app.P);
   let counts = $derived({
-    review: P.items.length, history: P.ops.length, spelling: P.spells.filter(f => !f.to).length,
+    board: app.Q?.board?.scenes?.length || "", review: P.items.length, history: P.ops.length, spelling: P.spells.filter(f => !f.to).length,
     pauses: P.pauses.max_s == null ? "" : P.pz.filter(g => g.quiet - P.pauses.max_s >= 0.1).length,
   });
   let rows = $derived(dock.bottom.length ? ["top", "bottom"] : ["top"]);

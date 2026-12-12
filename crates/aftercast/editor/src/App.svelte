@@ -9,6 +9,7 @@
   import Videos from "./Videos.svelte";
   import Library from "./Library.svelte";
   import Motion from "./Motion.svelte";
+  import { exportVideo } from "./seq.svelte.js";
 
   let P = $derived(app.P), job = $derived(app.job);
   let home = $derived(!P || P.open === false);
@@ -47,7 +48,7 @@
   {/if}
   <div class="seg" role="tablist" aria-label="View" hidden={home}>
     <button role="tab" aria-selected={ui.view === "prepare"} onclick={() => tab("prepare")}>Prepare{#if P?.lines_stale || P?.audio_stale}<i class="dot"></i>{/if}</button>
-    <button role="tab" aria-selected={ui.view === "edit"} onclick={() => tab("edit")}>Audio</button>
+    <button role="tab" aria-selected={ui.view === "edit"} onclick={() => tab("edit")}>Edit</button>
     <button role="tab" aria-selected={ui.view === "videos"} onclick={() => tab("videos")}>Videos</button>
     <button role="tab" aria-selected={ui.view === "motion"} onclick={() => tab("motion")}>Motion</button>
     <button role="tab" aria-selected={ui.view === "library"} onclick={() => tab("library")}>Library</button>
@@ -65,7 +66,10 @@
     <button class="btn small" id="look" title="Appearance" aria-label="Appearance" onclick={lookBox}>Aa</button>
     <button class="btn small" id="goto" title="Go to a series, a project or a command" onclick={() => palette()}>Go to<kbd>Ctrl K</kbd></button>
     {#if !home}<button class="btn small" id="help" aria-label="Keyboard shortcuts" onclick={helpPop}>?</button>{/if}
-    {#if P?.ready && ui.view !== "videos" && ui.view !== "library" && ui.view !== "motion" && !P.scope}<button class="btn" class:primary={P.out.stale} id="export" title="Export the edit as one file" disabled={on} onclick={() => start("/api/export")}>{P.out.stale ? "Export" : "Exported"}</button>{/if}
+    {#if P?.ready && ui.view !== "videos" && ui.view !== "library" && ui.view !== "motion" && !P.scope}
+      {#if app.Q?.seq.clips.length}<button class="btn" class:primary={!app.Q.final.at || app.Q.preview.stale} id="export" title="Export the edit with its timeline: the video at full size, or the sound alone" disabled={on} onclick={e => menu(e, [["Video, full size", exportVideo], ["Sound alone", () => start("/api/export")], app.Q.final.at && "-", app.Q.final.at && ["Play the exported video", () => open("/media/final")]])}>Export</button>
+      {:else}<button class="btn" class:primary={P.out.stale} id="export" title="Export the edit as one file" disabled={on} onclick={() => start("/api/export")}>{P.out.stale ? "Export" : "Exported"}</button>{/if}
+    {/if}
   </div>
 </header>
 

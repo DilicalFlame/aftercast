@@ -9,6 +9,7 @@ import {
 } from "./core.svelte.js";
 import { float, pop, menu, closePop } from "./pop.js";
 import { wavePoint } from "./wave.js";
+import { clipKey } from "./seq.svelte.js";
 import Palette from "./Palette.svelte";
 import { lib } from "./library.js";
 import Look from "./Look.svelte";
@@ -175,6 +176,8 @@ export function menuFor(e) {
 
 /* ---- keys ---- */
 const KEYS = [
+  ["Timeline", "Drag a clip to move it, its ends to trim; Alt: no snapping. Double click an empty track to add; right click for more"],
+  ["B", "Split the clip in hand at the playhead"], ["Del", "Delete the clip in hand (with no selection)"],
   ["F2", "Write the line again: fix a word, write one in"], ["Tabs", "Drag a tab to move it; right click for more"],
   ["In Videos", "Space or K plays; ← → move 1 s (Shift 5 s); , and . one frame; [ and ] set the start and end of the stretch"], ["Picture", "Click it to play or pause, double click for large"],
   ["Space", "Play or pause; plays the selection"], ["Wheel", "Scroll the waveform"],
@@ -195,6 +198,7 @@ export const helpPop = () => pop(q("#help"), `<div class="keys">${KEYS.map(([k, 
 export function editKey(e) {
   const P = app.P;
   if (typingIn(e) || ui.view !== "edit" || !P?.ready) return;
+  if (!e.ctrlKey && !e.metaKey && !pickOn() && clipKey(e)) { e.preventDefault(); return; } // the clip in hand
   const k = e.key.toLowerCase(), t = audio.currentTime;
   const step = d => {
     const shown = new Set(scriptRows(P).filter(r => r.c).map(r => r.c.n)), list = P.chunks.filter(c => shown.has(c.n));

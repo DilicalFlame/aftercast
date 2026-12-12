@@ -9,9 +9,11 @@
   import { hearItems } from "./menus.js";
   import Script from "./Script.svelte";
   import Dock from "./Dock.svelte";
+  import Timeline from "./Timeline.svelte";
+  import Stage from "./Stage.svelte";
 
   let P = $derived(app.P);
-  let detail, overview;
+  let detail = $state(), overview;
   onMount(() => {
     wire(detail, overview);
     let id; const loop = () => { id = requestAnimationFrame(loop); frame(); follow(); frameUp(); }; loop();
@@ -52,16 +54,19 @@
 
 <section id="edit" hidden={ui.view !== "edit"}>
   <canvas id="overview" aria-label="Whole recording" bind:this={overview}></canvas>
-  <div class="main" class:wide={ui.monitor === "large" && ui.pic === "ok"} class:left={dock.left} style:--dock="{dock.width}px">
+  <div class="main" class:wide={ui.monitor === "large" && (ui.pic === "ok" || ui.pic === "none")} class:left={dock.left} style:--dock="{dock.width}px">
     <Script />
     <Dock>
-      {#if ui.monitor && ui.pic !== "none" && ui.pic}
+      {#if ui.monitor && ui.pic === "none"}
+        <div class="monitor voice"><Stage /></div>
+      {:else if ui.monitor && ui.pic}
         <div class="monitor" class:up={!!up && ui.pic === "ok"}>
           {#if up && ui.pic === "ok"}<canvas bind:this={upcv} width={W} height={H} title="The video as it will be" onclick={toggle}></canvas>{/if}
           {#if ui.pic === "ok"}<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <video disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback noplaybackrate" bind:this={mon} muted preload="auto" src="/media/video?v={encodeURIComponent(P.name)}" title="Click to play or pause, double click for {ui.monitor === 'large' ? 'small' : 'large'}" onclick={toggle} ondblclick={() => (ui.monitor = ui.monitor === "large" ? "small" : "large")}></video>
           {#if ui.scrub}<video class="scrubpic" bind:this={smon} src="/media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture disableremoteplayback hidden={!scrub}></video>{/if}
           <button class="play" aria-label={ui.playing ? "Pause" : "Play"} onclick={toggle}><svg width="12" height="12" viewBox="0 0 18 18"><path d={ui.playing ? "M3 2h4v14H3zM11 2h4v14h-4z" : "M4 2l12 7-12 7z"} /></svg></button>
+          {#if !up}<Stage base />{/if}
           {:else}<small>Getting the picture ready{app.job?.kind === "picture" && app.job.fraction ? " " + Math.round(app.job.fraction * 100) + "%" : ""}</small>{/if}
         </div>
       {/if}
@@ -90,7 +95,7 @@
       {/if}
       <span class="grow"></span>
       {#if P?.scope}<div class="tools"><button class="scope" title="Audio is this video's: only its stretches, and a cut here is a cut in it. Click for the full video." onclick={() => (ui.video = "full")}><b>{P.scope.title}</b> ×</button></div>{/if}
-      {#if ui.pic && ui.pic !== "none"}<div class="tools"><button aria-pressed={!!ui.monitor} title="The picture beside the lines: small, large, hidden" onclick={() => (ui.monitor = { small: "large", large: "", "": "small" }[ui.monitor])}>Picture{ui.monitor === "large" ? " large" : ""}</button></div>{/if}
+      {#if ui.pic}<div class="tools"><button aria-pressed={!!ui.monitor} title="The monitor beside the lines: small, large, hidden" onclick={() => (ui.monitor = { small: "large", large: "", "": "small" }[ui.monitor])}>Monitor{ui.monitor === "large" ? " large" : ""}</button></div>{/if}
       <div class="tools"><button title="Mark this spot to come back to (M)" onclick={() => mark()}>Mark</button></div>
       <div class="tools" aria-label="Zoom">
         <button title="Zoom out (-, or Ctrl and the wheel)" aria-label="Zoom out" onclick={() => zoom(2)}>-</button>
@@ -103,6 +108,6 @@
       </div>
       <select aria-label="Speed" bind:value={ui.rate}>{#each [1, 1.25, 1.5, 2] as r}<option value={r}>{r}x</option>{/each}</select>
     </div>
-    <canvas id="detail" aria-label="Waveform. Drag to select, the wheel scrolls it, Ctrl and the wheel zoom." bind:this={detail}></canvas>
+    <Timeline bind:detail />
   </footer>
 </section>
