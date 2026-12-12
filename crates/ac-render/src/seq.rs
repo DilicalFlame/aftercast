@@ -211,6 +211,21 @@ pub struct Clip {
     /// Its filters.
     #[serde(default, skip_serializing_if = "is_default")]
     pub grade: Grade,
+    /// The part of its source that shows: x, y, width, height as fractions of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<[f64; 4]>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flip_x: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flip_y: bool,
+    /// How an overlay comes on and goes off: one of [`ANIMATIONS`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anim_in: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anim_out: Option<String>,
+    /// Clips of one group are picked and moved together in the editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     /// Played again from the start when it runs out (music under a long stretch).
     #[serde(default, rename = "loop", skip_serializing_if = "std::ops::Not::not")]
     pub repeat: bool,
@@ -279,6 +294,82 @@ impl Grade {
     }
 }
 
+/// The animations an overlay may come on or go off with. Lite ones: what needs more is
+/// made in Motion.
+pub const ANIMATIONS: [&str; 7] = [
+    "fade",
+    "slide-up",
+    "slide-down",
+    "slide-left",
+    "slide-right",
+    "zoom",
+    "pop",
+];
+const ANIM_S: f64 = 0.45;
+
+/// The crop and the flips, on the source before anything else; each led by a comma.
+fn cut_and_flip(c: &Clip) -> String {
+    let mut f = String::new();
+    if let Some([x, y, w, h]) = c.crop {
+        let (w, h) = (w.clamp(0.01, 1.0), h.clamp(0.01, 1.0));
+        let (x, y) = (x.clamp(0.0, 1.0 - w), y.clamp(0.0, 1.0 - h));
+        let _ = write!(f, ",crop=iw*{w:.4}:ih*{h:.4}:iw*{x:.4}:ih*{y:.4}");
+    }
+    if c.flip_x {
+        f.push_str(",hflip");
+    }
+    if c.flip_y {
+        f.push_str(",vflip");
+    }
+    f
+}
+
+/// What a clip's animations add to an overlay on the chunk's clock (it comes on at `a` and
+/// goes at `b`): to its place across and down (in pixels of a `w` by `h` frame), and the
+/// zoom of its picture over its own clock, if any.
+fn animated(c: &Clip, (a, b): (f64, f64), (w, h): (f64, f64)) -> (String, String, Option<String>) {
+    let (mut x, mut y, mut zoom) = (String::new(), String::new(), Vec::new());
+    let d = ANIM_S.min((b - a) / 2.0).max(0.05);
+    for (name, out) in [(&c.anim_in, false), (&c.anim_out, true)] {
+        let Some(name) = name.as_deref() else {
+            continue;
+        };
+        // How far from in place: 1 at the outer end, 0 once there, slowing as it arrives.
+        let from = |t: &str, at: f64| {
+            if out {
+                format!("pow(clip(({t}-{:.4})/{d:.4},0,1),2)", at - d)
+            } else {
+                format!("pow(1-clip(({t}-{at:.4})/{d:.4},0,1),2)")
+            }
+        };
+        let away = from("t", if out { b } else { a });
+        let (dx, dy) = match name {
+            "slide-up" => (0.0, 0.18 * h),
+            "slide-down" => (0.0, -0.18 * h),
+            "slide-left" => (0.18 * w, 0.0),
+            "slide-right" => (-0.18 * w, 0.0),
+            _ => (0.0, 0.0),
+        };
+        // It leaves the way it was going.
+        let way = if out { -1.0 } else { 1.0 };
+        if dx != 0.0 {
+            let _ = write!(x, "+({:.1})*{away}", dx * way);
+        }
+        if dy != 0.0 {
+            let _ = write!(y, "+({:.1})*{away}", dy * way);
+        }
+        let own = from("t", if out { b - a } else { 0.0 });
+        match name {
+            "zoom" => zoom.push(format!("(1-0.4*{own})")),
+            // Past its size and back.
+            "pop" => zoom.push(format!("(1-0.8*{own}+0.6*{own}*(1-{own}))")),
+            _ => {}
+        }
+    }
+    let zoom = (!zoom.is_empty()).then(|| zoom.join("*"));
+    (x, y, zoom)
+}
+
 /// `rotate` turns about the middle, the picture's corners kept and nothing round them.
 fn turned(deg: f64) -> String {
     if deg == 0.0 {
@@ -343,6 +434,12 @@ impl Clip {
             opacity: 1.0,
             rotate: 0.0,
             grade: Grade::default(),
+            crop: None,
+            flip_x: false,
+            flip_y: false,
+            anim_in: None,
+            anim_out: None,
+            group: None,
             repeat: false,
             duck: false,
             text: String::new(),
@@ -763,11 +860,12 @@ fn part(
     };
     let mv = moving(*motion, w0, span, fps, fw, fh);
     let grade = clip.map_or_else(String::new, |c| c.grade.filters(w));
+    let cut = clip.map_or_else(String::new, cut_and_flip);
     let end = format!(
         "setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration={d},trim=duration={d},setpts=PTS-STARTPTS[p{n}]"
     );
     let chain = match boxed {
-        None => format!("[{n}:v]fps={fps},{fitted}{mv}{grade},{end}"),
+        None => format!("[{n}:v]fps={fps}{cut},{fitted}{mv}{grade},{end}"),
         Some(c) => {
             let turn = turned(c.rotate);
             let (x, y) = (
@@ -775,7 +873,7 @@ fn part(
                 (py * f64::from(h)).round() + f64::from(fh) / 2.0,
             );
             format!(
-                "[{n}:v]fps={fps},{fitted}{mv}{grade}{turn}[q{n}];color=c=black:s={w}x{h}:r={fps}[k{n}];[k{n}][q{n}]overlay=x={x}-w/2:y={y}-h/2:shortest=1,{end}"
+                "[{n}:v]fps={fps}{cut},{fitted}{mv}{grade}{turn}[q{n}];color=c=black:s={w}x{h}:r={fps}[k{n}];[k{n}][q{n}]overlay=x={x}-w/2:y={y}-h/2:shortest=1,{end}"
             )
         }
     };
@@ -1115,8 +1213,13 @@ fn overlays(
             } else {
                 format!("scale={bw}:-2")
             };
-            let fi = c.fade_in.min(dur / 2.0);
-            let fo = c.fade_out.min(dur / 2.0);
+            // An animation fades as it moves.
+            let soft = |own: f64, anim: &Option<String>| match anim {
+                Some(_) => own.max(ANIM_S * 0.7),
+                None => own,
+            };
+            let fi = soft(c.fade_in, &c.anim_in).min(dur / 2.0);
+            let fo = soft(c.fade_out, &c.anim_out).min(dur / 2.0);
             let mut fades = String::new();
             let mut keys = c.keys.clone();
             keys.sort_by(|p, q| p.at.total_cmp(&q.at));
@@ -1137,12 +1240,26 @@ fn overlays(
                     eased(&along(&|k| (k.y * f64::from(h)).round()), "t")
                 );
             }
-            if c.rotate != 0.0 {
-                let bare = |e: &str| e.trim_matches('\'').to_owned();
-                x = format!("'{}-(w-{bw})/2'", bare(&x));
-                y = format!("'{}-(h-{bh})/2'", bare(&y));
-            }
             let (grade, turn) = (c.grade.filters(w), turned(c.rotate));
+            let cut = cut_and_flip(c);
+            let (dx, dy, zoom) = animated(c, (a - from, b - from), (f64::from(w), f64::from(h)));
+            // Turned or zoomed, its picture is another size than its box: kept on its middle.
+            let resized = c.rotate != 0.0 || zoom.is_some();
+            let bare = |e: &str| e.trim_matches('\'').to_owned();
+            if resized || !dx.is_empty() || !dy.is_empty() {
+                let (mid_x, mid_y) = if resized {
+                    (format!("-(w-{bw})/2"), format!("-(h-{bh})/2"))
+                } else {
+                    (String::new(), String::new())
+                };
+                x = format!("'{}{dx}{mid_x}'", bare(&x));
+                y = format!("'{}{dy}{mid_y}'", bare(&y));
+            }
+            let grow = zoom.map_or_else(String::new, |k| {
+                format!(
+                    ",scale=w='max(2,trunc(iw*{k}/2)*2)':h='max(2,trunc(ih*{k}/2)*2)':eval=frame"
+                )
+            });
             // Its move needs a box of a known shape.
             let mv = if ph > 0.0 {
                 moving(*motion, 0.0, dur, fps, bw, bh)
@@ -1171,7 +1288,7 @@ fn overlays(
             }
             let _ = write!(
                 g,
-                ";{src},tpad=stop_mode=clone:stop_duration={dur:.3},trim=duration={dur:.3},{size}{mv},format=yuva420p{grade}{fades}{turn},setpts=PTS+({a:.4})/TB[o{n}];[{v}][o{n}]overlay=x={x}:y={y}:eof_action=pass[v{n}]",
+                ";{src},tpad=stop_mode=clone:stop_duration={dur:.3},trim=duration={dur:.3}{cut},{size}{mv},format=yuva420p{grade}{fades}{turn}{grow},setpts=PTS+({a:.4})/TB[o{n}];[{v}][o{n}]overlay=x={x}:y={y}:eof_action=pass[v{n}]",
             );
             v = format!("v{n}");
             n += 1;
@@ -2034,6 +2151,25 @@ mod tests {
             r.contains("gte(T,2.0000)*lt(T,3.0000)*(5.0000+(T-2.0000)*1.0000)"),
             "{r}"
         );
+    }
+
+    #[test]
+    fn an_overlay_is_cropped_flipped_and_animated() {
+        let mut c = Clip::new("a", "v2", 0.0, 4.0);
+        c.crop = Some([0.5, 0.0, 0.9, 0.5]);
+        c.flip_x = true;
+        assert_eq!(
+            cut_and_flip(&c),
+            ",crop=iw*0.9000:ih*0.5000:iw*0.1000:ih*0.0000,hflip"
+        );
+        c.anim_in = Some("slide-up".into());
+        c.anim_out = Some("pop".into());
+        let (x, y, zoom) = animated(&c, (1.0, 5.0), (1000.0, 500.0));
+        assert!(
+            x.is_empty() && y.starts_with("+(90.0)*pow(1-clip((t-1.0000)/0.4500"),
+            "{x} {y}"
+        );
+        assert!(zoom.unwrap().contains("(t-3.5500)"));
     }
 
     #[test]

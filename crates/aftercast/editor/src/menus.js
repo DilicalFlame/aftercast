@@ -9,7 +9,7 @@ import {
 } from "./core.svelte.js";
 import { float, pop, menu, closePop } from "./pop.js";
 import { wavePoint } from "./wave.js";
-import { clipKey } from "./seq.svelte.js";
+import { group, clipCtrl, clipKey } from "./seq.svelte.js";
 import Palette from "./Palette.svelte";
 import { lib } from "./library.js";
 import Look from "./Look.svelte";
@@ -213,7 +213,12 @@ export function editKey(e) {
   };
   const review = d => { if (!P.items.length) return; openPanel("review"); ui.review = Math.max(0, Math.min(P.items.length - 1, ui.review + d)); reviewDo("show", P.items[ui.review]); tick().then(() => q(".card.at")?.scrollIntoView({ block: "nearest" })); };
   const move = d => seekTo(un(Math.max(0, Math.min(total(), ax(t) + d * (e.shiftKey ? 5 : 1)))));
-  if (e.ctrlKey || e.metaKey) { if (k === "z" || k === "y") { e.preventDefault(); stepBack(k === "y" || e.shiftKey); } return; }
+  if (e.ctrlKey || e.metaKey) {
+    if (k === "z" || k === "y") { e.preventDefault(); stepBack(k === "y" || e.shiftKey); }
+    else if (k === "g" && e.shiftKey) { e.preventDefault(); group(false); }
+    else if (!pickOn() && clipCtrl(k)) e.preventDefault();
+    return;
+  }
   if (k === "f2") { const n = ui.sel || lineAt(t); if (n) { ui.sel = n; ui.rewrite = n; } }
   else if (k === " ") toggle();
   else if (k === "arrowdown") step(1); else if (k === "arrowup") step(-1);

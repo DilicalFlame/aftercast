@@ -1,8 +1,8 @@
 // What the canvas puts on a video: text, shapes and overlays, drawn by the page into a
 // picture the render lays on as it is, so the export looks as the canvas does. `style` on
 // the clip says how it was drawn, to draw it again.
-import { app, ui, api, audio, ax, un, toEdit, saveSeq, fail, toast, start } from "./core.svelte.js";
-import { tlx, copy, scenesTrack, change, clipById } from "./seq.svelte.js";
+import { app, ui, api, audio, ax, un, toEdit, saveSeq, fail, toast, start, load, seekTo } from "./core.svelte.js";
+import { tlx, copy, scenesTrack, change, clipById, picked } from "./seq.svelte.js";
 
 export const fonts = $state({ files: [], families: [], want: 0 });
 const title = id => id.split("-").map(w => w[0].toUpperCase() + w.slice(1)).join(" ");
@@ -83,6 +83,82 @@ async function picture(style, text) {
   const p = style.kind === "text" ? await drawText(text || " ", style) : drawn(style);
   const { file } = await upload(p.canvas.toDataURL("image/png"), "png");
   return { file, w: p.w / WIDE, h: p.h / tall() };
+}
+
+/* ---- stickers, templates and favourites ---- */
+const at = (x, y, w, h, more) => ({ x, y, w, h, ...more });
+export const STICKERS = {
+  heart: { w: 500, h: 460, shapes: [{ type: "path", d: "M 250 440 C 20 280 0 190 0 130 C 0 50 60 0 130 0 C 190 0 230 40 250 80 C 270 40 310 0 370 0 C 440 0 500 50 500 130 C 500 190 480 280 250 440 Z", fill: "#ff4d6d" }] },
+  bubble: { w: 640, h: 440, shapes: [{ type: "rect", ...at(0, 0, 640, 340), r: 70 }, { type: "path", d: "M 110 320 L 90 440 L 250 330 Z" }] },
+  tick: { w: 400, h: 400, shapes: [{ type: "ellipse", ...at(0, 0, 400, 400), fill: "#22c55e" }, { type: "path", d: "M 90 205 L 170 285 L 315 130", stroke: 52 }] },
+  cross: { w: 400, h: 400, shapes: [{ type: "ellipse", ...at(0, 0, 400, 400), fill: "#ef4444" }, { type: "line", from: [125, 125], to: [275, 275], width: 52 }, { type: "line", from: [275, 125], to: [125, 275], width: 52 }] },
+  burst: { w: 500, h: 500, shapes: [{ type: "star", ...at(0, 0, 500, 500), points: 16, inner: 0.78, fill: "#ffd84d" }, { type: "ellipse", ...at(105, 105, 290, 290), fill: "#ff5c5c" }] },
+  ribbon: { w: 800, h: 180, shapes: [{ type: "path", d: "M 0 0 H 800 L 730 90 L 800 180 H 0 L 70 90 Z", fill: "#8b5cf6" }] },
+  underline: { w: 700, h: 90, shapes: [{ type: "path", d: "M 20 62 C 180 20 420 88 680 34", stroke: 22, fill: "#ffd84d" }] },
+  question: { w: 420, h: 420, shapes: [{ type: "ellipse", ...at(0, 0, 420, 420), fill: "#38bdf8" }, { type: "path", d: "M 140 160 C 140 70 290 70 290 160 C 290 220 215 215 215 280", stroke: 46 }, { type: "ellipse", ...at(188, 318, 54, 54) }] },
+};
+export const addSticker = (name, where) => addDrawing(STICKERS[name], name, where);
+// Ready arrangements: words and drawings put on together, as one group.
+const words = (text, font, size, weight, point) => ({ text, font, size, weight, point });
+export const TEMPLATES = {
+  "Lower third": [
+    { drawing: { w: 820, h: 190, shapes: [{ type: "rect", ...at(0, 0, 820, 190), r: 18, fill: "#000000b3" }, { type: "rect", ...at(0, 0, 16, 190), fill: "#ff5c5c" }] }, point: [0.25, 0.82] },
+    words("Your name", "Montserrat", 62, 700, [0.25, 0.79]), words("What you do", "Inter", 36, 400, [0.25, 0.855]),
+  ],
+  "Title card": [
+    { drawing: { w: 1920, h: 1080, shapes: [{ type: "rect", ...at(0, 0, 1920, 1080), gradient: ["#1e1b4b", "#831843"], angle: 30 }] }, point: [0.5, 0.5] },
+    words("The title", "Playfair Display", 150, 700, [0.5, 0.45]), words("a line under it", "Inter", 48, 400, [0.5, 0.6]),
+  ],
+  "Quote": [
+    { drawing: { w: 1300, h: 560, shapes: [{ type: "rect", ...at(0, 0, 1300, 560), r: 40, fill: "#000000a6" }] }, point: [0.5, 0.5] },
+    words("“Say the line\nworth keeping”", "Playfair Display", 92, 700, [0.5, 0.48]), words("who said it", "Inter", 40, 400, [0.5, 0.68]),
+  ],
+  "End card": [
+    { drawing: { w: 1920, h: 1080, shapes: [{ type: "rect", ...at(0, 0, 1920, 1080), fill: "#0b0b0f" }] }, point: [0.5, 0.5] },
+    words("Thank you for listening", "Montserrat", 96, 700, [0.5, 0.4]), words("Subscribe for the next one", "Inter", 48, 400, [0.5, 0.56]),
+  ],
+};
+export async function addTemplate(name) {
+  try {
+    const s = copy(), now = audio.currentTime, stamp = Date.now().toString(36), ids = [];
+    const start = +now.toFixed(3), end = +un(Math.min(toEdit(app.P.duration), ax(now) + 5)).toFixed(3);
+    // Each part on a track of its own over the last, so they lie as written.
+    for (const [i, part] of TEMPLATES[name].entries()) {
+      const clip = { id: `t${stamp}${i}`, track: top(s), start, end, group: "g" + stamp, anim_in: i ? "slide-up" : "fade", anim_out: "fade" };
+      if (part.drawing) {
+        const w = part.drawing.w / WIDE, h = part.drawing.h / tall();
+        Object.assign(clip, { file: await drawnFile(part.drawing), label: name, style: { kind: "draw", w, drawing: part.drawing }, place: middle(part.point, w, h) });
+      } else {
+        const style = { kind: "text", font: part.font, weight: part.weight, size: part.size, color: "#ffffff", back: "", outline: "", shadow: true };
+        const p = await picture(style, part.text);
+        Object.assign(clip, { file: p.file, text: part.text, label: part.text.split("\n")[0], style: { ...style, w: p.w }, place: middle(part.point, p.w, p.h) });
+      }
+      s.clips.push(clip); ids.push(clip.id);
+    }
+    tlx.clip = ids.at(-1); tlx.sel = ids;
+    await saveSeq(s);
+    arrived(now);
+  } catch (e) { fail(e); }
+}
+// The playhead past the way in, so that what was just put on is seen.
+const arrived = now => seekTo(un(Math.min(toEdit(app.P.duration), ax(now) + 0.6)));
+export const favorites = $state({ list: [] });
+export async function loadFavorites() { favorites.list = (await api("/api/favorites")).favorites; }
+export async function saveFavorite() {
+  const ids = picked(); if (!ids.length) return;
+  const name = prompt("Keep as a favourite under what name?", clipById(ids.at(-1))?.label || "");
+  if (!name?.trim()) return;
+  try { await api("/api/favorite", { do: "save", name, ids }); await loadFavorites(); toast("Kept: it is under Saved, on every project."); } catch (e) { fail(e); }
+}
+export async function addFavorite(name) {
+  try {
+    const now = audio.currentTime, got = await api("/api/favorite", { do: "add", name, at: toEdit(now) });
+    await load(); tlx.sel = got.ids; tlx.clip = got.ids.at(-1) ?? null; arrived(now);
+  } catch (e) { fail(e); }
+}
+export async function removeFavorite(name) {
+  if (!confirm(`Forget the favourite "${name}"?`)) return;
+  try { await api("/api/favorite", { do: "remove", name }); await loadFavorites(); } catch (e) { fail(e); }
 }
 
 /* ---- on the timeline ---- */

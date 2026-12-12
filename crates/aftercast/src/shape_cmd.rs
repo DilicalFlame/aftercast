@@ -8,12 +8,12 @@ use ac_core::Home;
 use ac_core::config::Config;
 use ac_post::Ctx;
 use ac_render::draw::{self, Drawing};
-use ac_render::edit::{self, Seg};
 use ac_render::seq::{self, Clip, TrackKind};
 use sha2::{Digest, Sha256};
 
-use crate::cli::ShapeAction as A;
+use crate::cli::{FavoriteAction, ShapeAction as A};
 use crate::error::{AppError, Result};
+use crate::favorites::{self, recorded_at};
 
 /// A drawing from a file, or from the text itself.
 fn read(what: &str) -> std::result::Result<Drawing, String> {
@@ -40,19 +40,6 @@ pub fn keep(dir: &Path, drawing: &Drawing) -> std::result::Result<String, String
     Ok(file)
 }
 
-/// The second of the recording that plays at second `at` of the video.
-fn recorded_at(plan: &[Seg], at: f64) -> f64 {
-    let mut left = at.max(0.0);
-    for s in plan {
-        let plays = (s.end - s.start) / s.speed;
-        if left < plays {
-            return s.start + left * s.speed;
-        }
-        left -= plays;
-    }
-    plan.last().map_or(at, |s| s.end)
-}
-
 pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) -> Result<u8> {
     let usage = AppError::Usage;
     match action {
@@ -76,8 +63,7 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
             let d = read(&drawing).map_err(usage)?;
             let mut ctx = Ctx::open(home.clone(), config, &dir).map_err(usage)?;
             let mut s = seq::load(&dir).map_err(usage)?;
-            let recorded = ctx.master().map_err(usage)?.duration_s;
-            let plan = seq::with_tail(edit::plan_for(&mut ctx).map_err(usage)?, recorded, s.tail);
+            let plan = favorites::plan(&mut ctx, &dir).map_err(usage)?;
             let track = match track {
                 Some(t)
                     if s.tracks
@@ -116,6 +102,42 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
                 at + seconds
             );
         }
+    }
+    Ok(ac_core::exit::OK)
+}
+
+pub fn favorite(
+    home: &Home,
+    config_path: &Path,
+    session: Option<&str>,
+    action: FavoriteAction,
+) -> Result<u8> {
+    let usage = AppError::Usage;
+    let root = home.root();
+    if let FavoriteAction::List = action {
+        for f in favorites::list(root) {
+            println!("{} ({} clips)", f.name, f.clips.len());
+        }
+        return Ok(ac_core::exit::OK);
+    }
+    if let FavoriteAction::Remove { name } = &action {
+        favorites::remove(root, name).map_err(usage)?;
+        return Ok(ac_core::exit::OK);
+    }
+    let config = Config::load(config_path)?;
+    let dir = crate::session_dir(home, &config, session)?;
+    let mut ctx = Ctx::open(home.clone(), config, &dir).map_err(usage)?;
+    let plan = favorites::plan(&mut ctx, &dir).map_err(usage)?;
+    match action {
+        FavoriteAction::Save { name, ids } => {
+            favorites::save(root, &dir, &plan, &name, &ids).map_err(usage)?;
+            println!("saved {name:?}");
+        }
+        FavoriteAction::Add { name, at } => {
+            let ids = favorites::put(root, &dir, &plan, &name, at).map_err(usage)?;
+            println!("added {} at {at:.2} s", ids.join(", "));
+        }
+        FavoriteAction::List | FavoriteAction::Remove { .. } => {}
     }
     Ok(ac_core::exit::OK)
 }

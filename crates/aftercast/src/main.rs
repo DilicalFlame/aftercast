@@ -6,6 +6,7 @@ mod doctor;
 mod edit_cmd;
 mod editor;
 mod error;
+mod favorites;
 mod fetch;
 mod live;
 mod motion_cmd;
@@ -141,6 +142,9 @@ fn run(cli: Cli) -> Result<u8> {
         }
         Some(Command::Shape { session, action }) => {
             shape_cmd::run(&home, &config_path, session.as_deref(), action)
+        }
+        Some(Command::Favorite { session, action }) => {
+            shape_cmd::favorite(&home, &config_path, session.as_deref(), action)
         }
         Some(Command::Video { session, action }) => {
             video_cmd::run(&home, &config_path, session.as_deref(), action)

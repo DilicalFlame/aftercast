@@ -214,6 +214,14 @@ pub enum Command {
         #[command(subcommand)]
         action: ShapeAction,
     },
+    /// Clips kept to use again, on any project: list, save, put on, remove
+    Favorite {
+        /// Session folder, episode or `latest` (default: latest session)
+        #[arg(long, global = true)]
+        session: Option<String>,
+        #[command(subcommand)]
+        action: FavoriteAction,
+    },
     /// The videos cut from a recording (ai/suggestions.json): look at one, frame its layers,
     /// set how they move, and make a frame of it to look at
     Video {
@@ -431,6 +439,27 @@ pub enum ShapeAction {
         y: f64,
         #[arg(long, default_value_t = 1.0)]
         scale: f64,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum FavoriteAction {
+    List,
+    /// Keep clips of the timeline, by their ids
+    Save {
+        name: String,
+        #[arg(required = true)]
+        ids: Vec<String>,
+    },
+    /// Put a favourite on the timeline
+    Add {
+        name: String,
+        /// Second of the video where it comes on
+        #[arg(long)]
+        at: f64,
+    },
+    Remove {
+        name: String,
     },
 }
 

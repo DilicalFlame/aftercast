@@ -3,10 +3,10 @@
   // how it comes in and moves, its level. Replace: others that could take its place, found at
   // once, each tried in the monitor (or heard) before it is kept.
   import { app, toast, clock, toEdit, seekTo } from "./core.svelte.js";
-  import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, pick, replaceAsset, MOVES, picked, keyed, into, setKeyed, toggleKey, align, spread, order, dB, gainOf, alternatives, tryAsset, keepTry, live } from "./seq.svelte.js";
+  import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, pick, replaceAsset, MOVES, picked, keyed, into, setKeyed, toggleKey, align, spread, order, dB, gainOf, alternatives, tryAsset, keepTry, live, group, setCrop } from "./seq.svelte.js";
   import { audio } from "./core.svelte.js";
   import Num from "./Num.svelte";
-  import { restyle, fonts, loadFonts, merge, canMerge, redraw, recolour } from "./elements.svelte.js";
+  import { saveFavorite, restyle, fonts, loadFonts, merge, canMerge, redraw, recolour } from "./elements.svelte.js";
   import { onMount } from "svelte";
   onMount(() => { loadFonts().catch(() => {}); });
 
@@ -75,7 +75,8 @@
     <div class="cprow">
       <button class="btn small" title="Play from its start" onclick={() => seekTo(c.start)}>Go to</button>
       <button class="btn small" title="Split at the playhead (B)" onclick={() => split(c.id)}>Split</button>
-      <button class="btn small" onclick={() => duplicate(c.id)}>Duplicate</button>
+      <button class="btn small" title="Ctrl D; Ctrl C and Ctrl V copy to the playhead" onclick={() => duplicate(c.id)}>Duplicate</button>
+      <button class="btn small" title="Keep what is picked, to put on any video again" onclick={saveFavorite}>Favourite</button>
       <span class="grow"></span>
       <button class="btn small" title="Delete (Del); Shift Del closes the gap" onclick={e => removeClip(picked(), e.shiftKey)}>{n > 1 ? `Delete ${n}` : "Delete"}</button>
     </div>
@@ -83,6 +84,9 @@
       <div class="cpf"><span title="The shapes in hand become one; the lowest is the one the others work on">Merge</span>
         <div class="seg">{#each [["union", "Union"], ["subtract", "Subtract"], ["intersect", "Intersect"], ["exclude", "Exclude"]] as [op, name]}<button onclick={() => merge(op)}>{name}</button>{/each}</div>
       </div>
+    {/if}
+    {#if n > 1}
+      <div class="cpf"><span title="A group is picked and moved as one (Ctrl G, Ctrl Shift G)">Group</span><button class="btn small" onclick={() => group(true)}>Group</button><button class="btn small" disabled={!c.group} onclick={() => group(false)}>Ungroup</button></div>
     {/if}
     {#if c.style?.kind === "draw"}
       <div class="cpf"><span>Colour</span><input type="color" title="Every part, one colour" value="#ffffff" onchange={e => redraw(c.id, { ...c.style.drawing, shapes: recolour(c.style.drawing.shapes, e.target.value) })} /></div>
@@ -120,6 +124,24 @@
       </div>
       {#if n > 2}<div class="cpf"><span>Space</span><button class="btn small" onclick={() => spread(0)}>Evenly across</button><button class="btn small" onclick={() => spread(1)}>Evenly down</button></div>{/if}
       <div class="cpf"><span>Layer</span><button class="btn small" title="In front of what it overlaps" onclick={() => order(true)}>To front</button><button class="btn small" title="Behind what it overlaps" onclick={() => order(false)}>To back</button></div>
+    {/if}
+    {#if video}
+      <div class="cpf"><span>Flip</span>
+        <button class="btn small" aria-pressed={!!c.flip_x} onclick={() => set("flip_x", !c.flip_x || null)}>Across</button>
+        <button class="btn small" aria-pressed={!!c.flip_y} onclick={() => set("flip_y", !c.flip_y || null)}>Down</button>
+      </div>
+      <div class="cpf"><span title="What is cut away from each side">Crop</span>
+        {#each [["left", c.crop?.[0] ?? 0], ["right", c.crop ? 1 - c.crop[0] - c.crop[2] : 0], ["top", c.crop?.[1] ?? 0], ["bottom", c.crop ? 1 - c.crop[1] - c.crop[3] : 0]] as [side, v]}
+          <Num value={Math.round(v * 100)} min={0} max={90} step={1} unit="%" label={side} {...live((x, how) => setCrop(c.id, { [side]: x / 100 }, how))} />
+        {/each}
+      </div>
+    {/if}
+    {#if video && !scene}
+      <div class="cpf"><span title="Lite ones: what needs more is made in Motion">Animate</span>
+        {#each [["anim_in", "in"], ["anim_out", "out"]] as [key, name]}
+          <label class="chk">{name} <select value={c[key] ?? ""} onchange={e => set(key, e.target.value)}><option value="">none</option>{#each ["fade", "slide-up", "slide-down", "slide-left", "slide-right", "zoom", "pop"] as a}<option value={a}>{a}</option>{/each}</select></label>
+        {/each}
+      </div>
     {/if}
     {#if scene}
       <label class="cpf"><span>In</span>

@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::{Api, App, refuse};
+use crate::favorites;
 
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
@@ -22,6 +23,8 @@ pub(super) fn routes() -> Router<Arc<App>> {
             post(element).layer(DefaultBodyLimit::max(48 << 20)),
         )
         .route("/api/shape", post(shape))
+        .route("/api/favorites", get(favorite_list))
+        .route("/api/favorite", post(favorite))
         .route("/api/fonts", get(fonts))
         .route("/api/fonts/install", post(install))
 }
@@ -57,13 +60,61 @@ async fn element(State(app): State<Arc<App>>, Json(req): Json<ElementReq>) -> Ap
 #[derive(Deserialize)]
 struct ShapeReq {
     drawing: ac_render::draw::Drawing,
+    /// Only to be looked at: the picture itself, nothing kept.
+    #[serde(default)]
+    look: bool,
 }
 
 /// A drawing's picture, kept in the project.
 async fn shape(State(app): State<Arc<App>>, Json(req): Json<ShapeReq>) -> Api {
+    if req.look {
+        let bytes = ac_render::draw::png(&req.drawing).map_err(refuse)?;
+        let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+        return Ok(Json(json!({ "data": data })));
+    }
     let dir = app.dir().map_err(refuse)?;
     let file = crate::shape_cmd::keep(&dir, &req.drawing).map_err(refuse)?;
     Ok(Json(json!({ "file": file })))
+}
+
+async fn favorite_list(State(app): State<Arc<App>>) -> Json<Value> {
+    let list = favorites::list(app.home.root());
+    let names: Vec<Value> = list
+        .iter()
+        .map(|f| json!({ "name": f.name, "clips": f.clips.len() }))
+        .collect();
+    Json(json!({ "favorites": names }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase", tag = "do")]
+enum FavoriteReq {
+    Save { name: String, ids: Vec<String> },
+    Add { name: String, at: f64 },
+    Remove { name: String },
+}
+
+/// Keeps clips as a favourite, puts one on the timeline, or forgets it.
+async fn favorite(State(app): State<Arc<App>>, Json(req): Json<FavoriteReq>) -> Api {
+    let root = app.home.root();
+    if let FavoriteReq::Remove { name } = &req {
+        favorites::remove(root, name).map_err(refuse)?;
+        return Ok(Json(json!({})));
+    }
+    let dir = app.dir().map_err(refuse)?;
+    let mut ctx = app.ctx().map_err(refuse)?;
+    let plan = favorites::plan(&mut ctx, &dir).map_err(refuse)?;
+    let ids = match req {
+        FavoriteReq::Save { name, ids } => {
+            favorites::save(root, &dir, &plan, &name, &ids).map_err(refuse)?;
+            Vec::new()
+        }
+        FavoriteReq::Add { name, at } => {
+            favorites::put(root, &dir, &plan, &name, at).map_err(refuse)?
+        }
+        FavoriteReq::Remove { .. } => Vec::new(),
+    };
+    Ok(Json(json!({ "ids": ids })))
 }
 
 /// The families offered, each under an open licence (OFL or Apache), as Fontsource names

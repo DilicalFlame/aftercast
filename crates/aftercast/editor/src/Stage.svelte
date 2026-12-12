@@ -70,6 +70,28 @@
     const p = c.place ?? [0, 0, 1, 0], k = keyed(c, te - l.a), h = p[3] || (l.scene || c.rotate ? p[2] : 0);
     return `left:${k.x * 100}%;top:${k.y * 100}%;width:${p[2] * 100}%;${h ? `height:${h * 100}%` : ""}`;
   };
+  // How it comes on and goes off, as the renderer moves it (see ac-render's `animated`).
+  const ANIM = 0.45;
+  function anim(l) {
+    const c = l.c, out = { x: 0, y: 0, k: 1, op: 1 };
+    if (l.scene || !(c.anim_in || c.anim_out) || !stage) return out;
+    const d = Math.max(0.05, Math.min(ANIM, (l.b - l.a) / 2)), clamp = v => Math.max(0, Math.min(1, v));
+    for (const [name, leaving] of [[c.anim_in, false], [c.anim_out, true]]) {
+      if (!name) continue;
+      const away = leaving ? clamp((te - (l.b - d)) / d) ** 2 : (1 - clamp((te - l.a) / d)) ** 2;
+      const [dx, dy] = { "slide-up": [0, 0.18], "slide-down": [0, -0.18], "slide-left": [0.18, 0], "slide-right": [-0.18, 0] }[name] ?? [0, 0];
+      const way = leaving ? -1 : 1;
+      out.x += dx * way * away * stage.clientWidth; out.y += dy * way * away * stage.clientHeight;
+      if (name === "zoom") out.k *= 1 - 0.4 * away;
+      if (name === "pop") out.k *= 1 - 0.8 * away + 0.6 * away * (1 - away);
+      if (!(leaving ? c.fade_out : c.fade_in)) out.op *= clamp((leaving ? l.b - te : te - l.a) / (ANIM * 0.7));
+    }
+    return out;
+  }
+  // The part of its source that shows, and its flips.
+  const viewbox = c => (c.crop ? `inset(${c.crop[1] * 100}% ${(1 - c.crop[0] - c.crop[2]) * 100}% ${(1 - c.crop[1] - c.crop[3]) * 100}% ${c.crop[0] * 100}%)` : null);
+  const flip = c => (c.flip_x || c.flip_y ? ` scale(${c.flip_x ? -1 : 1}, ${c.flip_y ? -1 : 1})` : "");
+
   // Its filters as CSS has them, the transition's blur with them.
   function filters(c, blur) {
     const g = c.grade ?? {}, out = [];
@@ -196,18 +218,19 @@
     <div class="pictures">
     {#each layers as l (l.key + l.role)}
       {@const s = look(l)}
+      {@const an = anim(l)}
       {@const tried = tlx.try?.id === l.c.id ? tlx.try.asset : null}
       {@const m = tried ? { kind: tried.kind, from: tried.start || 0, found: true } : media(l.c)}
       {@const src = tried ? `/asset/file/${tried.id}` : clipUrl(l.c)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="layer" data-clip={l.role === "in" ? l.c.id : null} onpointerdown={e => grab(e, l.c.id, "move")} class:over={!l.scene} class:boxed={!!l.c.place?.[3]} class:text={!!l.c.text && !l.c.file} class:passive={l.c.style?.kind === "overlay"} style={place(l)} style:rotate={l.c.rotate ? l.c.rotate + "deg" : null} style:transform={s.outer} style:opacity={s.op} style:clip-path={s.clip || null} style:filter={filters(l.c, s.blur)} ondblclick={() => showClip(l.c.id)}>
+      <div class="layer" data-clip={l.role === "in" ? l.c.id : null} onpointerdown={e => grab(e, l.c.id, "move")} class:over={!l.scene} class:boxed={!!l.c.place?.[3]} class:text={!!l.c.text && !l.c.file} class:passive={l.c.style?.kind === "overlay"} style={place(l)} style:rotate={l.c.rotate ? l.c.rotate + "deg" : null} style:transform={s.outer} style:opacity={s.op * an.op} style:translate={an.x || an.y ? `${an.x}px ${an.y}px` : null} style:scale={an.k === 1 ? null : an.k} style:clip-path={s.clip || null} style:filter={filters(l.c, s.blur)} ondblclick={() => showClip(l.c.id)}>
         {#if l.c.fit === "contain" && m?.kind !== "audio"}<img class="bg" src={tried ? `/asset/thumb/${tried.id}` : src} alt="" />{/if}
         {#if l.c.text && !l.c.file}
           <div class="title">{#each l.c.text.trim().split("\n") as line}<p>{line}</p>{/each}</div>
         {:else if m?.kind === "video"}
-          <video {src} data-at={l.a} data-from={(m.from || 0) + (tried ? 0 : l.c.from || 0)} muted preload="auto" style:transform={s.inner} class:whole={l.c.fit === "contain"} disablepictureinpicture></video>
+          <video {src} data-at={l.a} data-from={(m.from || 0) + (tried ? 0 : l.c.from || 0)} muted preload="auto" style:transform={s.inner + flip(l.c)} style:object-view-box={viewbox(l.c)} class:whole={l.c.fit === "contain"} disablepictureinpicture></video>
         {:else if m}
-          <img {src} alt="" style:transform={s.inner} class:whole={l.c.fit === "contain" || !l.scene} />
+          <img {src} alt="" style:transform={s.inner + flip(l.c)} style:object-view-box={viewbox(l.c)} class:whole={l.c.fit === "contain" || !l.scene} />
         {/if}
       </div>
     {/each}

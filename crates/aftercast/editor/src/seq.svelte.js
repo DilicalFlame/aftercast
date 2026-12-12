@@ -129,9 +129,10 @@ export function mixer() {
 // (A selection holds while the clip in hand is in it: a clip made or split is in hand alone.)
 export const picked = () => (tlx.sel.includes(tlx.clip) ? tlx.sel : tlx.clip ? [tlx.clip] : []).filter(id => clipById(id));
 export function choose(id, more) {
-  if (!more) { tlx.clip = id; tlx.sel = id ? [id] : []; return; }
+  const g = id && clipById(id)?.group, all = g ? app.Q.seq.clips.filter(c => c.group === g).map(c => c.id) : id ? [id] : [];
+  if (!more) { tlx.clip = id; tlx.sel = all; return; }
   const have = picked();
-  tlx.sel = have.includes(id) ? have.filter(x => x !== id) : [...have, id];
+  tlx.sel = have.includes(id) ? have.filter(x => !all.includes(x)) : [...have, ...all.filter(x => !have.includes(x))];
   tlx.clip = tlx.sel.at(-1) ?? null;
 }
 export function change(id, fn, how = saveSeq) { const s = copy(), c = s.clips.find(x => x.id === id); if (!c) return; fn(c, s); return how(s); }
@@ -246,9 +247,48 @@ export function toggleKey(c) { // a key at the playhead: made, or taken away
   });
 }
 export function duplicate(id = tlx.clip) {
-  const s = copy(), c = s.clips.find(x => x.id === id); if (!c) return;
-  const len = toEdit(c.end) - toEdit(c.start), d = { ...c, id: newId("c"), start: un(ax(c.end)), end: un(ax(c.end) + len), into: null, scene: null };
-  s.clips.push(d); tlx.clip = d.id; saveSeq(s);
+  const c = clipById(id); if (!c) return;
+  const many = picked().length > 1 && picked().includes(id) ? picked().map(clipById) : [c];
+  paste(many, Math.max(...many.map(x => ax(x.end))));
+}
+// Copies of `list`, the first coming on at `at` (seconds of the video), grouped as they were.
+export function paste(list, at) {
+  if (!list.length) return;
+  const s = copy(), base = Math.min(...list.map(c => ax(c.start))), groups = new Map();
+  const made = list.map(c => {
+    if (c.group && !groups.has(c.group)) groups.set(c.group, newId("g"));
+    const d = { ...JSON.parse(JSON.stringify(c)), id: newId("c"), start: un(ax(c.start) - base + at), end: un(ax(c.end) - base + at), into: null, scene: null };
+    if (c.group) d.group = groups.get(c.group);
+    s.clips.push(d); return d.id;
+  });
+  tlx.clip = made.at(-1); tlx.sel = made; saveSeq(s);
+}
+export function group(on) { // the clips in hand, picked and moved as one from here on
+  const ids = picked(); if (on && ids.length < 2) return toast("Pick two or more first (Shift click).");
+  const s = copy(), g = on ? newId("g") : undefined;
+  for (const c of s.clips) if (ids.includes(c.id)) { if (g) c.group = g; else delete c.group; }
+  saveSeq(s);
+}
+let held = []; // what Ctrl C took
+export function clipCtrl(k) { // Ctrl with a key, for the clips in hand; true when one was used
+  const ids = picked();
+  if (k === "c" && ids.length && !String(getSelection())) { held = JSON.parse(JSON.stringify(ids.map(clipById))); toast(`Copied ${ids.length} ${ids.length > 1 ? "clips" : "clip"}`); }
+  else if (k === "v" && held.length) paste(held.filter(c => trackOf(c)), ax(audio.currentTime));
+  else if (k === "d" && ids.length) duplicate();
+  else if (k === "g" && ids.length) group(true);
+  else return false;
+  return true;
+}
+// Cut to a part of its source: left, right, top and bottom are what is cut away, 0 to 1.
+// A boxed one keeps what stays where it was.
+export function setCrop(id, sides, how = saveSeq) {
+  change(id, c => {
+    const [ox, oy, ow, oh] = c.crop ?? [0, 0, 1, 1];
+    const now = { left: ox, top: oy, right: 1 - ox - ow, bottom: 1 - oy - oh, ...sides };
+    const x = now.left, y = now.top, w = Math.max(0.05, 1 - now.left - now.right), h = Math.max(0.05, 1 - now.top - now.bottom);
+    if (c.place?.[3]) { const [px, py, pw, ph] = c.place, fw = pw / ow, fh = ph / oh; c.place = [px + (x - ox) * fw, py + (y - oy) * fh, w * fw, h * fh].map(v => +v.toFixed(4)); }
+    if (x || y || w < 1 || h < 1) c.crop = [x, y, w, h].map(v => +v.toFixed(4)); else delete c.crop;
+  }, how);
 }
 // Cut in two at the playhead: what follows plays on from where it was.
 export function split(id = tlx.clip) {

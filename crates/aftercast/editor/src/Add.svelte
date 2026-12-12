@@ -2,12 +2,12 @@
   // The canvas's side panel: what can be put on the video. A click puts it at the playhead,
   // a drag puts it where it is let go (on the picture, or on a track).
   import { onMount } from "svelte";
-  import { app, ui, audio } from "./core.svelte.js";
-  import { add, addFile, fonts, loadFonts, installFonts, paint, SHAPES, OVERLAYS } from "./elements.svelte.js";
+  import { app, ui, audio, api } from "./core.svelte.js";
+  import { add, addFile, fonts, loadFonts, installFonts, paint, SHAPES, OVERLAYS, STICKERS, addSticker, TEMPLATES, addTemplate, favorites, loadFavorites, addFavorite, removeFavorite } from "./elements.svelte.js";
   import { pick, addClip, scenesTrack } from "./seq.svelte.js";
 
   let { tab } = $props();
-  onMount(() => { loadFonts().catch(() => {}); });
+  onMount(() => { loadFonts().catch(() => {}); loadFavorites().catch(() => {}); });
   $effect(() => { if (app.job && !app.job.running && app.job.kind === "fonts") loadFonts().catch(() => {}); });
   const TEXTS = [
     ["Heading", "Montserrat", 120, 700], ["Subheading", "Poppins", 72, 700], ["Body text", "Inter", 48, 400],
@@ -18,6 +18,10 @@
   const item = ([text, font, size, weight]) => ({ kind: "text", text, font, size, weight });
   const carry = (e, it) => e.dataTransfer.setData("application/x-element", JSON.stringify(it));
   const art = (c, s) => { c.width = 120; c.height = s.shape && s.shape !== "frame" ? (120 * SHAPES[s.shape][1]) / SHAPES[s.shape][0] : 68; paint(c, s); };
+  const sticker = async (img, name) => {
+    const { data } = await api("/api/shape", { drawing: STICKERS[name], look: true });
+    img.src = "data:image/png;base64," + data;
+  };
   const media = (e, audioToo) => pick(e, audioToo, a => {
     const tracks = app.Q.seq.tracks, t = audioToo ? tracks.find(x => x.kind === "audio") : tracks.find(x => x.kind === "video" && x.id !== scenesTrack() && !x.lock) ?? tracks.find(x => x.kind === "video");
     if (t) addClip(t.id, audio.currentTime, a);
@@ -41,6 +45,10 @@
         <button title={shape} draggable="true" ondragstart={e => carry(e, { kind: "shape", shape })} onclick={() => add({ kind: "shape", shape })}><canvas use:art={{ kind: "shape", shape, color: "#e8e8ea" }}></canvas></button>
       {/each}
     </div>
+    <h4>Stickers</h4>
+    <div class="tiles">
+      {#each Object.keys(STICKERS) as name}<button title={name} aria-label={name} onclick={() => addSticker(name)}><img alt="" use:sticker={name} /></button>{/each}
+    </div>
   {:else if tab === "overlays"}
     <div class="tiles wide">
       {#each Object.entries(OVERLAYS) as [overlay, name]}
@@ -48,6 +56,13 @@
           <canvas use:art={{ kind: "overlay", overlay, color: overlay === "leak" || overlay === "tint" ? "#ff9a3c" : overlay === "border" ? "#ffffff" : "#000000" }}></canvas><small>{name}</small></button>
       {/each}
     </div>
+  {:else if tab === "saved"}
+    <h4>Templates</h4>
+    {#each Object.keys(TEMPLATES) as name}<button class="btn" onclick={() => addTemplate(name)}>{name}</button>{/each}
+    <h4>Favourites</h4>
+    {#each favorites.list as f (f.name)}
+      <div class="fav"><button class="btn grow" title="Put it on at the playhead" onclick={() => addFavorite(f.name)}>{f.name}{f.clips > 1 ? ` · ${f.clips}` : ""}</button><button class="tx" aria-label="Forget {f.name}" onclick={() => removeFavorite(f.name)}>✕</button></div>
+    {:else}<p class="empty">Pick clips on the canvas or timeline, then "Favourite" in the panel on the right.</p>{/each}
   {:else if tab === "media"}
     <button class="btn" onclick={e => media(e, false)}>Picture or video from the library</button>
     <button class="btn" onclick={e => media(e, true)}>Sound or music</button>

@@ -547,7 +547,7 @@
 
 <section id="videos">
   <div class="vlist" class:adding={canvas && shelf !== "videos"}>
-    {#if canvas}<div class="shelf" role="tablist" aria-label="Add to the video">{#each [["videos", "Videos"], ["text", "Text"], ["shapes", "Shapes"], ["overlays", "Overlays"], ["media", "Media"]] as [k, name]}<button role="tab" aria-selected={shelf === k} onclick={() => (shelf = k)}>{name}</button>{/each}</div>{/if}
+    {#if canvas}<div class="shelf" role="tablist" aria-label="Add to the video">{#each [["videos", "Videos"], ["text", "Text"], ["shapes", "Shapes"], ["overlays", "Overlays"], ["media", "Media"], ["saved", "Saved"]] as [k, name]}<button role="tab" aria-selected={shelf === k} onclick={() => (shelf = k)}>{name}</button>{/each}</div>{/if}
     {#if canvas && shelf !== "videos"}<Add tab={shelf} />{:else}
     <div class="vhead">
       <div class="seg" style="display:flex">
