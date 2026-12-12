@@ -1,7 +1,8 @@
 <script>
   // Claude: the owner's own Claude Code, working through aftercast's commands.
   import Prompts from "./Prompts.svelte";
-  import { app, ui, esc, clock, ax, pickOn, sendAsk, change, keepPrompt, api, fail, theModel, groqModels, canAsk } from "./core.svelte.js";
+  import { md } from "./md.js";
+  import { app, ui, clock, ax, pickOn, sendAsk, change, keepPrompt, api, fail, theModel, groqModels, canAsk } from "./core.svelte.js";
 
   let { about } = $props();
   let view = $state("talk"); // in place of the talk: the kept prompts, or the earlier chats
@@ -14,7 +15,6 @@
   $effect(() => { ui.draft; if (!box) return; box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight + 2, innerHeight * 0.5) + "px"; }); // in Videos: what is open there, for Claude to know
   const ask = text => { view = "talk"; sendAsk(text, about?.()); };
   let A = $derived(app.A), P = $derived(app.P), job = $derived(app.job);
-  const rich = text => esc(text).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, '<span class="mono">$1</span>'); // the little markdown Claude writes
   const edits = n => n + (n > 1 ? " edits" : " edit");
   let scoped = $derived(pickOn() && !ui.noScope); // what the question is about: the selection when there is one
   let log, end = true; // the talk stays at its end while it grows
@@ -43,9 +43,12 @@
       <div class="turn">
         <div class="ask"><button class="ib keepit" aria-label="Keep this prompt" title="Keep this prompt" onclick={() => keepPrompt(t.prompt)}>{@render ic(I.keep)}</button>{t.prompt}{#if t.range}<small class="mono">{clock(ax(t.range[0]))} to {clock(ax(t.range[1]))}</small>{/if}</div>
         {#if t.steps.length}<button class="tx" aria-pressed={all} title="What it did" onclick={() => (ui.steps = all ? -1 : i)}>{t.steps.length} {t.steps.length > 1 ? "steps" : "step"}</button>{/if}
-        {#each all ? t.steps : live ? t.steps.slice(-4) : [] as x}<div class="st {x.kind === 'run' ? 'mono' : 'say'}" title={x.text}>{x.text.replace(/ --session \S+/g, "")}</div>{/each}
+        {#each all ? t.steps : live ? t.steps.slice(-4) : [] as x}
+          {#if x.kind === "run"}<div class="st mono" title={x.text}>{x.text.replace(/ --session \S+/g, "")}</div>
+          {:else}<div class="st say md">{@html md(x.text)}</div>{/if}
+        {/each}
         {#if live}<div class="st">Working</div>{/if}
-        {#if t.reply && !t.error}<div class="reply">{@html rich(t.reply)}</div>{/if}
+        {#if t.reply && !t.error}<div class="reply md">{@html md(t.reply)}</div>{/if}
         {#if t.error}<div class="reply bad">{t.error.split("\n")[0]}</div>{:else if t.stopped}<div class="st">Stopped.</div>{/if}
         {#if t.ops.length}
           <div class="foot"><span class="grow">{left.length ? edits(left.length) : edits(t.ops.length) + ", undone"}</span>
