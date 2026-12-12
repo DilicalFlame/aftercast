@@ -885,9 +885,14 @@ pub fn paste(
         lay(track, serde_json::json!({ "fit": "contain" }))?;
     }
     if heard {
-        lay("a4", serde_json::json!({}))?;
+        // Past the end, another recording's sound carries the voice on.
+        let voice = at >= recorded - 0.01 && !file.is_file();
+        lay(
+            if voice { seq::VOICEOVER } else { "a4" },
+            serde_json::json!({}),
+        )?;
         // A track of its own, at full level: the others may be turned down.
-        if !s.tracks.iter().any(|t| t.id == "a4") {
+        if !voice && !s.tracks.iter().any(|t| t.id == "a4") {
             s.tracks.push(
                 serde_json::from_value(
                     serde_json::json!({ "id": "a4", "kind": "audio", "name": "Pasted" }),
@@ -898,6 +903,75 @@ pub fn paste(
     }
     seq::save(&ctx.dir, &s)?;
     Ok((at, length))
+}
+
+/// The clips past the recording's end that have sound, and the files they play.
+fn said(home: &Home, dir: &Path, recorded: f64) -> Result<Vec<(edit::Said, PathBuf)>, String> {
+    let s = seq::load(dir)?;
+    let media = media(home, dir, &s);
+    Ok(s.clips
+        .iter()
+        .filter(|c| c.start >= recorded - 0.05)
+        .filter_map(|c| {
+            let m = media.get(&c.id)?;
+            matches!(m.kind, MediaKind::Video | MediaKind::Audio).then(|| {
+                let said = edit::Said {
+                    id: c.id.clone(),
+                    voice: c.track == seq::VOICEOVER,
+                    start: c.start,
+                    end: c.end,
+                    from: m.from + c.from,
+                };
+                (said, m.path.clone())
+            })
+        })
+        .collect())
+}
+
+/// The transcript past the recording's end, brought up to the timeline: lines go where their
+/// clips went, and the voiceover's clips not heard yet (and `also`, heard before) are heard.
+/// With `hear` false nothing is transcribed. Returns how many clips are left to hear and
+/// whether lines moved.
+pub fn voiceover(
+    home: &Home,
+    ctx: &mut Ctx,
+    also: &[String],
+    hear: bool,
+) -> Result<(usize, bool), String> {
+    let path = ctx.derived("chunks.json");
+    let Ok(text) = fs::read_to_string(&path) else {
+        return Ok((0, false));
+    };
+    let mut lines: edit::Chunks = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let (clips, files): (Vec<_>, Vec<_>) = said(home, &ctx.dir, ctx.master()?.duration_s)?
+        .into_iter()
+        .unzip();
+    let times = |c: &[edit::Chunk]| c.iter().map(|c| (c.start, c.end)).collect::<Vec<_>>();
+    let before = times(&lines.chunks);
+    let due = edit::follow(&mut lines.chunks, &clips, also);
+    let moved = before != times(&lines.chunks);
+    if moved {
+        edit::save_lines(ctx, &lines)?;
+    }
+    if !hear {
+        return Ok((due.len(), moved));
+    }
+    for &n in &due {
+        let c = &clips[n];
+        edit::hear_file(ctx, &files[n], c.from, [c.start, c.end], Some(&c.id))?;
+    }
+    Ok((0, moved || !due.is_empty()))
+}
+
+/// The clips lines were heard from, to be heard again after the recording is.
+pub fn heard_clips(ctx: &Ctx) -> Vec<String> {
+    fs::read_to_string(ctx.derived("chunks.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<edit::Chunks>(&t).ok())
+        .into_iter()
+        .flat_map(|c| c.chunks)
+        .filter_map(|c| c.heard.map(|h| h.clip))
+        .collect()
 }
 
 /// What each clip of the timeline plays: its asset's file, or its own file.

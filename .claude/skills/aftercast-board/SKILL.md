@@ -89,7 +89,9 @@ End with a short plain report: how many scenes, the weak ones you left, what you
 - `aftercast board paste <file or project> [--from 10:09] [--to 10:30] [--at end]`: copy a
   part of another video, sound file or project (picture and sound) onto this timeline, at a
   second of this recording or after its end. This is how to add an ending, a sign-off or a
-  moment from another episode: one command, nothing to convert or re-transcribe. Never use
+  moment from another episode: one command, nothing to convert. A project's part pasted past
+  the end goes on the voiceover track (`a1`): sound there is voice, and `aftercast edit chunks
+  --redo` or the editor puts its words in the transcript. Never use
   `project add` for that (it joins whole files into the recording itself; `project drop`
   takes one out again).
 - `aftercast board tail <seconds>` has the video go on after the recording ends (an end

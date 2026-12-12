@@ -164,6 +164,69 @@ pub struct Chunk {
     /// Its words, in source seconds (older files: none).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<ChunkWord>,
+    /// Heard from a clip past the recording's end: the line goes where the clip goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub heard: Option<Heard>,
+}
+
+/// The clip a line was heard from.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Heard {
+    pub clip: String,
+    /// The second of the recording at which the clip's file would begin.
+    pub offset: f64,
+    /// The stretch of the file that was heard.
+    pub from: f64,
+    pub to: f64,
+}
+
+/// A clip past the recording's end with sound of its own.
+#[derive(Debug, Clone)]
+pub struct Said {
+    pub id: String,
+    /// On the voiceover track: heard without being asked.
+    pub voice: bool,
+    pub start: f64,
+    pub end: f64,
+    /// The second of its file it begins with.
+    pub from: f64,
+}
+
+/// Has the lines heard from `clips` go where the clips went, and leave with them: moved,
+/// trimmed and deleted. Returns the clips still to be heard: the voiceover's, and `also`.
+pub fn follow(chunks: &mut Vec<Chunk>, clips: &[Said], also: &[String]) -> Vec<usize> {
+    chunks.retain_mut(|c| {
+        let Some(h) = &mut c.heard else { return true };
+        let Some(s) = clips.iter().find(|s| s.id == h.clip) else {
+            return false;
+        };
+        let shift = s.start - s.from - h.offset;
+        if shift.abs() > 0.0005 {
+            h.offset += shift;
+            (c.start, c.end) = (c.start + shift, c.end + shift);
+            for w in &mut c.words {
+                (w.s, w.e) = (w.s + shift, w.e + shift);
+            }
+        }
+        h.from = h.from.max(s.from);
+        h.to = h.to.min(s.from + s.end - s.start);
+        let middle = (c.start + c.end) / 2.0;
+        middle >= s.start && middle < s.end
+    });
+    let heard = |s: &Said| {
+        let to = s.from + s.end - s.start;
+        chunks
+            .iter()
+            .filter_map(|c| c.heard.as_ref())
+            .any(|h| h.clip == s.id && s.from >= h.from - 0.2 && to <= h.to + 0.2)
+    };
+    // A line or more trimmed back into a clip is heard again only when none covers it.
+    clips
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| (s.voice || also.contains(&s.id)) && !heard(s))
+        .map(|(n, _)| n)
+        .collect()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -968,7 +1031,7 @@ fn take_terms(lines: &mut [Chunk], fixes: &[ac_post::Correction]) -> Vec<(f64, S
 }
 
 /// Writes the lines, and the transcript files from them.
-fn save_lines(ctx: &mut Ctx, all: &Chunks) -> Result<()> {
+pub fn save_lines(ctx: &mut Ctx, all: &Chunks) -> Result<()> {
     write_json(&ctx.derived(CHUNKS), all)?;
     transcript(ctx).map(drop)
 }
@@ -1188,7 +1251,13 @@ pub fn split(ctx: &mut Ctx, n: usize) -> Result<std::ops::RangeInclusive<usize>>
 /// The words of a sound laid on the timeline, written into the transcript at the seconds it
 /// plays (`at`, of the recording, past its end too): `file` from its second `from`. The
 /// lines that were there are replaced, every other line stays. Returns how many came.
-pub fn hear_file(ctx: &mut Ctx, file: &Path, from: f64, at: [f64; 2]) -> Result<usize> {
+pub fn hear_file(
+    ctx: &mut Ctx,
+    file: &Path,
+    from: f64,
+    at: [f64; 2],
+    clip: Option<&str>,
+) -> Result<usize> {
     let mut all = chunks(ctx, false)?;
     let length = at[1] - at[0];
     if length < CHUNK_MIN_S {
@@ -1211,18 +1280,24 @@ pub fn hear_file(ctx: &mut Ctx, file: &Path, from: f64, at: [f64; 2]) -> Result<
     ctx.end();
     let spans = voiced(&detected(&quiet?), 0.0, length);
     let heard = if spans.is_empty() {
-        Err("nothing but silence in it".to_owned())
+        Ok(Vec::new())
     } else {
-        transcribe_in(ctx, &wav, Vec::new(), &spans, false)
+        transcribe_in(ctx, &wav, Vec::new(), &spans, false).map(|c| c.chunks)
     };
     let _ = fs::remove_file(&wav);
-    let mut parts = heard?.chunks;
+    let mut parts = heard?;
     fix_terms(ctx, &mut parts)?;
     for c in &mut parts {
         (c.start, c.end) = (c.start + at[0], c.end + at[0]);
         for w in &mut c.words {
             (w.s, w.e) = (w.s + at[0], w.e + at[0]);
         }
+        c.heard = clip.map(|id| Heard {
+            clip: id.to_owned(),
+            offset: at[0] - from,
+            from,
+            to: from + length,
+        });
     }
     let count = parts.len();
     all.chunks.retain(|c| {
@@ -1617,6 +1692,7 @@ mod tests {
                 w("pauser", 11.3, 12.0),
                 w("today", 13.0, 13.5),
             ],
+            heard: None,
         };
         // Two words written over others; "parser in Rust" shares the time of the one it replaces.
         let got = retime(
@@ -1678,6 +1754,7 @@ mod tests {
                 no_speech: if t.starts_with(['~', '!']) { 0.9 } else { 0.1 },
                 db: if t.starts_with('~') { -20.0 } else { 0.0 },
                 words: Vec::new(),
+                heard: None,
             })
             .collect()
     }
@@ -1985,5 +2062,46 @@ mod tests {
             serde_json::to_value(&again).unwrap(),
             serde_json::to_value(&w).unwrap()
         );
+    }
+
+    #[test]
+    fn lines_follow_the_clip_they_were_heard_from() {
+        let line = |start: f64, heard| Chunk {
+            start,
+            end: start + 1.0,
+            text: "a".into(),
+            p: 1.0,
+            no_speech: 0.0,
+            db: 0.0,
+            words: Vec::new(),
+            heard,
+        };
+        let tag = Heard {
+            clip: "v".into(),
+            offset: 20.0,
+            from: 0.0,
+            to: 8.0,
+        };
+        let mut lines = vec![
+            line(1.0, None),
+            line(21.0, Some(tag.clone())),
+            line(26.0, Some(tag)),
+        ];
+        let mut clip = Said {
+            id: "v".into(),
+            voice: true,
+            start: 30.0,
+            end: 34.0,
+            from: 0.0,
+        };
+        // Moved ten seconds on and trimmed to four: one line goes along, one is cut off.
+        assert!(follow(&mut lines, std::slice::from_ref(&clip), &[]).is_empty());
+        let starts: Vec<f64> = lines.iter().map(|c| c.start).collect();
+        assert_eq!(starts, [1.0, 31.0]);
+        // Drawn out again, it is heard again; deleted, its lines leave.
+        clip.end = 38.0;
+        assert_eq!(follow(&mut lines, &[clip], &[]), [0]);
+        assert!(follow(&mut lines, &[], &[]).is_empty());
+        assert_eq!(lines.len(), 1);
     }
 }

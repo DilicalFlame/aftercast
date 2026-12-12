@@ -1157,8 +1157,11 @@ async fn prepare(State(app): State<Arc<App>>, Json(req): Json<PrepareReq>) -> Ap
             }
         }
         let redo = req.redo || edit::chunks_stale(ctx);
+        let heard = crate::board_cmd::heard_clips(ctx);
         keeping_lines(ctx, |ctx| {
             edit::chunks(ctx, redo)?;
+            let home = ctx.home.clone();
+            crate::board_cmd::voiceover(&home, ctx, &heard, true)?;
             edit::terms(ctx)
         })?;
         // The pipeline writes the transcript from its own hearing: the lines are it, and

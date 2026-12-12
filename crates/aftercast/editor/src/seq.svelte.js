@@ -317,6 +317,7 @@ export async function pasteClip(at = ax(audio.currentTime)) {
 // picture and, on a sound track, its sound; the two move as one.
 export function addImport(f, at = ax(audio.currentTime), track) {
   const s = copy();
+  if (track === "a1") at = Math.max(at, ax(app.P.duration)); // over the recording, it is the voice
   if (at >= total() - 0.2) at = total();
   const len = f.len ?? 5, start = +recAt(at).toFixed(3), end = +recAt(at + len).toFixed(3);
   const on = s.tracks.find(t => t.id === track), label = f.name.slice(0, 80);

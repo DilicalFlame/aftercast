@@ -197,7 +197,7 @@
         </div>
       {:else}
         <div class="head" class:off={r.t.off} style:height="{r.h}px" oncontextmenu={e => headCtx(e, r.t)}>
-          <b>{name(r.t)}</b><span>{r.t.name}</span>
+          <b>{name(r.t)}</b><span title={r.t.id === "a1" ? "Sound here goes on as the voice after the recording: it is put in the transcript" : undefined}>{r.t.name}</span>
           {#if r.t.kind === "audio"}<Num value={dB(r.t.gain ?? 1)} min={-40} max={12} step={0.5} unit="dB" title="The track's level, over each clip's own" {...live((d, how) => setTrack(r.t.id, { gain: gainOf(d) === 1 ? undefined : gainOf(d) }, how))} />{/if}
           <button class="ic" aria-pressed={!r.t.off} title={r.t.kind === "audio" ? (r.t.off ? "Unmute" : "Mute") : r.t.off ? "Show" : "Hide"} onclick={() => setTrack(r.t.id, { off: !r.t.off })}>{r.t.kind === "audio" ? (r.t.off ? "M" : "♪") : r.t.off ? "○" : "◉"}</button>
           <button class="ic" aria-pressed={!!r.t.lock} title={r.t.lock ? "Unlock" : "Lock"} onclick={() => setTrack(r.t.id, { lock: !r.t.lock })}>{r.t.lock ? "■" : "□"}</button>
@@ -206,7 +206,7 @@
     {/each}
   </div>
   <div class="tlbody" bind:this={body} bind:clientWidth={W}>
-    <canvas id="detail" aria-label="Waveform. Drag to select, the wheel scrolls it, Ctrl and the wheel zoom." bind:this={detail}></canvas>
+    <canvas id="detail" aria-label="Waveform. Drag to select, the wheel scrolls it, Ctrl and the wheel zoom." bind:this={detail} ondragover={e => e.preventDefault()} ondrop={e => drop(e, { id: "a1", kind: "audio" })}></canvas>
     {#each rows.filter(r => r.t) as r (r.t.id)}
       {@const t = r.t}
       <div class="lane" class:off={t.off} class:audio={t.kind === "audio"} class:scenes={t.id === scenesTrack()} data-track={t.id} style:top="{r.top}px" style:height="{r.h}px"

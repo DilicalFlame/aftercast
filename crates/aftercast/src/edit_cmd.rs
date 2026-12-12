@@ -105,7 +105,11 @@ pub fn run(
             Ok(0)
         }
         EditAction::Chunks { redo } => {
-            let c = edit::chunks(&mut ctx, redo).map_err(usage)?.chunks;
+            let heard = crate::board_cmd::heard_clips(&ctx);
+            edit::chunks(&mut ctx, redo).map_err(usage)?;
+            let home = ctx.home.clone();
+            crate::board_cmd::voiceover(&home, &mut ctx, &heard, true).map_err(usage)?;
+            let c = edit::chunks(&mut ctx, false).map_err(usage)?.chunks;
             println!(
                 "{} chunks in {}",
                 c.len(),

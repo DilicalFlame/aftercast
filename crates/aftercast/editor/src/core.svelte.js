@@ -97,14 +97,29 @@ export async function change(path, body) { try { apply(await api(path, body)); }
 export async function stepBack(redo) { try { apply(await api("/api/history", { redo })); await loadSeq(); toast(redo ? "Redone" : "Undone", false, 1200); } catch (e) { toast(esc(e.message || e)); } }
 
 /* ---- the timeline: clips on tracks over the edit, in recording seconds (ai/timeline.json) ---- */
-export async function loadSeq() { try { app.Q = await api("/api/seq"); } catch (e) { fail(e); } }
+export async function loadSeq() { try { app.Q = await api("/api/seq"); syncVoice(); } catch (e) { fail(e); } }
+// What plays after the recording ends is in the transcript: its lines move and go with their
+// clips, and what is new on the voiceover track is listened to.
+let voiced = "";
+async function syncVoice() {
+  if (!app.P?.ready || !app.Q) return;
+  const sig = app.P.name + JSON.stringify(app.Q.seq.clips.filter(c => c.track === "a1" || c.start >= app.P.duration - 0.05).map(c => [c.id, c.track, c.start, c.end, c.from]));
+  if (sig === voiced) return;
+  try {
+    const got = await api("/api/voice/sync", {});
+    if (got.busy) return;
+    voiced = sig;
+    if (got.hearing) { toast("Listening to the voiceover. Its words join the transcript."); poll(); }
+    else if (got.moved) apply(await api("/api/project"));
+  } catch (e) { fail(e); }
+}
 let saving = Promise.resolve();
 // At once in the page, then on the server, where each save is one step of undo.
 let saves = 0; // the saves asked for: only the last one's answer replaces what the page has
 export function saveSeq(seq) {
   app.Q = { ...app.Q, seq };
   const me = ++saves;
-  saving = saving.then(() => api("/api/seq", { seq })).then(got => { if (me === saves) app.Q = got; }, fail);
+  saving = saving.then(() => api("/api/seq", { seq })).then(got => { if (me === saves) { app.Q = got; syncVoice(); } }, fail);
   return saving;
 }
 

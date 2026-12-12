@@ -309,6 +309,7 @@ mod tests {
             p: 0.9,
             no_speech: 0.0,
             db: 0.0,
+            heard: None,
             words: words
                 .iter()
                 .enumerate()

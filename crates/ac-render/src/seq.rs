@@ -108,6 +108,9 @@ pub enum TrackKind {
     Audio,
 }
 
+/// The track whose sound is voice: it goes into the transcript.
+pub const VOICEOVER: &str = "a1";
+
 /// The tracks a new timeline has. The voice is the edit itself, under all of them.
 fn tracks() -> Vec<Track> {
     let t = |id: &str, kind, name: &str| Track {
@@ -121,6 +124,7 @@ fn tracks() -> Vec<Track> {
     vec![
         t("v2", TrackKind::Video, "Overlays"),
         t("v1", TrackKind::Video, "Scenes"),
+        t(VOICEOVER, TrackKind::Audio, "Voice +"),
         t("a2", TrackKind::Audio, "Effects"),
         t("a3", TrackKind::Audio, "Music"),
     ]
@@ -624,10 +628,21 @@ pub const TRANSITIONS: &[&str] = &[
 
 pub fn load(dir: &Path) -> Result<Sequence> {
     let path = dir.join(FILE);
-    match fs::read_to_string(&path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display())),
-        Err(_) => Ok(Sequence::default()),
+    let Ok(text) = fs::read_to_string(&path) else {
+        return Ok(Sequence::default());
+    };
+    let mut seq: Sequence =
+        serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    // A timeline from before there was a voiceover track.
+    if !seq.tracks.iter().any(|t| t.id == VOICEOVER) {
+        let at = seq.tracks.iter().position(|t| t.kind == TrackKind::Audio);
+        let track = tracks().into_iter().find(|t| t.id == VOICEOVER);
+        seq.tracks.splice(
+            at.unwrap_or(seq.tracks.len())..at.unwrap_or(seq.tracks.len()),
+            track,
+        );
     }
+    Ok(seq)
 }
 
 pub fn save(dir: &Path, seq: &Sequence) -> Result<()> {

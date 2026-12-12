@@ -36,6 +36,7 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/api/import/keep", axum::routing::post(import_keep))
         .route("/api/import/remove", axum::routing::post(import_remove))
         .route("/media/import", get(import_file))
+        .route("/api/voice/sync", axum::routing::post(voice))
         .route("/api/clip/hear", axum::routing::post(hear_clip))
         .route("/api/paste/files", axum::routing::post(copied))
         .route("/api/seq/render", post(render))
@@ -170,10 +171,32 @@ async fn hear_clip(State(app): State<Arc<App>>, Json(req): Json<HearClipReq>) ->
         let m = media.get(&clip.id).ok_or("the clip's file is not found")?;
         let (file, from) = (m.path.clone(), m.from + clip.from);
         let at = [clip.start, clip.end];
+        // Past the recording the lines are the clip's: they move and go with it.
+        let own = (clip.start >= ctx.master()?.duration_s - 0.05).then_some(clip.id.as_str());
         super::keeping_lines(ctx, |ctx| {
-            ac_render::edit::hear_file(ctx, &file, from, at).map(drop)
+            ac_render::edit::hear_file(ctx, &file, from, at, own).map(drop)
         })
     })
+}
+
+/// The transcript past the recording's end after the timeline changed: lines move and go
+/// with their clips at once; what is new on the voiceover is heard by a job.
+async fn voice(State(app): State<Arc<App>>) -> Api {
+    if app.idle().is_err() {
+        return Ok(Json(json!({ "busy": true })));
+    }
+    let home = app.home.clone();
+    let mut ctx = app.ctx().map_err(refuse)?;
+    let (due, moved) =
+        tokio::task::block_in_place(|| board_cmd::voiceover(&home, &mut ctx, &[], false))
+            .map_err(refuse)?;
+    if due > 0 {
+        let _ = app.start("hear", move |ctx| {
+            let home = ctx.home.clone();
+            board_cmd::voiceover(&home, ctx, &[], true).map(drop)
+        })?;
+    }
+    Ok(Json(json!({ "hearing": due > 0, "moved": moved })))
 }
 
 /// A file's name as one kept in the project: nothing that walks elsewhere.
