@@ -225,8 +225,10 @@ const handle = (msg) => {
   }
   if (msg.overlay === "theme") return setTheme(msg.data || {});
   if (msg.overlay === "__plugin") { if (msg.data && msg.data.id === boot.id) location.reload(); return; }
-  // A sample (the editor) is not driven by the stream, only by its theme and params.
-  if (mode === "live") dispatch(msg);
+  // A sample (the editor) is not driven by the stream, only by its theme and params. In OBS
+  // while the overlay editor runs, the status bar still hears which overlays the scene hides,
+  // so it leaves them out as the editor does.
+  if (mode === "live" || (boot.sample && msg.overlay === "status")) dispatch(msg);
 };
 
 let readyFns = [], isReady = false;
