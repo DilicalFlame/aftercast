@@ -1139,8 +1139,10 @@ pub fn render(
         return Err(e);
     }
     fs::rename(&part, &out).map_err(|e| format!("{}: {e}", out.display()))?;
-    if !draft && !picture {
-        lay_back(ctx, &out, &plan, &look)?;
+    // A recording of sound alone: its made video, small or full, is the picture Videos cuts
+    // from; the full one replaces the small one when it is done.
+    if !picture {
+        lay_back(ctx, &out, &plan, &look, draft)?;
     }
     Ok((out, missing))
 }
@@ -1237,6 +1239,8 @@ fn font_file(name: &str) -> Option<PathBuf> {
 
 /// Where the made video's picture and sound lie on the recording.
 pub const PICTURE: &str = "derived/seq/picture.mp4";
+/// The same, from the preview: small, to watch and plan with until the full one is made.
+pub const PICTURE_DRAFT: &str = "derived/seq/picture-draft.mp4";
 
 /// An expression of the recording's second at the edit's second `T`: each kept stretch
 /// moved back to where it was recorded.
@@ -1264,9 +1268,10 @@ fn recorded_at(plan: &[Seg]) -> String {
 /// frame in silence. Videos (shorts, clips, the full one) are then cut from it as from a
 /// recorded picture ([`ac_post::Ctx::shown`]).
 // ponytail: made again in whole with each full export; per stretch if exports get long.
-fn lay_back(ctx: &mut Ctx, made: &Path, plan: &[Seg], look: &Look) -> Result<()> {
+fn lay_back(ctx: &mut Ctx, made: &Path, plan: &[Seg], look: &Look, draft: bool) -> Result<()> {
     let length = ctx.master()?.duration_s;
-    let out = ctx.dir.join(PICTURE);
+    let file = if draft { PICTURE_DRAFT } else { PICTURE };
+    let out = ctx.dir.join(file);
     let part = out.with_extension("part.mp4");
     let at = recorded_at(plan);
     let filter = ctx.derived("seq/picture.filter");
@@ -1288,13 +1293,17 @@ fn lay_back(ctx: &mut Ctx, made: &Path, plan: &[Seg], look: &Look) -> Result<()>
         "-map".into(),
         "[a]".into(),
     ];
-    args.extend(crate::video_codec(ctx).into_iter().map(OsString::from));
+    if draft {
+        args.extend(look.codec().into_iter().map(OsString::from));
+    } else {
+        args.extend(crate::video_codec(ctx).into_iter().map(OsString::from));
+    }
     args.extend(
         [
             "-c:a",
             "aac",
             "-b:a",
-            "192k",
+            if draft { "128k" } else { "192k" },
             "-t",
             &format!("{length:.3}"),
             "-movflags",
@@ -1313,8 +1322,9 @@ fn lay_back(ctx: &mut Ctx, made: &Path, plan: &[Seg], look: &Look) -> Result<()>
     fs::rename(&part, &out).map_err(|e| format!("{}: {e}", out.display()))?;
     // The editor's small copy for scrubbing was of the picture before.
     let _ = fs::remove_file(ctx.dir.join("media/scrub.mp4"));
-    let about =
-        serde_json::json!({ "path": PICTURE, "width": look.w, "height": look.h, "fps": look.fps });
+    let about = serde_json::json!({
+        "path": file, "width": look.w, "height": look.h, "fps": look.fps, "draft": draft,
+    });
     fs::write(ctx.derived("seq/picture.json"), about.to_string()).map_err(|e| e.to_string())
 }
 

@@ -179,6 +179,15 @@ impl Ctx {
         Ok(m)
     }
 
+    /// Whether [`Ctx::shown`] is the small picture made from a preview, to watch and plan
+    /// with only: videos are exported from the full one.
+    pub fn shown_draft(&self) -> bool {
+        fs::read_to_string(self.derived("seq/picture.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .is_some_and(|p| p["draft"] == true)
+    }
+
     /// The file of [`Ctx::shown`].
     pub fn shown_video(&self) -> Result<PathBuf> {
         Ok(self.dir.join(self.shown()?.path))

@@ -1250,6 +1250,12 @@ pub fn out_dir(session_dir: &Path, item: &Item) -> PathBuf {
 fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<Outcome> {
     let item = &c.item;
     let dir = out_dir(&ctx.dir, item);
+    if ctx.shown_draft() {
+        return Err(
+            "the video is only made small so far: export it at full size first (Export, Video)"
+                .into(),
+        );
+    }
     let master = std::path::absolute(ctx.shown_video()?).map_err(|e| e.to_string())?;
     let m = ctx.shown()?;
     let audio_only = m.width == 0;

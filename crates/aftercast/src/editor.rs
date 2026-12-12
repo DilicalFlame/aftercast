@@ -671,8 +671,13 @@ fn state(app: &App) -> std::result::Result<Value, String> {
             "length": edit::length(&plan),
             "voice": ctx.config.post.clean && ctx.media("vocals.flac").exists(),
             "picture": ctx.master().is_ok_and(|m| m.width > 0),
-            // A picture to cut videos from: recorded, or made from the timeline.
-            "videos": ctx.shown().is_ok_and(|m| m.width > 0),
+            // A picture to cut videos from (recorded, or made from the timeline), by when it
+            // was made, so the page loads it again when it changes; and whether it is small.
+            "videos": ctx.shown().is_ok_and(|m| m.width > 0).then(|| {
+                ctx.shown_video().ok().and_then(|p| p.metadata().ok()).and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(1, |d| d.as_secs())
+            }),
+            "videos_draft": ctx.shown_draft(),
             "chunks": chunks,
             "removed": removed,
             "muted": if scope.is_some() { Vec::new() } else { edit::muted(&cuts) },
