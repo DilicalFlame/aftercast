@@ -1046,11 +1046,11 @@ h3 small { color: var(--faint); font-weight: 400; margin-left: 4px; }
 .cfit { position: relative; overflow: hidden; }
 .cframe { transform-origin: 50% 50%; }
 .cfit.ruled .cframe { width: min(100cqw - 56px, (100cqh - 56px) * var(--aspect)); }
-.ruler { position: absolute; background: var(--panel); z-index: 5; font: 9px var(--mono); fill: var(--faint); }
-.ruler line { stroke: var(--faint); } .ruler .edge { stroke: var(--accent); stroke-width: 2; }
-.ruler.across { left: 0; top: 0; width: 100%; height: 18px; }
-.ruler.down { left: 0; top: 18px; width: 18px; height: 100%; margin-top: 0; }
-.ruler.down text, .ruler.down line { translate: 0 -18px; }
+svg.ruler { position: absolute; background: var(--panel); z-index: 5; font: 9px var(--mono); fill: var(--faint); }
+svg.ruler line { stroke: var(--faint); } svg.ruler .edge { stroke: var(--accent); stroke-width: 2; }
+svg.ruler.across { left: 0; top: 0; width: 100%; height: 18px; }
+svg.ruler.down { left: 0; top: 18px; width: 18px; height: 100%; margin-top: 0; }
+svg.ruler.down text, svg.ruler.down line { translate: 0 -18px; }
 .zoombar { position: absolute; right: 8px; bottom: 8px; z-index: 6; display: flex; gap: 1px; padding: 2px; background: var(--raise); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
 .zoombar button { min-width: 26px; height: 22px; padding: 0 7px; border-radius: 5px; color: var(--dim); }
 .zoombar button:hover, .zoombar button[aria-pressed=true] { color: var(--text); background: var(--panel); }

@@ -262,6 +262,18 @@
   let mine = $derived((layers ?? []).filter(l => here(l))); // the layers in this stretch: what is said of the frame is said of them
   const fillHere = () => { const f = filled(mine); return layers.map(l => { const i = mine.indexOf(l); return i < 0 ? l : f[i]; }); };
   const keepLayers = list => (ownHere ? setRange(cur, { layers: list }) : save({ vertical: { ...up, layers: list } }));
+  /* "A part" of the picture moves too: one layer that fills the frame. Until its first key it is
+     only the window; the key makes it a layer, of this stretch alone. */
+  const whole = l => l.to.x === 0 && l.to.y === 0 && l.to.w === 1 && l.to.h === 1;
+  let single = $derived(!!layers && mine.length === 1 && whole(mine[0]));
+  let shot = $derived(layers ? mine : [{ name: "screen", from: { x: +(left / 100).toFixed(3), y: 0, w: +(win / 100).toFixed(3), h: 1 }, to: { x: 0, y: 0, w: 1, h: 1 } }]);
+  const merged = list => (layers ? layers.map(l => { const i = mine.indexOf(l); return i < 0 ? l : list[i]; }) : list);
+  function keepShot(list) {
+    if (layers && !single) return keepLayers(merged(list));
+    const only = sel.item.ranges.length > 1 && !up.plain;
+    return only ? setRange(cur, { layers: list }) : save({ vertical: { ...up, plain: undefined, layers: list } });
+  }
+  function animate() { under_tab = "stretches"; localStorage.setItem("vdock", under_tab); mid = "animate"; if (free) seekItem(pos); }
   let prog = $derived.by(() => { const c = !free && sel?.cuts[cur]; return c ? lim((source - c.start) / (c.end - c.start), 0, 1) : 0; }); // how far through the stretch
   let len = $derived(!free && sel?.cuts[cur] ? span(sel.cuts[cur]) : 0);
   const same = (l, from) => withPts(l, pts(l).map((p, i) => ({ ...p, r: i ? shaped(p.r, from) : from }))); // every point of its movement in the shape of the first
@@ -695,7 +707,7 @@
               {#each k === ly ? P : P.slice(0, 1) as p, i}
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div class="lay" class:away={!here(l)} class:on={k === ly && i === Math.min(kp, P.length - 1)} class:end={i > 0} style={pct(p.r)} title="{l.name || "part"}: what is cut from the picture{P.length > 1 ? (i ? " at " + clock(p.at * len, 1) : " as the stretch begins") : ""}. Drag it; drag a corner to resize." onpointerdown={e => grab(e, k, i)}>
-                  <small>{k + 1} {l.name}{k === ly && P.length > 1 ? " · " + (i ? clock(p.at * len, 1) : "start") : ""}</small>{@render corners(k, i)}</div>
+                  <small>{single ? "" : `${k + 1} `}{single ? "" : l.name}{k === ly && P.length > 1 ? " · " + (i ? clock(p.at * len, 1) : "start") : ""}</small>{#if !single}{@render corners(k, i)}{/if}</div>
               {/each}
               {#if k === ly && moving(l)}<i class="lay ghost" style={pct(view(l, prog).r)}></i>{/if}
             {/each}
@@ -758,9 +770,9 @@
               <i class="edge l" title="Drag to move where it starts" onpointerdown={e => trim(e, i, "start")}></i><!-- svelte-ignore a11y_no_static_element_interactions --><i class="edge r" title="Drag to move where it ends" onpointerdown={e => trim(e, i, "end")}></i></button>{/each}</div>
             {#if !free && sel.length}<b style:left="{head}px"></b>{/if}
           </div>
-          {#if layers && !free}<div class="seg vmid"><button aria-pressed={mid === "stretches"} onclick={() => (mid = "stretches")}>Stretches</button><button aria-pressed={mid === "animate"} title="How the layers move while a stretch plays: zoom, pan, hold" onclick={() => (mid = "animate")}>Animate</button></div>{/if}
-          {#if mid === "animate" && layers && !free}
-          <Animator {layers} bind:ly bind:kp {prog} length={len} stretch={cur + 1} own={false} canOwn={false} onown={() => ownLayers(!ownHere)} onseek={f => seekItem(before(cur) + lim(f, 0, 0.995) * len)} onkeep={list => keepLayers(list).then(() => (work = null))} ontry={list => (work = list)} />
+          {#if up && !up.fit && !free}<div class="seg vmid"><button aria-pressed={mid === "stretches"} onclick={() => (mid = "stretches")}>Stretches</button><button aria-pressed={mid === "animate"} title="How the layers move while a stretch plays: zoom, pan, hold" onclick={() => (mid = "animate")}>Animate</button></div>{/if}
+          {#if mid === "animate" && up && !up.fit && !free && shot.length}
+          <Animator layers={shot} bind:ly={() => Math.max(0, shot.indexOf(layers?.[ly])), v => (ly = Math.max(0, (layers ?? shot).indexOf(shot[v])))} bind:kp {prog} length={len} stretch={cur + 1} own={false} canOwn={false} onown={() => ownLayers(!ownHere)} onseek={f => seekItem(before(cur) + lim(f, 0, 0.995) * len)} onkeep={list => keepShot(list).then(() => (work = null))} ontry={list => (work = merged(list))} />
           {:else}
           {#each sel.item.ranges as r, i}
             {@const c = sel.cuts[i]}
@@ -844,13 +856,14 @@
     {#snippet pFrame()}
       {@const it = sel.item}
       {@const kept = it.vertical.layers?.length ? true : undefined}
-      {@const many = !!kept && !up.plain}
+      {@const many = !!kept && !up.plain && !single}
       <div class="seg s" style="display:flex">
-        <button class="grow" aria-pressed={!many && !it.vertical.fit} title="A window of the picture, full height. Drag it on the picture." onclick={() => save({ vertical: { ...it.vertical, fit: undefined, plain: kept } })}>A part</button>
+        <button class="grow" aria-pressed={!many && !it.vertical.fit} title="A window of the picture, full height. Drag it on the picture." onclick={() => single || save({ vertical: { ...it.vertical, fit: undefined, plain: kept } })}>A part</button>
         <button class="grow" aria-pressed={!many && !!it.vertical.fit} title="The whole picture, small, over a blur of itself" onclick={() => save({ vertical: { ...it.vertical, fit: true, plain: kept } })}>All of it</button>
-        <button class="grow" aria-pressed={many} title="Parts of the picture, each placed in the frame: the screen above and the camera below, say" onclick={() => many || save({ vertical: { ...it.vertical, plain: undefined, layers: kept ? it.vertical.layers : firstLayers() } })}>Layers</button>
+        <button class="grow" aria-pressed={many} title="Parts of the picture, each placed in the frame: the screen above and the camera below, say" onclick={() => many || save({ vertical: { ...it.vertical, plain: undefined, layers: kept && !single ? it.vertical.layers : firstLayers() } })}>Layers</button>
       </div>
-      {#if layers}
+      {#if !up.fit}<button class="btn small" title="Move the framing while it plays: zoom, pan, hold" onclick={animate}>Animate</button>{/if}
+      {#if layers && !single}
         <div class="layers" title={ownHere ? `The layers of stretch ${cur + 1}` : "The layers of the whole video"}>
         {#each layers.map((l, k) => [l, k]).reverse() as [l, k], d (k)}
           {#if held?.slot === d}<i class="dropline"></i>{/if}
