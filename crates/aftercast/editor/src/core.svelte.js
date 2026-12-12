@@ -53,6 +53,7 @@ export const ui = $state({
   series: null, // the series the list of projects shows; none: all of them
   home: location.hash === "#library" ? "library" : "projects", // with no project open: the projects, or the library
   playing: false, adding: false,
+  canvas: false, tlSlot: null, // Video shows the timeline and its monitor; where the timeline goes then
   video: null, // the video open in Videos
   model: "sonnet", // which Claude is asked: Sonnet whenever the page opens
   scrub: false, // the small copy of the picture, for looking through it fast, is there
@@ -342,7 +343,7 @@ export function setMode(orig) { // the waveform shows what plays: keep the playh
   ui.original = orig; nr.rev++; view(ax(t) - (f >= 0 && f <= 1 ? f : 0.3) * tl.span);
 }
 export function frame() { // every frame while the edit shows
-  const P = app.P; if (!P?.ready || ui.view === "videos" || ui.view === "home") return;
+  const P = app.P; if (!P?.ready || (ui.view === "videos" && !ui.canvas) || ui.view === "home") return;
   const t = audio.currentTime, sp = nr.span;
   if (!audio.paused && !audio.seeking) {
     if (sp?.hole && t >= sp.hole[0] && t < sp.hole[1]) audio.currentTime = sp.hole[1];

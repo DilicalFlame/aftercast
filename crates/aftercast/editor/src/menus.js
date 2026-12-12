@@ -203,7 +203,7 @@ const KEYS = [
 export const helpPop = () => pop(q("#help"), `<div class="keys">${KEYS.map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join("")}</div>`);
 export function editKey(e) {
   const P = app.P;
-  if (typingIn(e) || ui.view !== "edit" || !P?.ready) return;
+  if (typingIn(e) || (ui.view !== "edit" && !ui.canvas) || !P?.ready) return;
   if (!e.ctrlKey && !e.metaKey && !pickOn() && clipKey(e)) { e.preventDefault(); return; } // the clip in hand
   const k = e.key.toLowerCase(), t = audio.currentTime;
   const step = d => {

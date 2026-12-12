@@ -7,14 +7,16 @@
   import { app, ui, audio, toEdit, clock, doing } from "./core.svelte.js";
   import { tlx, setMode, laid, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip, keyed, clipUrl, mixer, sync } from "./seq.svelte.js";
 
-  let { base = false } = $props(); // the recording's own picture shows under it
+  // base: the recording's own picture shows under it. live: always drawn, with no bar to change
+  // that. view: the view it plays in.
+  let { base = false, live = false, view = "edit" } = $props();
   let Q = $derived(app.Q), job = $derived(app.job);
   let clips = $derived(Q?.seq.clips ?? []);
   let scenes = $derived(Q?.board?.scenes ?? []);
   let te = $state(0); // the playhead, in seconds of the edit
   // The rendered preview only while it is the timeline as it stands: a change made since is
   // heard and seen live until it is rendered again.
-  let rendered = $derived(!!Q?.preview.at && !Q.preview.stale && tlx.mode !== "live" && !tlx.try);
+  let rendered = $derived(!live && !!Q?.preview.at && !Q.preview.stale && tlx.mode !== "live" && !tlx.try);
   let busy = $derived(job?.running && ["assistant", "fill", "preview"].includes(job.kind) ? job : null);
 
   /* ---- what shows at the playhead ---- */
@@ -74,8 +76,8 @@
     return () => { cancelAnimationFrame(id); sounds.close(); };
   });
   function step() {
-    const now = toEdit(audio.currentTime), playing = !audio.paused && ui.view === "edit";
-    const vol = rendered ? 1 : Math.min(1, Q?.seq.voice ?? 1); if (Math.abs(audio.volume - vol) > 0.001) audio.volume = vol;
+    const now = toEdit(audio.currentTime), playing = !audio.paused && ui.view === view;
+    const vol = rendered ? 1 : Math.min(1, Q?.seq.voice ?? 1); if (ui.view === view && Math.abs(audio.volume - vol) > 0.001) audio.volume = vol;
     if (Math.abs(now - te) > 0.001) te = now;
     if (rendered && pv) sync(pv, now, playing);
     for (const v of stage?.querySelectorAll("video[data-at]") ?? []) sync(v, +v.dataset.from + (now - +v.dataset.at), playing);
@@ -120,7 +122,7 @@
     </div>
   {/if}
 </div>
-<div class="stagebar">
+{#if !live}<div class="stagebar">
   <div class="seg" aria-label="What the monitor shows">
     <button aria-pressed={!rendered} title="Drawn live from the timeline as you edit" onclick={() => setMode("live")}>Live</button>
     <button aria-pressed={rendered} disabled={!Q?.preview.at} title={!Q?.preview.at ? "Render a preview first" : Q.preview.stale ? "The preview is older than the timeline: click to render it again" : "The rendered preview"} onclick={() => { setMode("rendered"); if (Q.preview.stale && !job?.running) preview(); }}>Rendered{#if Q?.preview.stale && Q?.preview.at}<i class="dot"></i>{/if}</button>
@@ -130,3 +132,4 @@
     <button class="tx" disabled={job?.running} title="Render the timeline small and quick, to watch it as it will be" onclick={preview}>{Q?.preview.at ? "Render again" : "Render preview"}</button>
   {/if}
 </div>
+{/if}

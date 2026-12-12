@@ -3,6 +3,9 @@
   import Chat from "./Chat.svelte";
   import Panels from "./Panels.svelte";
   import Join from "./Join.svelte";
+  import Stage from "./Stage.svelte";
+  import ClipPanel from "./ClipPanel.svelte";
+  import { tlx } from "./seq.svelte.js";
   import { preview, mixer } from "./seq.svelte.js";
   import { lim, r3, pts, withPts, view, moving, shaped, paintUp, hidden } from "./layers.js";
   // Videos: the shorts, clips and topic videos cut from the recording. Each is a title and
@@ -31,7 +34,14 @@
   const about = () => (sel ? { id: sel.item.id, at: +pos.toFixed(1), layer: layers?.[ly]?.name || undefined } : null); // for Claude: what is open here
   let round = $state(false); // at its end the video plays again
   let sv = $state(), scrub = $state(false); // the small copy of the picture, and whether it shows
-  let vids = $state([]), front = $state(0), vid = $derived(vids[front]), mode = $state("preview"), free = $state(false), playing = $state(false), pos = $state(0), source = $state(0);
+  let vids = $state([]), front = $state(0), mode = $state("preview"), free = $state(false), playing = $state(false), pos = $state(0), source = $state(0);
+  // The full video of a recording of sound alone is a canvas: its timeline, drawn live as in
+  // Audio and played by the same player, with nothing to render.
+  let canvas = $derived(sel?.item.kind === "full" && mode === "preview" && !P?.picture && !!app.Q?.seq.clips.length);
+  let vid = $derived(canvas ? audio : vids[front]);
+  $effect(() => { ui.canvas = canvas; if (canvas) for (const v of vids) v?.pause(); return () => { if (ui.canvas) audio.pause(); ui.canvas = false; }; });
+  let slot = $state();
+  $effect(() => { ui.tlSlot = slot ?? null; return () => (ui.tlSlot = null); });
   let at = 0, cur = $state(0); // the stretch that plays, and the same for what draws from it
   const cuts = () => sel?.cuts ?? [];
   const span = c => (c.end - c.start) / c.speed;
@@ -112,6 +122,14 @@
     else if (Math.abs(next.currentTime - park) >= 0.05) next.currentTime = park;
   }
   function frame() {
+    if (canvas) { // the player skips what is cut by itself: only where it is is followed here
+      if (!snd?.paused) snd?.pause();
+      const t = audio.currentTime, cs = cuts(), i = cs.findIndex(c => t < c.end);
+      source = t; playing = !audio.paused; free = false;
+      at = cur = Math.max(0, i < 0 ? cs.length - 1 : i);
+      pos = cs.length ? before(at) + Math.max(0, Math.min(cs[at].end, t) - cs[at].start) / cs[at].speed : 0;
+      return;
+    }
     hear();
     if (!vid || mode !== "preview") return;
     if (cur !== at) cur = at;
@@ -300,7 +318,7 @@
   });
   let side = $state(localStorage.getItem("vside") || "video"); // the right pane: the video's panels, or the chat
   function key(e) {
-    if (typingIn(e) || e.ctrlKey || e.metaKey || e.altKey || mode !== "preview" || !vid) return;
+    if (typingIn(e) || e.ctrlKey || e.metaKey || e.altKey || mode !== "preview" || !vid || canvas) return; // on the canvas the keys are Audio's
     const k = e.key.toLowerCase(), move = d => { vid.currentTime = Math.max(0, Math.min(V.duration, vid.currentTime + d)); };
     if (k === " " || k === "k") toggle();
     else if (k === "arrowleft" || k === "j") move(e.shiftKey ? -5 : -1);
@@ -556,8 +574,14 @@
   {:else if V}
     <div class="vstage">
       <div class="vscreen" class:two={!!up && mode === "preview"}>
+        {#if canvas}
+          <div class="canvas" class:side={!!tlx.clip}>
+            <div class="cfit"><div class="cframe"><Stage live view="videos" /></div></div>
+            {#if tlx.clip}<div class="insp"><ClipPanel /></div>{/if}
+          </div>
+        {/if}
         <!-- svelte-ignore a11y_media_has_caption -->
-        <div class="vframe" style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9} hidden={mode !== "preview"}>
+        <div class="vframe" style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9} hidden={mode !== "preview" || canvas}>
           {#each [0, 1] as i}<video muted class:waits={i !== front} disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback noplaybackrate" bind:this={vids[i]} {src} preload="auto" onclick={toggle} onloadedmetadata={() => i === front && loaded()} onseeking={() => i === front && seeked()}></video>{/each}
           <audio bind:this={snd} src={audio.src} preload="auto"></audio>
           {#if ui.scrub && ui.pic === "ok"}<video class="scrubpic" bind:this={sv} src="/media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture disableremoteplayback hidden={!scrub}></video>{/if}
@@ -609,10 +633,13 @@
         </div>
       </div>
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      {#if canvas}<div class="vtimeline" bind:this={slot}></div>{:else}
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div class="vstrip" title="The whole recording. Click to look anywhere in it." onclick={e => { const r = e.currentTarget.getBoundingClientRect(); mode = "preview"; seekSource(((e.clientX - r.left) / r.width) * V.duration); }}>
         {#each items as x}{#each x.cuts as c}<i class:on={x === sel} style:left="{(c.start / V.duration) * 100}%" style:width="{((c.end - c.start) / V.duration) * 100}%"></i>{/each}{/each}
         <b style:left="{(source / V.duration) * 100}%"></b>
       </div>
+      {/if}
       <div class="vwork">
         {#if sel}
           {#each sel.errors as e}<p class="note bad">{e}</p>{/each}
