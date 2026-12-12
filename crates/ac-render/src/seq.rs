@@ -27,6 +27,7 @@ pub const PREVIEW: &str = "derived/seq/preview.mp4";
 const ZOOM: f64 = 0.12;
 /// The longest piece of the video made as one file, in seconds.
 const PART_S: f64 = 10.0;
+const ONE_FORMAT: &str = "scale=out_range=tv:out_color_matrix=bt709,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Sequence {
@@ -819,7 +820,10 @@ fn scenes(
             media,
             look,
         );
-        let last = format!("[{last}]");
+        // Every file in one format: they are joined as they are, and a reader that meets
+        // another range or colour part way through starts its filters over, times and all.
+        let _ = write!(graph, ";[{last}]{ONE_FORMAT}[out]");
+        let last = "[out]".to_owned();
         let key = format!(
             "{w}x{h}@{fps} {frames} {graph} {over} {}",
             parts
