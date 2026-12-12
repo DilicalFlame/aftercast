@@ -5,7 +5,7 @@
   // an empty storyboard to start from.
   import { onMount } from "svelte";
   import { app, ui, audio, toEdit, clock } from "./core.svelte.js";
-  import { tlx, setMode, laid, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip } from "./seq.svelte.js";
+  import { tlx, setMode, laid, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip, keyed } from "./seq.svelte.js";
 
   let { base = false } = $props(); // the recording's own picture shows under it
   let Q = $derived(app.Q), job = $derived(app.job);
@@ -47,9 +47,9 @@
       if (["dissolve", "blur", "slice", "wipe"].includes(t.kind) && inn) { op = q; blur = t.kind === "blur" ? (1 - q) * 10 : 0; }
       if (t.kind === "iris" && inn) clip = `circle(${q * 75}% at 50% 50%)`;
     }
-    if (!l.scene) { // an overlay: its fades
+    if (!l.scene) { // an overlay: its fades, and its opacity at this key
       const a = l.a, b = l.b, fi = c.fade_in || 0, fo = c.fade_out || 0;
-      op *= (c.opacity ?? 1) * Math.min(1, fi ? (te - a) / fi : 1, fo ? (b - te) / fo : 1);
+      op *= keyed(c, te - a).opacity * Math.min(1, fi ? (te - a) / fi : 1, fo ? (b - te) / fo : 1);
     }
     return { outer: `${tx}`, inner: m, op, clip, blur };
   }
@@ -57,7 +57,11 @@
     const l = layers.find(x => x.tr && x.q < 1 && ["flash", "dip"].includes(x.tr.kind));
     return l ? { c: l.tr.kind === "flash" ? "#fff" : "#000", a: 1 - Math.abs(2 * l.q - 1) } : null;
   });
-  const place = c => (c.place ? `left:${c.place[0] * 100}%;top:${c.place[1] * 100}%;width:${c.place[2] * 100}%;${c.place[3] ? `height:${c.place[3] * 100}%` : ""}` : "inset:0");
+  const place = l => { // where an overlay is, at its keys
+    const c = l.c; if (!c.place && !c.keys?.length) return "inset:0";
+    const p = c.place ?? [0, 0, 1, 0], k = keyed(c, te - l.a);
+    return `left:${k.x * 100}%;top:${k.y * 100}%;width:${p[2] * 100}%;${p[3] ? `height:${p[3] * 100}%` : ""}`;
+  };
 
   /* ---- keeping videos and sounds in step with the playhead ---- */
   let stage = $state(), pv = $state();
@@ -103,9 +107,11 @@
       {@const s = look(l)}
       {@const m = media(l.c)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="layer" class:over={!l.scene} class:boxed={!!l.c.place?.[3]} style={l.scene ? "inset:0" : place(l.c)} style:transform={s.outer} style:opacity={s.op} style:clip-path={s.clip || null} style:filter={s.blur ? `blur(${s.blur}px)` : null} ondblclick={() => showClip(l.c.id)}>
+      <div class="layer" class:over={!l.scene} class:boxed={!!l.c.place?.[3]} class:text={!!l.c.text} style={l.scene ? "inset:0" : place(l)} style:transform={s.outer} style:opacity={s.op} style:clip-path={s.clip || null} style:filter={s.blur ? `blur(${s.blur}px)` : null} ondblclick={() => showClip(l.c.id)}>
         {#if l.c.fit === "contain" && m?.kind !== "audio"}<img class="bg" src="/media/clip/{encodeURIComponent(l.c.id)}" alt="" />{/if}
-        {#if m?.kind === "video"}
+        {#if l.c.text}
+          <div class="title">{#each l.c.text.trim().split("\n") as line}<p>{line}</p>{/each}</div>
+        {:else if m?.kind === "video"}
           <video src="/media/clip/{encodeURIComponent(l.c.id)}" data-at={l.a} data-from={(m.from || 0) + (l.c.from || 0)} muted preload="auto" style:transform={s.inner} class:whole={l.c.fit === "contain"} disablepictureinpicture></video>
         {:else if m}
           <img src="/media/clip/{encodeURIComponent(l.c.id)}" alt="" style:transform={s.inner} class:whole={l.c.fit === "contain" || !l.scene} />

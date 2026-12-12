@@ -177,7 +177,9 @@ export function menuFor(e) {
 /* ---- keys ---- */
 const KEYS = [
   ["Timeline", "Drag a clip to move it, its ends to trim; Alt: no snapping. Double click an empty track to add; right click for more"],
-  ["B", "Split the clip in hand at the playhead"], ["Del", "Delete the clip in hand (with no selection)"],
+  ["Clips", "Ctrl or Shift click picks more; they move together"],
+  ["B", "Split the clip in hand at the playhead"], ["Del", "Delete the clips picked (with no text selection)"], ["Shift Del", "Ripple delete: what follows on the track closes the gap"],
+  ["G", "A keyframe at the playhead on the overlay in hand: its place and opacity change between keys"],
   ["F2", "Write the line again: fix a word, write one in"], ["Tabs", "Drag a tab to move it; right click for more"],
   ["In Videos", "Space or K plays; ← → move 1 s (Shift 5 s); , and . one frame; [ and ] set the start and end of the stretch"], ["Picture", "Click it to play or pause, double click for large"],
   ["Space", "Play or pause; plays the selection"], ["Wheel", "Scroll the waveform"],

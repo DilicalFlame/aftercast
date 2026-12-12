@@ -6,7 +6,7 @@
   import { onMount } from "svelte";
   import { app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, settle } from "./seq.svelte.js";
+  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, settle, picked, choose } from "./seq.svelte.js";
   import { RULER } from "./wave.js";
   import { saveSeq } from "./core.svelte.js";
 
@@ -23,6 +23,7 @@
     return () => cancelAnimationFrame(id);
   });
   const X = s => ((ax(s) - axis.start) / axis.span) * W; // a second of the recording, in pixels from the left
+  const s0c = id => app.Q.seq.clips.find(x => x.id === id);
 
   let tracks = $derived(app.Q?.seq.tracks ?? []);
   let vids = $derived(tracks.filter(t => t.kind === "video")), auds = $derived(tracks.filter(t => t.kind === "audio"));
@@ -41,8 +42,11 @@
   let held = $state(null); // { id, what: move|start|end }
   function grab(e, c) {
     if (e.button) return;
-    e.stopPropagation(); tlx.clip = c.id;
+    e.stopPropagation();
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return choose(c.id, true);
+    if (!picked().includes(c.id)) choose(c.id); else tlx.clip = c.id;
     if (trackOf(c)?.lock) return;
+    const group = picked().filter(id => id !== c.id && !trackOf(s0c(id))?.lock); // moved along with it
     const r = e.currentTarget.getBoundingClientRect(), x0 = e.clientX;
     const what = e.clientX - r.left < 7 ? "start" : r.right - e.clientX < 7 ? "end" : "move";
     const s0 = copy(), c0 = s0.clips.find(x => x.id === c.id), a0 = ax(c0.start), b0 = ax(c0.end), kind = trackOf(c0).kind;
@@ -62,9 +66,13 @@
         a += da && (!db || Math.abs(da) <= Math.abs(db)) ? da : db;
         a = Math.max(top, Math.min(end - (b0 - a0), a));
         x.start = +un(a).toFixed(3); x.end = +un(a + (b0 - a0)).toFixed(3);
-        // Across tracks of its kind.
+        // The others picked go as far; one clip alone may go across tracks of its kind.
+        for (const id of group) {
+          const g0 = s0.clips.find(y => y.id === id), g = s.clips.find(y => y.id === id), d = a - a0;
+          g.start = +un(Math.max(top, ax(g0.start) + d)).toFixed(3); g.end = +un(Math.min(end, ax(g0.end) + d)).toFixed(3);
+        }
         const y = ev.clientY - body.getBoundingClientRect().top, row = rows.find(r => r.t && y >= r.top && y < r.top + r.h);
-        if (row && row.t.kind === kind && !row.t.lock) x.track = row.t.id;
+        if (!group.length && row && row.t.kind === kind && !row.t.lock) x.track = row.t.id;
       } else if (what === "start") {
         const a = Math.max(top, Math.min(b0 - 0.1, snap(a0 + dt, ev)));
         x.start = +un(a).toFixed(3);
@@ -75,12 +83,12 @@
       }
       app.Q = { ...app.Q, seq: s };
     };
-    const up = () => { removeEventListener("pointermove", move); held = null; if (moved) saveSeq(settle(JSON.parse(JSON.stringify(app.Q.seq)), c.id)); };
+    const up = () => { removeEventListener("pointermove", move); held = null; if (moved) { const s = JSON.parse(JSON.stringify(app.Q.seq)); saveSeq(group.length ? s : settle(s, c.id)); } };
     addEventListener("pointermove", move); addEventListener("pointerup", up, { once: true });
   }
   function lane(e, t) { // a click on a track's empty place: the playhead goes there
     if (e.button || e.target !== e.currentTarget) return;
-    tlx.clip = null;
+    choose(null);
     const r = body.getBoundingClientRect(); seekTo(un(axis.start + ((e.clientX - r.left) / W) * axis.span));
   }
   const at = e => { const r = body.getBoundingClientRect(); return un(axis.start + ((e.clientX - r.left) / W) * axis.span); };
@@ -128,12 +136,13 @@
           {#if x + w > -40 && x < W + 40 && w > 0}
             {@const m = mk(c)}
             {@const tr = t.id === scenesTrack() ? trans(c.into) : null}
-            <div class="clip" class:on={tlx.clip === c.id} class:held={held?.id === c.id} class:lost={m && !m.found} class:sound={t.kind === "audio"}
+            <div class="clip" class:on={picked().includes(c.id)} class:title={!!c.text} class:held={held?.id === c.id} class:lost={m && !m.found} class:sound={t.kind === "audio"}
               style:left="{x}px" style:width="{Math.max(2, w)}px" title={tip(c)}
               style:background-image={t.kind === "video" && c.asset && m?.thumb ? `url(/asset/thumb/${c.asset})` : null}
               onpointerdown={e => grab(e, c)} oncontextmenu={e => clipCtx(e, c)} ondblclick={() => showClip(c.id)}>
               {#if tr}<i class="tr" style:width="{Math.max(6, (tr.d / axis.span) * W)}px" title="in: {c.into}"></i>{/if}
-              {#if w > 34}<span class="cl">{#if c.scene}<b>{c.scene}</b>{/if}{c.label || m?.name || ""}</span>{/if}
+              {#if w > 34}<span class="cl">{#if c.scene}<b>{c.scene}</b>{/if}{#if c.text}<b>T</b>{c.text.split("\n")[0]}{:else}{c.label || m?.name || ""}{/if}</span>{/if}
+              {#each c.keys ?? [] as k}<i class="kf" style:left="{(k.at / axis.span) * W}px" title="Keyframe at {k.at.toFixed(2)} s"></i>{/each}
               {#if t.kind === "audio" && w > 20}<i class="gain" style:bottom="{Math.min(1, (c.gain ?? 1)) * 70 + 10}%"></i>{/if}
               {#if c.move && w > 18}<i class="mv">{{ in: "+", out: "−", left: "←", right: "→", up: "↑", down: "↓" }[c.move] ?? ""}</i>{/if}
             </div>

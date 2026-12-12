@@ -1,14 +1,21 @@
 <script>
   // The clip in hand: what it plays, where it sits, how it comes in and moves, its level.
   import { app, clock, toEdit, seekTo } from "./core.svelte.js";
-  import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, pick, replaceAsset, MOVES } from "./seq.svelte.js";
+  import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, pick, replaceAsset, MOVES, picked, keyed, into, setKeyed, toggleKey } from "./seq.svelte.js";
+  import { audio } from "./core.svelte.js";
   import Num from "./Num.svelte";
 
   let c = $derived(tlx.clip ? clipById(tlx.clip) : null);
   let t = $derived(c && trackOf(c)), m = $derived(c && media(c));
   let video = $derived(t?.kind === "video"), scene = $derived(t?.id === scenesTrack());
   const set = (k, v) => change(c.id, x => { if (v === undefined || v === null || v === "") delete x[k]; else x[k] = v; });
-  let into = $derived((c?.into ?? "cut").split(/\s+/));
+  let tin = $derived((c?.into ?? "cut").split(/\s+/));
+  let n = $derived(picked().length);
+  // The playhead, followed: the values of an animated clip are those at it.
+  let now = $state(0);
+  $effect(() => { let id; const f = () => { id = requestAnimationFrame(f); if (Math.abs(audio.currentTime - now) > 0.01) now = audio.currentTime; }; f(); return () => cancelAnimationFrame(id); });
+  let k = $derived.by(() => { now; return c ? keyed(c, into(c)) : null; });
+  let onKey = $derived.by(() => { now; return !!c?.keys?.some(y => Math.abs(y.at - into(c)) < 0.05); });
 </script>
 
 <div id="clippanel" class="clipp">
@@ -24,19 +31,22 @@
       </div>
     </div>
     <div class="cprow">
-      <button class="btn small" onclick={e => pick(e, !video, a => replaceAsset(c.id, a))}>Replace</button>
+      {#if !c.text}<button class="btn small" onclick={e => pick(e, !video, a => replaceAsset(c.id, a))}>Replace</button>{/if}
       <button class="btn small" title="Play from its start" onclick={() => seekTo(c.start)}>Go to</button>
       <button class="btn small" title="Split at the playhead (B)" onclick={() => split(c.id)}>Split</button>
       <button class="btn small" onclick={() => duplicate(c.id)}>Duplicate</button>
       <span class="grow"></span>
-      <button class="btn small" title="Delete (Del)" onclick={() => removeClip(c.id)}>Delete</button>
+      <button class="btn small" title="Delete (Del); Shift Del closes the gap" onclick={e => removeClip(picked(), e.shiftKey)}>{n > 1 ? `Delete ${n}` : "Delete"}</button>
     </div>
+    {#if c.text !== undefined && c.text !== null && c.text !== ""}
+      <label class="cpf"><span>Words</span><textarea rows="2" value={c.text} onchange={e => set("text", e.target.value.trim() || "Title")}></textarea></label>
+    {/if}
     {#if scene}
       <label class="cpf"><span>In</span>
-        <select value={into[0]} onchange={e => set("into", e.target.value === "cut" ? null : e.target.value + (into[1] ? " " + into[1] : ""))}>
+        <select value={tin[0]} onchange={e => set("into", e.target.value === "cut" ? null : e.target.value + (tin[1] ? " " + tin[1] : ""))}>
           {#each app.Q.transitions as n}<option value={n}>{n}</option>{/each}
         </select>
-        {#if into[0] !== "cut" && into[0] !== "match"}<Num value={+(into[1] || 0)} min={0} max={3} step={0.05} unit="s" title="Its length; 0: the usual one" onchange={v => set("into", into[0] + (v ? " " + v : ""))} />{/if}
+        {#if tin[0] !== "cut" && tin[0] !== "match"}<Num value={+(tin[1] || 0)} min={0} max={3} step={0.05} unit="s" title="Its length; 0: the usual one" onchange={v => set("into", tin[0] + (v ? " " + v : ""))} />{/if}
       </label>
     {:else if video}
       <label class="cpf"><span>Out</span>
@@ -45,20 +55,28 @@
         </select>
       </label>
     {/if}
-    {#if video}
+    {#if video && !c.text}
       <div class="cpf"><span>Move</span>
         <div class="seg">{#each MOVES as mv}<button aria-pressed={(c.move ?? "none") === mv} onclick={() => set("move", mv === "none" ? null : mv)}>{mv}</button>{/each}</div>
       </div>
       <div class="cpf"><span>Fit</span>
         <div class="seg"><button aria-pressed={c.fit !== "contain"} onclick={() => set("fit", null)}>Fill</button><button aria-pressed={c.fit === "contain"} onclick={() => set("fit", "contain")}>Whole</button></div>
       </div>
+    {/if}
+    {#if video}
       {#if !scene}
         <div class="cpf"><span>Place</span>
-          {#each ["x", "y", "w", "h"] as k, i}
-            <Num value={+(((c.place ?? [0, 0, 1, 1])[i]) * 100).toFixed(1)} min={0} max={100} step={0.5} unit="%" label={k} onchange={v => { const p = [...(c.place ?? [0, 0, 1, 1])]; p[i] = v / 100; set("place", p); }} />
+          <Num value={+(k.x * 100).toFixed(1)} min={-100} max={100} step={0.5} unit="%" label="x" onchange={v => setKeyed(c, "x", v / 100)} />
+          <Num value={+(k.y * 100).toFixed(1)} min={-100} max={100} step={0.5} unit="%" label="y" onchange={v => setKeyed(c, "y", v / 100)} />
+          {#each ["w", "h"] as key, j}
+            <Num value={+(((c.place ?? [0, 0, 1, 0])[j + 2]) * 100).toFixed(1)} min={0} max={100} step={0.5} unit="%" label={key} onchange={v => { const p = [...(c.place ?? [0, 0, 1, 0])]; p[j + 2] = v / 100; set("place", p); }} />
           {/each}
         </div>
-        <div class="cpf"><span>Opacity</span><Num value={Math.round((c.opacity ?? 1) * 100)} min={0} max={100} step={1} unit="%" onchange={v => set("opacity", v === 100 ? null : v / 100)} /></div>
+        <div class="cpf"><span>Opacity</span><Num value={Math.round(k.opacity * 100)} min={0} max={100} step={1} unit="%" onchange={v => setKeyed(c, "opacity", v / 100)} /></div>
+        <div class="cpf"><span>Keys</span>
+          <button class="btn small" aria-pressed={onKey} title="A keyframe at the playhead (G): with keys, x, y and opacity change from one to the next" onclick={() => toggleKey(c)}>{onKey ? "◆ Remove key" : "◇ Add key"}</button>
+          {#if c.keys?.length}<small class="mono">{c.keys.length} {c.keys.length === 1 ? "key" : "keys"}</small><button class="tx" onclick={() => set("keys", null)}>Clear</button>{/if}
+        </div>
       {/if}
     {:else}
       <div class="cpf"><span>Level</span><Num value={Math.round((c.gain ?? 1) * 100)} min={0} max={200} step={1} unit="%" onchange={v => set("gain", v === 100 ? null : v / 100)} /></div>

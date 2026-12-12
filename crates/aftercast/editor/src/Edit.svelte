@@ -10,6 +10,7 @@
   import Script from "./Script.svelte";
   import Dock from "./Dock.svelte";
   import Timeline from "./Timeline.svelte";
+  import { addTitle } from "./seq.svelte.js";
   import Stage from "./Stage.svelte";
 
   let P = $derived(app.P);
@@ -57,7 +58,7 @@
   <div class="main" class:wide={ui.monitor === "large" && (ui.pic === "ok" || ui.pic === "none")} class:left={dock.left} style:--dock="{dock.width}px">
     <Script />
     <Dock>
-      {#if ui.monitor && ui.pic === "none"}
+      {#if ui.monitor && (ui.pic === "none" || (ui.pic && !P.picture))}
         <div class="monitor voice"><Stage /></div>
       {:else if ui.monitor && ui.pic}
         <div class="monitor" class:up={!!up && ui.pic === "ok"}>
@@ -96,7 +97,7 @@
       <span class="grow"></span>
       {#if P?.scope}<div class="tools"><button class="scope" title="Audio is this video's: only its stretches, and a cut here is a cut in it. Click for the full video." onclick={() => (ui.video = "full")}><b>{P.scope.title}</b> ×</button></div>{/if}
       {#if ui.pic}<div class="tools"><button aria-pressed={!!ui.monitor} title="The monitor beside the lines: small, large, hidden" onclick={() => (ui.monitor = { small: "large", large: "", "": "small" }[ui.monitor])}>Monitor{ui.monitor === "large" ? " large" : ""}</button></div>{/if}
-      <div class="tools"><button title="Mark this spot to come back to (M)" onclick={() => mark()}>Mark</button></div>
+      <div class="tools"><button title="Mark this spot to come back to (M)" onclick={() => mark()}>Mark</button><button title="A title over the picture at the playhead" onclick={() => addTitle()}>Title</button></div>
       <div class="tools" aria-label="Zoom">
         <button title="Zoom out (-, or Ctrl and the wheel)" aria-label="Zoom out" onclick={() => zoom(2)}>-</button>
         <button title="Show all of it (0)" onclick={() => view(0, Infinity)}>Fit</button>

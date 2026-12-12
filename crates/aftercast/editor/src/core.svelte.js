@@ -94,9 +94,11 @@ export async function stepBack(redo) { try { apply(await api("/api/history", { r
 export async function loadSeq() { try { app.Q = await api("/api/seq"); } catch (e) { fail(e); } }
 let saving = Promise.resolve();
 // At once in the page, then on the server, where each save is one step of undo.
+let saves = 0; // the saves asked for: only the last one's answer replaces what the page has
 export function saveSeq(seq) {
   app.Q = { ...app.Q, seq };
-  saving = saving.then(() => api("/api/seq", { seq })).then(got => (app.Q = got), fail);
+  const me = ++saves;
+  saving = saving.then(() => api("/api/seq", { seq })).then(got => { if (me === saves) app.Q = got; }, fail);
   return saving;
 }
 
@@ -178,7 +180,7 @@ export function apply(p) {
   for (const c of p.chunks) { snaps.push(c.s, c.e); for (const w of c.w) snaps.push(w[1], w[2]); }
   p.snaps = Float64Array.from(snaps).sort();
   if (!tl.set) { tl.set = true; view(0, 30); } else view();
-  if (ui.view === "home") ui.view = "edit";
+  if (ui.view === "home" || (ui.view === "videos" && !p.videos)) ui.view = "edit";
 }
 export function show(v) {
   // A change of tab does not stop what plays: Videos takes it over, and hands it back.
@@ -400,7 +402,11 @@ export async function poll() {
       else if (job.error) toast(esc(job.error.split("\n")[0]), true);
       else if (job.kind === "export") toast(`Exported. <a href="/media/out" target="_blank">Play the file</a>`);
       else if (job.kind === "videos") toast("Exported.");
-      else if (job.kind === "video") toast(`Exported. <a href="/media/final" target="_blank">Play the file</a>`);
+      else if (job.kind === "video") {
+        // A recording of sound alone has its picture now: Videos cuts shorts from it.
+        if (!app.P?.picture) { ui.pic = ""; ui.scrub = false; }
+        toast(`Exported. <a href="/media/final" target="_blank">Play the file</a>${app.P?.picture ? "" : " Videos can cut shorts from it now."}`);
+      }
       else if (job.kind === "preview") toast("Preview ready.");
       else if (job.kind !== "picture" && job.kind !== "calibrate") toast("Done.");
       if (job.kind === "calibrate") { await loadPublish(); if (!job.error && !job.stopped) toast(`Measured: the video runs ${(app.Pub.offset_ms / 1000).toFixed(1)} s behind. The chapters are moved.`); }

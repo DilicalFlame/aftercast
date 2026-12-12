@@ -38,7 +38,7 @@
 <header>
   <div class="brand"><i class="mark"></i>
     {#if !home}<button class="crumb" id="crumb" title="All projects" onclick={() => (on ? toast("Wait for the running job, or stop it.") : openProject(null))}>Projects</button><span class="sep">/</span>{/if}
-    <b id="title">{home ? "aftercast" : P.title || "Project"}</b><span id="sub">{P?.ready && P.voice ? "voice only" : ""}</span>
+    <b id="title">{home ? "aftercast" : P.title || "Project"}</b><span id="sub"></span>
   </div>
   {#if home}
     <div class="seg" role="tablist" aria-label="Page">
@@ -49,7 +49,7 @@
   <div class="seg" role="tablist" aria-label="View" hidden={home}>
     <button role="tab" aria-selected={ui.view === "prepare"} onclick={() => tab("prepare")}>Prepare{#if P?.lines_stale || P?.audio_stale}<i class="dot"></i>{/if}</button>
     <button role="tab" aria-selected={ui.view === "edit"} onclick={() => tab("edit")}>Edit</button>
-    <button role="tab" aria-selected={ui.view === "videos"} onclick={() => tab("videos")}>Videos</button>
+    <button role="tab" aria-selected={ui.view === "videos"} disabled={P?.ready && !P.videos} title={P?.ready && !P.videos ? "Export the video first: shorts and clips are cut from it" : "Shorts, clips and the full video, cut from the picture"} onclick={() => tab("videos")}>Videos</button>
     <button role="tab" aria-selected={ui.view === "motion"} onclick={() => tab("motion")}>Motion</button>
     <button role="tab" aria-selected={ui.view === "library"} onclick={() => tab("library")}>Library</button>
   </div>

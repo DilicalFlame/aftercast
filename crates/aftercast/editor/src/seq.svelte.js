@@ -8,6 +8,7 @@ import { float, closePop, menu } from "./pop.js";
 
 export const tlx = $state({
   clip: null, // the clip in hand, by id
+  sel: [], // every clip picked (Ctrl or Shift click adds), the one in hand among them
   mode: localStorage.getItem("monitor") || "auto", // the monitor: auto, live, rendered
   height: +localStorage.getItem("tlh") || 300, // the timeline's height
 });
@@ -76,10 +77,69 @@ export function settle(s, id) {
   }
   s.clips = out; return s;
 }
+// The clips picked: those added with Ctrl or Shift, else the one in hand.
+// (A selection holds while the clip in hand is in it: a clip made or split is in hand alone.)
+export const picked = () => (tlx.sel.includes(tlx.clip) ? tlx.sel : tlx.clip ? [tlx.clip] : []).filter(id => clipById(id));
+export function choose(id, more) {
+  if (!more) { tlx.clip = id; tlx.sel = id ? [id] : []; return; }
+  const have = picked();
+  tlx.sel = have.includes(id) ? have.filter(x => x !== id) : [...have, id];
+  tlx.clip = tlx.sel.at(-1) ?? null;
+}
 export function change(id, fn) { const s = copy(), c = s.clips.find(x => x.id === id); if (!c) return; fn(c, s); return saveSeq(s); }
-export function removeClip(id = tlx.clip) {
-  if (!id) return; const s = copy(); s.clips = s.clips.filter(c => c.id !== id);
-  if (tlx.clip === id) tlx.clip = null; saveSeq(s);
+// Delete clips; `ripple`: what follows each on its track closes the gap it leaves.
+export function removeClip(ids = picked(), ripple = false) {
+  ids = [].concat(ids ?? []); if (!ids.length) return;
+  const s = copy(), gone = s.clips.filter(c => ids.includes(c.id)).sort((p, r) => r.start - p.start);
+  s.clips = s.clips.filter(c => !ids.includes(c.id));
+  if (ripple) for (const g of gone) {
+    const len = ax(g.end) - ax(g.start);
+    for (const x of s.clips) if (x.track === g.track && x.start >= g.end - 0.01) { x.start = +un(ax(x.start) - len).toFixed(3); x.end = +un(ax(x.end) - len).toFixed(3); }
+  }
+  tlx.sel = tlx.sel.filter(id => !ids.includes(id)); if (ids.includes(tlx.clip)) tlx.clip = null;
+  saveSeq(s);
+}
+// A title over the frame, at `at` on an overlay track (one is made when there is none).
+export function addTitle(at = audio.currentTime, track) {
+  const s = copy(), scene = scenesTrack();
+  let t = track ?? s.tracks.find(x => x.kind === "video" && x.id !== scene && !x.lock)?.id;
+  if (!t) { t = "v" + (s.tracks.filter(x => x.kind === "video").length + 1); s.tracks.unshift({ id: t, kind: "video", name: "Titles" }); }
+  const c = { id: newId("t"), track: t, start: +at.toFixed(3), end: +un(Math.min(toEdit(app.P.duration), ax(at) + 4)).toFixed(3), text: "Title", place: [0, 0.72, 1, 0], fade_in: 0.3, fade_out: 0.3, label: "Title" };
+  s.clips.push(c); tlx.clip = c.id; tlx.sel = [c.id]; saveSeq(s); showClip(c.id);
+}
+/* ---- keyframes: an overlay's place and opacity at seconds into it ---- */
+// Its x, y and opacity at `k` seconds into it: even between keys, held outside them.
+export function keyed(c, k) {
+  const base = { x: c.place?.[0] ?? 0, y: c.place?.[1] ?? 0, opacity: c.opacity ?? 1 }, ks = [...(c.keys ?? [])].sort((p, r) => p.at - r.at);
+  if (!ks.length) return base;
+  if (k <= ks[0].at) return { opacity: 1, ...ks[0] };
+  for (let i = 1; i < ks.length; i++) if (k < ks[i].at) {
+    const p = ks[i - 1], r = ks[i], f = (k - p.at) / Math.max(0.001, r.at - p.at), o = (a, b) => (a ?? 1) + ((b ?? 1) - (a ?? 1)) * f;
+    return { x: p.x + (r.x - p.x) * f, y: p.y + (r.y - p.y) * f, opacity: o(p.opacity, r.opacity) };
+  }
+  return { opacity: 1, ...ks.at(-1) };
+}
+export const into = c => toEdit(audio.currentTime) - toEdit(c.start); // the playhead, in seconds into the clip
+// Sets x, y or opacity: of the key at the playhead (made when the clip is animated), or of the clip.
+export function setKeyed(c, field, v) {
+  change(c.id, x => {
+    if (!x.keys?.length) { if (field === "opacity") { if (v === 1) delete x.opacity; else x.opacity = v; } else { x.place = [...(x.place ?? [0, 0, 1, 0])]; x.place[field === "x" ? 0 : 1] = v; } return; }
+    const k = +into(x).toFixed(2), now = keyed(x, k);
+    let key = x.keys.find(y => Math.abs(y.at - k) < 0.05);
+    if (!key) { key = { at: k, x: +now.x.toFixed(4), y: +now.y.toFixed(4), opacity: +now.opacity.toFixed(3) }; x.keys.push(key); }
+    key[field] = +v.toFixed(4); if (key.opacity === 1) delete key.opacity;
+    x.keys.sort((p, r) => p.at - r.at);
+  });
+}
+export function toggleKey(c) { // a key at the playhead: made, or taken away
+  change(c.id, x => {
+    const k = +into(x).toFixed(2), now = keyed(x, k);
+    x.keys = x.keys ?? [];
+    const i = x.keys.findIndex(y => Math.abs(y.at - k) < 0.05);
+    if (i >= 0) x.keys.splice(i, 1);
+    else { const key = { at: Math.max(0, k), x: +now.x.toFixed(4), y: +now.y.toFixed(4) }; if (now.opacity !== 1) key.opacity = +now.opacity.toFixed(3); x.keys.push(key); x.keys.sort((p, r) => p.at - r.at); }
+    if (!x.keys.length) delete x.keys;
+  });
 }
 export function duplicate(id = tlx.clip) {
   const s = copy(), c = s.clips.find(x => x.id === id); if (!c) return;
@@ -163,7 +223,8 @@ export async function pick(e, sounds, done) {
 
 /* ---- menus ---- */
 export function clipMenu(e, c) {
-  tlx.clip = c.id;
+  if (!picked().includes(c.id)) choose(c.id);
+  const n = picked().length;
   const k = trackOf(c)?.kind, scene = trackOf(c)?.id === scenesTrack(), set = f => () => change(c.id, f);
   const tr = c.into ? trans(c.into)?.name ?? "cut" : "cut";
   return [
@@ -173,17 +234,20 @@ export function clipMenu(e, c) {
     k === "video" && [`Move: ${c.move || "none"}`, () => menu(e, MOVES.map(m => [m, set(x => { x.move = m === "none" ? undefined : m; })]))],
     k === "video" && [c.fit === "contain" ? "Fill the frame" : "Show it whole", set(x => { x.fit = x.fit === "contain" ? undefined : "contain"; })],
     k === "audio" && [c.duck ? "Do not duck under the voice" : "Duck under the voice", set(x => { x.duck = !x.duck; })],
-    k === "audio" && [c.loop ? "Play once" : "Loop", set(x => { x.loop = !x.loop; })], "-",
+    k === "audio" && [c.loop ? "Play once" : "Loop", set(x => { x.loop = !x.loop; })],
+    k === "video" && !scene && ["Keyframe at the playhead", () => toggleKey(c), "G"], "-",
     ["Split at the playhead", () => split(c.id), "B"],
     ["Duplicate", () => duplicate(c.id)],
     ["Settings", () => openPanel("clip")],
-    ["Delete", () => removeClip(c.id), "Del"],
+    [n > 1 ? `Delete ${n} clips` : "Delete", () => removeClip(), "Del"],
+    [n > 1 ? `Ripple delete ${n} clips` : "Ripple delete", () => removeClip(picked(), true), "Shift Del"],
   ];
 }
 export function laneMenu(e, track, at) {
   const t = app.Q.seq.tracks.find(x => x.id === track);
   return [
     [t.kind === "audio" ? "Add a sound here…" : "Add a picture here…", () => pick(e, t.kind === "audio", a => addClip(track, at, a))],
+    t.kind === "video" && ["Add a title here", () => addTitle(at, t.id === scenesTrack() ? undefined : track)],
     "-", [t.off ? (t.kind === "audio" ? "Unmute the track" : "Show the track") : t.kind === "audio" ? "Mute the track" : "Hide the track", () => setTrack(track, { off: !t.off })],
     [t.lock ? "Unlock the track" : "Lock the track", () => setTrack(track, { lock: !t.lock })],
     ["Add a video track", () => addTrack("video")], ["Add a sound track", () => addTrack("audio")],
@@ -191,12 +255,13 @@ export function laneMenu(e, track, at) {
 }
 export function clipKey(e) { // the keys for the clip in hand; true when one was used
   const k = e.key.toLowerCase();
-  if (!tlx.clip || !clipById(tlx.clip)) return false;
-  if (k === "delete" || k === "backspace") removeClip();
+  if (!picked().length) return false;
+  if (k === "delete" || k === "backspace") removeClip(picked(), e.shiftKey);
   else if (k === "b") split();
-  else if (k === "escape") tlx.clip = null;
+  else if (k === "g" && clipById(tlx.clip)) toggleKey(clipById(tlx.clip));
+  else if (k === "escape") { tlx.clip = null; tlx.sel = []; }
   else return false;
   return true;
 }
-export const showClip = id => { tlx.clip = id; openPanel("clip"); tick().then(() => q("#clippanel")?.scrollIntoView({ block: "nearest" })); };
+export const showClip = id => { if (!picked().includes(id)) choose(id); openPanel("clip"); tick().then(() => q("#clippanel")?.scrollIntoView({ block: "nearest" })); };
 export { clock };
