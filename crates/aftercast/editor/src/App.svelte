@@ -9,7 +9,6 @@
   import Videos from "./Videos.svelte";
   import Library from "./Library.svelte";
   import Motion from "./Motion.svelte";
-  import Next from "./Next.svelte";
   import { exportVideo } from "./seq.svelte.js";
 
   let P = $derived(app.P), job = $derived(app.job);
@@ -72,7 +71,6 @@
         <button class="tx" id="stop" title="Stop here. What is done is kept." onclick={stop}>Stop</button>
       </div>
     {/if}
-    {#if !home}<Next />{/if}
     {#if P?.ready}<span class="len mono" title="Length of the edit, of the recording"><b>{clock(P.length, 0)}</b> of {clock(P.duration, 0)}</span>{/if}
     <button class="btn small" id="look" title="Appearance" aria-label="Appearance" onclick={lookBox}>Aa</button>
     <button class="btn small" id="goto" title="Go to a series, a project or a command" onclick={() => palette()}>Go to<kbd>Ctrl K</kbd></button>

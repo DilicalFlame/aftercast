@@ -13,7 +13,6 @@
   import { addTitle } from "./seq.svelte.js";
   import Stage from "./Stage.svelte";
   import ClipPanel from "./ClipPanel.svelte";
-  import ClipBar from "./ClipBar.svelte";
   import Transport from "./Transport.svelte";
 
   let P = $derived(app.P);
@@ -73,7 +72,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="main" style:grid-template-columns={cols} style:--drawer="{dock.width}px">
     <Dock />
-    <Script />
+    {#if !ui.scriptInVideo}<Script />{/if}
     {#if ui.monitor}
     <div class="moncol" bind:this={moncol}>
       <div class="mresize" title="Drag to resize the monitor" onpointerdown={widen}></div>
@@ -115,7 +114,6 @@
           <button title="Clear the selection (Esc)" aria-label="Clear the selection" onclick={() => pickDo("clear")}>×</button>
         </div>
       {/if}
-      {#if !picked}<ClipBar />{/if}
       <span class="grow"></span>
       {#if P?.scope}<div class="tools"><button class="scope" title="Audio is this video's: only its stretches, and a cut here is a cut in it. Click for the full video." onclick={() => (ui.video = "full")}><b>{P.scope.title}</b> ×</button></div>{/if}
       {#if ui.pic}<div class="tools"><button aria-pressed={!!ui.monitor} title="The monitor beside the lines: small, large, hidden" onclick={() => (ui.monitor = { small: "large", large: "", "": "small" }[ui.monitor])}>Monitor{ui.monitor === "large" ? " large" : ""}</button></div>{/if}

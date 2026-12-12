@@ -7,6 +7,7 @@
   import { app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
   import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, lanes, setTail, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, transMenu, clipById } from "./seq.svelte.js";
+  import ClipBar from "./ClipBar.svelte";
   import Num from "./Num.svelte";
   import { RULER } from "./wave.js";
   import { add } from "./elements.svelte.js";
@@ -48,6 +49,18 @@
     out.push({ voice: true, top: y, h: voice }); y += voice;
     for (const t of auds) add(t);
     return out;
+  });
+  // Over the clip in hand, or under it when there is no room above; it goes where the clip goes.
+  const BAR = 30;
+  let barAt = $derived.by(() => {
+    for (const r of rows) for (const { c, lane } of r.clips ?? []) {
+      if (c.id !== tlx.clip || held) continue;
+      const x = X(c.start), end = X(c.end);
+      if (end < 0 || x > W) return null;
+      const h = r.n < 2 ? r.h : r.h / r.n, top = r.top + (r.n < 2 ? 0 : (r.t.kind === "video" ? r.n - 1 - lane : lane) * h);
+      return { x: Math.max(2, Math.min(x, W - 210)), y: top >= BAR ? top - BAR : top + h + 2 };
+    }
+    return null;
   });
   // A clip's lane within its row: a picture in front is above, a sound added over another below.
   const spot = (r, lane) => r.n < 2 ? "" : `top:${(r.t.kind === "video" ? r.n - 1 - lane : lane) * (r.h / r.n) + 2}px;height:${r.h / r.n - 3}px;bottom:auto;`;
@@ -198,6 +211,7 @@
         {/if}
       </div>
     {/each}
+    {#if barAt}<ClipBar x={barAt.x} y={barAt.y} />{/if}
     {#if head >= 0 && head <= W}<i class="playhead" style:left="{head}px" style:top="{RULER}px"></i>{/if}
     {#if !tracks.length}<div class="lane hint" style:top="{RULER}px" style:height="{VH}px"><button class="tx" onclick={() => addTrack("video")}>Add a track</button></div>{/if}
   </div>

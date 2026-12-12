@@ -889,7 +889,7 @@ h3 small { color: var(--faint); font-weight: 400; margin-left: 4px; }
 .vrail { display: flex; flex-direction: column; gap: 2px; padding: 8px 6px; background: var(--bg); border-right: 1px solid var(--line); overflow-y: auto; }
 .vrail button { display: grid; justify-items: center; gap: 4px; padding: 9px 0 7px; color: var(--dim); font-size: 10.5px; border-radius: var(--r); }
 .vrail button:hover:not(:disabled) { color: var(--text); background: var(--raise); }
-.vrail button[aria-current=true] { color: var(--text); background: var(--raise); box-shadow: inset 2px 0 0 var(--accent); }
+.vrail button[aria-current=true] { color: var(--text); background: var(--raise); }
 .vrail button:disabled, .ptabs button:disabled, .vdocktabs button:disabled { opacity: .3; cursor: default; }
 .vhead { display: flex; align-items: center; justify-content: space-between; padding: 10px 10px 10px 14px; }
 .shelfname { padding: 13px 14px 11px; border-bottom: 1px solid var(--line); flex: none; }
@@ -909,17 +909,10 @@ h3 small { color: var(--faint); font-weight: 400; margin-left: 4px; }
 .vdocktabs > button[aria-selected=true] { color: var(--text); border-bottom-color: var(--accent); }
 .vtimeline { max-height: none; min-height: 0; overflow-y: auto; }
 .vtimeline .tlgrip { display: none; }
-.vdock .vwork { min-height: 0; grid-row: 2; }
+.vdock .vwork, .vdock #script { min-height: 0; grid-row: 2; }
 .vdock .vstrip { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; }
 .vdock .vstrip:not([hidden]) ~ .vwork { padding-bottom: 34px; }
 
-.clipbar { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 3px 4px; background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 8px; }
-.clipbar b { padding: 0 8px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; flex: none; }
-.clipbar button { display: flex; align-items: center; gap: 5px; padding: 4px 8px; white-space: nowrap; border-radius: 5px; font-size: 12px; flex: none; }
-.clipbar button:hover { background: var(--raise); }
-.clipbar button[aria-pressed=true] { background: var(--accent); color: #1c0b0b; }
-.clipbar .danger:hover { background: var(--accent); color: #1c0b0b; }
-.transport .clipbar { max-width: 46vw; }
 
 .vright { display: grid; grid-template-columns: 44px minmax(0, 1fr); }
 .ptabs { display: flex; flex-direction: column; gap: 2px; padding: 8px 5px; background: var(--bg); border-right: 1px solid var(--line); overflow-y: auto; }
@@ -1038,10 +1031,6 @@ h3 small { color: var(--faint); font-weight: 400; margin-left: 4px; }
 .tilt .pad:active { cursor: grabbing; }
 .tilt .pad i { display: grid; place-items: center; width: 62px; height: 42px; border: 1px solid var(--accent); border-radius: 4px; font-style: normal; font-size: 18px; background: var(--accent-soft); pointer-events: none; }
 
-.nextstep { display: flex; align-items: center; gap: 8px; padding: 5px 12px; border: 1px solid var(--accent); border-radius: 99px; white-space: nowrap; animation: arrive 1.6s ease-out 2; }
-.nextstep small { color: var(--accent); font-size: 11px; }
-.nextstep span { color: var(--accent); transition: translate .15s; }
-.nextstep:hover { background: var(--accent-soft); }
-.nextstep:hover span { translate: 3px 0; }
-@keyframes arrive { 0% { box-shadow: 0 0 0 0 rgb(255 107 94 / .55); } 100% { box-shadow: 0 0 0 10px rgb(255 107 94 / 0); } }
-@media (prefers-reduced-motion: reduce) { .nextstep { animation: none; } }
+.clipbar { position: absolute; z-index: 6; display: flex; gap: 1px; padding: 2px; background: var(--raise); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 14px rgb(0 0 0 / .45); }
+.clipbar button { display: grid; place-items: center; width: 28px; height: 24px; border-radius: 5px; color: var(--dim); }
+.clipbar button:hover, .clipbar button[aria-pressed=true] { color: var(--text); background: var(--panel); }

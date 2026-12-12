@@ -2,8 +2,8 @@
   import Animator from "./Animator.svelte";
   import Chat from "./Chat.svelte";
   import Icon from "./Icon.svelte";
+  import Script from "./Script.svelte";
   import Num from "./Num.svelte";
-  import ClipBar from "./ClipBar.svelte";
   import Transport from "./Transport.svelte";
   import Join from "./Join.svelte";
   import Stage from "./Stage.svelte";
@@ -65,9 +65,14 @@
   let slot = $state();
   let shelf = $state("videos"); // the left column: the videos, or what can be put on the canvas
   const SHELF = [["videos", "Videos"], ["text", "Text"], ["shapes", "Shapes"], ["stickers", "Stickers"], ["overlays", "Overlays"], ["media", "Media"], ["saved", "Library"]];
-  // Under the canvas: the timeline, or the video's stretches and words.
-  let under_tab = $state(localStorage.getItem("vdock") || "timeline");
-  let bottom = $derived(canvas ? under_tab : "segments");
+  // Under the canvas: the timeline, the video's stretches, or its words.
+  const DOCK = [["timeline", "Timeline"], ["stretches", "Stretches"], ["transcript", "Transcript"]];
+  let under_tab = $state(DOCK.some(([k]) => k === localStorage.getItem("vdock")) ? localStorage.getItem("vdock") : "timeline");
+  let bottom = $derived(canvas || under_tab !== "timeline" ? under_tab : "stretches");
+  // The words as running text to cut and fix, or line by line as in Audio.
+  let reading = $state(localStorage.getItem("vreading") || "paragraph");
+  let byLine = $derived(bottom === "transcript" && reading === "lines");
+  $effect(() => { ui.scriptInVideo = byLine; return () => (ui.scriptInVideo = false); });
   function toShelf(k) { // a camera recording's canvas is opened by asking for something to put on it
     shelf = k;
     if (k !== "videos" && !canvas) { onCanvas = true; ui.video = "full"; }
@@ -707,20 +712,23 @@
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="vdockgrip" title="Drag to resize" onpointerdown={dockSize}></div>
         <div class="vdocktabs" role="tablist">
-          <button role="tab" aria-selected={bottom === "timeline"} disabled={!canvas} title={canvas ? null : "Only the canvas has a timeline"} onclick={() => { under_tab = "timeline"; localStorage.setItem("vdock", under_tab); }}>Timeline</button>
-          <button role="tab" aria-selected={bottom === "segments"} title="The stretches of the video and their words" onclick={() => { under_tab = "segments"; localStorage.setItem("vdock", under_tab); }}>Segments</button>
+          {#each DOCK as [k, name]}
+            <button role="tab" aria-selected={bottom === k} disabled={k === "timeline" && !canvas} onclick={() => { under_tab = k; localStorage.setItem("vdock", k); }}>{name}</button>
+          {/each}
           <span class="grow"></span>
-          {#if canvas}<ClipBar />{/if}
+          {#if bottom === "transcript"}<div class="seg">{#each [["paragraph", "Paragraph"], ["lines", "Lines"]] as [k, name]}<button aria-pressed={reading === k} onclick={() => { reading = k; localStorage.setItem("vreading", k); }}>{name}</button>{/each}</div>{/if}
         </div>
       <div class="vtimeline" bind:this={slot} hidden={bottom !== "timeline"}></div>
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="vstrip" hidden={bottom !== "segments"} title="The whole recording. Click to look anywhere in it." onclick={e => { const r = e.currentTarget.getBoundingClientRect(); seekSource(((e.clientX - r.left) / r.width) * V.duration); }}>
+      <div class="vstrip" hidden={bottom !== "stretches"} title="The whole recording. Click to look anywhere in it." onclick={e => { const r = e.currentTarget.getBoundingClientRect(); seekSource(((e.clientX - r.left) / r.width) * V.duration); }}>
         {#each items as x}{#each x.cuts as c}<i class:on={x === sel} style:left="{(c.start / V.duration) * 100}%" style:width="{((c.end - c.start) / V.duration) * 100}%"></i>{/each}{/each}
         <b style:left="{(source / V.duration) * 100}%"></b>
       </div>
-      <div class="vwork" hidden={bottom !== "segments"}>
+      {#if byLine}<Script />{/if}
+      <div class="vwork" hidden={bottom === "timeline" || byLine}>
         {#if sel}
           {#each sel.errors as e}<p class="note bad">{e}</p>{/each}
+          {#if bottom === "stretches"}
           <div class="vtl" title="The video's stretches in order">
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div class="track" bind:this={track} title="Press or drag along the stretches to move through the video" onpointerdown={scrubTrack}>{#each sel.cuts as c, i}<button class:on={i === cur && !free} style:flex-grow={span(c)} onclick={e => { if (!e.detail && !trimmed) seekItem(before(i)); }}>{i + 1}<small>{trimmed?.i === i ? clock(trimmed.t) : clock(span(c), 0) + (c.speed !== 1 ? " · " + c.speed + "x" : "")}</small>
@@ -749,6 +757,8 @@
           <div class="vrange"><button class="btn small" title="A stretch that starts at the playhead" onclick={addRange}>Add</button>
             <button class="btn small" title="The stretch at the playhead becomes two (S)" disabled={free} onclick={split}>Split</button>
             <span class="grow"></span>{#each sel.warnings as w}<small class="warn">{w}</small>{/each}</div>
+          {/if}
+          {:else}
           {#if pick}<!-- svelte-ignore a11y_no_static_element_interactions --><div class="vpick" style:left="{pickAt[0]}px" style:top="{pickAt[1]}px" onmousedown={e => e.preventDefault()}>
             {#if pickHas[1]}<button class="btn small" title="These words are in the video again. {clock(pick[0])} to {clock(pick[1])}" onclick={putBack}>Put back</button>{/if}
             {#if pickHas[0]}<button class="btn small" title="These words go out of the video: the stretch is split around them. {clock(pick[0])} to {clock(pick[1])}" onclick={cutOut}>Cut</button>
