@@ -152,7 +152,7 @@ export function apply(p) {
   if (p.open === false) { audio.pause(); ui.view = "home"; return; }
   if (ui.folder !== p.folder) { // another project: nothing of the last one carries over
     app.V = null; app.Pub = null; app.Q = null;
-    Object.assign(ui, { folder: p.folder, video: null, pic: "", scrub: false, sel: 0, pick: null, review: 0, spell: -1, fresh: false, draft: "", steps: -1 });
+    Object.assign(ui, { folder: p.folder, video: null, pic: "", scrub: false, sel: 0, pick: null, review: 0, spell: -1, fresh: false, draft: "", steps: -1, next: null });
     unfolded.clear(); skipped.clear();
     for (const k of JSON.parse(localStorage.getItem("skipped:" + p.folder) || "[]")) skipped.add(k);
     tl.set = false; nr.peaks = null; nr.sound = ""; audio.pause();
@@ -418,6 +418,10 @@ export async function poll() {
       }
       // The storyboard found its pictures: the preview to watch is made next.
       if (job.kind === "fill" && !job.error && !job.stopped && app.Q?.seq.clips.length) return start("/api/seq/render", { draft: true });
+      if (ui.next) { // an export asked for while the video was being made
+        const ids = ui.next; ui.next = null;
+        if (!job.error && !job.stopped) return start("/api/videos/export", { ids });
+      }
       if (claude && app.V) await loadVideos();
       if (first && app.P.ready) { // prepared for the first time: on to the edit, by Claude first if asked
         show("edit");

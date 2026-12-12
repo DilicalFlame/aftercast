@@ -20,6 +20,9 @@
   let shown = $derived(items.filter(x => kind === "all" || x.item.kind === kind || x.item.kind === "full"));
   let sel = $derived(items.find(x => x.item.id === ui.video) ?? null);
   $effect(() => { if (!sel && items.length) ui.video = items[0].item.id; });
+  // While the video is being made an export can be asked for: it runs when that ends.
+  let remaking = $derived(!!app.job?.running && ["video", "preview"].includes(app.job.kind));
+  let made = $derived(remaking ? Math.round(app.job.fraction * 100) : 0);
   let todo = $derived(items.filter(x => x.state !== "exported" && !x.errors.length));
   const stand = x => (x.errors.length ? ["failed", "cannot export"] : STATE[x.state]);
   const version = x => encodeURIComponent(x.item.slug + x.length + x.state);
@@ -315,7 +318,7 @@
   }
   const addRange = () => save({ ranges: [...sel.item.ranges, { start: +source.toFixed(2), end: +Math.min(source + 10, V.duration).toFixed(2), speed: 1 }] });
   async function remove() { try { app.V = await api("/api/videos", { remove: sel.item.id }); } catch (e) { fail(e); } }
-  const exportThese = ids => start("/api/videos/export", { ids });
+  const exportThese = ids => { if (remaking) ui.next = ids; else start("/api/videos/export", { ids }); };
   const find = () => sendAsk(app.Prompts.find(p => p.id === "first0")?.text ?? "Find the shorts, clips and topic videos in this recording. Frame every short with layers.");
   // The words these videos show as captions are written over in place, with no box to open:
   // click and type. They are kept when the words are left (or at Enter); Escape puts them
@@ -535,7 +538,7 @@
       <button class="btn small" disabled={!V?.ready} onclick={fresh}>New</button>
       <button class="btn small" disabled={busy || !canAsk() || !V?.ready} title="Finds shorts, clips and topic videos in the recording" onclick={find}>Find</button>
       <span class="grow"></span>
-      <button class="btn small" class:primary={todo.length} class:going={going >= 0} style:--p="{going}%" disabled={busy || !todo.length} onclick={() => exportThese(todo.map(x => x.item.id))}>{going >= 0 ? `Exporting ${going}%` : `Export ${todo.length || ""}`}</button>
+      <button class="btn small" class:primary={todo.length} class:going={going >= 0} style:--p="{going}%" disabled={(busy && !remaking) || !todo.length || !!ui.next} title={remaking ? "Exports when the video is made" : null} onclick={() => exportThese(todo.map(x => x.item.id))}>{going >= 0 ? `Exporting ${going}%` : ui.next ? `Queued ${made}%` : `Export ${todo.length || ""}`}</button>
     </div>
   </div>
 
@@ -657,7 +660,7 @@
       {@const [cls, text] = stand(sel)}
       <input type="text" aria-label="Title" value={it.title} maxlength="100" onchange={e => save({ title: e.target.value })}>
       {#if it.kind !== "full"}{@render pick1(KINDS.map(([k]) => [k, k]), it.kind, k => save(short({ ...it, kind: k, vertical: it.vertical && { ...it.vertical, off: k === "short" ? undefined : true } })))}{/if}
-      <button class="btn wide" class:primary={sel.state !== "exported"} class:going={going >= 0} style:--p="{going}%" disabled={busy || !!sel.errors.length} title={going >= 0 ? doing(app.job) : sel.file ? sel.folder : "This video alone"} onclick={() => exportThese([it.id])}>{going >= 0 ? `Exporting ${going}%` : "Export"}</button>
+      <button class="btn wide" class:primary={sel.state !== "exported"} class:going={going >= 0} style:--p="{going}%" disabled={(busy && !remaking) || !!sel.errors.length || !!ui.next} title={going >= 0 ? doing(app.job) : remaking ? "Exports when the video is made" : sel.file ? sel.folder : "This video alone"} onclick={() => exportThese([it.id])}>{going >= 0 ? `Exporting ${going}%` : ui.next ? `Queued, video ${made}%` : "Export"}</button>
       <div class="row"><span class="state {cls}" style="margin:0">{text}</span><span class="grow"></span><button class="tx" title="The same video once more, to try another cut of it" onclick={copy}>Duplicate</button>{#if sel.item.kind !== "full"}<button class="tx" onclick={remove}>Delete</button>{/if}</div>
     {/snippet}
     {#snippet pCaptions()}
