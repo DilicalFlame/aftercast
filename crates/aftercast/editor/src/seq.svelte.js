@@ -60,12 +60,21 @@ export const clipUrl = c => `/media/clip/${encodeURIComponent(c.id)}?v=${encodeU
 export const scenesTrack = () => [...(app.Q?.seq.tracks ?? [])].reverse().find(t => t.kind === "video" && !t.off)?.id;
 export const copy = () => JSON.parse(JSON.stringify(app.Q.seq));
 const newId = p => p + Date.now().toString(36) + Math.floor(Math.random() * 36).toString(36);
-// The clips of a track at the edit's seconds, the way the render lays them: one after another.
-export function laid(track, sec = toEdit) {
-  const list = clipsOn(track).map(c => ({ c, a: sec(c.start), b: sec(c.end) })).filter(x => x.b - x.a > 0.02).sort((p, r) => p.a - r.a);
-  let at = 0; for (const x of list) { x.a = Math.max(x.a, at); at = Math.max(at, x.b); }
-  return list.filter(x => x.b > x.a);
+// A track's clips at the edit's seconds, each with its lane: one that overlaps others goes
+// in the first lane free of them, in the order they are listed, and a higher lane lies in
+// front. As the render has it (`lanes` in seq.rs).
+export function lanes(track, sec = toEdit) {
+  const taken = [];
+  return clipsOn(track).map(c => {
+    const a = sec(c.start), b = sec(c.end);
+    let lane = taken.findIndex(l => l.every(([x, y]) => b <= x + 0.01 || a >= y - 0.01));
+    if (lane < 0) lane = taken.push([]) - 1;
+    taken[lane].push([a, b]);
+    return { c, a, b, lane };
+  });
 }
+// The lowest lane in order: on the scenes track, the scenes one after another.
+export const laid = (track, sec = toEdit) => lanes(track, sec).filter(x => !x.lane && x.b - x.a > 0.02).sort((p, r) => p.a - r.a);
 
 /* ---- the sound tracks, heard live ---- */
 export function sync(el, t, playing) {
@@ -91,9 +100,9 @@ export function mixer() {
       const Q = app.Q, now = toEdit(t), on = new Set();
       if (Q && live) for (const track of Q.seq.tracks) {
         if (track.kind !== "audio" || track.off) continue;
-        for (const x of laid(track.id)) {
+        for (const x of lanes(track.id)) {
           if (now < x.a || now >= x.b) continue;
-          const url = clipUrl(x.c);
+          const url = clipUrl(x.c) + "&of=" + x.c.id; // two of one sound at once are two players
           on.add(url);
           let p = sounds.get(url);
           if (!p) sounds.set(url, (p = player(url)));
@@ -116,27 +125,6 @@ export function mixer() {
 }
 
 /* ---- changing it ---- */
-// A clip put down over others on its track takes their place there, as an editor overwrites:
-// what it covers goes, what it overlaps is trimmed, what lies around it is cut in two.
-export function settle(s, id) {
-  const c = s.clips.find(x => x.id === id); if (!c) return s;
-  const a = toEdit(c.start), b = toEdit(c.end), out = [];
-  const moves = x => ["video", "audio"].includes(media(x)?.kind);
-  for (const x of s.clips) {
-    const xa = toEdit(x.start), xb = toEdit(x.end);
-    if (x === c || x.track !== c.track || xb <= a + 0.01 || xa >= b - 0.01) { out.push(x); continue; }
-    if (xa >= a - 0.01 && xb <= b + 0.01) continue;
-    if (xa < a && xb > b) {
-      const y = { ...x, id: newId("c"), start: c.end, into: null, scene: null };
-      if (moves(x)) y.from = +((x.from || 0) + (b - xa)).toFixed(3);
-      x.end = c.start; x.out = null; out.push(x, y); continue;
-    }
-    if (xa < a) { x.end = c.start; out.push(x); continue; }
-    if (moves(x)) x.from = +((x.from || 0) + (b - xa)).toFixed(3);
-    x.start = c.end; out.push(x);
-  }
-  s.clips = out; return s;
-}
 // The clips picked: those added with Ctrl or Shift, else the one in hand.
 // (A selection holds while the clip in hand is in it: a clip made or split is in hand alone.)
 export const picked = () => (tlx.sel.includes(tlx.clip) ? tlx.sel : tlx.clip ? [tlx.clip] : []).filter(id => clipById(id));

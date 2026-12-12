@@ -5,7 +5,7 @@
   // an empty storyboard to start from.
   import { onMount } from "svelte";
   import { app, ui, audio, toEdit, clock, doing } from "./core.svelte.js";
-  import { tlx, setMode, laid, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip, keyed, clipUrl, mixer, sync, choose, transform, trackOf, saveNow, trySeq } from "./seq.svelte.js";
+  import { tlx, setMode, laid, lanes, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip, keyed, clipUrl, mixer, sync, choose, transform, trackOf, saveNow, trySeq } from "./seq.svelte.js";
 
   // base: the recording's own picture shows under it. live: always drawn, with no bar to change
   // that. view: the view it plays in.
@@ -26,12 +26,15 @@
     for (const t of [...Q.seq.tracks].reverse()) {
       if (t.kind !== "video" || t.off) continue;
       const list = laid(t.id), i = list.findIndex(x => te >= x.a && te < x.b);
-      if (i < 0) continue;
+      // What lies in front of the lowest lane, lane over lane.
+      const front = lanes(t.id).filter(x => x.lane && te >= x.a && te < x.b).sort((p, r) => p.lane - r.lane)
+        .map(x => ({ ...x, key: x.c.id, role: "in", q: 1, tr: null, scene: false, p: (te - x.a) / (x.b - x.a) }));
+      if (i < 0) { out.push(...front); continue; }
       const cur = list[i], tr = t.id === scene ? trans(cur.c.into) : null, prev = i > 0 && list[i - 1].b >= cur.a - 0.05 ? list[i - 1] : null;
       const q = tr && prev && te < cur.a + tr.d ? (te - cur.a) / tr.d : 1;
       const tail = t.id === scene && list[i + 1] ? trans(list[i + 1].c.into)?.d ?? 0 : 0;
       if (q < 1) out.push({ ...prev, key: prev.c.id, role: "out", q, tr, scene: true, p: (te - prev.a) / (prev.b - prev.a + tr.d) });
-      out.push({ ...cur, key: cur.c.id, role: "in", q, tr, scene: t.id === scene, p: (te - cur.a) / (cur.b - cur.a + tail) });
+      out.push({ ...cur, key: cur.c.id, role: "in", q, tr, scene: t.id === scene, p: (te - cur.a) / (cur.b - cur.a + tail) }, ...front);
     }
     return out;
   });

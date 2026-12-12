@@ -478,13 +478,37 @@ struct Shot {
 
 /// The scenes track laid out over the edit: shots end to end from 0 to `length`, a clip
 /// that overlaps the one before starting where that one ends.
-fn shots(seq: &Sequence, track: &str, plan: &[Seg], length: f64) -> Vec<Shot> {
-    let frame = 1.0 / seq.fps;
-    let mut placed: Vec<(f64, f64, usize)> = seq
+/// A track's clips with the lane each lies in: one that overlaps others goes in the first
+/// lane free of them, in the order they are listed, and a higher lane lies in front. The
+/// editor works them out the same way (`lanes` in `seq.svelte.js`).
+fn lanes(seq: &Sequence, track: &str, plan: &[Seg], length: f64) -> Vec<(usize, usize)> {
+    let mut taken: Vec<Vec<(f64, f64)>> = Vec::new();
+    let mut out = Vec::new();
+    for (i, c) in seq
         .clips
         .iter()
         .enumerate()
         .filter(|(_, c)| c.track == track)
+    {
+        let (a, b) = (edit_at(plan, c.start), edit_at(plan, c.end).min(length));
+        let free = |l: &Vec<(f64, f64)>| l.iter().all(|&(x, y)| b <= x + 0.01 || a >= y - 0.01);
+        let lane = taken.iter().position(free).unwrap_or_else(|| {
+            taken.push(Vec::new());
+            taken.len() - 1
+        });
+        taken[lane].push((a, b));
+        out.push((i, lane));
+    }
+    out
+}
+
+fn shots(seq: &Sequence, track: &str, plan: &[Seg], length: f64) -> Vec<Shot> {
+    let frame = 1.0 / seq.fps;
+    // Only the lowest lane: what lies in front of it is laid over like an overlay.
+    let mut placed: Vec<(f64, f64, usize)> = lanes(seq, track, plan, length)
+        .into_iter()
+        .filter(|&(_, lane)| lane == 0)
+        .map(|(i, _)| (i, &seq.clips[i]))
         .map(|(i, c)| (edit_at(plan, c.start), edit_at(plan, c.end).min(length), i))
         .filter(|(a, b, _)| b - a >= frame)
         .collect();
@@ -1016,17 +1040,20 @@ fn overlays(
         .iter()
         .filter(|t| t.kind == TrackKind::Video && !t.off)
         .collect();
-    // The track nearest the bottom of the list is the scenes track; the ones above it lie over it.
-    let over: Vec<&str> = video.iter().rev().skip(1).map(|t| t.id.as_str()).collect();
+    // Bottom up: what lies in front on the scenes track (the video track nearest the bottom
+    // of the list), then the tracks above it, each lane over the one under it.
     let mut n = 0;
-    for track in &over {
-        for (i, c) in seq
-            .clips
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| c.track == *track)
-        {
-            let Some((m, _, _)) = &media[i] else { continue };
+    for (up, track) in video.iter().rev().enumerate() {
+        let mut here = lanes(seq, &track.id, plan, length);
+        here.sort_by_key(|&(_, lane)| lane);
+        for (i, lane) in here {
+            if up == 0 && lane == 0 {
+                continue; // a scene: it is the picture underneath
+            }
+            let c = &seq.clips[i];
+            let Some((m, _, motion)) = &media[i] else {
+                continue;
+            };
             let (a, b) = (edit_at(plan, c.start), edit_at(plan, c.end).min(length));
             let dur = b - a;
             if dur < 1.0 / fps || a >= to || b <= from {
@@ -1046,7 +1073,14 @@ fn overlays(
                     m.from
                 ),
             };
-            let [px, py, pw, ph] = c.place.unwrap_or([0.0, 0.0, 1.0, 1.0]);
+            // A scene in front of another fills the frame, as it would underneath.
+            let whole = [0.0, 0.0, 1.0, if up == 0 { 1.0 } else { 0.0 }];
+            let [px, py, pw, ph] = match c.place {
+                Some(p) if up > 0 || p[3] > 0.0 => p,
+                Some(p) => [p[0], p[1], p[2], p[2]],
+                None if up == 0 => whole,
+                None => [0.0, 0.0, 1.0, 1.0],
+            };
             let bw = even(pw, w);
             // A turned one needs its height to stay centred: without one, the frame's shape.
             let ph = if c.rotate != 0.0 && ph <= 0.0 { pw } else { ph };
@@ -1084,6 +1118,12 @@ fn overlays(
                 y = format!("'{}-(h-{bh})/2'", bare(&y));
             }
             let (grade, turn) = (c.grade.filters(w), turned(c.rotate));
+            // Its move needs a box of a known shape.
+            let mv = if ph > 0.0 {
+                moving(*motion, 0.0, dur, fps, bw, bh)
+            } else {
+                String::new()
+            };
             // ponytail: geq for changing opacity is slow on a big overlay; a lut by time if it shows.
             if keys.iter().any(|k| (k.opacity - c.opacity).abs() > 0.001) {
                 let o: Vec<(f64, f64)> = keys
@@ -1106,7 +1146,7 @@ fn overlays(
             }
             let _ = write!(
                 g,
-                ";{src},tpad=stop_mode=clone:stop_duration={dur:.3},trim=duration={dur:.3},{size},format=yuva420p{grade}{fades}{turn},setpts=PTS+({a:.4})/TB[o{n}];[{v}][o{n}]overlay=x={x}:y={y}:eof_action=pass[v{n}]",
+                ";{src},tpad=stop_mode=clone:stop_duration={dur:.3},trim=duration={dur:.3},{size}{mv},format=yuva420p{grade}{fades}{turn},setpts=PTS+({a:.4})/TB[o{n}];[{v}][o{n}]overlay=x={x}:y={y}:eof_action=pass[v{n}]",
             );
             v = format!("v{n}");
             n += 1;
@@ -1902,7 +1942,7 @@ mod tests {
         let mut seq = Sequence::default();
         let mut a = Clip::new("a", "v1", 2.0, 6.0);
         a.into = Some("whip-left".into());
-        let mut b = Clip::new("b", "v1", 5.0, 9.0); // overlaps a: starts where a ends
+        let mut b = Clip::new("b", "v1", 6.0, 9.0);
         b.into = Some("push-up 0.3".into());
         seq.clips = vec![a, b, Clip::new("c", "v2", 0.0, 1.0)];
         let plan = [seg(0.0, 10.0)];
@@ -1960,6 +2000,26 @@ mod tests {
             r.contains("gte(T,2.0000)*lt(T,3.0000)*(5.0000+(T-2.0000)*1.0000)"),
             "{r}"
         );
+    }
+
+    #[test]
+    fn overlapping_clips_take_lanes_and_lie_in_front() {
+        let seq = Sequence {
+            clips: vec![
+                Clip::new("a", "v1", 0.0, 4.0),
+                Clip::new("b", "v1", 2.0, 6.0),
+                Clip::new("c", "v1", 4.0, 8.0),
+            ],
+            ..Sequence::default()
+        };
+        let plan = [seg(0.0, 8.0)];
+        assert_eq!(lanes(&seq, "v1", &plan, 8.0), [(0, 0), (1, 1), (2, 0)]);
+        // The scenes underneath are the lowest lane alone, end to end.
+        let under: Vec<(f64, f64)> = shots(&seq, "v1", &plan, 8.0)
+            .iter()
+            .map(|s| (s.from, s.to))
+            .collect();
+        assert_eq!(under, [(0.0, 4.0), (4.0, 8.0)]);
     }
 
     #[test]

@@ -6,7 +6,7 @@
   import { onMount } from "svelte";
   import { app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, settle, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, transMenu, split, duplicate, removeClip, replaceAsset, clipById } from "./seq.svelte.js";
+  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, lanes, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, transMenu, split, duplicate, removeClip, replaceAsset, clipById } from "./seq.svelte.js";
   import Num from "./Num.svelte";
   import { RULER } from "./wave.js";
   import { saveSeq } from "./core.svelte.js";
@@ -29,15 +29,24 @@
 
   let tracks = $derived(app.Q?.seq.tracks ?? []);
   let vids = $derived(tracks.filter(t => t.kind === "video")), auds = $derived(tracks.filter(t => t.kind === "audio"));
-  let H = $derived(tlx.height);
+  // Each track's lanes: as many as its clips overlap, one when none do.
+  const MORE = { video: 32, audio: 24 }; // a lane after the first
+  let lay = $derived(Object.fromEntries(tracks.map(t => [t.id, lanes(t.id)])));
+  const count = t => Math.max(1, ...lay[t.id].map(x => x.lane + 1));
+  const tall = t => (t.kind === "video" ? VH : AH) + (count(t) - 1) * MORE[t.kind];
+  let fixed = $derived(RULER + tracks.reduce((s, t) => s + tall(t), 0));
+  let H = $derived(Math.max(tlx.height, fixed + 64));
   let rows = $derived.by(() => { // every row's place: video tracks, the voice, sound tracks
-    const fixed = RULER + vids.length * VH + auds.length * AH, voice = Math.max(64, H - fixed);
+    const voice = H - fixed;
     let y = RULER; const out = [];
-    for (const t of vids) { out.push({ t, top: y, h: VH }); y += VH; }
+    const add = t => { const h = tall(t), n = count(t); out.push({ t, top: y, h, n, clips: lay[t.id] }); y += h; };
+    for (const t of vids) add(t);
     out.push({ voice: true, top: y, h: voice }); y += voice;
-    for (const t of auds) { out.push({ t, top: y, h: AH }); y += AH; }
+    for (const t of auds) add(t);
     return out;
   });
+  // A clip's lane within its row: a picture in front is above, a sound added over another below.
+  const spot = (r, lane) => r.n < 2 ? "" : `top:${(r.t.kind === "video" ? r.n - 1 - lane : lane) * (r.h / r.n) + 2}px;height:${r.h / r.n - 3}px;bottom:auto;`;
   $effect(() => { const v = rows.find(r => r.voice); nr.wave = { top: v.top, bottom: v.top + v.h }; nr.rev++; });
 
   /* ---- dragging a clip, or its ends ---- */
@@ -85,7 +94,7 @@
       }
       app.Q = { ...app.Q, seq: s };
     };
-    const up = () => { removeEventListener("pointermove", move); held = null; if (moved) { const s = JSON.parse(JSON.stringify(app.Q.seq)); saveSeq(group.length ? s : settle(s, c.id)); } };
+    const up = () => { removeEventListener("pointermove", move); held = null; if (moved) saveSeq(JSON.parse(JSON.stringify(app.Q.seq))); };
     addEventListener("pointermove", move); addEventListener("pointerup", up, { once: true });
   }
   function lane(e, t) { // a click on a track's empty place: the playhead goes there
@@ -157,14 +166,14 @@
       {@const t = r.t}
       <div class="lane" class:off={t.off} class:audio={t.kind === "audio"} class:scenes={t.id === scenesTrack()} data-track={t.id} style:top="{r.top}px" style:height="{r.h}px"
         onpointerdown={e => lane(e, t)} oncontextmenu={e => laneCtx(e, t)} ondblclick={e => { if (e.target === e.currentTarget) { const s = at(e); pick(e, t.kind === "audio", a => addClip(t.id, s, a)); } }}>
-        {#each clipsOn(t.id) as c (c.id)}
+        {#each r.clips as { c, lane: at_ } (c.id)}
           {@const x = X(c.start)}
           {@const w = X(c.end) - x}
           {#if x + w > -40 && x < W + 40 && w > 0}
             {@const m = mk(c)}
-            {@const tr = t.id === scenesTrack() ? trans(c.into) : null}
+            {@const tr = t.id === scenesTrack() && !at_ ? trans(c.into) : null}
             <div class="clip" class:on={picked().includes(c.id)} class:title={!!c.text} class:held={held?.id === c.id} class:lost={m && !m.found} class:sound={t.kind === "audio"}
-              style:left="{x}px" style:width="{Math.max(2, w)}px" title={tip(c)}
+              style="{spot(r, at_)}" style:left="{x}px" style:width="{Math.max(2, w)}px" title={tip(c)}
               style:background-image={t.kind === "video" && c.asset && m?.thumb ? `url(/asset/thumb/${c.asset})` : null}
               onpointerdown={e => grab(e, c)} oncontextmenu={e => clipCtx(e, c)} ondblclick={() => showClip(c.id)}>
               {#if tr}<i class="tr" style:width="{Math.max(6, (tr.d / axis.span) * W)}px" title="in: {c.into}"></i>{/if}
@@ -178,7 +187,7 @@
         {#if t.id === scenesTrack()}
           {#each joins as c (c.id)}
             {@const jx = X(c.start)}
-            {#if jx > -10 && jx < W + 10}<button class="join" class:set={!!c.into} style:left="{jx - 9}px" title="Transition: {c.into || "cut"} (click to change)" onpointerdown={e => e.stopPropagation()} onclick={e => transMenu(e, c)}>{c.into ? "⋈" : "|"}</button>{/if}
+            {#if jx > -10 && jx < W + 10}<button class="join" class:set={!!c.into} style:left="{jx - 9}px" style:top={r.n > 1 ? r.h - r.h / r.n / 2 - 9 + "px" : null} title="Transition: {c.into || "cut"} (click to change)" onpointerdown={e => e.stopPropagation()} onclick={e => transMenu(e, c)}>{c.into ? "⋈" : "|"}</button>{/if}
           {/each}
         {/if}
       </div>
