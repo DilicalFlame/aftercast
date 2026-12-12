@@ -113,6 +113,12 @@ pub struct Item {
     /// Where burned-in captions sit; at the bottom when none is named.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caption_place: Option<Place>,
+    /// Where burned-in captions were put by hand, their size and typeface.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_tune: Option<subs::Tune>,
+    /// The same for the keys pressed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys_tune: Option<subs::Tune>,
     /// How the keys pressed look; boxed when none is named.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys_skin: Option<KeysSkin>,
@@ -1406,6 +1412,10 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
             ),
         )
     {
+        let ass = match &item.caption_tune {
+            Some(t) => subs::tuned(&ass, t),
+            None => ass,
+        };
         write(&dir.join("captions.ass"), &ass)?;
         outputs.push("captions.ass".into());
     }
@@ -1423,8 +1433,16 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
             theme,
             frame,
             item.keys_skin.unwrap_or_default(),
-            item.keys_place.unwrap_or_default(),
+            // Moved by hand: laid out from a corner, then put where it was dragged.
+            match &item.keys_tune {
+                Some(t) if t.at.is_some() => Corner::BottomLeft,
+                _ => item.keys_place.unwrap_or_default(),
+            },
         )
+        .map(|a| match &item.keys_tune {
+            Some(t) => subs::tuned(&a, t),
+            None => a,
+        })
     };
     if let Some(ass) = &ass {
         write(&dir.join("keys.ass"), ass)?;
@@ -2031,6 +2049,8 @@ Hashtags
             caption_skin: None,
             caption_highlight: None,
             caption_place: None,
+            caption_tune: None,
+            keys_tune: None,
             keys_skin: None,
             keys_place: None,
             confidence: None,

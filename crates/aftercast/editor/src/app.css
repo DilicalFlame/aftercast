@@ -1018,3 +1018,16 @@ h3 small { color: var(--faint); font-weight: 400; margin-left: 4px; }
 .trbar select { margin-left: 4px; padding: 3px 4px; font-size: 12px; }
 .vbar { flex-wrap: wrap; row-gap: 4px; }
 .vbar input[type=range] { min-width: 100px; }
+
+/* Captions and keys are moved and sized on the picture itself */
+.cframe { container-type: normal; }
+.cframe > .burn { z-index: 4; }
+.burn .key, .burn .cap { pointer-events: auto; cursor: move; touch-action: none; user-select: none; }
+.burn .key:hover, .burn .cap:hover { outline: 1px dashed var(--accent); }
+.burn .cap { font-size: calc(var(--fs) / 288 * 80cqh * var(--k, 1)); }
+.burn .key { font-size: calc(4.5cqh * var(--kz) * var(--k, 1)); }
+.burn .keysbox { display: contents; }
+.burn .keysbox[style*=font-family] .key { font-family: inherit; }
+.burn .keysbox.tuned { display: flex; flex-direction: column-reverse; align-items: center; gap: .6cqh; position: absolute; translate: -50% -50%; }
+.burn .keysbox.tuned .key { position: static; translate: none; }
+.burn .cap.tuned { right: auto; bottom: auto; transform: translate(-50%, -50%); translate: none; width: max-content; max-width: 92%; }

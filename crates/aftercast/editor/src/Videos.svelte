@@ -2,6 +2,7 @@
   import Animator from "./Animator.svelte";
   import Chat from "./Chat.svelte";
   import Icon from "./Icon.svelte";
+  import Num from "./Num.svelte";
   import ClipBar from "./ClipBar.svelte";
   import Transport from "./Transport.svelte";
   import Join from "./Join.svelte";
@@ -571,6 +572,26 @@
   const skinOf = it => (it.caption_skin === "words" ? "big" : it.caption_skin ?? "plain"); // "words" is the old name of big with a highlight
   const lightOf = it => it.caption_highlight ?? (it.caption_skin === "words" ? "colour" : "");
   const capLook = change => { const it = sel.item, k = change.skin ?? skinOf(it), h = change.light ?? lightOf(it); return save({ caption_skin: k === "plain" ? undefined : k, caption_highlight: h || undefined }); };
+  // Captions and keys moved, sized and set in another face by hand (see ac-render's `Tune`).
+  const FACES = ["Segoe UI", "Arial", "Arial Black", "Bahnschrift", "Calibri", "Comic Sans MS", "Consolas", "Georgia", "Impact", "Nirmala UI", "Trebuchet MS", "Verdana"];
+  let held_tune = $state(null); // { key, t } while it is dragged
+  const tuneOf = key => (held_tune?.key === key ? held_tune.t : sel?.item[key]) ?? {};
+  const tuneStyle = t => `${t.at ? `left:${t.at[0] * 100}%;top:${t.at[1] * 100}%;` : ""}--k:${t.scale ?? 1};${t.font ? `font-family:'${t.font}'` : ""}`;
+  function setTune(key, patch) {
+    const t = { ...sel.item[key], ...patch };
+    for (const k of Object.keys(t)) if (t[k] === undefined || t[k] === "" || (k === "scale" && t[k] === 1)) delete t[k];
+    return save({ [key]: Object.keys(t).length ? t : undefined });
+  }
+  function dragText(e, key) {
+    if (e.button) return; e.preventDefault(); e.stopPropagation();
+    const el = e.target.closest(".key, .cap"), frame = el.closest(".burn").getBoundingClientRect(), r = (key === "keys_tune" ? e.currentTarget.classList.contains("tuned") ? e.currentTarget : el : el).getBoundingClientRect();
+    const mx = r.left + r.width / 2, my = r.top + r.height / 2, x0 = e.clientX, y0 = e.clientY;
+    const near = v => (Math.abs(v - 0.5) < 0.012 ? 0.5 : +Math.max(0, Math.min(1, v)).toFixed(3));
+    const move = ev => { held_tune = { key, t: { ...sel.item[key], at: [near((mx + ev.clientX - x0 - frame.left) / frame.width), near((my + ev.clientY - y0 - frame.top) / frame.height)] } }; };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", () => { removeEventListener("pointermove", move); if (held_tune) setTune(key, held_tune.t).then(() => (held_tune = null)); }, { once: true });
+  }
+  function sizeText(e, key) { e.preventDefault(); setTune(key, { scale: +Math.max(0.4, Math.min(3, (sel.item[key]?.scale ?? 1) * (e.deltaY < 0 ? 1.08 : 1 / 1.08))).toFixed(2) }); }
   function toLine(c) { const i = cuts().findIndex(k => c.e > k.start && c.s < k.end); at = Math.max(0, i); free = false; vid.currentTime = Math.max(c.s, cuts()[at].start); }
 </script>
 
@@ -581,9 +602,17 @@
     {@const it = sel.item}
     {@const hl = lightOf(it)}
     <div class="burn k-{it.keys_place ?? 'bottom-left'}" class:up={upright}>
-      {#if it.keys_overlay}{#each pressed as l}<span class="key {it.keys_skin ?? 'boxed'}" class:chip={l.style === "Chip"} style:--slot={l.slot}>{l.text}</span>{/each}{/if}
+      {#if it.keys_overlay && pressed.length}
+        {@const t = tuneOf("keys_tune")}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="keysbox" class:tuned={!!t.at} style={tuneStyle(t)} title="Drag to move; the wheel sizes it" onpointerdown={e => dragText(e, "keys_tune")} onwheel={e => sizeText(e, "keys_tune")}>
+          {#each pressed as l}<span class="key {it.keys_skin ?? 'boxed'}" class:chip={l.style === "Chip"} style:--slot={l.slot}>{l.text}</span>{/each}
+        </div>
+      {/if}
       {#if it.captions && cap}
-        <span class="cap {skinOf(it)} at-{it.caption_place ?? 'bottom'} hl-{hl}">{#if hl}{#each capWords as w, i}<i class:on={i === saying}>{w[1]}</i>{" "}{/each}{:else}{cap[2]}{/if}</span>{/if}
+        {@const t = tuneOf("caption_tune")}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <span class="cap {skinOf(it)} at-{it.caption_place ?? 'bottom'} hl-{hl}" class:tuned={!!t.at} style={tuneStyle(t)} title="Drag to move; the wheel sizes it" onpointerdown={e => dragText(e, "caption_tune")} onwheel={e => sizeText(e, "caption_tune")}>{#if hl}{#each capWords as w, i}<i class:on={i === saying}>{w[1]}</i>{" "}{/each}{:else}{cap[2]}{/if}</span>{/if}
     </div>
   {/if}
 {/snippet}
@@ -625,7 +654,7 @@
       <div class="vscreen" class:two={!!up}>
         {#if canvas}
           <div class="canvas">
-            <div class="cfit"><div class="cframe" style:--aspect={app.Q.seq.size[0] / app.Q.seq.size[1]}>{#if P.picture}<video class="under" bind:this={under} src="/media/video?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture></video>{/if}<Stage live view="videos" /></div></div>
+            <div class="cfit"><div class="cframe" style:--aspect={app.Q.seq.size[0] / app.Q.seq.size[1]}>{#if P.picture}<video class="under" bind:this={under} src="/media/video?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture></video>{/if}<Stage live view="videos" />{@render burnt(false)}</div></div>
           </div>
         {/if}
         <!-- svelte-ignore a11y_media_has_caption -->
@@ -750,16 +779,25 @@
       {#if sel.file}<a class="tx" href="/media/video/{it.id}?v={version(sel)}" target="_blank" rel="noreferrer">Play the exported file</a>{/if}
       <div class="row"><span class="state {cls}" style="margin:0">{text}</span><span class="grow"></span><button class="tx" title="The same video once more, to try another cut of it" onclick={copy}>Duplicate</button>{#if sel.item.kind !== "full"}<button class="tx" onclick={remove}>Delete</button>{/if}</div>
     {/snippet}
+    {#snippet tuneRows(key)}
+      {@const t = sel.item[key] ?? {}}
+      <label class="fv"><span>Typeface</span><select value={t.font ?? ""} onchange={e => setTune(key, { font: e.target.value })}><option value="">The theme's</option>{#each FACES as f}<option value={f} style:font-family={f}>{f}</option>{/each}</select></label>
+      <div class="f"><span>Size</span><Num value={Math.round((t.scale ?? 1) * 100)} min={40} max={300} step={5} unit="%" base={100} onchange={v => setTune(key, { scale: v / 100 })} /></div>
+      <p class="hint">Drag it on the picture to put it anywhere; the wheel over it sizes it.</p>
+      {#if t.at || t.scale || t.font}<button class="tx" onclick={() => save({ [key]: undefined })}>Back to how it was</button>{/if}
+    {/snippet}
     {#snippet pCaptions()}
       {@const it = sel.item}
       <div class="f"><span>Look</span>{@render pick1(SKINS, skinOf(it), k => capLook({ skin: k }))}</div>
       <div class="f"><span title="How the word being said stands out">Word</span>{@render pick1(LIGHTS, lightOf(it), k => capLook({ light: k }))}</div>
-      <div class="f"><span>Place</span>{@render pick1(PLACES, it.caption_place ?? "bottom", k => save({ caption_place: k === "bottom" ? undefined : k }))}</div>
+      <div class="f"><span>Place</span>{@render pick1(PLACES, it.caption_place ?? "bottom", k => save({ caption_place: k === "bottom" ? undefined : k, caption_tune: it.caption_tune && { ...it.caption_tune, at: undefined } }))}</div>
+      {@render tuneRows("caption_tune")}
     {/snippet}
     {#snippet pKeys()}
       {@const it = sel.item}
       <div class="f"><span>Look</span>{@render pick1(KSKINS, it.keys_skin ?? "boxed", k => save({ keys_skin: k === "boxed" ? undefined : k }))}</div>
-      <div class="f"><span>Place</span><div class="corners" role="group" aria-label="Where the keys sit">{#each CORNERS as c}<button aria-pressed={(it.keys_place ?? "bottom-left") === c} aria-label={c} title={c} onclick={() => save({ keys_place: c === "bottom-left" ? undefined : c })}></button>{/each}</div></div>
+      <div class="f"><span>Place</span><div class="corners" role="group" aria-label="Where the keys sit">{#each CORNERS as c}<button aria-pressed={(it.keys_place ?? "bottom-left") === c} aria-label={c} title={c} onclick={() => save({ keys_place: c === "bottom-left" ? undefined : c, keys_tune: it.keys_tune && { ...it.keys_tune, at: undefined } })}></button>{/each}</div></div>
+      {@render tuneRows("keys_tune")}
     {/snippet}
     {#snippet pFrame()}
       {@const it = sel.item}

@@ -289,6 +289,64 @@ pub fn keys_ass(
     Some(out)
 }
 
+/// What was done by hand to burned-in text on the picture: its middle moved, its size, its
+/// typeface.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Tune {
+    /// Its middle, as fractions of the frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<[f64; 2]>,
+    /// Against its usual size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
+}
+
+/// An .ass of [`captions_ass`] or [`keys_ass`] as `t` has it. Lines stacked by their margin
+/// stay stacked round the place.
+pub fn tuned(ass: &str, t: &Tune) -> String {
+    let number = |name: &str, or: f64| {
+        ass.lines()
+            .find_map(|l| l.strip_prefix(name)?.trim().parse::<f64>().ok())
+            .unwrap_or(or)
+    };
+    let (w, h) = (number("PlayResX:", 384.0), number("PlayResY:", 288.0));
+    let margins: Vec<f64> = ass
+        .lines()
+        .filter_map(|l| l.strip_prefix("Dialogue:")?.split(',').nth(7)?.parse().ok())
+        .collect();
+    let lowest = margins.iter().copied().fold(f64::MAX, f64::min);
+    let mut out = String::new();
+    for line in ass.lines() {
+        if let Some(style) = line.strip_prefix("Style: ") {
+            let mut f: Vec<String> = style.split(',').map(str::to_owned).collect();
+            if f.len() > 2 {
+                if let Some(font) = t.font.as_deref().filter(|n| !n.contains([',', '\n', '\r'])) {
+                    font.clone_into(&mut f[1]);
+                }
+                if let (Some(k), Ok(size)) = (t.scale, f[2].parse::<f64>()) {
+                    f[2] = format!("{:.1}", size * k.clamp(0.2, 5.0));
+                }
+            }
+            let _ = writeln!(out, "Style: {}", f.join(","));
+        } else if let (Some([x, y]), Some(event)) = (t.at, line.strip_prefix("Dialogue:")) {
+            let mut f: Vec<&str> = event.splitn(10, ',').collect();
+            if f.len() < 10 {
+                let _ = writeln!(out, "{line}");
+                continue;
+            }
+            let up = f[7].parse::<f64>().map_or(0.0, |v| v - lowest) * t.scale.unwrap_or(1.0);
+            let text = format!("{{\\an5\\pos({:.0},{:.0})}}{}", x * w, y * h - up, f[9]);
+            f[9] = &text;
+            let _ = writeln!(out, "Dialogue:{}", f.join(","));
+        } else {
+            let _ = writeln!(out, "{line}");
+        }
+    }
+    out
+}
+
 /// A key or a modifier as a sign, where there is one known at a glance.
 fn sign(part: &str) -> &str {
     match part {
@@ -488,6 +546,21 @@ mod tests {
             app: "Code.exe".into(),
             ch: ch.map(String::from),
         }
+    }
+
+    #[test]
+    fn burned_text_is_moved_sized_and_set_in_another_face() {
+        let ass = "PlayResX: 400\nPlayResY: 200\nStyle: Cap,Inter,20,x\nDialogue: 0,a,b,Cap,,0,0,30,,hi, there\n\
+                   Dialogue: 0,a,b,Cap,,0,0,50,,up\n";
+        let t = Tune {
+            at: Some([0.5, 0.25]),
+            scale: Some(2.0),
+            font: Some("Impact".into()),
+        };
+        let out = tuned(ass, &t);
+        assert!(out.contains("Style: Cap,Impact,40.0,x"), "{out}");
+        assert!(out.contains(",30,,{\\an5\\pos(200,50)}hi, there"), "{out}");
+        assert!(out.contains("\\pos(200,10)}up"), "{out}");
     }
 
     #[test]

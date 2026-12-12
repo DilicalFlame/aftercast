@@ -188,6 +188,26 @@
             "description": "Where burned-in captions sit; bottom when absent.",
             "enum": ["top", "middle", "bottom"]
           },
+          "caption_tune": {
+            "description": "Burned-in captions moved, sized or set in another typeface by hand.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+              "scale": { "type": "number", "exclusiveMinimum": 0 },
+              "font": { "type": "string" }
+            }
+          },
+          "keys_tune": {
+            "description": "Burned-in keys moved, sized or set in another typeface by hand.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "at": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+              "scale": { "type": "number", "exclusiveMinimum": 0 },
+              "font": { "type": "string" }
+            }
+          },
           "keys_skin": {
             "description": "How the keys pressed look; boxed when absent. plain: outlined letters without boxes. big: boxed, larger.",
             "enum": ["boxed", "plain", "big"]
