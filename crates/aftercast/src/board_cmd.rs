@@ -764,11 +764,6 @@ pub fn reverse(
         }
         let length = crate::favorites::played_at(plan, clip.end)
             - crate::favorites::played_at(plan, clip.start);
-        // ponytail: ffmpeg holds the whole piece in memory to reverse it; a clip of
-        // minutes would want reversing in parts.
-        if length > 120.0 {
-            return Err("only clips up to two minutes can be reversed".into());
-        }
         let from = m.from + clip.from;
         let of = format!("{}|{from:.3}|{length:.3}", m.path.display());
         let name: String = Sha256::digest(of)
@@ -780,23 +775,7 @@ pub fn reverse(
         fs::create_dir_all(dir.join("elements")).map_err(|e| e.to_string())?;
         let out = dir.join(&file);
         if !out.is_file() {
-            let mut cmd = std::process::Command::new(ffmpeg);
-            cmd.args(["-v", "error", "-y", "-ss", &format!("{from:.3}")]);
-            cmd.args(["-t", &format!("{length:.3}")])
-                .arg("-i")
-                .arg(&m.path);
-            if sound {
-                cmd.args(["-vn", "-af", "areverse", "-c:a", "aac", "-b:a", "192k"]);
-            } else {
-                cmd.args([
-                    "-an", "-vf", "reverse", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
-                ]);
-            }
-            let done = cmd.arg(&out).output().map_err(|e| format!("ffmpeg: {e}"))?;
-            if !done.status.success() {
-                let _ = fs::remove_file(&out);
-                return Err(String::from_utf8_lossy(&done.stderr).trim().to_owned());
-            }
+            backwards(ffmpeg, &m.path, (from, length), sound, &out)?;
         }
         clip.unreversed = Some(serde_json::json!({
             "asset": clip.asset, "file": clip.file, "from": clip.from,
@@ -806,6 +785,74 @@ pub fn reverse(
         clip.from = 0.0;
     }
     seq::save(dir, &s)
+}
+
+/// `length` seconds of `src` from `from`, played backwards into `out`. ffmpeg holds all it
+/// reverses in memory, so it is turned a few seconds at a time, the last piece first, and
+/// the pieces joined: any length can be turned.
+fn backwards(
+    ffmpeg: &Path,
+    src: &Path,
+    (from, length): (f64, f64),
+    sound: bool,
+    out: &Path,
+) -> std::result::Result<(), String> {
+    const PIECE: f64 = 5.0;
+    let run = |cmd: &mut std::process::Command| {
+        let done = cmd.output().map_err(|e| format!("ffmpeg: {e}"))?;
+        if done.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&done.stderr).trim().to_owned())
+        }
+    };
+    let ff = || {
+        let mut cmd = std::process::Command::new(ffmpeg);
+        cmd.args(["-v", "error", "-y"]);
+        cmd
+    };
+    let parts = out.with_extension("parts");
+    fs::create_dir_all(&parts).map_err(|e| e.to_string())?;
+    let done = (|| {
+        let mut list = String::new();
+        let n = (length / PIECE).ceil().max(1.0) as u32;
+        for i in (0..n).rev() {
+            let at = f64::from(i) * PIECE;
+            // Sound as plain samples: joined before it is packed, so no gap at a join.
+            let part = parts.join(format!("{i}.{}", if sound { "wav" } else { "mp4" }));
+            let mut cmd = ff();
+            cmd.args(["-ss", &format!("{:.3}", from + at)])
+                .args(["-t", &format!("{:.3}", PIECE.min(length - at))])
+                .arg("-i")
+                .arg(src);
+            if sound {
+                cmd.args(["-vn", "-af", "areverse"]);
+            } else {
+                cmd.args(["-an", "-vf", "reverse", "-c:v", "libx264", "-crf", "18"]);
+                cmd.args(["-pix_fmt", "yuv420p"]);
+            }
+            run(cmd.arg(&part))?;
+            list.push_str(&format!(
+                "file '{i}.{}'\n",
+                if sound { "wav" } else { "mp4" }
+            ));
+        }
+        let order = parts.join("list.txt");
+        fs::write(&order, list).map_err(|e| e.to_string())?;
+        let mut cmd = ff();
+        cmd.args(["-f", "concat", "-safe", "0", "-i"]).arg(&order);
+        if sound {
+            cmd.args(["-c:a", "aac", "-b:a", "192k"]);
+        } else {
+            cmd.args(["-c", "copy"]);
+        }
+        run(cmd.arg(out))
+    })();
+    let _ = fs::remove_dir_all(&parts);
+    if done.is_err() {
+        let _ = fs::remove_file(out);
+    }
+    done
 }
 
 /// The edit as one file, with the timeline's sounds and the voice at its level.
