@@ -180,6 +180,17 @@ fn run(cli: Cli) -> Result<u8> {
                 },
                 &files,
             ),
+            ProjectAction::Drop { file, project } => {
+                let config = Config::load(&config_path)?;
+                let dir = session_dir(&home, &config, project.as_deref())?;
+                let session = ac_core::session::Session::open(&dir)?;
+                project_cmd::drop_file(&session, &file)?;
+                println!(
+                    "taken out: join the rest again with `aftercast post {} --only ingest --force`",
+                    session.name()
+                );
+                Ok(exit::OK)
+            }
             ProjectAction::Add { files, project } => {
                 let config = Config::load(&config_path)?;
                 let dir = session_dir(&home, &config, project.as_deref())?;

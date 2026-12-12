@@ -403,6 +403,21 @@ pub enum BoardAction {
         #[arg(long)]
         videos: bool,
     },
+    /// Copy a part of another file or project (its picture and sound) onto this timeline:
+    /// how to add an ending, or a moment from another episode
+    Paste {
+        /// A video or sound file, or a project (folder name, episode or path)
+        source: String,
+        /// Where the part starts in it: seconds, or 1:02:03 (default: its start)
+        #[arg(long)]
+        from: Option<String>,
+        /// Where it ends (default: its end)
+        #[arg(long)]
+        to: Option<String>,
+        /// Where it goes, in seconds of this recording, or `end` (default)
+        #[arg(long)]
+        at: Option<String>,
+    },
     /// Have the video go on this many seconds after the recording ends (0: end with it)
     Tail { seconds: f64 },
     /// Render the timeline over the edit: --draft for a quick low resolution one
@@ -555,9 +570,9 @@ pub enum VideoAction {
     /// One frame of the video as it will export, as a picture to look at (ai/frames/)
     Frame {
         id: String,
-        /// Seconds into the video
+        /// Seconds into the video; left out, a sheet of every stretch's start, middle and end
         #[arg(long)]
-        at: f64,
+        at: Option<f64>,
     },
 }
 
@@ -659,6 +674,13 @@ pub enum ProjectAction {
         /// Whisper model for this project, e.g. large-v3 (default: post.whisper_model)
         #[arg(long)]
         whisper_model: Option<String>,
+    },
+    /// Take a file back out of a project (the file itself stays)
+    Drop {
+        file: PathBuf,
+        /// Folder name, episode or path (default: the last session or project)
+        #[arg(long)]
+        project: Option<String>,
     },
     /// Add video or audio files to a project
     Add {

@@ -30,8 +30,13 @@ pub fn run(ctx: &mut Ctx) -> Result<()> {
         let info = tool::probe(ctx, &path)?;
         let duration = number(&info["format"]["duration"])
             .ok_or_else(|| format!("ffprobe gave no duration for {}", path.display()))?;
-        if video.1 == 0 {
-            video = video_stream(&info);
+        let has = video_stream(&info);
+        // A picture only when every file has one: sound among videos, or a video among
+        // sounds, is joined by its sound alone.
+        if files.is_empty() {
+            video = has;
+        } else if has.1 == 0 {
+            video = (0.0, 0, 0);
         }
         let expected = r.stop.map(|stop| {
             let paused: f64 = r.pauses.iter().map(|p| p.to.secs_since(p.from)).sum();

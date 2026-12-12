@@ -86,6 +86,12 @@ End with a short plain report: how many scenes, the weak ones you left, what you
   `aftercast shape`: run `aftercast shape format` for the JSON, look at it first with
   `aftercast shape make drawing.json --out look.png`, then put it on with
   `aftercast shape add drawing.json --at <second of the video> --for 4 --x 0.5 --y 0.8`.
+- `aftercast board paste <file or project> [--from 10:09] [--to 10:30] [--at end]`: copy a
+  part of another video, sound file or project (picture and sound) onto this timeline, at a
+  second of this recording or after its end. This is how to add an ending, a sign-off or a
+  moment from another episode: one command, nothing to convert or re-transcribe. Never use
+  `project add` for that (it joins whole files into the recording itself; `project drop`
+  takes one out again).
 - `aftercast board tail <seconds>` has the video go on after the recording ends (an end
   card, the music playing out); clips may be placed there.
 - The owner's library of saved overlays and clips: look at it while storyboarding, before

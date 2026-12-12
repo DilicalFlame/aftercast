@@ -63,25 +63,87 @@ fn length(item: &Item, i: usize) -> f64 {
     (r.end - r.start) / r.speed
 }
 
-/// The layers to work on: a stretch's own (made from the video's when it has none), or the video's.
-fn layers_of(item: &mut Item, range: Option<usize>) -> Result<&mut Vec<Layer>> {
-    let Some(v) = item.vertical.as_mut() else {
-        return usage("this video is wide, it has no layers: only an upright video (a short) has");
+/// The upright window as a layer of its own, filling the frame: what a short framed as "a
+/// part" of the picture moves once it is given a key.
+fn window(x: f64, name: &str, (sw, sh): (u32, u32)) -> Layer {
+    let w = r3((f64::from(sh) * 9.0 / 16.0 / f64::from(sw.max(1))).min(1.0));
+    serde_json::from_value(serde_json::json!({
+        "name": name,
+        "from": { "x": r3((1.0 - w) * x), "y": 0.0, "w": w, "h": 1.0 },
+        "to": { "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0 },
+    }))
+    .expect("a layer")
+}
+
+/// Takes the layer of this name out: of one stretch, or of the whole video.
+fn take_out(item: &mut Item, range: Option<usize>, name: &str) -> Result<()> {
+    let missing = || AppError::Usage(format!("there is no layer {name}"));
+    let count = item.ranges.len();
+    let Some(n) = range.filter(|_| count > 1) else {
+        let v = item.vertical.as_mut().ok_or_else(missing)?;
+        let before = v.layers.len();
+        v.layers.retain(|l| l.name != name);
+        if v.layers.len() == before {
+            return Err(missing());
+        }
+        for r in &mut item.ranges {
+            r.with.retain(|id| v.layers.iter().any(|l| l.id == *id));
+        }
+        return Ok(());
     };
-    match range {
-        None => Ok(&mut v.layers),
-        Some(n) if n >= 1 && n <= item.ranges.len() => {
+    let shown = layers_of(item, Some(n))?;
+    let before = shown.len();
+    shown.retain(|l| l.name != name);
+    if shown.len() == before {
+        return Err(missing());
+    }
+    if !shown.is_empty() {
+        return Ok(()); // the stretch's own list, settled by `one_framing`
+    }
+    // Nothing left in it: every layer is now picked for the other stretches alone.
+    let v = item.vertical.as_mut().expect("upright");
+    let mut next = v.layers.iter().map(|l| l.id).max().unwrap_or(0);
+    for l in v.layers.iter_mut().filter(|l| !l.picked) {
+        next += 1;
+        (l.id, l.picked) = (next, true);
+        for r in &mut item.ranges {
+            r.with.push(l.id);
+        }
+    }
+    item.ranges[n - 1].with.clear();
+    v.layers
+        .retain(|l| item.ranges.iter().any(|r| r.with.contains(&l.id)) || !l.picked);
+    Ok(())
+}
+
+/// The layers to work on: those a stretch shows, made its own (`one_framing` settles them
+/// back into the video's list), or the video's.
+fn layers_of(item: &mut Item, range: Option<usize>) -> Result<&mut Vec<Layer>> {
+    let wide = "this video is wide, it has no layers: only an upright video (a short) has";
+    let count = item.ranges.len();
+    if let Some(n) = range.filter(|n| *n < 1 || *n > count) {
+        return usage(format!("there is no stretch {n}: the video has {count}"));
+    }
+    let shown = match range.filter(|_| count > 1) {
+        Some(n) if item.ranges[n - 1].layers.is_empty() => {
+            item.framing(n - 1).map(|(_, l)| l).unwrap_or_default()
+        }
+        _ => Vec::new(),
+    };
+    let Some(v) = item.vertical.as_mut() else {
+        return usage(wide);
+    };
+    Ok(match range.filter(|_| count > 1) {
+        // A video of one stretch has nothing to tell apart.
+        None => &mut v.layers,
+        Some(n) => {
             let own = &mut item.ranges[n - 1].layers;
             if own.is_empty() {
-                own.clone_from(&v.layers);
+                *own = shown;
             }
-            Ok(own)
+            own
         }
-        Some(n) => usage(format!(
-            "there is no stretch {n}: the video has {}",
-            item.ranges.len()
-        )),
-    }
+    })
 }
 
 /// The layers fill the frame, as the editor's "Fill the frame": each the full width, one
@@ -181,7 +243,7 @@ fn show(item: &Item) {
             r.end,
             if own { ", its own layers" } else { "" }
         );
-        let layers = if own { &r.layers } else { &v.layers };
+        let layers = item.framing(i).map(|(_, l)| l).unwrap_or_default();
         if layers.is_empty() {
             println!(
                 "  no layers: {}",
@@ -192,7 +254,7 @@ fn show(item: &Item) {
                 }
             );
         }
-        for l in layers {
+        for l in &layers {
             let mut extra = String::new();
             if l.only {
                 extra.push_str(", hidden in the others");
@@ -266,7 +328,7 @@ pub fn run(
         })
     };
     let src = || {
-        ctx.master()
+        ctx.shown()
             .map(|m| (m.width, m.height))
             .map_err(AppError::Usage)
     };
@@ -294,51 +356,94 @@ pub fn run(
         }
         A::Frame { id, at } => {
             let item = &list.items[find(&list.items, &id)?];
+            // The picture the video is cut from: for a recording of sound alone, the one
+            // its timeline made.
+            let shown = ctx.shown().map_err(AppError::Usage)?;
+            if shown.width == 0 {
+                return usage(
+                    "there is no picture yet: `aftercast board render --draft` makes it from the timeline",
+                );
+            }
+            let video = ctx.shown_video().map_err(AppError::Usage)?;
+            let size = (shown.width, shown.height);
+            let frames = ctx.dir.join("ai/frames");
+            std::fs::create_dir_all(&frames).map_err(|e| AppError::Usage(e.to_string()))?;
+            let ffmpeg = |args: &[&std::ffi::OsStr]| -> Result<()> {
+                let run = Command::new(&ctx.config.paths.ffmpeg)
+                    .args(["-v", "error", "-y"])
+                    .args(args)
+                    .output()
+                    .map_err(|e| AppError::Usage(format!("ffmpeg: {e}")))?;
+                if run.status.success() {
+                    Ok(())
+                } else {
+                    usage(format!(
+                        "ffmpeg could not make the frame: {}",
+                        String::from_utf8_lossy(&run.stderr).trim()
+                    ))
+                }
+            };
+            // The frame `p` of the way through stretch `i`, `wide` pixels wide.
+            let draw = |i: usize, p: f64, out: &Path, wide: u32| -> Result<()> {
+                let r = &item.ranges[i];
+                let graph = match item.framing(i) {
+                    Some((v, l)) => {
+                        format!("{};[v]scale={wide}:-2[o]", v.still(&l, p, size))
+                    }
+                    None => format!("[0:v]scale={wide}:-2[o]"),
+                };
+                let t = format!("{:.3}", r.start + p * (r.end - r.start));
+                ffmpeg(&[
+                    "-ss".as_ref(),
+                    t.as_ref(),
+                    "-i".as_ref(),
+                    video.as_os_str(),
+                    "-frames:v".as_ref(),
+                    "1".as_ref(),
+                    "-filter_complex".as_ref(),
+                    graph.as_ref(),
+                    "-map".as_ref(),
+                    "[o]".as_ref(),
+                    "-q:v".as_ref(),
+                    "4".as_ref(),
+                    out.as_os_str(),
+                ])
+            };
+            let Some(at) = at else {
+                // Every stretch at its start, middle and end, a row each, in one picture.
+                let n = item.ranges.len();
+                for i in 0..n {
+                    for (k, p) in [0.05, 0.5, 0.95].into_iter().enumerate() {
+                        let out = frames.join(format!("sheet_{:03}.jpg", i * 3 + k));
+                        draw(i, p, &out, 270)?;
+                    }
+                }
+                let out = frames.join(format!("{id}_sheet.jpg"));
+                let grid = format!("tile=3x{n}:padding=6:color=white");
+                ffmpeg(&[
+                    "-i".as_ref(),
+                    frames.join("sheet_%03d.jpg").as_os_str(),
+                    "-vf".as_ref(),
+                    grid.as_ref(),
+                    "-frames:v".as_ref(),
+                    "1".as_ref(),
+                    out.as_os_str(),
+                ])?;
+                for i in 0..n * 3 {
+                    let _ = std::fs::remove_file(frames.join(format!("sheet_{i:03}.jpg")));
+                }
+                println!("{}", out.display());
+                println!("a row a stretch: its start, middle and end. Look before going on.");
+                return Ok(0);
+            };
             let (mut left, mut i) = (at.max(0.0), 0);
             while i + 1 < item.ranges.len() && left >= length(item, i) {
                 left -= length(item, i);
                 i += 1;
             }
-            let (r, p) = (
-                &item.ranges[i],
-                (left / length(item, i).max(0.01)).clamp(0.0, 1.0),
-            );
-            let out = ctx.dir.join(format!("ai/frames/{id}_{at:.1}.jpg"));
-            std::fs::create_dir_all(out.parent().expect("a folder"))
-                .map_err(|e| AppError::Usage(e.to_string()))?;
-            let graph = match item.framing(i) {
-                Some((v, shown)) => format!("{};[v]scale=540:-2[o]", v.still(&shown, p, src()?)),
-                None => "[0:v]scale=960:-2[o]".into(),
-            };
-            let run = Command::new("ffmpeg")
-                .args([
-                    "-v",
-                    "error",
-                    "-y",
-                    "-ss",
-                    &format!("{:.3}", r.start + p * (r.end - r.start)),
-                    "-i",
-                ])
-                .arg(ctx.master_video().map_err(AppError::Usage)?)
-                .args([
-                    "-frames:v",
-                    "1",
-                    "-filter_complex",
-                    &graph,
-                    "-map",
-                    "[o]",
-                    "-q:v",
-                    "4",
-                ])
-                .arg(&out)
-                .output()
-                .map_err(|e| AppError::Usage(format!("ffmpeg: {e}")))?;
-            if !run.status.success() {
-                return usage(format!(
-                    "ffmpeg could not make the frame: {}",
-                    String::from_utf8_lossy(&run.stderr).trim()
-                ));
-            }
+            let p = (left / length(item, i).max(0.01)).clamp(0.0, 1.0);
+            let out = frames.join(format!("{id}_{at:.1}.jpg"));
+            draw(i, p, &out, if item.upright().is_some() { 540 } else { 960 })?;
             println!("{}", out.display());
             println!(
                 "stretch {} at {:.0}% of it. Look at the picture before going on.",
@@ -366,14 +471,11 @@ pub fn run(
             remove,
         } => {
             let i = find(&list.items, &id)?;
-            let layers = layers_of(&mut list.items[i], range)?;
-            let at = layers.iter().position(|l| l.name == name);
             if remove {
-                let Some(at) = at else {
-                    return usage(format!("there is no layer {name}"));
-                };
-                layers.remove(at);
+                take_out(&mut list.items[i], range, &name)?;
             } else {
+                let layers = layers_of(&mut list.items[i], range)?;
+                let at = layers.iter().position(|l| l.name == name);
                 let (cut, place) = (
                     cut.as_deref().map(rect).transpose()?,
                     place.as_deref().map(rect).transpose()?,
@@ -394,24 +496,29 @@ pub fn run(
                         ));
                     }
                 };
-                let l = &mut layers[at];
-                if let Some(r) = cut {
-                    l.from = r;
-                }
-                if let Some(r) = place {
-                    l.to = r;
-                }
-                if let Some(v) = hide_in_others {
-                    l.only = v;
-                }
-                if let Some(v) = fade_in {
-                    l.fade_in = v.max(0.0);
-                }
-                if let Some(v) = fade_out {
-                    l.fade_out = v.max(0.0);
-                }
-                if let Some(v) = blur {
-                    l.blur = v.max(0.0);
+                // Without --range, every stretch's layer of this name.
+                for (k, l) in layers.iter_mut().enumerate() {
+                    if k != at && (range.is_some() || l.name != name) {
+                        continue;
+                    }
+                    if let Some(r) = cut {
+                        l.from = r;
+                    }
+                    if let Some(r) = place {
+                        l.to = r;
+                    }
+                    if let Some(v) = hide_in_others {
+                        l.only = v;
+                    }
+                    if let Some(v) = fade_in {
+                        l.fade_in = v.max(0.0);
+                    }
+                    if let Some(v) = fade_out {
+                        l.fade_out = v.max(0.0);
+                    }
+                    if let Some(v) = blur {
+                        l.blur = v.max(0.0);
+                    }
                 }
             }
             id
@@ -471,75 +578,95 @@ pub fn run(
                 cut.as_deref().map(rect).transpose()?,
                 place.as_deref().map(rect).transpose()?,
             );
-            let layers = layers_of(item, range)?;
-            let Some(l) = layers.iter_mut().find(|l| l.name == layer) else {
-                return usage(format!("there is no layer {layer}"));
-            };
-            // `end` is the short way to write a key at the end: as a key, like the others.
-            if let Some(e) = l.end.take()
-                && !l.keys.iter().any(|k| k.at >= 1.0)
-            {
-                l.keys.push(Key {
-                    at: 1.0,
-                    from: e,
-                    to: None,
-                    ease: None,
-                    rotate: None,
-                    bright: None,
-                    sat: None,
-                });
-            }
-            let there = l.keys.iter().position(|k| (k.at - p).abs() < 0.005);
-            if remove {
-                let Some(there) = there else {
-                    return usage(format!("{layer} has no key at {at}"));
-                };
-                l.keys.remove(there);
-            } else {
-                let now = l.at(p); // as it is then, before this
-                let view = match cut {
-                    Some(r) => r,
-                    None => sized(
-                        now.from,
-                        zoom.map_or(now.from.w, |z| l.from.w / (z.max(1.0) / 100.0)),
-                        x.map(|v| v / 100.0),
-                        y.map(|v| v / 100.0),
-                    ),
-                };
-                if p <= 0.0 {
-                    l.from = view;
-                    if let Some(r) = place {
-                        l.to = r;
-                    }
-                    if let Some(v) = turn {
-                        l.rotate = v;
-                    }
-                    if let Some(v) = light {
-                        l.bright = v.clamp(-1.0, 1.0);
-                    }
-                    if let Some(v) = colour {
-                        l.sat = v.clamp(0.0, 3.0);
-                    }
-                } else {
-                    let old = there.map(|i| l.keys.remove(i));
-                    let keep = |new: Option<f64>, was: fn(&Key) -> Option<f64>| {
-                        new.or(old.as_ref().and_then(was))
-                    };
-                    l.keys.push(Key {
-                        at: p,
-                        from: view,
-                        to: place.or(old.as_ref().and_then(|k| k.to)),
-                        ease: ease.or(old.as_ref().and_then(|k| k.ease)),
-                        rotate: keep(turn, |k| k.rotate),
-                        bright: keep(light.map(|v| v.clamp(-1.0, 1.0)), |k| k.bright),
-                        sat: keep(colour.map(|v| v.clamp(0.0, 3.0)), |k| k.sat),
-                    });
-                    l.keys.sort_by(|a, b| a.at.total_cmp(&b.at));
+            // A short framed as one window of the picture: the window becomes the layer.
+            let bare = match range {
+                Some(n) if n >= 1 && n <= item.ranges.len() => {
+                    item.framing(n - 1).is_some_and(|(_, l)| l.is_empty())
                 }
+                _ => item.upright().is_some_and(|v| v.layers.is_empty()),
+            };
+            let framed = item.upright().filter(|v| !v.fit).map(|v| v.x);
+            let size = src()?;
+            let layers = layers_of(item, range)?;
+            if bare
+                && !remove
+                && let Some(at_x) = framed
+            {
+                layers.push(window(at_x, &layer, size));
+            }
+            let mut found = false;
+            for l in layers.iter_mut().filter(|l| l.name == layer) {
+                found = true;
+                // `end` is the short way to write a key at the end: as a key, like the others.
+                if let Some(e) = l.end.take()
+                    && !l.keys.iter().any(|k| k.at >= 1.0)
+                {
+                    l.keys.push(Key {
+                        at: 1.0,
+                        from: e,
+                        to: None,
+                        ease: None,
+                        rotate: None,
+                        bright: None,
+                        sat: None,
+                    });
+                }
+                let there = l.keys.iter().position(|k| (k.at - p).abs() < 0.005);
+                if remove {
+                    let Some(there) = there else {
+                        return usage(format!("{layer} has no key at {at}"));
+                    };
+                    l.keys.remove(there);
+                } else {
+                    let now = l.at(p); // as it is then, before this
+                    let view = match cut {
+                        Some(r) => r,
+                        None => sized(
+                            now.from,
+                            zoom.map_or(now.from.w, |z| l.from.w / (z.max(1.0) / 100.0)),
+                            x.map(|v| v / 100.0),
+                            y.map(|v| v / 100.0),
+                        ),
+                    };
+                    if p <= 0.0 {
+                        l.from = view;
+                        if let Some(r) = place {
+                            l.to = r;
+                        }
+                        if let Some(v) = turn {
+                            l.rotate = v;
+                        }
+                        if let Some(v) = light {
+                            l.bright = v.clamp(-1.0, 1.0);
+                        }
+                        if let Some(v) = colour {
+                            l.sat = v.clamp(0.0, 3.0);
+                        }
+                    } else {
+                        let old = there.map(|i| l.keys.remove(i));
+                        let keep = |new: Option<f64>, was: fn(&Key) -> Option<f64>| {
+                            new.or(old.as_ref().and_then(was))
+                        };
+                        l.keys.push(Key {
+                            at: p,
+                            from: view,
+                            to: place.or(old.as_ref().and_then(|k| k.to)),
+                            ease: ease.or(old.as_ref().and_then(|k| k.ease)),
+                            rotate: keep(turn, |k| k.rotate),
+                            bright: keep(light.map(|v| v.clamp(-1.0, 1.0)), |k| k.bright),
+                            sat: keep(colour.map(|v| v.clamp(0.0, 3.0)), |k| k.sat),
+                        });
+                        l.keys.sort_by(|a, b| a.at.total_cmp(&b.at));
+                    }
+                }
+            }
+            if !found {
+                return usage(format!("there is no layer {layer}"));
             }
             id
         }
     };
+    ac_render::one_framing(&mut list);
     ac_post::write_json(&ctx.dir.join(VIDEOS), &list).map_err(AppError::Usage)?;
     show(&list.items[find(&list.items, &id)?]);
     Ok(0)

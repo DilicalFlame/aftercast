@@ -31,6 +31,8 @@ pub enum Source {
     WikimediaGifs,
     /// Freesound: CC0 and CC BY sounds (key: `aftercast assets key freesound`)
     Freesound,
+    /// Pixabay: free photos and illustrations (key: `aftercast assets key pixabay`)
+    PixabayImages,
 }
 
 impl Source {
@@ -41,17 +43,22 @@ impl Source {
             Self::ArchiveFilms => "archive",
             Self::WikimediaVideos | Self::WikimediaGifs => "wikimedia",
             Self::Freesound => "freesound",
+            Self::PixabayImages => "pixabay",
         }
     }
 
     /// The keyring entry of its API key, when it needs one.
     pub fn key(self) -> Option<crate::cli::KeySite> {
-        (self == Self::Freesound).then_some(crate::cli::KeySite::Freesound)
+        match self {
+            Self::Freesound => Some(crate::cli::KeySite::Freesound),
+            Self::PixabayImages => Some(crate::cli::KeySite::Pixabay),
+            _ => None,
+        }
     }
 
     fn kind(self) -> &'static str {
         match self {
-            Self::OpenverseImages | Self::NasaImages => "image",
+            Self::OpenverseImages | Self::NasaImages | Self::PixabayImages => "image",
             Self::OpenverseAudio | Self::Freesound => "audio",
             Self::NasaVideos | Self::ArchiveFilms | Self::WikimediaVideos => "video",
             Self::WikimediaGifs => "gif",
@@ -93,11 +100,14 @@ fn json(client: &Client, url: &str, query: &[(&str, String)]) -> Result<Value, S
             .get(url)
             .query(query)
             .send()
-            .map_err(|e| format!("{url}: {e}"))?;
+            // reqwest's errors quote the whole URL, and the query holds the API key.
+            .map_err(|e| format!("{url}: {}", e.without_url()))?;
         if r.status().as_u16() == 429 && attempt == 0 {
             let wait = r
                 .headers()
                 .get("retry-after")
+                // Pixabay's name for it.
+                .or_else(|| r.headers().get("x-ratelimit-reset"))
                 .and_then(|v| v.to_str().ok()?.parse().ok())
                 .unwrap_or(30u64)
                 .min(120);
@@ -108,7 +118,7 @@ fn json(client: &Client, url: &str, query: &[(&str, String)]) -> Result<Value, S
         if !r.status().is_success() {
             return Err(format!("{url}: {}", r.status()));
         }
-        return r.json().map_err(|e| format!("{url}: {e}"));
+        return r.json().map_err(|e| format!("{url}: {}", e.without_url()));
     }
     Err(format!("{url}: still asked to slow down; try again later"))
 }
@@ -160,6 +170,28 @@ fn commons_video(info: &Value) -> Option<&str> {
             .as_str()
             .filter(|_| info["size"].as_u64().is_some_and(|s| s <= 150 << 20)),
     }
+}
+
+/// A Pixabay hit. It has no title, so its tags stand for one.
+fn pixabay(r: &Value) -> Option<Item> {
+    let tags = text(&r["tags"]);
+    Some(Item {
+        id: r["id"].as_i64()?.to_string(),
+        // 1280 px on the long side; the original needs Pixabay's approval of the key.
+        url: text(&r["largeImageURL"])?,
+        preview: text(&r["webformatURL"]),
+        kind: "image".into(),
+        author: text(&r["user"]),
+        license: "pixabay".into(),
+        credit: None,
+        page: text(&r["pageURL"]),
+        tags: tags
+            .iter()
+            .flat_map(|t| t.split(", "))
+            .map(str::to_owned)
+            .collect(),
+        title: tags,
+    })
 }
 
 /// One page of items for `query` (pages count from 1); empty when there are no more.
@@ -384,6 +416,32 @@ pub fn search(
                         tags,
                     })
                 })
+                .collect())
+        }
+        Source::PixabayImages => {
+            let key = key.ok_or("Pixabay needs a key: run `aftercast assets key pixabay`")?;
+            let v = json(
+                client,
+                "https://pixabay.com/api/",
+                &[
+                    ("key", key.to_owned()),
+                    // Pixabay takes at most 100 characters.
+                    ("q", query.chars().take(100).collect()),
+                    ("safesearch", "true".into()),
+                    ("per_page", "50".into()),
+                    ("page", page.to_string()),
+                ],
+            );
+            // A page past the last one is an error.
+            let v = match v {
+                Err(e) if page > 1 && e.contains("400") => return Ok(vec![]),
+                v => v?,
+            };
+            Ok(v["hits"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(pixabay)
                 .collect())
         }
         Source::NasaImages | Source::NasaVideos => {
@@ -623,6 +681,19 @@ mod tests {
     }
 
     #[test]
+    fn pixabay_hits_become_items() {
+        let i = pixabay(&serde_json::json!({
+            "id": 195893, "tags": "blossom, bloom, flower",
+            "largeImageURL": "https://pixabay.com/get/a_1280.jpg", "user": "Josch13"
+        }))
+        .unwrap();
+        assert_eq!(i.id, "195893");
+        assert_eq!(i.tags, ["blossom", "bloom", "flower"]);
+        assert!(ac_library::assets::free(&i.license));
+        assert!(pixabay(&serde_json::json!({"id": 1})).is_none());
+    }
+
+    #[test]
     fn names_and_extensions() {
         assert_eq!(slug("City at Night!"), "city-at-night");
         assert_eq!(slug("बारिश rain"), "बारिश-rain");
@@ -654,5 +725,23 @@ mod tests {
             None
         );
         assert_eq!(plain("<a href=\"x\">Nizil  Shah</a>"), "Nizil Shah");
+    }
+}
+#[cfg(test)]
+mod live_tmp {
+    use super::*;
+    #[test]
+    #[ignore]
+    fn live() {
+        let s = Source::PixabayImages;
+        let key = crate::assets_cmd::key_for(s).unwrap();
+        let c = client();
+        let a = search(&c, s, "yellow flower", 1, key.as_deref()).unwrap();
+        println!("page1 {} {:?}", a.len(), a.first());
+        println!("past end {:?}", search(&c, s, "yellow flower", 99, key.as_deref()).map(|v| v.len()));
+        let to = std::env::temp_dir().join("aftercast-pixabay-tmp.jpg");
+        println!("bytes {:?}", download(&c, &a[0].url, &to, MAX_OTHER));
+        let _ = std::fs::remove_file(to);
+        println!("bad key: {:?}", search(&c, s, "x", 1, Some("nope")));
     }
 }

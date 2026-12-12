@@ -78,6 +78,25 @@ pub fn add(session: &Session, files: &[PathBuf]) -> Result<()> {
     Ok(())
 }
 
+/// Takes a media file out of a project's list; `post --only ingest --force` joins the rest.
+pub fn drop_file(session: &Session, file: &Path) -> Result<()> {
+    let path = session.recordings_file();
+    let mut recs = Recordings::load(&path)?;
+    let abs = std::path::absolute(file)?;
+    let before = recs.files.len();
+    recs.files.retain(|r| Path::new(&r.path) != abs);
+    if recs.files.len() == before {
+        let has: Vec<_> = recs.files.iter().map(|r| r.path.as_str()).collect();
+        return Err(AppError::Usage(format!(
+            "{} is not in the project, which has: {}",
+            abs.display(),
+            has.join(", ")
+        )));
+    }
+    recs.save(&path)?;
+    Ok(())
+}
+
 /// `aftercast project new`: prints the folder and what to do next.
 pub fn new_cmd(
     home: &Home,

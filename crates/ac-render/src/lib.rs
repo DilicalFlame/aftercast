@@ -1130,16 +1130,24 @@ pub fn one_framing(list: &mut Suggestions) {
                 let same = v.layers.iter().find(|l| bare(l) == bare(&own));
                 let id = same.map(|l| l.id).unwrap_or_else(|| {
                     next += 1;
-                    v.layers.push(Layer {
-                        id: next,
-                        picked: true,
-                        ..own
-                    });
+                    // Beside its namesake: a layer keeps its height in the stack.
+                    let at = v.layers.iter().rposition(|l| l.name == own.name);
+                    v.layers.insert(
+                        at.map_or(v.layers.len(), |a| a + 1),
+                        Layer {
+                            id: next,
+                            picked: true,
+                            ..own
+                        },
+                    );
                     next
                 });
                 r.with.push(id);
             }
         }
+        // No stretch names it any more.
+        v.layers
+            .retain(|l| !l.picked || item.ranges.iter().any(|r| r.with.contains(&l.id)));
         // In every stretch after all: no need to be picked.
         for l in &mut v.layers {
             if item.ranges.iter().all(|r| r.with.contains(&l.id)) {

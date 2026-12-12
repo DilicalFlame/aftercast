@@ -150,12 +150,17 @@ stands after every change. Add `--session <name>` to each.
   `--turn <degrees>`, `--light -1..1`, `--colour 0..1`, `--place x,y,w,h` (it slides there),
   `--cut x,y,w,h` in place of zoom, x and y, `--remove`. Setting a key again changes only what
   you name.
-- `--range N` on `layer`, `key` and `fill` works on stretch N alone, which then has layers of
-  its own. A video of several stretches needs it for `--at` in seconds.
-- `aftercast video frame <id> --at <seconds into the video>`: one frame as it will export,
-  written to `ai/frames/`. Read the picture it names. Do this after framing and at each key
-  you set: it is the only way to know the cut holds what you meant (the code, the face) and
-  that nothing is cropped or left black. Fix and look again before reporting.
+- `--range N` on `layer`, `key` and `fill` works on stretch N alone. A video of several
+  stretches needs it for `--at` in seconds. Without it, `layer` changes the layers of that
+  name in every stretch, and `--remove` takes them all out.
+- A short framed as one window of the picture needs no layer first: `video key` on any name
+  (say `screen`) turns the window into that layer and moves it.
+- `aftercast video frame <id>`: one picture, a row a stretch (its start, middle and end), as it
+  will export. `--at <seconds into the video>` for one frame. Read the picture it names, after
+  framing and at each key you set: it is the only way to know the cut holds what you meant and
+  that nothing is cropped or left black. Fix and look again before reporting. For a recording
+  of sound alone the frames come from the timeline's picture: `board render --draft` first if
+  it says there is none. Never work framing out from the scene images one by one.
 
 A zoom that follows the action: find in `derived/frames` where on the screen the thing is,
 set a key just before the moment with `--zoom 100`, one about a second later with the zoom

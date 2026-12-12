@@ -759,7 +759,7 @@ fn trashed(dir: &Path, source: Source) -> std::collections::HashSet<String> {
 
 fn already(folder: &Path, source: Source) -> usize {
     let kind = match source {
-        Source::OpenverseImages | Source::NasaImages => "image",
+        Source::OpenverseImages | Source::NasaImages | Source::PixabayImages => "image",
         Source::OpenverseAudio | Source::Freesound => "audio",
         Source::WikimediaGifs => "gif",
         Source::NasaVideos | Source::ArchiveFilms | Source::WikimediaVideos => "video",

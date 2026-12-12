@@ -1403,12 +1403,9 @@ pub fn chapter_cmd(
     let dir = crate::session_dir(home, &config, session)?;
     let ctx = Ctx::open(home.clone(), config, &dir).map_err(AppError::Usage)?;
     let at = |text: &str| -> Result<ac_core::time::Timestamp> {
-        let secs = text
-            .split(':')
-            .try_fold(0.0, |s, part| {
-                part.trim().parse::<f64>().map(|x| s * 60.0 + x)
-            })
-            .map_err(|_| AppError::Usage(format!("{text:?} is not a time: seconds, or 1:02:03")))?;
+        let secs = crate::board_cmd::clock(text).ok_or_else(|| {
+            AppError::Usage(format!("{text:?} is not a time: seconds, or 1:02:03"))
+        })?;
         wall_of(&ctx, secs)
             .ok_or_else(|| AppError::Usage(format!("{text} is outside the recording")))
     };

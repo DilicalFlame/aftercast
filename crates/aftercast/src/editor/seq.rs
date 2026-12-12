@@ -2,9 +2,11 @@
 //! storyboard filled into it and its renders as jobs, and what each clip plays served to
 //! the page's monitor.
 
+use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
+use ac_core::config::Config;
 use ac_render::seq::{self, Sequence};
 use axum::extract::{Path as UrlPath, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -20,6 +22,8 @@ use crate::board_cmd;
 pub fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/api/seq", get(load).post(save))
+        .route("/api/paste/part", axum::routing::post(part))
+        .route("/api/paste/files", axum::routing::post(copied))
         .route("/api/seq/render", post(render))
         .route("/api/board/fill", post(fill))
         .route("/media/clip/{id}", get(clip_file))
@@ -100,6 +104,64 @@ async fn save(State(app): State<Arc<App>>, Json(req): Json<SaveReq>) -> Api {
         app.changed(b);
     }
     load(State(app)).await
+}
+
+#[derive(Deserialize)]
+struct PartReq {
+    /// The project it was copied from.
+    source: String,
+    from: f64,
+    to: f64,
+    /// Where it is pasted, in seconds of this recording.
+    at: f64,
+}
+
+/// A part of another project's recording, pasted here: one step of undo.
+async fn part(State(app): State<Arc<App>>, Json(req): Json<PartReq>) -> Api {
+    app.idle()?;
+    let ctx = app.ctx().map_err(refuse)?;
+    let before = app.before();
+    let done = tokio::task::block_in_place(|| {
+        board_cmd::paste(
+            &app.home,
+            &app.config_path,
+            &ctx,
+            &req.source,
+            (req.from, Some(req.to)),
+            Some(req.at),
+        )
+    });
+    done.map_err(refuse)?;
+    if let Some(b) = before {
+        app.changed(b);
+    }
+    load(State(app)).await
+}
+
+#[derive(Deserialize)]
+struct CopyReq {
+    /// The project the clips were copied from, and the files they play in it.
+    source: String,
+    files: Vec<String>,
+}
+
+/// The files of clips copied from another project, brought into this one.
+async fn copied(State(app): State<Arc<App>>, Json(req): Json<CopyReq>) -> Api {
+    let dir = app.edit_dir()?;
+    let config = Config::load(&app.config_path).map_err(refuse)?;
+    let from = crate::session_dir(&app.home, &config, Some(&req.source)).map_err(refuse)?;
+    for file in &req.files {
+        // Only what a project keeps of its own: nothing that walks elsewhere.
+        let name = file.strip_prefix("elements/").unwrap_or("..");
+        if name.contains(['/', '\\']) || name.contains("..") {
+            continue;
+        }
+        fs::create_dir_all(dir.join("elements")).map_err(refuse)?;
+        if !dir.join(file).is_file() {
+            fs::copy(from.join(file), dir.join(file)).map_err(refuse)?;
+        }
+    }
+    Ok(Json(json!({})))
 }
 
 #[derive(Deserialize)]
