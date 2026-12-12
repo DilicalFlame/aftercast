@@ -1,4 +1,5 @@
 <script>
+  import Num from "./Num.svelte";
   // Chapters: where each starts on the video, its title, and the one shift that moves every
   // time on the video (chapters, questions answered) together.
   import { onMount } from "svelte";
@@ -26,7 +27,7 @@
 {:else}
   <div class="item"><div class="grow">Shift every time<br><small>{B.calibrated ? "Measured against YouTube's copy." : "Not measured. The video on YouTube runs a few seconds behind the clock."}</small></div>
     <button class="tx" aria-label="One second earlier" onclick={() => shift(B.offset_ms - 1000)}>-1</button>
-    <input type="number" step="0.5" style="width:70px" aria-label="Shift, seconds" value={B.offset_ms / 1000} onchange={e => shift(+e.target.value * 1000)}>
+    <Num label="" step={0.5} unit=" s" title="Shift, seconds" value={B.offset_ms / 1000} onchange={v => shift(v * 1000)} />
     <button class="tx" aria-label="One second later" onclick={() => shift(B.offset_ms + 1000)}>+1</button></div>
   <p class="note" style="margin-top:8px"><button class="btn small" disabled={!!app.job?.running || !B.video_id} title="Fetches the sound of the first ten minutes of the video from YouTube and finds it in the recording. About half a minute." onclick={() => start("/api/publish/calibrate")}>{measuring ? "Measuring…" : B.calibrated ? "Measure again" : "Measure it"}</button></p>
   {#each own as c (c.cid)}

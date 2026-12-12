@@ -7,7 +7,6 @@
   // The lines a video is cut from: their words are its captions, so those are the ones worth fixing.
   $effect(() => { if (app.P?.ready && !app.V) untrack(loadVideos); });
   let inVideos = $derived((app.V?.items ?? []).flatMap(x => x.cuts));
-  const used = c => !c.noise && inVideos.some(k => c.e > k.start && c.s < k.end);
   import Gap from "./Gap.svelte";
 
   let P = $derived(app.P);
@@ -54,7 +53,7 @@
       {@const c = r.c}
       {@const after = P.gapOf.get(c.e.toFixed(2))}
       <div class="line" class:cut={c.cut} class:sel={ui.sel === c.n} data-n={c.n}>
-        <span class="t" data-s={c.s}>{clock(c.cut ? c.s : toEdit(c.s))}{#if used(c)}<i class="inv" title="In a video: its captions are these words"></i>{/if}</span>
+        <span class="t" data-s={c.s}>{clock(c.cut ? c.s : toEdit(c.s))}</span>
         {#if ui.rewrite === c.n}
           <textarea id="rewrite" class="text" rows="1" aria-label="The line, to write again" value={c.t} onkeydown={e => typing(e, c)} onblur={e => keep(c, e.target)}></textarea>
         {:else}

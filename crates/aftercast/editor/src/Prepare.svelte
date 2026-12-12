@@ -1,4 +1,5 @@
 <script>
+  import Num from "./Num.svelte";
   // Prepare: what runs on the recording before it can be edited. Every step shows where it
   // stands, also while the steps run.
   import { app, ui, clock, esc, api, fail, apply, change, toast, start, stop, setting, canContinue, startAgain, canAsk, doing } from "./core.svelte.js";
@@ -130,8 +131,8 @@
   <div class="step"><div><h2 title={{ keep: "Left as recorded.", short: "Whatever is beyond the longest pause is removed.", fast: "A pause plays as recorded for a moment, then faster." }[pm]}>Pauses</h2></div>
     <div class="seg">{#each [["keep", "As recorded"], ["short", "Shorten"], ["fast", "Speed up"]] as [v, t]}<button aria-pressed={pm === v} onclick={() => pauses(v)}>{t}</button>{/each}</div>
     {#if pm !== "keep"}
-      <div class="more"><label class="num">{pm === "fast" ? "Speed up after" : "Longest pause"} <input type="number" min="0" max="5" step="0.1" bind:value={pmax} onchange={() => pauses()}> s</label>
-        {#if pm === "fast"}<label class="num">Speed <input type="number" min="1.5" max="16" step="0.5" bind:value={pspeed} onchange={() => pauses()}> x</label>{/if}</div>
+      <div class="more"><Num label={pm === "fast" ? "Speed up after" : "Longest pause"} value={pmax} min={0} max={5} step={0.1} unit=" s" onchange={v => { pmax = v; pauses(); }} />
+        {#if pm === "fast"}<Num label="Speed" value={pspeed} min={1.5} max={16} step={0.5} unit="x" onchange={v => { pspeed = v; pauses(); }} />{/if}</div>
     {/if}
   </div>
   <div class="step"><div><h2 title="Brings the exported file to one steady level, -16 LUFS.">Even loudness</h2></div><button class="switch" role="switch" aria-checked={S.loudness != null} aria-label="Even loudness" onclick={loudness}></button></div>

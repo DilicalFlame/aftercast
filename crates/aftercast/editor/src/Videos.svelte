@@ -35,12 +35,12 @@
   const about = () => (sel ? { id: sel.item.id, at: +pos.toFixed(1), layer: layers?.[ly]?.name || undefined } : null); // for Claude: what is open here
   let round = $state(false); // at its end the video plays again
   let sv = $state(), scrub = $state(false); // the small copy of the picture, and whether it shows
-  let vids = $state([]), front = $state(0), mode = $state("preview"), free = $state(false), playing = $state(false), pos = $state(0), source = $state(0);
+  let vids = $state([]), front = $state(0), free = $state(false), playing = $state(false), pos = $state(0), source = $state(0);
   // The full video of a recording of sound alone is a canvas: its timeline, drawn live as in
   // Audio and played by the same player, with nothing to render.
   // A camera recording has its own preview (captions, layers): its canvas is asked for.
   let onCanvas = $state(false), under = $state();
-  let canvas = $derived(sel?.item.kind === "full" && mode === "preview" && (P?.picture ? onCanvas : !!app.Q?.seq.clips.length));
+  let canvas = $derived(sel?.item.kind === "full" && (P?.picture ? onCanvas : !!app.Q?.seq.clips.length));
   $effect(() => { // the recording under the canvas, in step with the player
     if (!canvas || !under) return;
     let id; const step = () => { id = requestAnimationFrame(step); sync(under, audio.currentTime, !audio.paused); };
@@ -96,7 +96,7 @@
     const speed = free ? 1 : Math.min(16, cuts()[at]?.speed ?? 1);
     if (snd.playbackRate !== speed) snd.playbackRate = speed;
     pace = 1;
-    if (mode !== "preview" || vid.paused) {
+    if (vid.paused) {
       if (!snd.paused) snd.pause();
       if (!snd.seeking && Math.abs(snd.currentTime - t) > 0.05) snd.currentTime = t;
     } else if (snd.paused) { snd.currentTime = t; snd.play().catch(() => {}); }
@@ -105,7 +105,7 @@
       if (Math.abs(behind) > 1.5) vid.currentTime = snd.currentTime;
       else if (Math.abs(behind) > 0.08) pace = behind > 0 ? 1.5 : 0.7;
     }
-    sounds.play(snd.currentTime, !snd.paused, !free && mode === "preview");
+    sounds.play(snd.currentTime, !snd.paused, !free);
   }
   function seeked() { // a seek by hand; the one at a cut has sent the sound there already
     if (snd && Math.abs(snd.currentTime - vid.currentTime) > 0.15) snd.currentTime = vid.currentTime;
@@ -141,7 +141,7 @@
       return;
     }
     hear();
-    if (!vid || mode !== "preview") return;
+    if (!vid) return;
     if (cur !== at) cur = at;
     // While the picture is still finding a place, its small copy shows it: that one is there at once.
     const lag = !!sv && sv.readyState >= 1 && vid.seeking;
@@ -174,7 +174,7 @@
   onMount(() => { loadVideos().then(() => { if (app.V?.redraw && !app.job?.running) { toast("Updating the small preview. Export makes it full size."); preview(); } }); });
   onMount(() => { // on leaving, Edit is where this was looking
     let id; const loop = () => { id = requestAnimationFrame(loop); frame(); }; loop();
-    return () => { cancelAnimationFrame(id); snd?.pause(); sounds.close(); if (source > 0 && app.P) seekTo(source); if (playing && mode === "preview" && ui.view !== "home") audio.play().catch(() => {}); };
+    return () => { cancelAnimationFrame(id); snd?.pause(); sounds.close(); if (source > 0 && app.P) seekTo(source); if (playing && ui.view !== "home") audio.play().catch(() => {}); };
   });
   $effect(() => { if (!app.job?.running) wantPicture(); });
   // The picture by when it was made: the full size one replaces the small one when it is done.
@@ -324,11 +324,11 @@
 
   $effect(() => { // another video: from its start
     ui.video;
-    untrack(() => { at = 0; free = false; pos = 0; mode = "preview"; join = null; loopAt = null; if (vid) { vid.pause(); if (cuts().length) vid.currentTime = cuts()[0].start; } });
+    untrack(() => { at = 0; free = false; pos = 0; join = null; loopAt = null; if (vid) { vid.pause(); if (cuts().length) vid.currentTime = cuts()[0].start; } });
   });
   let side = $state(localStorage.getItem("vside") || "video"); // the right pane: the video's panels, or the chat
   function key(e) {
-    if (typingIn(e) || e.ctrlKey || e.metaKey || e.altKey || mode !== "preview" || !vid || canvas) return; // on the canvas the keys are Audio's
+    if (typingIn(e) || e.ctrlKey || e.metaKey || e.altKey || !vid || canvas) return; // on the canvas the keys are Audio's
     const k = e.key.toLowerCase(), move = d => { vid.currentTime = Math.max(0, Math.min(V.duration, vid.currentTime + d)); };
     if (k === " " || k === "k") toggle();
     else if (k === "arrowleft" || k === "j") move(e.shiftKey ? -5 : -1);
@@ -423,7 +423,7 @@
   });
   const joinOf = t => sel.item.ranges.findIndex((r, n, all) => all[n + 1] && r.end <= t + 0.011 && all[n + 1].start >= t - 0.011); // the join a cut-out moment lies in
   function joinSeek(t) { // a click in the join: from there, as the video plays it, or what was cut as it is
-    if (mode !== "preview") return;
+    
     loopAt = stopAt = null;
     const i = cuts().findIndex(c => t >= c.start && t < c.end);
     if (i >= 0) { at = i; free = false; } else free = true;
@@ -431,7 +431,7 @@
   }
   function joinLoop(part) { // a part marked there: heard as the video plays it, what is cut left out; all of it cut: heard as it is
     loopAt = part && [...part, !cuts().some(c => c.end > part[0] + 0.005 && c.start < part[1] - 0.005)]; stopAt = null;
-    if (part && mode === "preview") { loopFrom(); vid.play().catch(() => {}); }
+    if (part) { loopFrom(); vid.play().catch(() => {}); }
   }
   function loopFrom() { // to the start of the marked part, or to the first of it that is kept
     const [a, b, raw] = loopAt, cs = cuts(), i = cs.findIndex(c => c.end > a + 0.005 && c.start < b - 0.005);
@@ -440,7 +440,7 @@
   }
   function hearJoin() {
     loopAt = null;
-    const cs = cuts(), i = join; if (!cs[i + 1] || mode !== "preview") return;
+    const cs = cuts(), i = join; if (!cs[i + 1]) return;
     at = i; free = false; vid.currentTime = Math.max(cs[i].start, cs[i].end - 1.2); stopAt = [i + 1, cs[i + 1].start + 1.2]; vid.play().catch(() => {});
   }
   async function trimJoin(a, b, i) { // the edges as they were dragged: kept as they are, and heard
@@ -539,7 +539,7 @@
 <svelte:document onkeydown={key} onselectionchange={picked} />
 
 {#snippet burnt(upright)}
-  {#if burn && sel && !free && mode === "preview"}
+  {#if burn && sel && !free}
     {@const it = sel.item}
     {@const hl = lightOf(it)}
     <div class="burn k-{it.keys_place ?? 'bottom-left'}" class:up={upright}>
@@ -586,14 +586,14 @@
     <div class="vstage"><div class="empty"><p>The recording has to be prepared before videos can be cut from it.</p><button class="btn" onclick={() => show("prepare")}>Prepare</button></div></div>
   {:else if V}
     <div class="vstage" class:oncanvas={canvas} class:words={canvas && words}>
-      <div class="vscreen" class:two={!!up && mode === "preview"}>
+      <div class="vscreen" class:two={!!up}>
         {#if canvas}
           <div class="canvas">
             <div class="cfit"><div class="cframe" style:--aspect={app.Q.seq.size[0] / app.Q.seq.size[1]}>{#if P.picture}<video class="under" bind:this={under} src="/media/video?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture></video>{/if}<Stage live view="videos" /></div></div>
           </div>
         {/if}
         <!-- svelte-ignore a11y_media_has_caption -->
-        <div class="vframe" style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9} hidden={mode !== "preview" || canvas}>
+        <div class="vframe" style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9} hidden={canvas}>
           {#each [0, 1] as i}<video muted class:waits={i !== front} disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback noplaybackrate" bind:this={vids[i]} {src} preload="auto" onclick={toggle} onloadedmetadata={() => i === front && loaded()} onseeking={() => i === front && seeked()}></video>{/each}
           <audio bind:this={snd} src={audio.src} preload="auto"></audio>
           {#if ui.scrub && ui.pic === "ok"}<video class="scrubpic" bind:this={sv} src="/media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture disableremoteplayback hidden={!scrub}></video>{/if}
@@ -617,7 +617,7 @@
           {#if P.videos_draft}<div class="small" title="An export makes the video at full size first">{making >= 0 ? `Updating the small preview, ${making}%` : "Small preview"}</div>{/if}
           {#if ui.pic === "making"}<div class="wait">Getting the picture ready{app.job?.kind === "picture" && app.job.fraction ? " " + Math.round(app.job.fraction * 100) + "%" : ""}. This happens once for a recording.</div>{/if}
         </div>
-        {#if up && mode === "preview"}
+        {#if up}
           <div class="upframe" title="The video as it will be">
             <canvas bind:this={cv} width={W} height={H} onclick={toggle}></canvas>
             {@render burnt(true)}
@@ -628,29 +628,21 @@
             {/each}
           </div>
         {/if}
-        {#if mode === "file" && sel?.file}
-          <!-- svelte-ignore a11y_media_has_caption -->
-          <video disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback noplaybackrate" src="/media/video/{sel.item.id}?v={version(sel)}" controls autoplay></video>
-        {/if}
       </div>
       <div class="vbar">
-        <button class="play" aria-label={playing ? "Pause" : "Play"} title="Play or pause (Space)" disabled={mode !== "preview"} onclick={toggle}><svg width="14" height="14" viewBox="0 0 18 18"><path d={playing ? "M3 2h4v14H3zM11 2h4v14h-4z" : "M4 2l12 7-12 7z"} /></svg></button>
+        <button class="play" aria-label={playing ? "Pause" : "Play"} title="Play or pause (Space)" onclick={toggle}><svg width="14" height="14" viewBox="0 0 18 18"><path d={playing ? "M3 2h4v14H3zM11 2h4v14h-4z" : "M4 2l12 7-12 7z"} /></svg></button>
         <div class="clock"><b class="mono">{clock(sel && !free ? pos : source)}</b><small>{sel && !free ? "of " + clock(sel.length) : "in the recording"}</small></div>
-        {#if sel}<input type="range" class="grow" min="0" max={sel.length} step="0.05" value={free ? 0 : pos} aria-label="Where in the video" disabled={mode !== "preview"} oninput={e => seekItem(+e.target.value)}>{:else}<span class="grow"></span>{/if}
+        {#if sel}<input type="range" class="grow" min="0" max={sel.length} step="0.05" value={free ? 0 : pos} aria-label="Where in the video" oninput={e => seekItem(+e.target.value)}>{:else}<span class="grow"></span>{/if}
         <button class="tx" aria-pressed={round} title="At its end the video plays again" onclick={() => (round = !round)}>Loop</button>
-        {#if P.picture && sel?.item.kind === "full" && mode === "preview"}<button class="tx" aria-pressed={onCanvas} title="Put text, shapes and pictures over the recording" onclick={() => (onCanvas = !onCanvas)}>Canvas</button>{/if}
+        {#if P.picture && sel?.item.kind === "full"}<button class="tx" aria-pressed={onCanvas} title="Put text, shapes and pictures over the recording" onclick={() => (onCanvas = !onCanvas)}>Canvas</button>{/if}
         {#if P.picture && canvas}<button class="tx" disabled={app.job?.running} title="The whole edit with what is on the canvas, at full size. The Export on the right leaves the canvas out of a camera recording." onclick={exportVideo}>Export with canvas</button>{/if}
         {#if canvas}<button class="tx" aria-pressed={words} title="The stretches and words of the video, under the timeline" onclick={() => (words = !words)}>Words</button>{/if}
         <small class="mono">recording {clock(source)}</small>
-        <div class="seg" aria-label="What shows">
-          <button aria-pressed={mode === "preview"} onclick={() => (mode = "preview")}>Preview</button>
-          <button aria-pressed={mode === "file"} disabled={!sel?.file} title={sel?.file ? "The exported file" : "Not exported yet"} onclick={() => { vid.pause(); waits()?.pause(); mode = "file"; }}>Exported</button>
-        </div>
       </div>
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       {#if canvas}<div class="vtimeline" bind:this={slot}></div>{:else}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="vstrip" title="The whole recording. Click to look anywhere in it." onclick={e => { const r = e.currentTarget.getBoundingClientRect(); mode = "preview"; seekSource(((e.clientX - r.left) / r.width) * V.duration); }}>
+      <div class="vstrip" title="The whole recording. Click to look anywhere in it." onclick={e => { const r = e.currentTarget.getBoundingClientRect(); seekSource(((e.clientX - r.left) / r.width) * V.duration); }}>
         {#each items as x}{#each x.cuts as c}<i class:on={x === sel} style:left="{(c.start / V.duration) * 100}%" style:width="{((c.end - c.start) / V.duration) * 100}%"></i>{/each}{/each}
         <b style:left="{(source / V.duration) * 100}%"></b>
       </div>

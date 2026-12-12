@@ -485,7 +485,6 @@ textarea.readme { width: 100%; min-height: 46vh; resize: vertical; font-size: 12
 .burn .cap.big, .burn .cap.yellow { --fs: 24; --mv: 28; font-weight: 700; }
 .burn.up .cap.big, .burn.up .cap.yellow { --fs: 14; --mv: 66; }
 .burn .cap.yellow { color: #ffe600; }
-.line .inv { display: inline-block; width: 5px; height: 5px; margin-left: 5px; background: var(--blue); vertical-align: middle; }
 .ib { display: inline-grid; place-items: center; width: 28px; height: 26px; color: var(--dim); border: 1px solid transparent; }
 .ib:hover:not(:disabled) { color: var(--text); background: var(--hover); }
 .ib:disabled { opacity: .35; cursor: default; }
@@ -873,3 +872,7 @@ aside.drawer .resize { left: auto; right: -3px; }
 .cframe { position: relative; }
 .cframe .under { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .cframe .under + .stage { position: relative; background: transparent; }
+input[type=number] { appearance: textfield; }
+input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.num i, .num b { white-space: nowrap; }
+.step .more .num { min-width: 220px; height: 30px; }
