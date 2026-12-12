@@ -533,7 +533,7 @@ impl Look {
         Self {
             w: even(360.0 * f64::from(w) / f64::from(h)),
             h: 360,
-            fps: seq.fps.min(25.0),
+            fps: seq.fps.min(30.0),
             draft,
         }
     }
