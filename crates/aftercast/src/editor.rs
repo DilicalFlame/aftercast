@@ -44,6 +44,7 @@ use crate::{agent, project_cmd, secret, sessions_view};
 
 mod assets;
 mod motion;
+mod seq;
 
 const PAGE: &str = include_str!("editor.html");
 /// The Hindi typefaces the page offers, each under the SIL Open Font License (`fonts/*-OFL.txt`).
@@ -123,12 +124,14 @@ struct App {
 
 /// The files the edit lives in: cuts and pause rules, marks, the lines, the spelling
 /// findings. The transcript files are written from the lines, so they follow.
-const EDIT_FILES: [&str; 5] = [
+const EDIT_FILES: [&str; 7] = [
     ".trash/cuts.json",
     MARKS,
     "derived/chunks.json",
     "derived/spelling.json",
     VIDEOS,
+    ac_render::seq::FILE,
+    crate::board_cmd::BOARD,
 ];
 /// The videos cut from the recording (shorts, clips, topics): what `aftercast render` reads.
 pub(crate) const VIDEOS: &str = "ai/suggestions.json";
@@ -151,7 +154,7 @@ const EDITS: [&str; 10] = [
 const EDIT_JOBS: [&str; 4] = ["split", "hear", "spelling", "assistant"];
 
 /// [`EDIT_FILES`] as they stand; none: no such file.
-type Snap = [Option<Arc<Vec<u8>>>; 5];
+type Snap = [Option<Arc<Vec<u8>>>; 7];
 
 /// The open project's edit as it was before each change, for Ctrl Z, and as it was before
 /// each step back, for Ctrl Shift Z.
@@ -460,6 +463,7 @@ pub fn run(
         .route("/media/out", get(out_file))
         .merge(assets::routes())
         .merge(motion::routes())
+        .merge(seq::routes())
         .layer(middleware::from_fn_with_state(app.clone(), remember))
         .layer(middleware::from_fn(guard))
         .with_state(app.clone());
@@ -666,6 +670,7 @@ fn state(app: &App) -> std::result::Result<Value, String> {
             "duration": duration,
             "length": edit::length(&plan),
             "voice": ctx.config.post.clean && ctx.media("vocals.flac").exists(),
+            "picture": ctx.master().is_ok_and(|m| m.width > 0),
             "chunks": chunks,
             "removed": removed,
             "muted": if scope.is_some() { Vec::new() } else { edit::muted(&cuts) },
@@ -2290,7 +2295,8 @@ async fn hear_again(State(app): State<Arc<App>>, Json(req): Json<HearReq>) -> Ap
 const CHAT: &str = "ai/assistant.json";
 /// The skills the assistant works by, the same text Claude Code loads.
 use crate::skills_cmd::{
-    CLIPS as CLIPS_SKILL, EDIT as SKILL, MOTION as MOTION_SKILL, MOTION_REFERENCES,
+    BOARD as BOARD_SKILL, CLIPS as CLIPS_SKILL, EDIT as SKILL, MOTION as MOTION_SKILL,
+    MOTION_REFERENCES,
 };
 /// What Claude Code may use here: `aftercast` commands, reading, and writing in the
 /// project's `ai` folder (the videos it suggests), nothing else.
@@ -2503,6 +2509,9 @@ struct AskReq {
     video: Option<AskVideo>,
     /// Asked from Motion: the animation open there (`ai/motion/<name>`).
     motion: Option<String>,
+    /// Asked from the storyboard: the assistant works by the board skill alone.
+    #[serde(default)]
+    board: bool,
     /// Which Claude: sonnet (when none is named), opus or haiku. Or `groq:<model>`, one of
     /// [`AGENT_MODELS`]: then Groq answers, with the tools of `agent`.
     model: Option<String>,
@@ -2595,8 +2604,20 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
         String::new()
     };
     let refs = motion_dir.display();
-    let system = format!(
-        "{skill}\n\n{clips}{motion}\n\n## In the editor\n\n\
+    let system = if req.board {
+        format!(
+            "{}\n\n## In the editor\n\n\
+             The owner started you from the aftercast editor, on the project `{name}`. Pass \
+             `--session {name}` to every aftercast command. The timeline shows in the page as \
+             you change it, and the owner moves, swaps and trims clips there. Only aftercast \
+             commands, reading files and writing under `ai/` are allowed. Never render \
+             without `--draft`. The motion skill, for an animation a scene needs, is \
+             `{refs}/SKILL.md`.",
+            body(BOARD_SKILL)
+        )
+    } else {
+        format!(
+            "{skill}\n\n{clips}{motion}\n\n## In the editor\n\n\
          The owner started you from the aftercast editor, on the project `{name}`. Pass \
          `--session {name}` to every aftercast command. The owner watches the edit in the \
          page: each cut shows there at once and can be undone there. Commands do not render \
@@ -2622,7 +2643,8 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
          the storyboard and stop: the \
          owner approves it in the page's Motion view, which then tells you. Render only \
          `--draft` unless asked; the owner watches and exports from the Motion view."
-    );
+        )
+    };
     // The commands it runs are this very program, on this home and config.
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut path = vec![exe.parent().unwrap_or(Path::new(".")).to_path_buf()];
@@ -3051,7 +3073,7 @@ fn file(path: &Path, headers: &HeaderMap) -> Response {
         Some("mp3") => "audio/mpeg",
         Some("m4a") => "audio/mp4",
         Some("mp4") => "video/mp4",
-        Some("jpg") => "image/jpeg",
+        Some("jpg" | "jpeg") => "image/jpeg",
         Some("wav") => "audio/wav",
         Some("ogg" | "opus") => "audio/ogg",
         Some("png") => "image/png",

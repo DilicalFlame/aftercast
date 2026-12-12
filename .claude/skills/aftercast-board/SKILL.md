@@ -1,0 +1,76 @@
+---
+name: aftercast-board
+description: Plan a storyboard and soundboard for an aftercast project and make it into the timeline - pictures over a voice-only recording (a diary, a podcast) or cutaways and overlays over a video - found in the owner's asset library or online, joined with moving transitions, with sound effects and a ducked music bed, rendered as a low resolution preview. Use when asked for a storyboard, B-roll, visuals for an audio recording, a video made from a voice recording, or pictures, memes or sounds over a video.
+---
+
+# aftercast-board
+
+You write one plan, `ai/storyboard.json`. aftercast does the rest without a model: it finds
+every picture and sound (the project's branches of the library, then the whole library,
+then free sources online), lays them on the timeline (`ai/timeline.json`) and renders.
+Spend your tokens on the plan, not on searching or rendering by hand.
+
+Every command takes `--session <project>`.
+
+## 1. Read the recording
+
+`aftercast edit text` prints the kept lines: `C12 0:32.0 text`. A scene starts on a line
+(`"line": 12`). Read it once; do not read chunks.json or words.json.
+
+## 2. Write ai/storyboard.json
+
+```json
+{
+  "style": "warm, reflective, slow film",
+  "music": "calm piano",
+  "scenes": [
+    { "line": 1,  "look": "morning light through a window", "find": "sunlight through window", "move": "in" },
+    { "line": 11, "look": "a mask on a table", "find": "theatre mask", "move": "left", "into": "whip-left",
+      "sounds": [{ "find": "whoosh", "at": -0.15 }] },
+    { "line": 14, "find": "faceless crowd walking", "move": "left", "into": "push-left" }
+  ]
+}
+```
+
+- **Scenes**: one per thought, usually 4 to 10 seconds; start each on the line where the
+  thought starts. The first scene covers from 0. A scene runs to the next one, or to the
+  end of line `until` (over a video the recording shows again after it).
+- **find**: what is *in* the picture, in plain English, 2 to 5 words ("old clock",
+  "flock of sheep", "candle flame in darkness"). Search is by picture likeness, so name
+  things that can be seen; turn ideas into metaphors (truth: door opening to light; time:
+  hourglass, wilting flower; power: throne, sword; together: holding hands).
+- **look**: a few words for the owner, what the scene shows.
+- **move**: none, in, out, left, right, up, down. Stills always move.
+- **into**: how it comes in. Transitions must feel like one camera, never a cross fade:
+  - keep motion going: a scene moving `left` goes `into: "whip-left"` and the next keeps
+    moving `left`; turn with a `push-*` when the thought turns;
+  - `zoom` going deeper into an idea, `flash` on a reveal or a beat, `iris` opening a new
+    part, `dip` closing a chapter, `match` (a hard cut) when two pictures share a shape;
+  - `aftercast board transitions` lists them all; a length may follow: `"whip-left 0.25"`.
+- **sounds**: few and meaningful, about one every three scenes: a whoosh under a whip
+  (`"at": -0.15`), a soft hit on a reveal, a riser before a big line, a tick on a clock.
+  `at` is seconds after the scene starts. `gain` 0.7 unless it should stand out.
+- **music**: one bed for the whole ("calm piano", "ambient pad", "lofi beat"). It ducks
+  under the voice by itself.
+- **asset**: to force a picture you found with `aftercast assets find --project "words"`
+  (it prints `a123 ...`; give 123).
+- **make**: when nothing can show it (a title, a quote card, a number, a diagram), make an
+  animation with the aftercast-motion skill in `ai/motion/<name>`, render it `--draft`, and
+  set `"make": "<name>"`. Rare: it costs tokens.
+
+Over a video (a stream, a talk), add scenes only where a cutaway helps, with `until`, so
+the speaker stays on screen most of the time; memes and reactions are short (1 to 3 s).
+
+## 3. Fill, check, render
+
+1. `aftercast board fill` prints a line a scene: `s3 0:42 a1234 image branch 0.15 caption`.
+   The number is the likeness (under 0.10 is weak). For a weak or wrong pick, change the
+   scene's `find`, or give `asset`, and run `aftercast board fill --again`.
+2. `aftercast board render --draft` makes the preview the owner watches. Never render
+   without `--draft`: the owner exports from the page.
+3. Overlays (a title, a lower third, a sticker) go straight into `ai/timeline.json` on
+   track `v2`: `{"id":"t1","track":"v2","start":12.0,"end":16.0,"file":"ai/motion/title/out/title.mp4","place":[0.05,0.7,0.4,0],"fade_in":0.3,"fade_out":0.3}`
+   (`place` is x, y, width, height as fractions; height 0 keeps the shape; times are
+   recording seconds as `edit text` prints them).
+
+End with a short plain report: how many scenes, the weak ones you left, what you made.

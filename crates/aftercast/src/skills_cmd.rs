@@ -12,6 +12,7 @@ use crate::error::{AppError, Result};
 pub const EDIT: &str = include_str!("../../../.claude/skills/aftercast-edit/SKILL.md");
 pub const CLIPS: &str = include_str!("../../../.claude/skills/aftercast-clips/SKILL.md");
 pub const MOTION: &str = include_str!("../../../.claude/skills/aftercast-motion/SKILL.md");
+pub const BOARD: &str = include_str!("../../../.claude/skills/aftercast-board/SKILL.md");
 pub const MOTION_REFERENCES: [(&str, &str); 4] = [
     (
         "style.md",
@@ -43,6 +44,7 @@ fn all() -> Vec<(&'static str, Vec<(String, &'static str)>)> {
         ("aftercast-edit", vec![("SKILL.md".into(), EDIT)]),
         ("aftercast-clips", vec![("SKILL.md".into(), CLIPS)]),
         ("aftercast-motion", motion),
+        ("aftercast-board", vec![("SKILL.md".into(), BOARD)]),
     ]
 }
 

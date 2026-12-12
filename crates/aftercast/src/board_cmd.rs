@@ -64,6 +64,10 @@ pub struct Board {
 pub struct Scene {
     /// The line it starts on (`aftercast edit text` numbers them: C12 is 12).
     pub line: usize,
+    /// The line it ends with, when it ends before the next scene (over a video the
+    /// recording shows again after it). None: it runs to the next scene.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<usize>,
     /// What is seen, for the owner.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub look: String,
@@ -212,7 +216,14 @@ fn spans(board: &Board, chunks: &Chunks, duration: f64) -> Vec<(f64, f64)> {
         .map(|(i, s)| start(i, s))
         .collect();
     (0..starts.len())
-        .map(|i| (starts[i], starts.get(i + 1).copied().unwrap_or(duration)))
+        .map(|i| {
+            let next = starts.get(i + 1).copied().unwrap_or(duration);
+            let until = board.scenes[i]
+                .until
+                .and_then(|l| chunks.chunks.get(l.saturating_sub(1)))
+                .map_or(next, |c| c.end.min(next));
+            (starts[i], until.max(starts[i]))
+        })
         .collect()
 }
 
@@ -747,6 +758,9 @@ mod tests {
         .expect("a board");
         assert_eq!(board.scenes[1].motion, Move::Left);
         assert_eq!(spans(&board, &chunks, 20.0), [(0.0, 9.0), (9.0, 20.0)]);
+        let mut cut = board.clone();
+        cut.scenes[0].until = Some(2);
+        assert_eq!(spans(&cut, &chunks, 20.0), [(0.0, 5.0), (9.0, 20.0)]);
     }
 
     #[test]
