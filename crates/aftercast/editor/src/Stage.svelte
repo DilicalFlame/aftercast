@@ -4,7 +4,7 @@
   // preview played in step with the edit. With nothing on the timeline of a voice recording:
   // an empty storyboard to start from.
   import { onMount } from "svelte";
-  import { app, ui, audio, toEdit, clock } from "./core.svelte.js";
+  import { app, ui, audio, toEdit, clock, doing } from "./core.svelte.js";
   import { tlx, setMode, laid, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip, keyed } from "./seq.svelte.js";
 
   let { base = false } = $props(); // the recording's own picture shows under it
@@ -131,7 +131,7 @@
     <div class="board0">
       <div class="frames" aria-hidden="true">{#each Array(6) as _, i}<i class:on={scenes.length > i}></i>{/each}</div>
       {#if busy}
-        <p>{busy.kind === "assistant" ? "Claude is planning the storyboard" : busy.kind === "fill" ? `Finding pictures and sounds${busy.label ? ": " + busy.label : ""}` : "Rendering the preview"}</p>
+        <p>{busy.kind === "assistant" ? "Claude is planning the storyboard" : busy.kind === "fill" ? doing(busy) : "Rendering the preview"}</p>
       {:else if scenes.length}
         <button class="btn primary" onclick={() => fill()}>Find pictures for {scenes.length} scenes</button>
         <button class="tx" onclick={planBoard}>Plan again</button>

@@ -398,7 +398,7 @@ export async function poll() {
     if (watching) {
       watching = false;
       const job = app.job, claude = job.kind === "assistant", first = job.kind === "prepare" && !job.error && !job.stopped && !app.P?.ready;
-      if (job.stopped) toast(`${job.kind === "export" ? "Export stopped. The last file is kept." : claude ? "Stopped. The cuts so far are kept." : `Stopped${job.label ? " at " + esc(job.label) : ""}. What was done is kept.`}${again && !claude ? '<button class="tx go" data-again="1">Continue</button>' : ""}`, false, 12000);
+      if (job.stopped) toast(`${job.kind === "export" ? "Export stopped. The last file is kept." : claude ? "Stopped. The cuts so far are kept." : `Stopped while ${esc(doing(job).replace(/^./, x => x.toLowerCase()))}. What was done is kept.`}${again && !claude ? '<button class="tx go" data-again="1">Continue</button>' : ""}`, false, 12000);
       else if (job.error) toast(esc(job.error.split("\n")[0]), true);
       else if (job.kind === "export") toast(`Exported. <a href="/media/out" target="_blank">Play the file</a>`);
       else if (job.kind === "videos") toast("Exported.");
@@ -428,6 +428,30 @@ export async function poll() {
 }
 export const stop = () => api("/api/stop", {}).catch(fail);
 export async function setting(body) { try { app.S = await api("/api/settings", body); } catch (e) { fail(e); } }
+
+/* ---- what the running job is at, in words: the server names its steps for itself ---- */
+const STEPS = {
+  ingest: "Taking in the recording", vod: "Getting YouTube's copy", calibrate: "Measuring the delay", audio: "Reading the sound", clean: "Cleaning the voice",
+  vocab: "Gathering terms", transcribe: "Transcribing", correct: "Fixing terms", emotion: "Reading emotion", voice: "Reading tone of voice", silence: "Finding silences",
+  git: "Reading commits", frames: "Saving frames", ocr: "Reading the screen", activity: "Reading activity", segments: "Finding chapters", secrets: "Checking for secrets",
+  index: "Indexing", library: "Adding to the library", pauses: "Finding pauses", chunks: "Finding lines", assistant: "Claude is editing",
+  downloading: "Downloading", probe: "Reading files", scenes: "Finding scenes", thumbs: "Making thumbnails", caption: "Describing files", embed: "Making files findable",
+  "finding pictures": "Finding pictures", "finding sounds": "Finding sounds", Storyboard: "Drawing the storyboard", Draft: "Rendering a draft", Rendering: "Rendering",
+};
+const KINDS = {
+  prepare: "Preparing", export: "Exporting", videos: "Exporting", video: "Making the video", preview: "Making the preview", picture: "Getting the picture ready",
+  fill: "Finding pictures and sounds", hear: "Hearing again", split: "Splitting the line", calibrate: "Measuring the delay", motion: "Animating",
+  assets: "Updating the library", assistant: "Claude is working",
+};
+export function doing(job) {
+  if (job.kind === "videos") { // "clip 3f2a", "keys 3f2a", "thumb 3f2a": which video, and what of it
+    const [part, id] = (job.label || "").split(" "), title = app.V?.items.find(x => x.item.id === id)?.item.title;
+    return ["edit", "scenes", "picture", "export"].includes(part) && !id ? "Making the video first" : !title ? "Exporting" : part === "thumb" ? `Making the thumbnail of ${title}` : part === "keys" ? `Exporting the keys of ${title}` : `Exporting ${title}`;
+  }
+  // The steps inside an export or a render are ffmpeg's business.
+  const own = ["export", "video", "preview", "picture", "split", "assistant"].includes(job.kind);
+  return (!own && STEPS[job.label]) || KINDS[job.kind] || "Working";
+}
 
 /* ---- the projects ---- */
 export const RECENT = 4; // series shown beside the list; the rest are found by name

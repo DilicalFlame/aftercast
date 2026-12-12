@@ -58,10 +58,7 @@ impl App {
     ) -> Api {
         let mut job = self.job();
         if job.running {
-            return Err((
-                StatusCode::CONFLICT,
-                format!("{} is still running", job.kind),
-            ));
+            return Err((StatusCode::CONFLICT, super::busy(&job.kind).into()));
         }
         *job = Job {
             id: job.id + 1,

@@ -9,7 +9,7 @@
   // stretches of the recording in order; it plays here straight from the recording, as it
   // will be exported, and is exported on its own or with the rest.
   import { onMount, untrack } from "svelte";
-  import { app, ui, audio, clock, api, fail, toast, start, show, change, sendAsk, loadVideos, keepVideo, wantPicture, short, canAsk, typingIn, letGo, seekTo } from "./core.svelte.js";
+  import { app, ui, audio, clock, api, fail, toast, start, show, change, sendAsk, loadVideos, keepVideo, wantPicture, short, canAsk, typingIn, letGo, seekTo, doing } from "./core.svelte.js";
 
   const KINDS = [["short", "Shorts"], ["clip", "Clips"], ["topic", "Topics"]];
   const STATE = { new: ["stale", "not exported"], changed: ["stale", "changed"], exported: ["done", "exported"] };
@@ -464,7 +464,7 @@
         {@const [cls, text] = stand(x)}
         <button class="vrow" data-video={x.item.id} aria-current={x.item.id === ui.video} onclick={() => (ui.video = x.item.id)}>
           {#if x.thumb}<img src="/media/thumb/{x.item.id}?v={version(x)}" alt="">{:else}<span class="ph"></span>{/if}
-          <span><b>{x.item.title}</b><small>{x.item.kind} · {clock(x.length, 0)}</small><span class="state {cls}">{text}</span></span>
+          <span><b>{x.item.title}</b><small>{x.item.kind === "full" ? "full video" : x.item.kind} · {clock(x.length, 0)}</small><span class="state {cls}">{text}</span></span>
         </button>
       {:else}
         <div class="empty">{items.length ? "None of this kind." : "No videos yet."}</div>
@@ -595,7 +595,7 @@
       {@const [cls, text] = stand(sel)}
       <input type="text" aria-label="Title" value={it.title} maxlength="100" onchange={e => save({ title: e.target.value })}>
       {#if it.kind !== "full"}{@render pick1(KINDS.map(([k]) => [k, k]), it.kind, k => save(short({ ...it, kind: k, vertical: it.vertical && { ...it.vertical, off: k === "short" ? undefined : true } })))}{/if}
-      <button class="btn wide" class:primary={sel.state !== "exported"} class:going={going >= 0} style:--p="{going}%" disabled={busy || !!sel.errors.length} title={going >= 0 ? app.job.label : sel.file ? sel.folder : "This video alone"} onclick={() => exportThese([it.id])}>{going >= 0 ? `Exporting ${going}%` : "Export"}</button>
+      <button class="btn wide" class:primary={sel.state !== "exported"} class:going={going >= 0} style:--p="{going}%" disabled={busy || !!sel.errors.length} title={going >= 0 ? doing(app.job) : sel.file ? sel.folder : "This video alone"} onclick={() => exportThese([it.id])}>{going >= 0 ? `Exporting ${going}%` : "Export"}</button>
       <div class="row"><span class="state {cls}" style="margin:0">{text}</span><span class="grow"></span><button class="tx" title="The same video once more, to try another cut of it" onclick={copy}>Duplicate</button>{#if sel.item.kind !== "full"}<button class="tx" onclick={remove}>Delete</button>{/if}</div>
     {/snippet}
     {#snippet pCaptions()}

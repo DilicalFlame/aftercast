@@ -202,6 +202,20 @@ struct Job {
 
 type Api = std::result::Result<Json<Value>, (StatusCode, String)>;
 
+/// Why the one job's place is taken, in words the page can show.
+fn busy(kind: &str) -> &'static str {
+    match kind {
+        "prepare" => "Prepare is still running",
+        "export" | "videos" => "An export is still running",
+        "video" | "preview" => "The video is still being made",
+        "fill" => "Pictures and sounds are still being found",
+        "motion" => "An animation is still being made",
+        "assets" => "The library is still being updated",
+        "assistant" => "Claude is still working",
+        _ => "Another task is still running",
+    }
+}
+
 fn refuse(e: impl ToString) -> (StatusCode, String) {
     (StatusCode::BAD_REQUEST, e.to_string())
 }
@@ -264,7 +278,7 @@ impl App {
         if job.running {
             return Err((
                 StatusCode::CONFLICT,
-                format!("{} is still running: wait for it, or stop it", job.kind),
+                format!("{}: wait for it, or stop it", busy(&job.kind)),
             ));
         }
         Ok(())
@@ -317,10 +331,7 @@ impl App {
     ) -> Api {
         let mut job = self.job();
         if job.running {
-            return Err((
-                StatusCode::CONFLICT,
-                format!("{} is still running", job.kind),
-            ));
+            return Err((StatusCode::CONFLICT, busy(&job.kind).into()));
         }
         *job = Job {
             id: job.id + 1,

@@ -1,6 +1,6 @@
 <script>
   import { onMount, untrack } from "svelte";
-  import { app, ui, nr, clock, toast, fail, load, poll, stop, start, startAgain, show, openProject, onSelection, stepBack, loadVideos, scope, typingIn } from "./core.svelte.js";
+  import { app, ui, nr, clock, toast, fail, load, poll, stop, start, startAgain, show, openProject, onSelection, stepBack, loadVideos, scope, typingIn, doing } from "./core.svelte.js";
   import { menu, closePop, popOpen } from "./pop.js";
   import { menuFor, editKey, palette, lookBox, newProject, helpPop } from "./menus.js";
   import Home from "./Home.svelte";
@@ -67,7 +67,7 @@
   <div class="right">
     {#if on}
       <div class="pill" class:busy={claude} id="pill">
-        <span>{claude ? "Working" : job.kind === "export" ? "Exporting" : job.label || job.kind}</span>
+        <span>{doing(job)}</span>
         <div class="bar"><i style:width="{job.fraction * 100}%"></i></div>
         <span class="mono">{claude ? "" : Math.round(job.fraction * 100) + "%"}</span>
         <button class="tx" id="stop" title="Stop here. What is done is kept." onclick={stop}>Stop</button>

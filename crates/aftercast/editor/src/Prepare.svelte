@@ -1,7 +1,7 @@
 <script>
   // Prepare: what runs on the recording before it can be edited. Every step shows where it
   // stands, also while the steps run.
-  import { app, ui, clock, esc, api, fail, apply, change, toast, start, stop, setting, canContinue, startAgain, canAsk } from "./core.svelte.js";
+  import { app, ui, clock, esc, api, fail, apply, change, toast, start, stop, setting, canContinue, startAgain, canAsk, doing } from "./core.svelte.js";
 
   let P = $derived(app.P), S = $derived(app.S), A = $derived(app.A), job = $derived(app.job);
   let clips = $derived(P.clips || []);
@@ -52,7 +52,7 @@
   const keepAs = names => api("/api/steps/keep", { names }).then(got => { app.S = got; }, fail);
   const keepable = names => names.some(n => where[n] === "stale") && !names.some(n => ["new", "failed"].includes(where[n]));
   const begin = () => (job?.running ? stop() : halted && canContinue("/api/prepare") ? startAgain() : start("/api/prepare", {}));
-  let note = $derived(going ? (job.label || "starting") + " " + Math.round(job.fraction * 100) + "%" : halted ? `Stopped${job.label ? " at " + job.label : ""}. What was done is kept.` : job?.error ? job.error.split("\n")[0] : "");
+  let note = $derived(going ? doing(job) + " " + Math.round(job.fraction * 100) + "%" : halted ? `Stopped${job.label ? " at: " + doing(job) : ""}. What was done is kept.` : job?.error ? job.error.split("\n")[0] : "");
 </script>
 
 {#snippet badge(names)}{@const s = stand(names)}<span class="state {s}">{TEXT[s]}</span>

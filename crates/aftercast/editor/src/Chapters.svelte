@@ -28,7 +28,7 @@
     <button class="tx" aria-label="One second earlier" onclick={() => shift(B.offset_ms - 1000)}>-1</button>
     <input type="number" step="0.5" style="width:70px" aria-label="Shift, seconds" value={B.offset_ms / 1000} onchange={e => shift(+e.target.value * 1000)}>
     <button class="tx" aria-label="One second later" onclick={() => shift(B.offset_ms + 1000)}>+1</button></div>
-  <p class="note" style="margin-top:8px"><button class="btn small" disabled={!!app.job?.running || !B.video_id} title="Fetches the sound of the first ten minutes of the video from YouTube and finds it in the recording. About half a minute." onclick={() => start("/api/publish/calibrate")}>{measuring ? "Measuring…" : B.calibrated ? "Measure again" : "Measure it"}</button>{#if measuring} {app.job.label ?? ""}{/if}</p>
+  <p class="note" style="margin-top:8px"><button class="btn small" disabled={!!app.job?.running || !B.video_id} title="Fetches the sound of the first ten minutes of the video from YouTube and finds it in the recording. About half a minute." onclick={() => start("/api/publish/calibrate")}>{measuring ? "Measuring…" : B.calibrated ? "Measure again" : "Measure it"}</button></p>
   {#each own as c (c.cid)}
     <div class="item chapter" data-cid={c.cid}>
       <input type="text" class="mono" style="width:78px" aria-label="Starts at" value={clock(c.vod_t, 0)} onchange={e => typed(c, e)}>
