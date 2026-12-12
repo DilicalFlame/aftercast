@@ -497,6 +497,21 @@ impl Catalog {
         tx.commit().map_err(db)
     }
 
+    /// An asset's own picture vector, to find others like it.
+    pub fn vector(&self, id: i64) -> Result<Option<Vec<f32>>> {
+        let blob: Option<Vec<u8>> = self
+            .conn
+            .query_row("SELECT vec FROM assets WHERE id = ?1", [id], |r| r.get(0))
+            .optional()
+            .map_err(db)?
+            .flatten();
+        Ok(blob.map(|b| {
+            b.chunks_exact(4)
+                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .collect()
+        }))
+    }
+
     /// The rows closest to `query` (a picture-text vector), best first.
     pub fn find(&self, query: &[f32], filter: &Filter, limit: usize) -> Result<Vec<(Asset, f32)>> {
         let mut q = query.to_vec();

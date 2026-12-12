@@ -36,6 +36,9 @@ pub struct Sequence {
     pub tracks: Vec<Track>,
     #[serde(default)]
     pub clips: Vec<Clip>,
+    /// The voice's level (the edit, track A1): 1 as it is.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub voice: f64,
 }
 
 impl Default for Sequence {
@@ -45,6 +48,7 @@ impl Default for Sequence {
             fps: fps(),
             tracks: tracks(),
             clips: Vec::new(),
+            voice: 1.0,
         }
     }
 }
@@ -68,6 +72,9 @@ pub struct Track {
     /// Its clips cannot be moved in the editor.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lock: bool,
+    /// A sound track's level, over each clip's own: 1 as it is.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub gain: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +92,7 @@ fn tracks() -> Vec<Track> {
         name: name.into(),
         off: false,
         lock: false,
+        gain: 1.0,
     };
     vec![
         t("v2", TrackKind::Video, "Overlays"),
@@ -164,6 +172,9 @@ pub struct Clip {
     /// A sound's level (1 as it is).
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub gain: f64,
+    /// A sound's place between the speakers: -1 left, 0 the middle, 1 right.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pan: f64,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fade_in: f64,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -237,6 +248,7 @@ impl Clip {
             into: None,
             out: None,
             gain: 1.0,
+            pan: 0.0,
             fade_in: 0.0,
             fade_out: 0.0,
             place: None,
@@ -928,14 +940,19 @@ fn compose(
             let fi = c.fade_in.max(0.01).min(dur / 2.0);
             let fo = c.fade_out.max(0.02).min(dur / 2.0);
             let ms = (a * 1000.0).round();
+            let pan = if c.pan.abs() > 0.01 {
+                format!(",stereotools=balance_out={:.3}", c.pan.clamp(-1.0, 1.0))
+            } else {
+                String::new()
+            };
             let label = format!("s{}", plain.len() + ducked.len());
             let _ = writeln!(
                 g,
-                "amovie={}{},atrim=start={:.3}:duration={dur:.3},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,volume={:.3},afade=t=in:d={fi:.3},afade=t=out:st={:.3}:d={fo:.3},adelay={ms}:all=1[{label}];",
+                "amovie={}{},atrim=start={:.3}:duration={dur:.3},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,volume={:.3}{pan},afade=t=in:d={fi:.3},afade=t=out:st={:.3}:d={fo:.3},adelay={ms}:all=1[{label}];",
                 quoted(&m.path),
                 if c.repeat { ":loop=0" } else { "" },
                 m.from,
-                c.gain.max(0.0),
+                (c.gain * t.gain).max(0.0),
                 dur - fo,
             );
             if c.duck {
@@ -945,10 +962,14 @@ fn compose(
             }
         }
     }
+    // The voice at its level; the ducking still hears it as it is.
+    let level = format!("volume={:.3}", seq.voice.max(0.0));
     let voice = if ducked.is_empty() {
-        "[1:a]aresample=48000,aformat=channel_layouts=stereo[voice];".to_owned()
+        format!("[1:a]aresample=48000,aformat=channel_layouts=stereo,{level}[voice];")
     } else {
-        "[1:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[voice][key];".to_owned()
+        format!(
+            "[1:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v0][key];\n[v0]{level}[voice];"
+        )
     };
     let _ = writeln!(g, "{voice}");
     let mut mix = vec!["[voice]".to_owned()];

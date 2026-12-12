@@ -74,6 +74,8 @@ the speaker stays on screen most of the time; memes and reactions are short (1 t
    recording seconds as `edit text` prints them). A plain title needs no file:
    `"text":"Line one\nLine two"` with `"place":[0,0.72,1,0]` (white, centred). To move or
    fade one, give `keys`: `[{"at":0,"x":0,"y":0.72},{"at":1.5,"x":0,"y":0.6,"opacity":0.4}]`
-   (`at` is seconds into the clip).
+   (`at` is seconds into the clip). Sound levels: a clip's `gain` (1 as it is, 0.5 about
+   -6 dB) and `pan` (-1 to 1), a track's `gain`, and the voice's own level as `voice` at the
+   top of the file.
 
 End with a short plain report: how many scenes, the weak ones you left, what you made.

@@ -149,19 +149,28 @@ async fn list(State(app): State<Arc<App>>) -> Api {
 
 #[derive(Deserialize)]
 struct FindReq {
+    #[serde(default)]
     q: String,
+    /// Or an asset: those that look like it (no model to load, so at once).
+    like: Option<i64>,
 }
 
 /// Assets by what they show: ids, best first (the model takes a few seconds to load).
 async fn find(State(app): State<Arc<App>>, Query(req): Query<FindReq>) -> Api {
     let home = app.home.clone();
     let ids = tokio::task::spawn_blocking(move || -> Res<Vec<i64>> {
-        let v = assets_cmd::text_vectors(&home, &[req.q])?;
         let cat = assets_cmd::open(&home)?;
+        let v = match req.like {
+            Some(id) => cat
+                .vector(id)?
+                .ok_or_else(|| format!("a{id} has no picture to compare"))?,
+            None => assets_cmd::text_vectors(&home, &[req.q])?.remove(0),
+        };
         Ok(cat
-            .find(&v[0], &lib::Filter::default(), 300)?
+            .find(&v, &lib::Filter::default(), 300)?
             .into_iter()
             .map(|(a, _)| a.id)
+            .filter(|id| Some(*id) != req.like)
             .collect())
     })
     .await
