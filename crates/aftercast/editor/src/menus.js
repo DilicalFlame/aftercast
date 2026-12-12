@@ -5,7 +5,7 @@ import { shuttle, stepFrame, toEdge,
   openPanel, panelShown,
   app, ui, nr, unfolded, audio, q, esc, api, fail, toast, change, stepBack, start, stop, show,
   overlap, inside, lineAt, total, ax, un, view, zoom, showTime, select, reveal, cutLines, scriptRows,
-  typingIn, letGo, askAbout, videoFrom, reviewDo, mark, setPick, pickOn, pickDo, seekTo, play, playSpan, toggle, setMode, openProject,
+  typingIn, letGo, askAbout, apply, loadSeq, videoFrom, reviewDo, mark, setPick, pickOn, pickDo, seekTo, play, playSpan, toggle, setMode, openProject,
 } from "./core.svelte.js";
 import { float, pop, menu, closePop } from "./pop.js";
 import { wavePoint } from "./wave.js";
@@ -201,6 +201,20 @@ const KEYS = [
   ["Ctrl K", "Go to a series, a project, a command"],
 ];
 export const helpPop = () => pop(q("#help"), `<div class="keys">${KEYS.map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join("")}</div>`);
+export async function versionsPop(e) {
+  const at = e.currentTarget;
+  let got;
+  try { got = await api("/api/versions"); } catch (x) { return fail(x); }
+  const now = Date.now(), when = t => {
+    const s = Math.round((now - t) / 1000), d = new Date(t);
+    return s < 60 ? "now" : s < 3600 ? `${Math.round(s / 60)} min ago` : d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  };
+  const rows = got.versions.map(v => `<button data-v="${v.at}"${v.now ? ' aria-current="true" disabled' : ""}><span>${esc(v.what)}</span><small>${v.now ? "current" : when(v.at)}</small></button>`);
+  pop(at, `<div class="versions">${rows.join("") || "<p>Nothing changed yet.</p>"}</div>`, async v => {
+    if (!v) return;
+    try { apply(await api("/api/versions", { at: +v })); await loadSeq(); toast("Restored. Ctrl Z takes it back.", false, 2500); } catch (x) { fail(x); }
+  });
+}
 export function editKey(e) {
   const P = app.P;
   const beside = ui.view === "videos" && ui.board && !ui.canvas; // the preview plays: the keys are the clip's alone

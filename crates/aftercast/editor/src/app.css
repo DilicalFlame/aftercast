@@ -1073,3 +1073,9 @@ h3 small { color: var(--faint); font-weight: 400; margin-left: 4px; }
 .vscreen.both .preview .vframe { width: min(100%, 100cqh * var(--aspect)); max-height: 100%; }
 .vscreen.both .preview .upframe { width: min(100%, 100cqh * 9 / 16); height: auto; min-height: 0; }
 .vscreen.both .canvas { justify-self: stretch; align-self: stretch; }
+
+.versions { display: grid; gap: 1px; width: 300px; max-height: min(60vh, 480px); overflow: auto; }
+.pop .versions button { display: flex; justify-content: space-between; gap: 14px; }
+.versions small { color: var(--dim); white-space: nowrap; }
+.versions button[aria-current] { background: var(--hover); }
+.versions p { margin: 0; padding: 6px 10px; color: var(--dim); }

@@ -2,7 +2,7 @@
   import { onMount, untrack } from "svelte";
   import { app, ui, nr, clock, toast, fail, load, poll, stop, start, startAgain, show, openProject, onSelection, stepBack, loadVideos, scope, typingIn, doing } from "./core.svelte.js";
   import { menu, closePop, popOpen } from "./pop.js";
-  import { menuFor, editKey, palette, lookBox, newProject, helpPop } from "./menus.js";
+  import { menuFor, editKey, palette, lookBox, newProject, helpPop, versionsPop } from "./menus.js";
   import Home from "./Home.svelte";
   import Prepare from "./Prepare.svelte";
   import Edit from "./Edit.svelte";
@@ -74,6 +74,7 @@
     {#if P?.ready}<span class="len mono" title="Length of the edit, of the recording"><b>{clock(P.length, 0)}</b> of {clock(P.duration, 0)}</span>{/if}
     <button class="btn small" id="look" title="Appearance" aria-label="Appearance" onclick={lookBox}>Aa</button>
     <button class="btn small" id="goto" title="Go to a series, a project or a command" onclick={() => palette()}>Go to<kbd>Ctrl K</kbd></button>
+    {#if P?.ready}<button class="btn small" title="Every change to the edit, kept: go back to any of them" onclick={versionsPop}>History</button>{/if}
     {#if !home}<button class="btn small" id="help" aria-label="Keyboard shortcuts" onclick={helpPop}>?</button>{/if}
     {#if P?.ready && ui.view !== "videos" && ui.view !== "library" && ui.view !== "motion" && !P.scope}
       {#if app.Q?.seq.clips.length}<button class="btn" class:primary={!app.Q.final.at || app.Q.preview.stale} id="export" title="Export the edit with its timeline: the video at full size, or the sound alone" disabled={on} onclick={e => menu(e, [["Video, full size", exportVideo], ["Sound alone", () => start("/api/export")], app.Q.final.at && "-", app.Q.final.at && ["Play the exported video", () => open("/media/final")]])}>Export</button>

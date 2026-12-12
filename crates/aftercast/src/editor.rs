@@ -46,6 +46,7 @@ mod assets;
 mod elements;
 mod motion;
 mod seq;
+mod versions;
 
 const PAGE: &str = include_str!("editor.html");
 /// The Hindi typefaces the page offers, each under the SIL Open Font License (`fonts/*-OFL.txt`).
@@ -139,7 +140,7 @@ pub(crate) const VIDEOS: &str = "ai/suggestions.json";
 /// Steps kept to go back through.
 const HISTORY_STEPS: usize = 100;
 /// Requests that change the edit at once: what stood before is a step to go back to.
-const EDITS: [&str; 11] = [
+const EDITS: [&str; 12] = [
     "/api/line",
     "/api/videos",
     "/api/cut",
@@ -151,6 +152,7 @@ const EDITS: [&str; 11] = [
     "/api/spell",
     "/api/spell/check",
     "/api/lines/undo",
+    "/api/versions",
 ];
 /// Jobs that change it when they end.
 const EDIT_JOBS: [&str; 3] = ["split", "hear", "assistant"];
@@ -257,7 +259,14 @@ impl App {
     /// Keeps `before` as a step to go back to, when the edit is no longer what it was.
     fn changed(&self, (dir, before): (PathBuf, Snap)) {
         let mut h = self.history(&dir);
-        if before == snap(&dir) || h.undo.last() == Some(&before) {
+        let now = snap(&dir);
+        if before == now {
+            return;
+        }
+        if let Err(e) = versions::keep(&dir, &before, &now) {
+            println!("could not keep a version of the edit: {e}");
+        }
+        if h.undo.last() == Some(&before) {
             return;
         }
         // A file the step before holds too is held once.
@@ -478,6 +487,7 @@ pub fn run(
         .merge(elements::routes())
         .merge(motion::routes())
         .merge(seq::routes())
+        .merge(versions::routes())
         .layer(middleware::from_fn_with_state(app.clone(), remember))
         .layer(middleware::from_fn(guard))
         .with_state(app.clone());
