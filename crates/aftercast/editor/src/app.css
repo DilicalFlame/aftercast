@@ -1051,3 +1051,11 @@ h3 small { color: var(--faint); font-weight: 400; margin-left: 4px; }
 .tilt .pad { width: 110px; height: 80px; flex: none; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r); cursor: grab; touch-action: none; background: radial-gradient(circle, var(--raise), transparent 70%); }
 .tilt .pad:active { cursor: grabbing; }
 .tilt .pad i { display: grid; place-items: center; width: 62px; height: 42px; border: 1px solid var(--accent); border-radius: 4px; font-style: normal; font-size: 18px; background: var(--accent-soft); pointer-events: none; }
+
+.nextstep { display: flex; align-items: center; gap: 8px; padding: 5px 12px; border: 1px solid var(--accent); border-radius: 99px; white-space: nowrap; animation: arrive 1.6s ease-out 2; }
+.nextstep small { color: var(--accent); font-size: 11px; }
+.nextstep span { color: var(--accent); transition: translate .15s; }
+.nextstep:hover { background: var(--accent-soft); }
+.nextstep:hover span { translate: 3px 0; }
+@keyframes arrive { 0% { box-shadow: 0 0 0 0 rgb(255 107 94 / .55); } 100% { box-shadow: 0 0 0 10px rgb(255 107 94 / 0); } }
+@media (prefers-reduced-motion: reduce) { .nextstep { animation: none; } }
