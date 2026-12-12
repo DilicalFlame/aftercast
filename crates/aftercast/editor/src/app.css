@@ -1006,3 +1006,15 @@ h3 small { color: var(--faint); font-weight: 400; margin-left: 4px; }
 @keyframes tp-wipe { 0%, 15% { opacity: 1; clip-path: inset(0 100% 0 0); } 70%, 100% { opacity: 1; clip-path: inset(0); } }
 @keyframes tp-flash { 0%, 45% { opacity: 0; } 75%, 100% { opacity: 1; } }
 @keyframes tp-gone { 0%, 15% { opacity: 1; } 45%, 100% { opacity: 0; } }
+
+.trbar { display: flex; align-items: center; gap: 1px; flex: none; }
+.trbar button { display: grid; place-items: center; width: 28px; height: 30px; color: var(--dim); border-radius: var(--r); }
+.trbar button:hover { color: var(--text); background: var(--raise); }
+.trbar button[aria-pressed=true] { color: var(--accent); }
+.trbar button.go { width: 36px; height: 32px; margin: 0 3px; background: var(--accent); color: #1c0b0b; }
+.trbar button.fr { font-size: 20px; line-height: 1; width: 20px; }
+.trbar button[aria-label="Play backwards"] svg { transform: none; }
+.trbar button[aria-label="Play faster"] svg { transform: scaleX(-1); }
+.trbar select { margin-left: 4px; padding: 3px 4px; font-size: 12px; }
+.vbar { flex-wrap: wrap; row-gap: 4px; }
+.vbar input[type=range] { min-width: 100px; }

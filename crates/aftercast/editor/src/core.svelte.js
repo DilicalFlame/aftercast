@@ -55,6 +55,7 @@ export const ui = $state({
   home: location.hash === "#library" ? "library" : "projects", // with no project open: the projects, or the library
   playing: false, adding: false,
   pen: null, // the points of an outline being drawn on the canvas, with how: { points, smooth }
+  shuttle: 0, // below 0: playing backwards, at that speed
   canvas: false, tlSlot: null, // Video shows the timeline and its monitor; where the timeline goes then
   video: null, // the video open in Videos
   model: "sonnet", // which Claude is asked: Sonnet whenever the page opens
@@ -339,7 +340,38 @@ export function seekTo(t) { audio.currentTime = Math.max(0, Math.min(t, app.P.du
 export function play() { nr.span = null; const i = segAt(audio.currentTime); if (!ui.original && i < 0) skipTo(~i); audio.play(); }
 export function playSpan(a, b, opt = {}) { nr.span = { a, b, ...opt }; audio.currentTime = Math.max(0, a); showTime(a); audio.play(); } // a stretch, then stop
 function skipTo(n) { if (n < app.P.plan.length) audio.currentTime = app.P.plan[n].start; else audio.pause(); } // the next stretch that plays
-export function toggle() { if (!audio.paused) audio.pause(); else if (pickOn()) pickDo("play"); else play(); }
+// Shuttling: `way` 1 plays on, faster at each press; -1 plays backwards, faster at each.
+let backing = 0;
+function stopBacking() { cancelAnimationFrame(backing); backing = 0; ui.shuttle = 0; }
+export function shuttle(way) {
+  if (way > 0) {
+    stopBacking();
+    if (audio.paused) { ui.rate = 1; play(); } else ui.rate = ui.rate < 2 ? 2 : Math.min(4, ui.rate * 2);
+    return;
+  }
+  const speed = ui.shuttle < 0 ? Math.min(8, -ui.shuttle * 2) : 1;
+  stopBacking(); audio.pause(); nr.span = null; ui.shuttle = -speed;
+  // A player cannot run backwards: the playhead is walked back, in silence.
+  let then = performance.now();
+  const step = () => {
+    const at = performance.now(), back = ax(audio.currentTime) - ((at - then) / 1000) * -ui.shuttle;
+    then = at;
+    if (!audio.seeking || back <= 0) seekTo(un(Math.max(0, back)));
+    if (back <= 0) return stopBacking();
+    backing = requestAnimationFrame(step);
+  };
+  backing = requestAnimationFrame(step);
+}
+export function stepFrame(n) { stopBacking(); audio.pause(); seekTo(un(Math.max(0, Math.min(total(), ax(audio.currentTime) + n / (app.Q?.seq.fps || 30))))); }
+// To the next place something begins or ends (`way` 1), or the one before (-1); Infinity: to the end of it all.
+export function toEdge(way) {
+  stopBacking();
+  const now = ax(audio.currentTime);
+  const marks = [0, total(), ...(app.Q?.seq.clips ?? []).flatMap(c => [ax(c.start), ax(c.end)])].sort((a, b) => a - b);
+  const to = !Number.isFinite(way) ? (way > 0 ? total() : 0) : way > 0 ? marks.find(m => m > now + 0.02) ?? total() : marks.findLast(m => m < now - 0.05) ?? 0;
+  seekTo(un(to));
+}
+export function toggle() { if (ui.shuttle < 0) return stopBacking(); if (!audio.paused) audio.pause(); else if (pickOn()) pickDo("play"); else play(); }
 export function setMode(orig) { // the waveform shows what plays: keep the playhead where it is on screen
   const t = audio.currentTime, f = (ax(t) - tl.start) / tl.span;
   ui.original = orig; nr.rev++; view(ax(t) - (f >= 0 && f <= 1 ? f : 0.3) * tl.span);

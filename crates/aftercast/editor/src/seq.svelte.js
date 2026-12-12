@@ -420,7 +420,7 @@ export function keepTry() { const t = tlx.try; if (!t) return; replaceAsset(t.id
 // How a scene comes in, chosen from the transitions.
 export function transMenu(e, c) { // every way in, each shown doing it under the pointer
   const now = trans(c.into)?.name ?? "cut";
-  const tile = n => { const t = trans(n); return `<button data-n="${n}" aria-current="${n === now}" class="tx-${t?.kind ?? n} d-${t?.dir ?? "left"}"><i><u></u><u></u></i><span>${n.replace("-", " ")}</span></button>`; };
+  const tile = n => { const t = trans(n); return `<button data-n="${n}" aria-current="${n === now}" class="tx-${t?.kind ?? n} d-${t?.dir || "left"}"><i><u></u><u></u></i><span>${n.replace("-", " ")}</span></button>`; };
   const el = float(`<h5>How this scene comes in</h5><div>${app.Q.transitions.map(tile).join("")}</div>`, "transpick", () => [e.clientX - 200, e.clientY - 380]);
   el.addEventListener("click", ev => { const b = ev.target.closest("button[data-n]"); if (!b) return; closePop(); change(c.id, x => { x.into = b.dataset.n === "cut" ? null : b.dataset.n; }); });
 }

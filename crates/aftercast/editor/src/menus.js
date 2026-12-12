@@ -1,7 +1,7 @@
 // The menus and boxes over the page, and the keys: what can be done with the thing under the
 // pointer or at the playhead.
 import { mount, unmount, flushSync, tick } from "svelte";
-import {
+import { shuttle, stepFrame, toEdge,
   openPanel, panelShown,
   app, ui, nr, unfolded, audio, q, esc, api, fail, toast, change, stepBack, start, stop, show,
   overlap, inside, lineAt, total, ax, un, view, zoom, showTime, select, reveal, cutLines, scriptRows,
@@ -206,6 +206,11 @@ export function editKey(e) {
   if (typingIn(e) || (ui.view !== "edit" && !ui.canvas) || !P?.ready) return;
   if (!e.ctrlKey && !e.metaKey && !pickOn() && clipKey(e)) { e.preventDefault(); return; } // the clip in hand
   const k = e.key.toLowerCase(), t = audio.currentTime;
+  // On the canvas the keys are a video editor's.
+  if (ui.canvas && !e.ctrlKey && !e.metaKey && !pickOn()) {
+    const act = { j: () => shuttle(-1), k: toggle, l: () => shuttle(1), ",": () => stepFrame(-1), ".": () => stepFrame(1), arrowup: () => toEdge(-1), arrowdown: () => toEdge(1) }[k];
+    if (act) { act(); e.preventDefault(); return letGo(e); }
+  }
   const step = d => {
     const shown = new Set(scriptRows(P).filter(r => r.c).map(r => r.c.n)), list = P.chunks.filter(c => shown.has(c.n));
     const i = list.findIndex(c => c.n === (ui.sel || lineAt(t))), c = list[Math.max(0, Math.min(list.length - 1, i + d))];

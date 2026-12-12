@@ -3,6 +3,7 @@
   import Chat from "./Chat.svelte";
   import Icon from "./Icon.svelte";
   import ClipBar from "./ClipBar.svelte";
+  import Transport from "./Transport.svelte";
   import Join from "./Join.svelte";
   import Stage from "./Stage.svelte";
   import Add from "./Add.svelte";
@@ -665,7 +666,7 @@
         {/if}
       </div>
       <div class="vbar">
-        <button class="play" aria-label={playing ? "Pause" : "Play"} title="Play or pause (Space)" onclick={toggle}><svg width="14" height="14" viewBox="0 0 18 18"><path d={playing ? "M3 2h4v14H3zM11 2h4v14h-4z" : "M4 2l12 7-12 7z"} /></svg></button>
+        {#if canvas}<Transport />{:else}<button class="play" aria-label={playing ? "Pause" : "Play"} title="Play or pause (Space)" onclick={toggle}><svg width="14" height="14" viewBox="0 0 18 18"><path d={playing ? "M3 2h4v14H3zM11 2h4v14h-4z" : "M4 2l12 7-12 7z"} /></svg></button>{/if}
         <div class="clock"><b class="mono">{clock(sel && !free ? pos : source)}</b><small>{sel && !free ? "of " + clock(sel.length) : "in the recording"}</small></div>
         {#if sel}<input type="range" class="grow" min="0" max={sel.length} step="0.05" value={free ? 0 : pos} aria-label="Where in the video" oninput={e => seekItem(+e.target.value)}>{:else}<span class="grow"></span>{/if}
         <button class="tx" aria-pressed={round} title="At its end the video plays again" onclick={() => (round = !round)}>Loop</button>

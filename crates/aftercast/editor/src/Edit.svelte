@@ -14,6 +14,7 @@
   import Stage from "./Stage.svelte";
   import ClipPanel from "./ClipPanel.svelte";
   import ClipBar from "./ClipBar.svelte";
+  import Transport from "./Transport.svelte";
 
   let P = $derived(app.P);
   let detail = $state(), overview;
@@ -95,7 +96,7 @@
   </div>
   <footer>
     <div class="transport">
-      <button class="play" id="play" aria-label={ui.playing ? "Pause" : "Play"} onclick={toggle}><svg width="14" height="14" viewBox="0 0 18 18"><path d={ui.playing ? "M3 2h4v14H3zM11 2h4v14h-4z" : "M4 2l12 7-12 7z"} /></svg></button>
+      <Transport />
       <div class="clock"><b id="now">0:00.0</b><small id="src"></small></div>
       {#if picked}
         <div class="tools" id="seltools">
@@ -128,7 +129,6 @@
         <button aria-pressed={!ui.original} onclick={() => setMode(false)}>Edit</button>
         <button aria-pressed={ui.original} onclick={() => setMode(true)}>Original</button>
       </div>
-      <select aria-label="Speed" bind:value={ui.rate}>{#each [1, 1.25, 1.5, 2] as r}<option value={r}>{r}x</option>{/each}</select>
     </div>
     <div bind:this={tlhome}><div bind:this={tlnode}><Timeline bind:detail /></div></div>
   </footer>
