@@ -6,7 +6,7 @@
   import { onMount } from "svelte";
   import { app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, lanes, setTail, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, transMenu, split, duplicate, removeClip, replaceAsset, clipById } from "./seq.svelte.js";
+  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, trans, clipMenu, laneMenu, setTrack, showClip, addTrack, pick, addClip, lanes, setTail, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, transMenu, clipById } from "./seq.svelte.js";
   import Num from "./Num.svelte";
   import { RULER } from "./wave.js";
   import { add } from "./elements.svelte.js";
@@ -39,7 +39,7 @@
   const count = t => Math.max(1, ...lay[t.id].map(x => x.lane + 1));
   const tall = t => (t.kind === "video" ? VH : AH) + (count(t) - 1) * MORE[t.kind];
   let fixed = $derived(RULER + tracks.reduce((s, t) => s + tall(t), 0));
-  let H = $derived(ui.canvas ? fixed + 52 : Math.max(tlx.height, fixed + 64));
+  let H = $derived(ui.canvas ? Math.max(tlx.dock - 40, fixed + 40) : Math.max(tlx.height, fixed + 64));
   let rows = $derived.by(() => { // every row's place: video tracks, the voice, sound tracks
     const voice = H - fixed; // a strip in Video, what is left in Audio
     let y = RULER; const out = [];
@@ -138,12 +138,7 @@
   }
   /* ---- the joins between scenes: their transitions, chosen there ---- */
   let joins = $derived.by(() => { axis; const id = scenesTrack(); if (!id) return []; const l = laid(id); return l.slice(1).map((x, i) => (x.a - l[i].b < 0.05 ? x.c : null)).filter(Boolean); });
-  /* ---- the clip in hand: its tools above it ---- */
   let head = $derived.by(() => { axis; return X(now); });
-  let hand = $derived.by(() => {
-    const c = tlx.clip && clipById(tlx.clip), r = c && rows.find(x => x.t?.id === c.track); if (!r) return null;
-    const x = Math.max(0, Math.min(W - 190, X(c.start))); return { c, x, y: 0, audio: r.t.kind === "audio", scene: r.t.id === scenesTrack() };
-  });
   const name = t => (t.kind === "video" ? "V" : "A") + (t.kind === "video" ? vids.length - vids.indexOf(t) : auds.indexOf(t) + 2);
   const mk = c => media(c);
   const tip = c => `${c.label || mk(c)?.name || c.id}\n${clock(toEdit(c.start))} to ${clock(toEdit(c.end))}${c.into ? "\nin: " + c.into : ""}${c.move ? "\nmoves " + c.move : ""}`;
@@ -204,17 +199,6 @@
       </div>
     {/each}
     {#if head >= 0 && head <= W}<i class="playhead" style:left="{head}px" style:top="{RULER}px"></i>{/if}
-    {#if hand && !held}
-      {@const c = hand.c}
-      <div class="handbar" style:left="{hand.x}px" style:top="{hand.y}px" onpointerdown={e => e.stopPropagation()}>
-        {#if !c.text}<button title="Replace with something else" onclick={e => pick(e, hand.audio, a => replaceAsset(c.id, a), c.label || "")}>⟳</button>{/if}
-        {#if hand.scene}<button title="Transition in: {c.into || "cut"}" onclick={e => transMenu(e, c)}>⋈</button>{/if}
-        <button title="Split at the playhead (B)" onclick={() => split(c.id)}>✂</button>
-        <button title="Duplicate" onclick={() => duplicate(c.id)}>⧉</button>
-        <button title="Settings: level, fades, place" onclick={() => showClip(c.id)}>⚙</button>
-        <button title="Delete (Del); Shift Del closes the gap" onclick={e => removeClip(picked(), e.shiftKey)}>✕</button>
-      </div>
-    {/if}
     {#if !tracks.length}<div class="lane hint" style:top="{RULER}px" style:height="{VH}px"><button class="tx" onclick={() => addTrack("video")}>Add a track</button></div>{/if}
   </div>
 </div>

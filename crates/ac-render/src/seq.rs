@@ -223,6 +223,9 @@ pub struct Clip {
     pub anim_in: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anim_out: Option<String>,
+    /// What the clip played before it was turned backwards: `file` is that, reversed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreversed: Option<serde_json::Value>,
     /// Clips of one group are picked and moved together in the editor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
@@ -439,6 +442,7 @@ impl Clip {
             flip_y: false,
             anim_in: None,
             anim_out: None,
+            unreversed: None,
             group: None,
             repeat: false,
             duck: false,

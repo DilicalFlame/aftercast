@@ -6,6 +6,7 @@
 //! resolution to watch or full size to keep.
 
 use std::collections::{HashMap, HashSet};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -13,9 +14,10 @@ use ac_core::config::Config;
 use ac_core::home::Home;
 use ac_library::assets::{self as lib, Asset, Catalog, Filter};
 use ac_post::Ctx;
-use ac_render::edit::{self, Chunks};
+use ac_render::edit::{self, Chunks, Seg};
 use ac_render::seq::{self, Clip, Fit, Media, MediaKind, Move};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::assets_cmd::{self, Report};
 use crate::cli::BoardAction as A;
@@ -153,6 +155,13 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
             s.tail = seconds.clamp(0.0, 3600.0);
             seq::save(&dir, &s).map_err(usage)?;
             println!("the video goes on {:.2} s after the recording", s.tail);
+        }
+        A::Reverse { id } => {
+            let ffmpeg = config.paths.ffmpeg.clone();
+            let mut ctx = Ctx::open(home.clone(), config, &dir).map_err(usage)?;
+            let plan = crate::favorites::plan(&mut ctx, &dir).map_err(usage)?;
+            reverse(home, &dir, &ffmpeg, &plan, &id).map_err(usage)?;
+            println!("turned {id}");
         }
         A::Render { draft } => {
             let mut ctx = Ctx::open(home.clone(), config, &dir).map_err(usage)?;
@@ -725,6 +734,78 @@ fn kind(k: &str) -> MediaKind {
         "audio" => MediaKind::Audio,
         _ => MediaKind::Video,
     }
+}
+
+/// Turns a video or sound clip backwards in place: what it plays is made again, reversed,
+/// into the project's `elements/`, and a second call puts back what it played before.
+pub fn reverse(
+    home: &Home,
+    dir: &Path,
+    ffmpeg: &Path,
+    plan: &[Seg],
+    id: &str,
+) -> std::result::Result<(), String> {
+    let mut s = seq::load(dir)?;
+    let found = media(home, dir, &s).remove(id);
+    let clip = s
+        .clips
+        .iter_mut()
+        .find(|c| c.id == id)
+        .ok_or_else(|| format!("no clip {id}"))?;
+    if let Some(was) = clip.unreversed.take() {
+        clip.asset = was["asset"].as_i64();
+        clip.file = was["file"].as_str().map(str::to_owned);
+        clip.from = was["from"].as_f64().unwrap_or(0.0);
+    } else {
+        let m = found.ok_or("the clip's file is not found")?;
+        let sound = m.kind == MediaKind::Audio;
+        if !sound && m.kind != MediaKind::Video {
+            return Err("only a video or a sound plays backwards".into());
+        }
+        let length = crate::favorites::played_at(plan, clip.end)
+            - crate::favorites::played_at(plan, clip.start);
+        // ponytail: ffmpeg holds the whole piece in memory to reverse it; a clip of
+        // minutes would want reversing in parts.
+        if length > 120.0 {
+            return Err("only clips up to two minutes can be reversed".into());
+        }
+        let from = m.from + clip.from;
+        let of = format!("{}|{from:.3}|{length:.3}", m.path.display());
+        let name: String = Sha256::digest(of)
+            .iter()
+            .take(8)
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let file = format!("elements/rev-{name}.{}", if sound { "m4a" } else { "mp4" });
+        fs::create_dir_all(dir.join("elements")).map_err(|e| e.to_string())?;
+        let out = dir.join(&file);
+        if !out.is_file() {
+            let mut cmd = std::process::Command::new(ffmpeg);
+            cmd.args(["-v", "error", "-y", "-ss", &format!("{from:.3}")]);
+            cmd.args(["-t", &format!("{length:.3}")])
+                .arg("-i")
+                .arg(&m.path);
+            if sound {
+                cmd.args(["-vn", "-af", "areverse", "-c:a", "aac", "-b:a", "192k"]);
+            } else {
+                cmd.args([
+                    "-an", "-vf", "reverse", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p",
+                ]);
+            }
+            let done = cmd.arg(&out).output().map_err(|e| format!("ffmpeg: {e}"))?;
+            if !done.status.success() {
+                let _ = fs::remove_file(&out);
+                return Err(String::from_utf8_lossy(&done.stderr).trim().to_owned());
+            }
+        }
+        clip.unreversed = Some(serde_json::json!({
+            "asset": clip.asset, "file": clip.file, "from": clip.from,
+        }));
+        clip.asset = None;
+        clip.file = Some(file);
+        clip.from = 0.0;
+    }
+    seq::save(dir, &s)
 }
 
 /// The edit as one file, with the timeline's sounds and the voice at its level.

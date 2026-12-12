@@ -385,6 +385,8 @@ pub enum SeriesAction {
 
 #[derive(Debug, Subcommand)]
 pub enum BoardAction {
+    /// Turn a video or sound clip backwards in place, or forwards again
+    Reverse { id: String },
     /// The timeline, a line a clip
     Show,
     /// The transitions and moves a scene may name

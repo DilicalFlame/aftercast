@@ -45,7 +45,7 @@
         <button title={shape} draggable="true" ondragstart={e => carry(e, { kind: "shape", shape })} onclick={() => add({ kind: "shape", shape })}><canvas use:art={{ kind: "shape", shape, color: "#e8e8ea" }}></canvas></button>
       {/each}
     </div>
-    <h4>Stickers</h4>
+  {:else if tab === "stickers"}
     <div class="tiles">
       {#each Object.keys(STICKERS) as name}<button title={name} aria-label={name} onclick={() => addSticker(name)}><img alt="" use:sticker={name} /></button>{/each}
     </div>

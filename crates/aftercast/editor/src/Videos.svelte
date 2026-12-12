@@ -1,12 +1,14 @@
 <script>
   import Animator from "./Animator.svelte";
   import Chat from "./Chat.svelte";
-  import Panels from "./Panels.svelte";
+  import Icon from "./Icon.svelte";
+  import ClipBar from "./ClipBar.svelte";
   import Join from "./Join.svelte";
   import Stage from "./Stage.svelte";
   import Add from "./Add.svelte";
   import ClipPanel from "./ClipPanel.svelte";
-  import { exportVideo, sync, tlx, choose } from "./seq.svelte.js";
+  import { exportVideo, sync, tlx } from "./seq.svelte.js";
+  import { float } from "./pop.js";
   import { preview, mixer } from "./seq.svelte.js";
   import { lim, r3, pts, withPts, view, moving, shaped, paintUp, hidden } from "./layers.js";
   // Videos: the shorts, clips and topic videos cut from the recording. Each is a title and
@@ -20,8 +22,18 @@
   let V = $derived(app.V), P = $derived(app.P), busy = $derived(!!app.job?.running);
   let going = $derived(app.job?.running && app.job.kind === "videos" ? Math.round(app.job.fraction * 100) : -1); // how far an export of videos is, in percent
   let items = $derived(V?.items ?? []);
-  let kind = $state("all");
-  let shown = $derived(items.filter(x => kind === "all" || x.item.kind === kind || x.item.kind === "full"));
+  // What the list shows: the kinds and the states ticked in the filter; none ticked, all.
+  const FILTERS = [["kind", KINDS], ["state", [["new", "Not exported"], ["changed", "Changed"], ["exported", "Exported"]]]];
+  let only = $state(JSON.parse(localStorage.getItem("vfilter") || "[]"));
+  let shown = $derived(items.filter(x => x.item.kind === "full" || FILTERS.every(([key, list]) => {
+    const on = list.filter(([k]) => only.includes(k)).map(([k]) => k);
+    return !on.length || on.includes(key === "kind" ? x.item.kind : x.state);
+  })));
+  function filterBox(e) {
+    const r = e.currentTarget.getBoundingClientRect();
+    float(FILTERS.map(([key, list]) => `<h5>${key === "kind" ? "Kind" : "State"}</h5>` + list.map(([k, name]) => `<label><input type="checkbox" value="${k}" ${only.includes(k) ? "checked" : ""}> ${name}</label>`).join("")).join(""), "filters", () => [r.left, r.bottom + 4], el =>
+      el.addEventListener("change", () => { only = [...el.querySelectorAll("input:checked")].map(i => i.value); localStorage.setItem("vfilter", JSON.stringify(only)); }));
+  }
   let sel = $derived(items.find(x => x.item.id === ui.video) ?? null);
   $effect(() => { if (!sel && items.length) ui.video = items[0].item.id; });
   // While the video is being made an export can be asked for: it runs when that ends.
@@ -49,8 +61,21 @@
   let vid = $derived(canvas ? audio : vids[front]);
   $effect(() => { ui.canvas = canvas; if (canvas) for (const v of vids) v?.pause(); return () => { if (ui.canvas) audio.pause(); ui.canvas = false; }; });
   let slot = $state();
-  let words = $state(false); // on the canvas, the stretches and words under the timeline
-  let shelf = $state("videos"); // the canvas's left column: the videos, or what can be put on one
+  let shelf = $state("videos"); // the left column: the videos, or what can be put on the canvas
+  const SHELF = [["videos", "Videos"], ["text", "Text"], ["shapes", "Shapes"], ["stickers", "Stickers"], ["overlays", "Overlays"], ["media", "Media"], ["saved", "Library"]];
+  // Under the canvas: the timeline, or the video's stretches and words.
+  let under_tab = $state(localStorage.getItem("vdock") || "timeline");
+  let bottom = $derived(canvas ? under_tab : "segments");
+  function toShelf(k) { // a camera recording's canvas is opened by asking for something to put on it
+    shelf = k;
+    if (k !== "videos" && !canvas) { onCanvas = true; ui.video = "full"; }
+  }
+  function dockSize(e) {
+    const y0 = e.clientY, h0 = tlx.dock;
+    const move = ev => { tlx.dock = Math.round(Math.max(150, Math.min(innerHeight - 300, h0 - (ev.clientY - y0)))); };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", () => { removeEventListener("pointermove", move); localStorage.setItem("vdock-h", tlx.dock); }, { once: true });
+  }
   $effect(() => { ui.tlSlot = slot ?? null; return () => (ui.tlSlot = null); });
   let at = 0, cur = $state(0); // the stretch that plays, and the same for what draws from it
   const cuts = () => sel?.cuts ?? [];
@@ -326,7 +351,19 @@
     ui.video;
     untrack(() => { at = 0; free = false; pos = 0; join = null; loopAt = null; if (vid) { vid.pause(); if (cuts().length) vid.currentTime = cuts()[0].start; } });
   });
-  let side = $state(localStorage.getItem("vside") || "video"); // the right pane: the video's panels, or the chat
+  let side = $state(localStorage.getItem("vside") || "video"); // which tab of the right pane
+  const PROPS = [["clip", "Clip"], ["video", "Video"], ["captions", "Captions"], ["keys", "Keys"], ["upright", "Upright"], ["details", "Details"], ["chat", "Chat"]];
+  let last = "video"; // the tab to go back to when the clip is let go
+  function pickSide(k) { side = k; if (k !== "clip") { last = k; localStorage.setItem("vside", k); } }
+  $effect(() => { if (tlx.clip && canvas) side = "clip"; else if (untrack(() => side) === "clip") side = last; });
+  function off(k) { // why a tab has nothing to offer, when it has not
+    if (k === "clip") return canvas && tlx.clip ? "" : "Pick something on the canvas or the timeline first";
+    if (k === "keys") return !V?.picture || (burn && !burn.keys.length) ? "No key presses were recorded in this video" : "";
+    if (k === "captions") return burn && !burn.words.length && !burn.captions.length ? "No words to caption" : "";
+    if (k === "upright") return V?.picture ? "" : "There is no camera or screen picture to frame";
+    return "";
+  }
+  let tabNow = $derived(!sel ? "chat" : off(side) ? "video" : side);
   function key(e) {
     if (typingIn(e) || e.ctrlKey || e.metaKey || e.altKey || !vid || canvas) return; // on the canvas the keys are Audio's
     const k = e.key.toLowerCase(), move = d => { vid.currentTime = Math.max(0, Math.min(V.duration, vid.currentTime + d)); };
@@ -553,15 +590,13 @@
 {#snippet corners(k, which)}{#each ["nw", "ne", "sw", "se"] as c}<!-- svelte-ignore a11y_no_static_element_interactions --><i class={c} onpointerdown={e => grab(e, k, which, c)}></i>{/each}{/snippet}
 
 <section id="videos">
-  <div class="vlist" class:adding={canvas && shelf !== "videos"}>
-    {#if canvas}<div class="shelf" role="tablist" aria-label="Add to the video">{#each [["videos", "Videos"], ["text", "Text"], ["shapes", "Shapes"], ["overlays", "Overlays"], ["media", "Media"], ["saved", "Saved"]] as [k, name]}<button role="tab" aria-selected={shelf === k} onclick={() => (shelf = k)}>{name}</button>{/each}</div>{/if}
-    {#if canvas && shelf !== "videos"}<Add tab={shelf} />{:else}
-    <div class="vhead">
-      <div class="seg" style="display:flex">
-        <button class="grow" aria-pressed={kind === "all"} onclick={() => (kind = "all")}>All</button>
-        {#each KINDS as [k, name]}<button class="grow" aria-pressed={kind === k} onclick={() => (kind = k)}>{name}</button>{/each}
-      </div>
-    </div>
+  <nav class="vrail" aria-label="Tools">
+    {#each SHELF as [k, name]}<button aria-current={shelf === k} disabled={k !== "videos" && sel?.item.kind !== "full"} title={k !== "videos" && sel?.item.kind !== "full" ? "Only the full video has a canvas to put things on" : null} onclick={() => toShelf(k)}><Icon name={k === "saved" ? "library" : k} size={20} /><span>{name}</span></button>{/each}
+  </nav>
+  <div class="vlist">
+    {#if canvas && shelf !== "videos"}<h3 class="shelfname">{SHELF.find(x => x[0] === shelf)[1]}</h3><Add tab={shelf} />{:else}
+    <div class="vhead"><h3>Videos <small>{shown.length}{shown.length < items.length ? ` of ${items.length}` : ""}</small></h3>
+      <button class="ib" class:on={only.length} aria-label="Filter" title="Filter the videos" onclick={filterBox}><Icon name="filter" size={16} /></button></div>
     <div class="vrows">
       {#each shown as x (x.item.id)}
         {@const [cls, text] = stand(x)}
@@ -585,7 +620,7 @@
   {#if V && !V.ready}
     <div class="vstage"><div class="empty"><p>The recording has to be prepared before videos can be cut from it.</p><button class="btn" onclick={() => show("prepare")}>Prepare</button></div></div>
   {:else if V}
-    <div class="vstage" class:oncanvas={canvas} class:words={canvas && words}>
+    <div class="vstage" class:oncanvas={canvas}>
       <div class="vscreen" class:two={!!up}>
         {#if canvas}
           <div class="canvas">
@@ -636,18 +671,24 @@
         <button class="tx" aria-pressed={round} title="At its end the video plays again" onclick={() => (round = !round)}>Loop</button>
         {#if P.picture && sel?.item.kind === "full"}<button class="tx" aria-pressed={onCanvas} title="Put text, shapes and pictures over the recording" onclick={() => (onCanvas = !onCanvas)}>Canvas</button>{/if}
         {#if P.picture && canvas}<button class="tx" disabled={app.job?.running} title="The whole edit with what is on the canvas, at full size. The Export on the right leaves the canvas out of a camera recording." onclick={exportVideo}>Export with canvas</button>{/if}
-        {#if canvas}<button class="tx" aria-pressed={words} title="The stretches and words of the video, under the timeline" onclick={() => (words = !words)}>Words</button>{/if}
         <small class="mono">recording {clock(source)}</small>
       </div>
+      <div class="vdock" style:height="{tlx.dock}px">
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="vdockgrip" title="Drag to resize" onpointerdown={dockSize}></div>
+        <div class="vdocktabs" role="tablist">
+          <button role="tab" aria-selected={bottom === "timeline"} disabled={!canvas} title={canvas ? null : "Only the canvas has a timeline"} onclick={() => { under_tab = "timeline"; localStorage.setItem("vdock", under_tab); }}>Timeline</button>
+          <button role="tab" aria-selected={bottom === "segments"} title="The stretches of the video and their words" onclick={() => { under_tab = "segments"; localStorage.setItem("vdock", under_tab); }}>Segments</button>
+          <span class="grow"></span>
+          {#if canvas}<ClipBar />{/if}
+        </div>
+      <div class="vtimeline" bind:this={slot} hidden={bottom !== "timeline"}></div>
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      {#if canvas}<div class="vtimeline" bind:this={slot}></div>{:else}
-      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="vstrip" title="The whole recording. Click to look anywhere in it." onclick={e => { const r = e.currentTarget.getBoundingClientRect(); seekSource(((e.clientX - r.left) / r.width) * V.duration); }}>
+      <div class="vstrip" hidden={bottom !== "segments"} title="The whole recording. Click to look anywhere in it." onclick={e => { const r = e.currentTarget.getBoundingClientRect(); seekSource(((e.clientX - r.left) / r.width) * V.duration); }}>
         {#each items as x}{#each x.cuts as c}<i class:on={x === sel} style:left="{(c.start / V.duration) * 100}%" style:width="{((c.end - c.start) / V.duration) * 100}%"></i>{/each}{/each}
         <b style:left="{(source / V.duration) * 100}%"></b>
       </div>
-      {/if}
-      <div class="vwork" hidden={canvas && !words}>
+      <div class="vwork" hidden={bottom !== "segments"}>
         {#if sel}
           {#each sel.errors as e}<p class="note bad">{e}</p>{/each}
           <div class="vtl" title="The video's stretches in order">
@@ -695,6 +736,7 @@
           <div class="empty">No video open.</div>
         {/if}
       </div>
+      </div>
     </div>
 
     {#snippet pick1(list, now, set)}<div class="seg s">{#each list as [k, t]}<button class="grow" aria-pressed={now === k} onclick={() => set(k)}>{t}</button>{/each}</div>{/snippet}
@@ -704,6 +746,7 @@
       <input type="text" aria-label="Title" value={it.title} maxlength="100" onchange={e => save({ title: e.target.value })}>
       {#if it.kind !== "full"}{@render pick1(KINDS.map(([k]) => [k, k]), it.kind, k => save(short({ ...it, kind: k, vertical: it.vertical && { ...it.vertical, off: k === "short" ? undefined : true } })))}{/if}
       <button class="btn wide" class:primary={sel.state !== "exported"} class:going={going >= 0} style:--p="{going}%" disabled={(busy && !remaking) || !!sel.errors.length || !!ui.next} title={going >= 0 ? doing(app.job) : remaking ? "Exports when the video is made" : sel.file ? sel.folder : "This video alone"} onclick={() => exportThese([it.id])}>{going >= 0 ? `Exporting ${going}%` : ui.next ? `Queued, video ${made}%` : "Export"}</button>
+      {#if sel.file}<a class="tx" href="/media/video/{it.id}?v={version(sel)}" target="_blank" rel="noreferrer">Play the exported file</a>{/if}
       <div class="row"><span class="state {cls}" style="margin:0">{text}</span><span class="grow"></span><button class="tx" title="The same video once more, to try another cut of it" onclick={copy}>Duplicate</button>{#if sel.item.kind !== "full"}<button class="tx" onclick={remove}>Delete</button>{/if}</div>
     {/snippet}
     {#snippet pCaptions()}
@@ -759,20 +802,26 @@
       {#if it.evidence?.length}<details class="why"><summary title="What it was picked for">Why{it.confidence != null ? ` · ${Math.round(it.confidence * 100)}%` : ""}</summary><ul>{#each it.evidence as e}<li>{e}</li>{/each}</ul></details>{/if}
     {/snippet}
     <div class="vright">
-      {#if canvas && tlx.clip}
-        <div class="tabs"><button title="Back to the video's settings" onclick={() => choose(null)}>Done</button></div>
-        <div class="insp"><ClipPanel /></div>
-      {/if}
-      <div class="vset" hidden={canvas && !!tlx.clip}>
-      {#if sel}<div class="tabs" role="tablist">{#each [["video", "Video"], ["chat", "Chat"]] as [k, t]}<button role="tab" aria-selected={side === k} onclick={() => { side = k; localStorage.setItem("vside", k); }}>{t}</button>{/each}</div>{/if}
-      <div class="pane chat" class:away={sel && side !== "chat"}><Chat about={about} /></div>
-      {#if sel && side !== "chat"}<Panels name="video" panels={[
-        sel && { id: "video", title: "Video", body: pVideo },
-        sel && { id: "captions", title: "Captions", body: pCaptions, on: sel.item.captions, toggle: () => save({ captions: !sel.item.captions }) },
-        sel && V.picture && { id: "keys", title: "Keys", body: pKeys, on: sel.item.keys_overlay, toggle: () => save({ keys_overlay: !sel.item.keys_overlay }) },
-        sel && V.picture && { id: "frame", title: "Upright", body: pFrame, on: !!up, toggle: () => save({ vertical: sel.item.vertical ? { ...sel.item.vertical, off: up ? true : undefined } : { x: 0.5 } }) },
-        { id: "text", title: "Text", body: pText, shut: true },
-      ].filter(Boolean)} />{/if}
+      <nav class="ptabs" role="tablist" aria-label="Properties">
+        {#each PROPS as [k, name]}<button role="tab" aria-selected={tabNow === k} disabled={!!off(k)} title={off(k) || name} aria-label={name} onclick={() => pickSide(k)}><Icon name={k} size={18} /></button>{/each}
+      </nav>
+      <div class="pbody">
+        <header><h3>{PROPS.find(x => x[0] === tabNow)[1]}</h3>
+          {#if tabNow === "captions" && sel}<button class="switch" role="switch" aria-checked={!!sel.item.captions} aria-label="Captions" onclick={() => save({ captions: !sel.item.captions })}></button>{/if}
+          {#if tabNow === "keys" && sel}<button class="switch" role="switch" aria-checked={!!sel.item.keys_overlay} aria-label="Keys" onclick={() => save({ keys_overlay: !sel.item.keys_overlay })}></button>{/if}
+          {#if tabNow === "upright" && sel}<button class="switch" role="switch" aria-checked={!!up} aria-label="Upright" onclick={() => save({ vertical: sel.item.vertical ? { ...sel.item.vertical, off: up ? true : undefined } : { x: 0.5 } })}></button>{/if}
+        </header>
+        <div class="pane chat" class:away={tabNow !== "chat"}><Chat about={about} /></div>
+        {#if tabNow === "clip"}<div class="insp"><ClipPanel /></div>
+        {:else if tabNow !== "chat" && sel}
+          <div class="pnbody">
+            {#if tabNow === "video"}{@render pVideo()}
+            {:else if tabNow === "captions"}{#if sel.item.captions}{@render pCaptions()}{:else}<p class="hint">Captions are off for this video. Switch them on above to set how they look.</p>{/if}
+            {:else if tabNow === "keys"}{#if sel.item.keys_overlay}{@render pKeys()}{:else}<p class="hint">Pressed keys are not shown on this video. Switch them on above.</p>{/if}
+            {:else if tabNow === "upright"}{#if up}{@render pFrame()}{:else}<p class="hint">Switch on to frame this video 9:16 for Shorts and Reels.</p>{/if}
+            {:else}{@render pText()}{/if}
+          </div>
+        {/if}
       </div>
     </div>
   {:else}

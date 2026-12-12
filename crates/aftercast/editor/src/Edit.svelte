@@ -13,6 +13,7 @@
   import { addTitle } from "./seq.svelte.js";
   import Stage from "./Stage.svelte";
   import ClipPanel from "./ClipPanel.svelte";
+  import ClipBar from "./ClipBar.svelte";
 
   let P = $derived(app.P);
   let detail = $state(), overview;
@@ -113,6 +114,7 @@
           <button title="Clear the selection (Esc)" aria-label="Clear the selection" onclick={() => pickDo("clear")}>×</button>
         </div>
       {/if}
+      {#if !picked}<ClipBar />{/if}
       <span class="grow"></span>
       {#if P?.scope}<div class="tools"><button class="scope" title="Audio is this video's: only its stretches, and a cut here is a cut in it. Click for the full video." onclick={() => (ui.video = "full")}><b>{P.scope.title}</b> ×</button></div>{/if}
       {#if ui.pic}<div class="tools"><button aria-pressed={!!ui.monitor} title="The monitor beside the lines: small, large, hidden" onclick={() => (ui.monitor = { small: "large", large: "", "": "small" }[ui.monitor])}>Monitor{ui.monitor === "large" ? " large" : ""}</button></div>{/if}

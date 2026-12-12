@@ -7,6 +7,7 @@ import { app, ui, api, fail, toast, start, audio, ax, un, toEdit, clock, esc, sa
 import { float, closePop, menu } from "./pop.js";
 
 export const tlx = $state({
+  dock: +(localStorage.getItem("vdock-h") || 330), // the height of what is under the canvas in Video
   clip: null, // the clip in hand, by id
   try: null, // { id, asset }: a replacement tried in a clip's place, not kept yet
   sel: [], // every clip picked (Ctrl or Shift click adds), the one in hand among them
@@ -460,6 +461,10 @@ export function clipKey(e) { // the keys for the clip in hand; true when one was
   else if (k === "escape") { tlx.clip = null; tlx.sel = []; }
   else return false;
   return true;
+}
+export async function reverseClip(id) { // a video or sound clip plays backwards, or forwards again
+  if (clipById(id)?.unreversed == null) toast("Turning it backwards…");
+  try { await api("/api/clip/reverse", { id }); await load(); } catch (e) { fail(e); }
 }
 export const showClip = id => { if (!picked().includes(id)) choose(id); openPanel("clip"); tick().then(() => q("#clippanel")?.scrollIntoView({ block: "nearest" })); };
 export { clock };

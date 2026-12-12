@@ -72,22 +72,8 @@
         {/if}
       </div>
     {:else}
-    <div class="cprow">
-      <button class="btn small" title="Play from its start" onclick={() => seekTo(c.start)}>Go to</button>
-      <button class="btn small" title="Split at the playhead (B)" onclick={() => split(c.id)}>Split</button>
-      <button class="btn small" title="Ctrl D; Ctrl C and Ctrl V copy to the playhead" onclick={() => duplicate(c.id)}>Duplicate</button>
-      <button class="btn small" title="Keep what is picked, to put on any video again" onclick={saveFavorite}>Favourite</button>
-      <span class="grow"></span>
-      <button class="btn small" title="Delete (Del); Shift Del closes the gap" onclick={e => removeClip(picked(), e.shiftKey)}>{n > 1 ? `Delete ${n}` : "Delete"}</button>
-    </div>
-    {#if n > 1 && picked().filter(id => clipById(id) && canMerge(clipById(id))).length > 1}
-      <div class="cpf"><span title="The shapes in hand become one; the lowest is the one the others work on">Merge</span>
-        <div class="seg">{#each [["union", "Union"], ["subtract", "Subtract"], ["intersect", "Intersect"], ["exclude", "Exclude"]] as [op, name]}<button onclick={() => merge(op)}>{name}</button>{/each}</div>
-      </div>
-    {/if}
-    {#if n > 1}
-      <div class="cpf"><span title="A group is picked and moved as one (Ctrl G, Ctrl Shift G)">Group</span><button class="btn small" onclick={() => group(true)}>Group</button><button class="btn small" disabled={!c.group} onclick={() => group(false)}>Ungroup</button></div>
-    {/if}
+    {#if c.text || c.style}
+    <details class="sec" open><summary>Content</summary>
     {#if c.style?.kind === "draw"}
       <div class="cpf"><span>Colour</span><input type="color" title="Every part, one colour" value="#ffffff" onchange={e => redraw(c.id, { ...c.style.drawing, shapes: recolour(c.style.drawing.shapes, e.target.value) })} /></div>
       <details class="cpf code"><summary>Drawing code</summary>
@@ -118,12 +104,21 @@
     {:else if c.style}
       <div class="cpf"><span>Colour</span><input type="color" value={c.style.color} onchange={e => restyle(c.id, { color: e.target.value })} /></div>
     {/if}
+    </details>
+    {/if}
     {#if video}
-      <div class="cpf"><span title="One picture lines up with the frame; several (Shift click) with each other">Align</span>
-        <div class="seg">{#each [["⇤", "Left", 0, 0], ["↔", "Centre", 0, 0.5], ["⇥", "Right", 0, 1], ["⤒", "Top", 1, 0], ["↕", "Middle", 1, 0.5], ["⤓", "Bottom", 1, 1]] as [g, name, axis, at]}<button title={name} aria-label={name} onclick={() => align(axis, at)}>{g}</button>{/each}</div>
+    <details class="sec" open><summary>Transform</summary>
+    {#if video}
+      <div class="cpf"><span>Place</span>
+        <Num value={+(k.x * 100).toFixed(1)} min={-100} max={100} step={0.5} unit="%" label="x" {...live((v, how) => setKeyed(c, "x", v / 100, how))} />
+        <Num value={+(k.y * 100).toFixed(1)} min={-100} max={100} step={0.5} unit="%" label="y" {...live((v, how) => setKeyed(c, "y", v / 100, how))} />
+        {#each ["w", "h"] as key, j}
+          <Num value={+(((c.place ?? [0, 0, 1, scene ? 1 : 0])[j + 2]) * 100).toFixed(1)} min={0} max={400} step={0.5} unit="%" label={key} {...live((v, how) => { const p = [...(c.place ?? [0, 0, 1, scene ? 1 : 0])]; p[j + 2] = v / 100; set("place", p, how); })} />
+        {/each}
       </div>
-      {#if n > 2}<div class="cpf"><span>Space</span><button class="btn small" onclick={() => spread(0)}>Evenly across</button><button class="btn small" onclick={() => spread(1)}>Evenly down</button></div>{/if}
-      <div class="cpf"><span>Layer</span><button class="btn small" title="In front of what it overlaps" onclick={() => order(true)}>To front</button><button class="btn small" title="Behind what it overlaps" onclick={() => order(false)}>To back</button></div>
+      <div class="cpf"><span>Turn</span><Num value={c.rotate ?? 0} min={-180} max={180} step={1} unit="°" title="Or drag the round handle on the picture" {...live((v, how) => set("rotate", v || null, how))} />
+        <button class="tx" disabled={!c.place && !c.rotate && !c.keys?.length} title="Back to the whole frame, unturned" onclick={() => change(c.id, x => { delete x.place; delete x.rotate; delete x.keys; })}>Reset</button>
+      </div>
     {/if}
     {#if video}
       <div class="cpf"><span>Flip</span>
@@ -136,6 +131,44 @@
         {/each}
       </div>
     {/if}
+    </details>
+    {/if}
+    {#if video || n > 1}
+    <details class="sec"><summary>Arrange</summary>
+    {#if n > 1 && picked().filter(id => clipById(id) && canMerge(clipById(id))).length > 1}
+      <div class="cpf"><span title="The shapes in hand become one; the lowest is the one the others work on">Merge</span>
+        <div class="seg">{#each [["union", "Union"], ["subtract", "Subtract"], ["intersect", "Intersect"], ["exclude", "Exclude"]] as [op, name]}<button onclick={() => merge(op)}>{name}</button>{/each}</div>
+      </div>
+    {/if}
+    {#if n > 1}
+      <div class="cpf"><span title="A group is picked and moved as one (Ctrl G, Ctrl Shift G)">Group</span><button class="btn small" onclick={() => group(true)}>Group</button><button class="btn small" disabled={!c.group} onclick={() => group(false)}>Ungroup</button></div>
+    {/if}
+    {#if video}
+      <div class="cpf"><span title="One picture lines up with the frame; several (Shift click) with each other">Align</span>
+        <div class="seg">{#each [["⇤", "Left", 0, 0], ["↔", "Centre", 0, 0.5], ["⇥", "Right", 0, 1], ["⤒", "Top", 1, 0], ["↕", "Middle", 1, 0.5], ["⤓", "Bottom", 1, 1]] as [g, name, axis, at]}<button title={name} aria-label={name} onclick={() => align(axis, at)}>{g}</button>{/each}</div>
+      </div>
+      {#if n > 2}<div class="cpf"><span>Space</span><button class="btn small" onclick={() => spread(0)}>Evenly across</button><button class="btn small" onclick={() => spread(1)}>Evenly down</button></div>{/if}
+      <div class="cpf"><span>Layer</span><button class="btn small" title="In front of what it overlaps" onclick={() => order(true)}>To front</button><button class="btn small" title="Behind what it overlaps" onclick={() => order(false)}>To back</button></div>
+    {/if}
+    </details>
+    {/if}
+    {#if video}
+    <details class="sec" open><summary>Appearance</summary>
+      <div class="cpf"><span>Filters</span>
+        {#each [["brightness", "light", 1, 200], ["contrast", "contrast", 1, 200], ["saturation", "colour", 1, 300], ["blur", "blur", 0, 60]] as [key, label, plain, top]}
+          <Num value={plain ? Math.round((c.grade?.[key] ?? 1) * 100) : (c.grade?.blur ?? 0)} min={0} max={top} step={1} unit={plain ? "%" : ""} {label} {...live((v, how) => change(c.id, x => { const g = { ...x.grade, [key]: plain ? v / 100 : v }; if (g[key] === plain) delete g[key]; if (Object.keys(g).length) x.grade = g; else delete x.grade; }, how))} />
+        {/each}
+      </div>
+      {#if !scene}
+        <div class="cpf"><span>Opacity</span><Num value={Math.round(k.opacity * 100)} min={0} max={100} step={1} unit="%" {...live((v, how) => setKeyed(c, "opacity", v / 100, how))} /></div>
+        <div class="cpf"><span>Keys</span>
+          <button class="btn small" aria-pressed={onKey} title="A keyframe at the playhead (G): with keys, x, y and opacity change from one to the next" onclick={() => toggleKey(c)}>{onKey ? "◆ Remove key" : "◇ Add key"}</button>
+          {#if c.keys?.length}<small class="mono">{c.keys.length} {c.keys.length === 1 ? "key" : "keys"}</small><button class="tx" onclick={() => set("keys", null)}>Clear</button>{/if}
+        </div>
+      {/if}
+    </details>
+    {/if}
+    <details class="sec" open><summary>Animation</summary>
     {#if video && !scene}
       <div class="cpf"><span title="Lite ones: what needs more is made in Motion">Animate</span>
         {#each [["anim_in", "in"], ["anim_out", "out"]] as [key, name]}
@@ -165,30 +198,15 @@
         <div class="seg"><button aria-pressed={c.fit !== "contain"} onclick={() => set("fit", null)}>Fill</button><button aria-pressed={c.fit === "contain"} onclick={() => set("fit", "contain")}>Whole</button></div>
       </div>
     {/if}
-    {#if video}
-      <div class="cpf"><span>Place</span>
-        <Num value={+(k.x * 100).toFixed(1)} min={-100} max={100} step={0.5} unit="%" label="x" {...live((v, how) => setKeyed(c, "x", v / 100, how))} />
-        <Num value={+(k.y * 100).toFixed(1)} min={-100} max={100} step={0.5} unit="%" label="y" {...live((v, how) => setKeyed(c, "y", v / 100, how))} />
-        {#each ["w", "h"] as key, j}
-          <Num value={+(((c.place ?? [0, 0, 1, scene ? 1 : 0])[j + 2]) * 100).toFixed(1)} min={0} max={400} step={0.5} unit="%" label={key} {...live((v, how) => { const p = [...(c.place ?? [0, 0, 1, scene ? 1 : 0])]; p[j + 2] = v / 100; set("place", p, how); })} />
-        {/each}
+    {#if !scene}
+      <div class="cpf"><span>Fades</span>
+        <Num value={c.fade_in ?? 0} min={0} max={5} step={0.05} unit="s" label="in" {...live((v, how) => set("fade_in", v || null, how))} />
+        <Num value={c.fade_out ?? 0} min={0} max={5} step={0.05} unit="s" label="out" {...live((v, how) => set("fade_out", v || null, how))} />
       </div>
-      <div class="cpf"><span>Turn</span><Num value={c.rotate ?? 0} min={-180} max={180} step={1} unit="°" title="Or drag the round handle on the picture" {...live((v, how) => set("rotate", v || null, how))} />
-        <button class="tx" disabled={!c.place && !c.rotate && !c.keys?.length} title="Back to the whole frame, unturned" onclick={() => change(c.id, x => { delete x.place; delete x.rotate; delete x.keys; })}>Reset</button>
-      </div>
-      <div class="cpf"><span>Filters</span>
-        {#each [["brightness", "light", 1, 200], ["contrast", "contrast", 1, 200], ["saturation", "colour", 1, 300], ["blur", "blur", 0, 60]] as [key, label, plain, top]}
-          <Num value={plain ? Math.round((c.grade?.[key] ?? 1) * 100) : (c.grade?.blur ?? 0)} min={0} max={top} step={1} unit={plain ? "%" : ""} {label} {...live((v, how) => change(c.id, x => { const g = { ...x.grade, [key]: plain ? v / 100 : v }; if (g[key] === plain) delete g[key]; if (Object.keys(g).length) x.grade = g; else delete x.grade; }, how))} />
-        {/each}
-      </div>
-      {#if !scene}
-        <div class="cpf"><span>Opacity</span><Num value={Math.round(k.opacity * 100)} min={0} max={100} step={1} unit="%" {...live((v, how) => setKeyed(c, "opacity", v / 100, how))} /></div>
-        <div class="cpf"><span>Keys</span>
-          <button class="btn small" aria-pressed={onKey} title="A keyframe at the playhead (G): with keys, x, y and opacity change from one to the next" onclick={() => toggleKey(c)}>{onKey ? "◆ Remove key" : "◇ Add key"}</button>
-          {#if c.keys?.length}<small class="mono">{c.keys.length} {c.keys.length === 1 ? "key" : "keys"}</small><button class="tx" onclick={() => set("keys", null)}>Clear</button>{/if}
-        </div>
-      {/if}
-    {:else}
+    {/if}
+    </details>
+    {#if !video}
+    <details class="sec" open><summary>Sound</summary>
       <div class="cpf"><span>Volume</span><Num value={dB(c.gain ?? 1)} min={-40} max={12} step={0.5} unit="dB" title="Against the voice: 0 as the file is; drag or type" {...live((d, how) => set("gain", gainOf(d) === 1 ? null : gainOf(d), how))} />
         <div class="seg">{#each [["Quiet", -14], ["Under", -8], ["Even", 0], ["Loud", 4]] as [n, d]}<button aria-pressed={Math.abs(dB(c.gain ?? 1) - d) < 0.3} title="{d} dB" onclick={() => set("gain", d ? gainOf(d) : null)}>{n}</button>{/each}</div>
       </div>
@@ -197,17 +215,14 @@
         <label class="chk"><input type="checkbox" checked={!!c.duck} onchange={e => set("duck", e.target.checked || null)} /> Duck under the voice</label>
         <label class="chk"><input type="checkbox" checked={!!c.loop} onchange={e => set("loop", e.target.checked || null)} /> Loop</label>
       </div>
+    </details>
     {/if}
-    {#if !scene}
-      <div class="cpf"><span>Fades</span>
-        <Num value={c.fade_in ?? 0} min={0} max={5} step={0.05} unit="s" label="in" {...live((v, how) => set("fade_in", v || null, how))} />
-        <Num value={c.fade_out ?? 0} min={0} max={5} step={0.05} unit="s" label="out" {...live((v, how) => set("fade_out", v || null, how))} />
-      </div>
-    {/if}
+    <details class="sec"><summary>Source</summary>
     {#if m?.kind === "video" || m?.kind === "audio"}
       <div class="cpf"><span>From</span><Num value={c.from ?? 0} min={0} step={0.1} unit="s" title="Seconds into its file where it starts" {...live((v, how) => set("from", v || null, how))} /></div>
     {/if}
     <label class="cpf"><span>Name</span><input type="text" value={c.label ?? ""} onchange={e => set("label", e.target.value.trim() || null)} /></label>
+    </details>
     {/if}
   {/if}
 </div>

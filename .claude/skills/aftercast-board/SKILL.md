@@ -94,3 +94,5 @@ End with a short plain report: how many scenes, the weak ones you left, what you
 - A clip of `ai/timeline.json` may carry `crop` ([x,y,w,h] of its source), `flip_x`,
   `flip_y`, `group`, and on overlays `anim_in` / `anim_out`: fade, slide-up, slide-down,
   slide-left, slide-right, zoom, pop.
+- `aftercast board reverse <clip id>` turns a video or sound clip backwards in place (again:
+  forwards).

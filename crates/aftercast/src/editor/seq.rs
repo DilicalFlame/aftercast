@@ -23,6 +23,7 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/api/seq/render", post(render))
         .route("/api/board/fill", post(fill))
         .route("/media/clip/{id}", get(clip_file))
+        .route("/api/clip/reverse", axum::routing::post(reverse))
         .route("/media/preview", get(preview))
         .route("/media/final", get(final_file))
 }
@@ -161,6 +162,28 @@ async fn clip_file(
     match board_cmd::media(&app.home, &dir, &s).remove(&id) {
         Some(m) => file(&m.path, &headers),
         None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct ReverseReq {
+    id: String,
+}
+
+async fn reverse(State(app): State<Arc<App>>, axum::Json(req): axum::Json<ReverseReq>) -> Response {
+    let done = (|| {
+        let dir = app.dir()?;
+        let mut ctx = app.ctx()?;
+        let plan = crate::favorites::plan(&mut ctx, &dir)?;
+        board_cmd::reverse(&app.home, &dir, &ctx.config.paths.ffmpeg, &plan, &req.id)
+    })();
+    match done {
+        Ok(()) => axum::Json(serde_json::json!({})).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            axum::Json(serde_json::json!({ "error": e })),
+        )
+            .into_response(),
     }
 }
 
