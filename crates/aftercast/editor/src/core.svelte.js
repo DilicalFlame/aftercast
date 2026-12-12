@@ -48,7 +48,7 @@ class Store {
 }
 export const app = new Store();
 export const ui = $state({
-  view: "edit", tab: "review", sel: 0, original: false, rate: 1, pick: null, loop: false, review: 0, spell: -1,
+  view: "edit", tab: "review", sel: 0, original: false, rate: 1, pick: null, loop: false, review: 0, spell: -1, checking: false,
   folder: null, draft: "", fresh: false, steps: -1, noScope: false, // the open project; the talk with Claude
   series: null, // the series the list of projects shows; none: all of them
   home: location.hash === "#library" ? "library" : "projects", // with no project open: the projects, or the library

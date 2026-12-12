@@ -138,7 +138,7 @@ pub(crate) const VIDEOS: &str = "ai/suggestions.json";
 /// Steps kept to go back through.
 const HISTORY_STEPS: usize = 100;
 /// Requests that change the edit at once: what stood before is a step to go back to.
-const EDITS: [&str; 10] = [
+const EDITS: [&str; 11] = [
     "/api/line",
     "/api/videos",
     "/api/cut",
@@ -148,10 +148,11 @@ const EDITS: [&str; 10] = [
     "/api/pauses",
     "/api/pause",
     "/api/spell",
+    "/api/spell/check",
     "/api/lines/undo",
 ];
 /// Jobs that change it when they end.
-const EDIT_JOBS: [&str; 4] = ["split", "hear", "spelling", "assistant"];
+const EDIT_JOBS: [&str; 3] = ["split", "hear", "assistant"];
 
 /// [`EDIT_FILES`] as they stand; none: no such file.
 type Snap = [Option<Arc<Vec<u8>>>; 7];
@@ -1033,8 +1034,14 @@ async fn split(State(app): State<Arc<App>>, Json(req): Json<SplitReq>) -> Api {
 }
 
 /// The model that reads the transcript lists the words written wrong.
+/// Not a job: it only writes `spelling.json`, so it need not wait for an export to end.
 async fn spell_check(State(app): State<Arc<App>>) -> Api {
-    app.start("spelling", spell::check)
+    let mut ctx = app.ctx().map_err(refuse)?;
+    tokio::task::spawn_blocking(move || spell::check(&mut ctx))
+        .await
+        .map_err(refuse)?
+        .map_err(refuse)?;
+    project(State(app)).await
 }
 
 #[derive(Deserialize)]
@@ -1051,7 +1058,10 @@ struct SpellReq {
 }
 
 async fn spell_word(State(app): State<Arc<App>>, Json(req): Json<SpellReq>) -> Api {
-    app.idle()?;
+    // An export keeps the words it started with and shows as changed after: no need to wait.
+    if !matches!(app.job().kind.as_str(), "export" | "videos") {
+        app.idle()?;
+    }
     let dir = app.dir().map_err(refuse)?;
     if let Some(s) = req.s {
         let mut ctx = app.ctx().map_err(refuse)?;

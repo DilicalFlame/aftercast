@@ -59,7 +59,11 @@ export function pausePop(btn) {
 
 /* ---- spelling ---- */
 export function spellDo(what, f, to) {
-  if (what === "check") return start("/api/spell/check");
+  if (what === "check") {
+    if (ui.checking) return;
+    ui.checking = true;
+    return change("/api/spell/check", {}).finally(() => (ui.checking = false));
+  }
   if (what === "unskip") return change("/api/spell", { unskip: true });
   if (!f) return;
   ui.spell = f.id;

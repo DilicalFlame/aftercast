@@ -4,13 +4,13 @@
   import { spellDo } from "./menus.js";
 
   const KINDS = { spelling: ["Misspelt", "accent"], script: ["Other script", "blue"], fixed: ["Corrected", "green"] };
-  let P = $derived(app.P), sp = $derived(P.spelling), job = $derived(app.job);
+  let P = $derived(app.P), sp = $derived(P.spelling);
   let reader = $derived(P.reader ? P.reader.split("/").pop() + " on Groq" : "the model on this computer");
   const of = kind => P.spells.filter(f => (f.to ? "fixed" : f.kind) === kind);
   const act = (e, what, f, to) => { e.stopPropagation(); spellDo(what, f, to); };
 </script>
 
-{#if job?.running && job.kind === "spelling"}
+{#if ui.checking}
   <div class="empty">Reading the lines</div>
 {:else if !sp.checked}
   <div class="empty"><p>Read by {reader}</p><button class="btn" onclick={() => spellDo("check")}>Check spelling</button></div>
