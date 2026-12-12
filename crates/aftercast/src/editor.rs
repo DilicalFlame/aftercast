@@ -1172,7 +1172,10 @@ async fn calibrate(State(app): State<Arc<App>>) -> Api {
 }
 
 async fn export(State(app): State<Arc<App>>) -> Api {
-    app.start("export", |ctx| edit::render(ctx).map(drop))
+    let home = app.home.clone();
+    app.start("export", move |ctx| {
+        crate::board_cmd::sound(&home, ctx).map(drop)
+    })
 }
 
 #[derive(Deserialize)]
@@ -1576,6 +1579,11 @@ async fn videos(State(app): State<Arc<App>>) -> Api {
         Ok(tl) => tl,
         Err(why) => return Ok(Json(json!({ "ready": false, "why": why, "items": [] }))),
     };
+    let stale = ac_render::seq::made_stale(&ctx);
+    let timeline = ac_render::seq::added(&ctx);
+    let modified = |p: PathBuf| fs::metadata(p).and_then(|m| m.modified()).ok();
+    // When the made video in use was made; none: the recording has its own picture.
+    let made = modified(ctx.derived("seq/picture.json"));
     let items: Vec<Value> = ac_render::check(&list, &ctx.session.name(), &tl, &ctx.config.render)
         .into_iter()
         .map(|c| {
@@ -1591,7 +1599,10 @@ async fn videos(State(app): State<Arc<App>>) -> Api {
                 Some((m, _))
                     if json!(m.item) == json!(c.item)
                         && json!(m.ranges) == json!(c.cuts)
-                        && said(m) =>
+                        && said(m)
+                        && !stale
+                        && m.timeline == timeline
+                        && made <= modified(dir.join("meta.json")) =>
                 {
                     "exported"
                 }
@@ -1613,6 +1624,7 @@ async fn videos(State(app): State<Arc<App>>) -> Api {
         .collect();
     Ok(Json(json!({
         "ready": true,
+        "stale": stale,
         "picture": ctx.shown().is_ok_and(|m| m.width > 0),
         "aspect": ctx
             .shown()
@@ -1759,7 +1771,12 @@ struct VideosExportReq {
 
 /// Renders the videos, as `aftercast render` does. One that fails does not stop the others.
 async fn export_videos(State(app): State<Arc<App>>, Json(req): Json<VideosExportReq>) -> Api {
+    let home = app.home.clone();
     app.start("videos", move |ctx| {
+        // A made video that is small, or from before the timeline changed, is made first.
+        if ac_render::seq::made_stale(ctx) || ctx.shown_draft() {
+            crate::board_cmd::render(&home, ctx, false)?;
+        }
         let opts = ac_render::Options {
             ids: req.ids,
             dry_run: false,
@@ -1768,6 +1785,7 @@ async fn export_videos(State(app): State<Arc<App>>, Json(req): Json<VideosExport
             // `render.keys_overlay` and `render.captions`.)
             keys: config::KeysOverlay::Burn,
             captions: config::Captions::Burn,
+            media: crate::board_cmd::media(&home, &ctx.dir, &ac_render::seq::load(&ctx.dir)?),
         };
         let failed: Vec<String> = ac_render::run(ctx, &opts)?
             .into_iter()

@@ -721,6 +721,18 @@ fn kind(k: &str) -> MediaKind {
     }
 }
 
+/// The edit as one file, with the timeline's sounds and the voice at its level.
+pub fn sound(home: &Home, ctx: &mut Ctx) -> std::result::Result<PathBuf, String> {
+    let out = ac_render::edit::render(ctx)?;
+    let plan = ac_render::edit::plan_for(ctx)?;
+    let found = media(home, &ctx.dir, &seq::load(&ctx.dir)?);
+    let missing = seq::mix(ctx, &out, &plan, &|c: &Clip| found.get(&c.id).cloned())?;
+    if !missing.is_empty() {
+        return Err(format!("left out, not found: {}", missing.join(", ")));
+    }
+    Ok(out)
+}
+
 /// Renders the timeline: low resolution with `draft`, else full size.
 pub fn render(
     home: &Home,

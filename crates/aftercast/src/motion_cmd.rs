@@ -489,9 +489,7 @@ fn voice(
             .map_err(|_| format!("{project} has no transcript yet: run aftercast post first"))?,
     )
     .map_err(|e| e.to_string())?;
-    if edit::out_stale(&ctx) {
-        edit::render(&mut ctx)?;
-    }
+    let voice = edit::voice(&mut ctx)?;
     let plan = edit::plan_for(&mut ctx)?;
     let total = edit::length(&plan);
     let (a, b) = (from.unwrap_or(0.0).max(0.0), to.unwrap_or(total).min(total));
@@ -513,7 +511,7 @@ fn voice(
             &format!("{b:.3}"),
             "-i",
         ])
-        .arg(edit::out_path(&ctx))
+        .arg(voice)
         .args(["-vn", "-c:a", "aac", "-b:a", "256k"])
         .arg(dir.join("voice.m4a"))
         .status()

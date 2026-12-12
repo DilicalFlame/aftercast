@@ -233,7 +233,7 @@ pub fn run(
             Ok(0)
         }
         EditAction::Render => {
-            let out = edit::render(&mut ctx).map_err(usage)?;
+            let out = crate::board_cmd::sound(home, &mut ctx).map_err(usage)?;
             println!("rendered {}", out.display());
             Ok(0)
         }

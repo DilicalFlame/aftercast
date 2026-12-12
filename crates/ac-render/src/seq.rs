@@ -675,6 +675,23 @@ fn hash(text: &str) -> String {
         .collect()
 }
 
+/// What a video is made from, the timeline and the edit, to tell when it no longer is.
+fn made_of(dir: &Path) -> String {
+    let read = |f: &str| fs::read_to_string(dir.join(f)).unwrap_or_default();
+    hash(&(read(FILE) + &read(".trash/cuts.json")))
+}
+
+/// Whether the made video that is the picture of a recording of sound alone (see
+/// [`Ctx::shown`]) is of the timeline or the edit as they were: a track muted since is
+/// still heard in it.
+pub fn made_stale(ctx: &Ctx) -> bool {
+    ctx.master().is_ok_and(|m| m.width == 0)
+        && fs::read_to_string(ctx.derived("seq/picture.json")).is_ok_and(|t| {
+            serde_json::from_str::<serde_json::Value>(&t)
+                .is_ok_and(|p| p["of"] != made_of(&ctx.dir).as_str())
+        })
+}
+
 /// The frame a second of the edit falls on.
 fn frame_of(t: f64, fps: f64) -> u64 {
     (t * fps).round().max(0.0) as u64
@@ -916,7 +933,19 @@ fn compose(
         }
     }
     let _ = writeln!(g, "[{v}]format=yuv420p[vout];");
+    sound(&mut g, seq, plan, length, media, "1:a");
+    g
+}
 
+/// The graph that mixes the sounds under the voice (input `from`), to `[aout]`.
+fn sound(
+    g: &mut String,
+    seq: &Sequence,
+    plan: &[Seg],
+    length: f64,
+    media: &[Option<(Media, Fit, Move)>],
+    from: &str,
+) {
     // Sounds: each delayed to its place; the ducked ones together, pressed down by the voice.
     let mut plain = Vec::new();
     let mut ducked = Vec::new();
@@ -965,10 +994,10 @@ fn compose(
     // The voice at its level; the ducking still hears it as it is.
     let level = format!("volume={:.3}", seq.voice.max(0.0));
     let voice = if ducked.is_empty() {
-        format!("[1:a]aresample=48000,aformat=channel_layouts=stereo,{level}[voice];")
+        format!("[{from}]aresample=48000,aformat=channel_layouts=stereo,{level}[voice];")
     } else {
         format!(
-            "[1:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v0][key];\n[v0]{level}[voice];"
+            "[{from}]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v0][key];\n[v0]{level}[voice];"
         )
     };
     let _ = writeln!(g, "{voice}");
@@ -989,7 +1018,6 @@ fn compose(
         mix.concat(),
         mix.len()
     );
-    g
 }
 
 /// Where the timeline's export goes: beside the edit's own file, `<name>-video.mp4`.
@@ -999,28 +1027,18 @@ pub fn out_path(ctx: &Ctx) -> PathBuf {
     edit.with_file_name(format!("{stem}-video.mp4"))
 }
 
-/// Renders the timeline over the edit: low resolution to [`PREVIEW`] when `draft`, else at
-/// its full size to [`out_path`]. `resolve` finds what each clip plays; a clip it cannot
-/// find is left out and named in what is returned.
-pub fn render(
+/// What each clip plays (none: on a track that is off, or not found), its titles drawn for
+/// a frame `width` wide, and the names of those not found.
+#[allow(clippy::type_complexity)]
+fn prepare(
     ctx: &mut Ctx,
-    draft: bool,
+    seq: &Sequence,
+    width: u32,
     resolve: &dyn Fn(&Clip) -> Option<Media>,
-) -> Result<(PathBuf, Vec<String>)> {
-    let seq = load(&ctx.dir)?;
-    // The voice: the edit as it stands.
-    let voice = if edit::out_stale(ctx) {
-        edit::render(ctx)?
-    } else {
-        edit::out_path(ctx)
-    };
-    let plan = edit::plan_for(ctx)?;
-    let length = edit::length(&plan);
-    let picture = ctx.master()?.width > 0;
-    let look = Look::of(&seq, draft);
+) -> Result<(Vec<Option<(Media, Fit, Move)>>, Vec<String>)> {
     let mut titles = std::collections::HashMap::new();
     for c in seq.clips.iter().filter(|c| !c.text.trim().is_empty()) {
-        titles.insert(c.id.clone(), title(ctx, &c.text, seq.size[0])?);
+        titles.insert(c.id.clone(), title(ctx, &c.text, width)?);
     }
     let mut missing = Vec::new();
     let media: Vec<Option<(Media, Fit, Move)>> = seq
@@ -1056,6 +1074,196 @@ pub fn render(
             })
         })
         .collect();
+    Ok((media, missing))
+}
+
+/// The clips heard or seen: those on a track that is on.
+fn on(seq: &Sequence) -> impl Iterator<Item = (&Clip, TrackKind)> {
+    seq.clips.iter().filter_map(|c| {
+        let t = seq.tracks.iter().find(|t| t.id == c.track)?;
+        (!t.off).then_some((c, t.kind))
+    })
+}
+
+/// What the timeline adds to a video cut from a recording with its own picture, to tell one
+/// exported with it as it was; none: nothing is added. (The made video of a recording of
+/// sound alone has the timeline in it already.)
+pub fn added(ctx: &Ctx) -> Option<String> {
+    let seq = load(&ctx.dir).ok()?;
+    if !ctx.master().is_ok_and(|m| m.width > 0) || (seq.voice == 1.0 && on(&seq).next().is_none()) {
+        return None;
+    }
+    let tracks: Vec<&Track> = seq.tracks.iter().filter(|t| !t.off).collect();
+    let clips: Vec<&Clip> = on(&seq).map(|(c, _)| c).collect();
+    serde_json::to_string(&(seq.voice, tracks, clips))
+        .ok()
+        .map(|s| hash(&s))
+}
+
+fn beside(file: &Path) -> PathBuf {
+    let ext = file.extension().unwrap_or_default().to_string_lossy();
+    file.with_extension(format!("part.{ext}"))
+}
+
+/// Puts the timeline's sounds and the voice's level into `file`, which plays `plan` of the
+/// recording. Its picture, if it has one, is copied.
+pub fn mix(
+    ctx: &mut Ctx,
+    file: &Path,
+    plan: &[Seg],
+    resolve: &dyn Fn(&Clip) -> Option<Media>,
+) -> Result<Vec<String>> {
+    let mut seq = load(&ctx.dir)?;
+    let audio: Vec<String> = on(&seq)
+        .filter(|(_, k)| *k == TrackKind::Audio)
+        .map(|(c, _)| c.id.clone())
+        .collect();
+    seq.clips.retain(|c| audio.contains(&c.id));
+    if seq.voice == 1.0 && seq.clips.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (media, missing) = prepare(ctx, &seq, seq.size[0], resolve)?;
+    let length = edit::length(plan);
+    let mut graph = String::new();
+    sound(&mut graph, &seq, plan, length, &media, "0:a");
+    let filter = ctx.derived("seq/mix.filter");
+    fs::create_dir_all(filter.parent().expect("has a parent")).map_err(|e| e.to_string())?;
+    fs::write(&filter, graph).map_err(|e| e.to_string())?;
+    let part = beside(file);
+    let args: Vec<OsString> = vec![
+        "-i".into(),
+        file.into(),
+        "-/filter_complex".into(),
+        filter.into(),
+        "-map".into(),
+        "0:v?".into(),
+        "-map".into(),
+        "[aout]".into(),
+        "-c:v".into(),
+        "copy".into(),
+        "-c:a".into(),
+        "aac".into(),
+        "-b:a".into(),
+        "192k".into(),
+        "-t".into(),
+        format!("{length:.3}").into(),
+        "-movflags".into(),
+        "+faststart".into(),
+        part.clone().into(),
+    ];
+    ctx.begin_task("export", ctx.derived("logs/seq.log"));
+    let r = tool::ffmpeg(ctx, args, length);
+    ctx.end();
+    finish(r.map(drop), &part, file)?;
+    Ok(missing)
+}
+
+fn finish(made: Result<()>, part: &Path, out: &Path) -> Result<()> {
+    if let Err(e) = made {
+        let _ = fs::remove_file(part);
+        return Err(e);
+    }
+    fs::rename(part, out).map_err(|e| format!("{}: {e}", out.display()))
+}
+
+/// Lays the whole timeline over `file`, a video of `plan` of the recording, `frame` in size:
+/// its sounds as [`mix`] does, and its pictures, scenes and titles, which need the picture
+/// encoded again.
+pub fn over(
+    ctx: &mut Ctx,
+    file: &Path,
+    plan: &[Seg],
+    frame: (u32, u32),
+    fps: f64,
+    resolve: &dyn Fn(&Clip) -> Option<Media>,
+) -> Result<Vec<String>> {
+    let seq = load(&ctx.dir)?;
+    if !on(&seq).any(|(_, k)| k == TrackKind::Video) {
+        return mix(ctx, file, plan, resolve);
+    }
+    let (media, missing) = prepare(ctx, &seq, frame.0, resolve)?;
+    let length = edit::length(plan);
+    let look = Look {
+        w: frame.0,
+        h: frame.1,
+        fps,
+        draft: false,
+    };
+    let scenes_track = seq
+        .tracks
+        .iter()
+        .rev()
+        .find(|t| t.kind == TrackKind::Video && !t.off)
+        .map(|t| t.id.clone())
+        .unwrap_or_default();
+    let mut shots = shots(&seq, &scenes_track, plan, length);
+    for s in &mut shots {
+        if let What::Clip(i) = s.what
+            && media[i].is_none()
+        {
+            s.what = What::Gap;
+        }
+    }
+    let work = file.with_file_name("timeline");
+    ctx.begin_task("scenes", ctx.derived("logs/seq.log"));
+    let made = scenes(ctx, &shots, &media, Some(file), &look, &work);
+    ctx.end();
+    let scenes_file = made?;
+    let filter = work.join("over.filter");
+    fs::write(&filter, compose(&seq, plan, length, &media, &look)).map_err(|e| e.to_string())?;
+    let part = beside(file);
+    let mut args: Vec<OsString> = vec![
+        "-i".into(),
+        scenes_file.into(),
+        "-i".into(),
+        file.into(),
+        "-/filter_complex".into(),
+        filter.into(),
+        "-map".into(),
+        "[vout]".into(),
+        "-map".into(),
+        "[aout]".into(),
+    ];
+    args.extend(crate::video_codec(ctx).into_iter().map(OsString::from));
+    args.extend(
+        [
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-t",
+            &format!("{length:.3}"),
+            "-movflags",
+            "+faststart",
+        ]
+        .map(OsString::from),
+    );
+    args.push(part.clone().into());
+    ctx.begin_task("export", ctx.derived("logs/seq.log"));
+    let r = tool::ffmpeg(ctx, args, length);
+    ctx.end();
+    finish(r.map(drop), &part, file)?;
+    let _ = fs::remove_dir_all(&work);
+    Ok(missing)
+}
+
+/// Renders the timeline over the edit: low resolution to [`PREVIEW`] when `draft`, else at
+/// its full size to [`out_path`]. `resolve` finds what each clip plays; a clip it cannot
+/// find is left out and named in what is returned.
+pub fn render(
+    ctx: &mut Ctx,
+    draft: bool,
+    resolve: &dyn Fn(&Clip) -> Option<Media>,
+) -> Result<(PathBuf, Vec<String>)> {
+    let of = made_of(&ctx.dir); // as read: a change while it renders is not in it
+    let seq = load(&ctx.dir)?;
+    // The voice: the edit as it stands.
+    let voice = edit::voice(ctx)?;
+    let plan = edit::plan_for(ctx)?;
+    let length = edit::length(&plan);
+    let picture = ctx.master()?.width > 0;
+    let look = Look::of(&seq, draft);
+    let (media, missing) = prepare(ctx, &seq, seq.size[0], resolve)?;
     let scenes_track = seq
         .tracks
         .iter()
@@ -1142,7 +1350,7 @@ pub fn render(
     // A recording of sound alone: its made video, small or full, is the picture Videos cuts
     // from; the full one replaces the small one when it is done.
     if !picture {
-        lay_back(ctx, &out, &plan, &look, draft)?;
+        lay_back(ctx, &out, &plan, &look, draft, of)?;
     }
     Ok((out, missing))
 }
@@ -1274,7 +1482,14 @@ fn recorded_at(stretches: &[(f64, &Seg)], e0: f64, r0: f64) -> String {
 /// recorded picture ([`ac_post::Ctx::shown`]). Made in pieces of [`PIECE`] stretches, each
 /// a whole number of frames and samples long, joined without encoding the picture again.
 // ponytail: made again in whole with each export; per piece by its stretches if exports get long.
-fn lay_back(ctx: &mut Ctx, made: &Path, plan: &[Seg], look: &Look, draft: bool) -> Result<()> {
+fn lay_back(
+    ctx: &mut Ctx,
+    made: &Path,
+    plan: &[Seg],
+    look: &Look,
+    draft: bool,
+    of: String,
+) -> Result<()> {
     let length = ctx.master()?.duration_s;
     let file = if draft { PICTURE_DRAFT } else { PICTURE };
     let out = ctx.dir.join(file);
@@ -1385,7 +1600,7 @@ fn lay_back(ctx: &mut Ctx, made: &Path, plan: &[Seg], look: &Look, draft: bool) 
     // The editor's small copy for scrubbing was of the picture before.
     let _ = fs::remove_file(ctx.dir.join("media/scrub.mp4"));
     let about = serde_json::json!({
-        "path": file, "width": look.w, "height": look.h, "fps": look.fps, "draft": draft,
+        "path": file, "width": look.w, "height": look.h, "fps": look.fps, "draft": draft, "of": of,
     });
     fs::write(ctx.derived("seq/picture.json"), about.to_string()).map_err(|e| e.to_string())
 }

@@ -1018,6 +1018,9 @@ pub struct Options {
     pub force: bool,
     pub keys: KeysOverlay,
     pub captions: Captions,
+    /// What the timeline's clips play, by clip id: laid over a video cut from a recording
+    /// with its own picture.
+    pub media: std::collections::HashMap<String, seq::Media>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1080,6 +1083,9 @@ pub struct Meta {
     pub duration_s: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// The timeline that was laid over it (see [`seq::added`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeline: Option<String>,
 }
 
 /// Validates the suggestions and renders the selected items. A failing item does not stop
@@ -1256,6 +1262,12 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
                 .into(),
         );
     }
+    if seq::made_stale(ctx) {
+        return Err(
+            "the timeline changed since the video was made: make it again first (Export, Video)"
+                .into(),
+        );
+    }
     let master = std::path::absolute(ctx.shown_video()?).map_err(|e| e.to_string())?;
     let m = ctx.shown()?;
     let audio_only = m.width == 0;
@@ -1273,6 +1285,7 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
     } else {
         Captions::None
     };
+    let timeline = seq::added(ctx);
     let cfg = &ctx.config.render;
     let theme = &ctx.config.overlay;
     let hash = {
@@ -1308,6 +1321,7 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
             // editor calls a video changed when these differ from the ones it was exported
             // with, and what it calls changed must export again.
             "said": (captions_mode != Captions::None).then(|| captions_srt(tl, &c.cuts)),
+            "timeline": timeline,
             "keys_file": format!("{:?}", stamp(&ctx.dir.join("keys.jsonl.zst"))),
         });
         Sha256::digest(inputs.to_string())
@@ -1428,6 +1442,26 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
     ctx.end();
     result?;
 
+    // The recording's own picture: the timeline's sounds, pictures and titles go over it.
+    if timeline.is_some() && !audio_only {
+        let plan: Vec<edit::Seg> = c
+            .cuts
+            .iter()
+            .map(|k| edit::Seg {
+                start: k.start,
+                end: k.end,
+                speed: k.speed,
+            })
+            .collect();
+        // ponytail: a second encode where there are pictures, and they lie over the burned
+        // captions and keys; one graph for both if either matters.
+        let found = |k: &seq::Clip| opts.media.get(&k.id).cloned();
+        let missing = seq::over(ctx, &dir.join(clip), &plan, frame, m.fps, &found)?;
+        if !missing.is_empty() {
+            warnings.push(format!("left out, not found: {}", missing.join(", ")));
+        }
+    }
+
     if keys_mode == KeysOverlay::Alpha && ass.is_some() {
         let args: Vec<String> = vec![
             "-f".into(),
@@ -1495,6 +1529,7 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
             expected_duration_s: round_ms(total),
             duration_s,
             warnings,
+            timeline,
         },
     )?;
     Ok(Outcome::Rendered { duration_s })

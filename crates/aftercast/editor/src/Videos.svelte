@@ -106,6 +106,9 @@
     vid.muted = c.speed > 4; // as exported: no sound on a stretch that fast
     pos = before(at) + Math.max(0, Math.min(c.end, vid.currentTime) - c.start) / c.speed;
   }
+  // The made video is of the timeline as it was (a track muted since): made again, the small
+  // one first, then at full size. Looked at once on coming here; an export makes sure itself.
+  onMount(() => { loadVideos().then(() => { if (app.V?.stale && !app.job?.running) { ui.toVideos = true; toast("The timeline changed. Making the video again."); start("/api/seq/render", { draft: true }); } }); });
   onMount(() => { // on leaving, Edit is where this was looking
     let id; const loop = () => { id = requestAnimationFrame(loop); frame(); }; loop();
     return () => { cancelAnimationFrame(id); if (source > 0 && app.P) seekTo(source); if (playing && mode === "preview" && ui.view !== "home") audio.play().catch(() => {}); };

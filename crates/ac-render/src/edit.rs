@@ -587,18 +587,40 @@ pub fn plan_for(ctx: &mut Ctx) -> Result<Vec<Seg>> {
 /// Whether `out/` is missing or older than the edit.
 pub fn out_stale(ctx: &Ctx) -> bool {
     let time = |p: PathBuf| fs::metadata(p).and_then(|m| m.modified()).ok();
-    match (time(out_path(ctx)), time(ctx.dir.join(CUTS))) {
-        (Some(out), Some(cuts)) => out < cuts,
-        (None, _) => true,
-        (Some(_), None) => false,
+    time(out_path(ctx)).is_none_or(|out| {
+        [CUTS, crate::seq::FILE]
+            .into_iter()
+            .filter_map(|f| time(ctx.dir.join(f)))
+            .any(|changed| out < changed)
+    })
+}
+
+/// The edit's sound (and picture) as the timeline and motion graphics build on it: a copy
+/// of its own, since the export at [`out_path`] may have the timeline's sounds in it.
+pub fn voice(ctx: &mut Ctx) -> Result<PathBuf> {
+    let ext = if ctx.master()?.width > 0 {
+        "mp4"
+    } else {
+        "m4a"
+    };
+    let out = ctx.derived(&format!("voice.{ext}"));
+    let time = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+    if time(&out).is_none_or(|made| time(&ctx.dir.join(CUTS)).is_some_and(|c| made < c)) {
+        render_to(ctx, &out)?;
     }
+    Ok(out)
 }
 
 /// Renders the source minus every cut and long pause to [`out_path`].
 pub fn render(ctx: &mut Ctx) -> Result<PathBuf> {
+    let out = out_path(ctx);
+    render_to(ctx, &out)?;
+    Ok(out)
+}
+
+fn render_to(ctx: &mut Ctx, out: &Path) -> Result<()> {
     let src = source(ctx)?;
     let keep = plan_for(ctx)?;
-    let out = out_path(ctx);
     fs::create_dir_all(out.parent().expect("has a parent")).map_err(|e| e.to_string())?;
     // Into a temporary file first: a render that is stopped halfway leaves the last good
     // one in place, not a file no player opens.
@@ -611,8 +633,7 @@ pub fn render(ctx: &mut Ctx) -> Result<PathBuf> {
         let _ = fs::remove_file(&part);
         return Err(e);
     }
-    fs::rename(&part, &out).map_err(|e| format!("{}: {e}", out.display()))?;
-    Ok(out)
+    fs::rename(&part, out).map_err(|e| format!("{}: {e}", out.display()))
 }
 
 /// `ranges` of `src` joined, with a short fade at each join, to an AAC file: `muted`
