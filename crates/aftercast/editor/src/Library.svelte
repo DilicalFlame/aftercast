@@ -1,10 +1,9 @@
 <script>
   // The asset library: every picture, video, GIF and sound, by branch; in a project, the
   // branches it uses. Online: what the free sources have, picked and downloaded into a branch.
-  // Over a card, the asset itself plays in a card that follows the pointer.
+  // Over a card, the asset plays in the card itself; a photo shows whole.
   import { SvelteSet } from "svelte/reactivity";
   import { app, api, fail, toast, start, poll, secs } from "./core.svelte.js";
-  import { menu } from "./pop.js";
   import { lib } from "./library.js";
 
   let { project = false } = $props();
@@ -70,7 +69,7 @@
       const { gone } = await api("/api/assets/delete", { ids });
       const set = new Set(gone); L = { ...L, assets: L.assets.filter(a => !set.has(a.id)) };
       for (const id of ids) picked.delete(id);
-      toast(gone.length === 1 ? "Deleted." : `Deleted ${gone.length}.`);
+      toast(ids.length === 1 ? "Deleted (a whole file goes to .trash)." : `Deleted ${ids.length} (whole files go to .trash).`);
     } catch (e) { fail(e); }
   }
   // A description written by hand: Enter keeps it, Escape leaves it as it was.
@@ -90,11 +89,6 @@
   }
   const focus = el => { el.focus(); el.select(); };
 
-  function askRemove(ids, e) {
-    const one = ids.length === 1 && L.assets.find(a => a.id === ids[0]);
-    const what = one ? (one.start != null ? `this scene (the film stays)` : `a${one.id} and its file`) : `${ids.length} assets and their files`;
-    menu(e, [[`Delete ${what}`, () => remove(ids)], ["Keep", () => {}]]);
-  }
 
   // Right click on a card (menus.js asks here).
   lib.menu = t => {
@@ -106,7 +100,7 @@
       a.kind !== "audio" && ["Edit the description", () => (editing = id)],
       ["Copy its name", () => copy("a" + id)], a.credit && ["Copy the credit", () => copy(a.credit)],
       ["Show only its branch", () => (branch = a.branch)], "-",
-      [ids.length > 1 ? `Delete the ${ids.length} selected` : "Delete", () => askRemove(ids, lib.at)]];
+      [ids.length > 1 ? `Delete the ${ids.length} selected` : "Delete", () => remove(ids)]];
   };
 
   /* ---- online ---- */
@@ -132,34 +126,16 @@
   }
   const playable = url => /\.(webm|mp4|ogv|mov)(\?|#|$)/i.test(url || "");
 
-  /* ---- the card that follows the pointer ---- */
-  let hov = $state.raw(null); // { a } here, { o } online
-  let card = $state(), px = 0, py = 0, cx = 0, cy = 0, raf = 0, wait = 0, tilt = 0;
-  function enter(h, e) {
-    clearTimeout(wait);
-    wait = setTimeout(() => { if (!hov) { cx = px = e.clientX; cy = py = e.clientY; } hov = h; if (!raf) raf = requestAnimationFrame(follow); }, hov ? 0 : 90);
-  }
-  function leave() { clearTimeout(wait); wait = setTimeout(() => (hov = null), 60); }
-  function follow() {
-    raf = 0; if (!hov) return;
-    if (!card) { raf = requestAnimationFrame(follow); return; }
-    cx += (px - cx) * 0.2; cy += (py - cy) * 0.2;
-    tilt += (Math.max(-7, Math.min(7, (px - cx) * 0.06)) - tilt) * 0.2;
-    const w = card.offsetWidth, h = card.offsetHeight, gap = 26;
-    const x = cx + gap + w > innerWidth - 8 ? cx - gap - w : cx + gap;
-    const y = Math.max(8, Math.min(innerHeight - h - 8, cy - h / 2));
-    card.style.transform = `translate3d(${x}px, ${y}px, 0) rotate(${tilt}deg)`;
-    card.style.visibility = "visible";
-    raf = requestAnimationFrame(follow);
-  }
+  /* ---- a card plays what it holds while the pointer is on it ---- */
+  let live = $state(null), wait = 0; // the asset id, or online item id, playing
+  function enter(id) { clearTimeout(wait); wait = setTimeout(() => (live = id), 150); }
+  function leave() { clearTimeout(wait); live = null; }
   function scene(v, a) { // a scene of a film plays its own stretch, over and over
     if (a.start == null) return;
     if (v.currentTime < a.start - 0.2 || v.currentTime >= a.end) v.currentTime = a.start;
   }
-  let ar = $derived.by(() => { // the card's shape
-    const a = hov?.a; if (!a || a.kind === "audio") return null;
-    return a.w && a.h ? Math.max(0.5, Math.min(2.2, a.w / a.h)) : 16 / 9;
-  });
+  const about = a => [a.caption && a.title, "a" + a.id, a.branch, a.len && secs(a.len), a.w && `${a.w}×${a.h}`,
+    a.license || "license unknown", a.author].filter(Boolean).join(" · ");
 
   // Cards come in as the list is scrolled.
   function more(el) {
@@ -174,12 +150,12 @@
   }
   function keys(e) {
     if (e.target.closest("input, textarea")) return;
-    if ((e.key === "Delete" || e.key === "Backspace") && picked.size && mode === "here") { e.preventDefault(); askRemove([...picked], { clientX: innerWidth / 2 - 120, clientY: innerHeight / 3 }); }
+    if ((e.key === "Delete" || e.key === "Backspace") && picked.size && mode === "here") { e.preventDefault(); remove([...picked]); }
     if (e.key === "Escape") picked.clear();
   }
 </script>
 
-<svelte:window onpointermove={e => { px = e.clientX; py = e.clientY; lib.at = { clientX: px, clientY: py }; }} onkeydown={keys} />
+<svelte:window onkeydown={keys} />
 
 {#snippet node(n, depth)}
   {@const kids = [...n.kids.values()].sort((a, b) => a.name.localeCompare(b.name))}
@@ -231,11 +207,18 @@
       <div class="lgrid">
         {#each shown.slice(0, limit) as a (a.id)}
           <button class="acard" data-asset={a.id} class:on={picked.has(a.id)} onclick={e => clickCard(a, e)} ondblclick={() => open("/asset/file/" + a.id)}
-            onpointerenter={e => enter({ a }, e)} onpointerleave={leave}>
+            title={about(a)} onpointerenter={() => enter(a.id)} onpointerleave={leave}>
             {#if a.kind === "audio"}
-              <div class="thumb sound">{#each bars(a.id) as h}<i style:height="{h}%"></i>{/each}</div>
+              <div class="thumb sound" class:playing={live === a.id}>{#each bars(a.id) as h}<i style:height="{h}%"></i>{/each}
+                {#if live === a.id && editing !== a.id}<audio src="/asset/file/{a.id}" autoplay></audio>{/if}</div>
             {:else}
-              <div class="thumb" class:tiles={a.kind === "video" && a.len} style:background-image={a.thumb ? `url(/asset/thumb/${a.id})` : null}></div>
+              <div class="thumb" class:tiles={a.kind === "video" && a.len} style:background-image={a.thumb ? `url(/asset/thumb/${a.id})` : null}>
+                {#if live === a.id && editing !== a.id}
+                  {#if a.kind === "video"}<video src="/asset/file/{a.id}" muted autoplay playsinline loop={a.start == null}
+                      onloadedmetadata={e => scene(e.target, a)} ontimeupdate={e => scene(e.target, a)}></video>
+                  {:else}<img class="whole" src="/asset/file/{a.id}" alt="" />{/if}
+                {/if}
+              </div>
             {/if}
             {#if editing === a.id}
               <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -247,7 +230,7 @@
             {/if}
             <small><i class="k {a.kind}"></i>{a.kind}{a.len ? " · " + secs(a.len) : ""}{a.free ? "" : " · credit"}</small>
             <!-- svelte-ignore a11y_click_events_have_key_events -->
-            <span class="x" role="presentation" title="Delete" onclick={e => { e.stopPropagation(); askRemove([a.id], e); }}>×</span>
+            <span class="x" role="presentation" title="Delete" onclick={e => { e.stopPropagation(); remove([a.id]); }}>×</span>
             {#if a.kind !== "audio"}
               <!-- svelte-ignore a11y_click_events_have_key_events -->
               <span class="x pen" role="presentation" title="Edit the description" onclick={e => { e.stopPropagation(); editing = a.id; }}>✎</span>
@@ -263,9 +246,15 @@
         {#each on.items as x (x.item.id)}
           <button class="acard" class:on={chosen.has(x.item.id)} class:have={x.have} disabled={x.have}
             onclick={() => (chosen.has(x.item.id) ? chosen.delete(x.item.id) : chosen.add(x.item.id))}
-            onpointerenter={e => enter({ o: x.item }, e)} onpointerleave={leave}>
-            {#if x.item.preview}<div class="thumb" style:background-image="url({x.item.preview})"></div>
-            {:else}<div class="thumb sound">{#each bars(x.item.id.length * 7) as h}<i style:height="{h}%"></i>{/each}</div>{/if}
+            title={[x.item.title, x.item.license, x.item.author].filter(Boolean).join(" · ")}
+            onpointerenter={() => enter(x.item.id)} onpointerleave={leave}>
+            {#if x.item.preview}<div class="thumb" style:background-image="url({x.item.preview})">
+                {#if live === x.item.id}
+                  {#if x.item.kind === "video" && playable(x.item.url)}<video src={x.item.url} muted autoplay playsinline loop></video>
+                  {:else}<img class="whole" src={x.item.kind === "gif" ? x.item.url : x.item.preview} alt="" />{/if}
+                {/if}</div>
+            {:else}<div class="thumb sound" class:playing={live === x.item.id}>{#each bars(x.item.id.length * 7) as h}<i style:height="{h}%"></i>{/each}
+                {#if live === x.item.id && x.item.kind === "audio"}<audio src={x.item.url} autoplay></audio>{/if}</div>{/if}
             <span class="what">{x.item.title || x.item.id}</span>
             <small><i class="k {x.item.kind}"></i>{x.have ? "in the library" : x.item.license}</small>
           </button>
@@ -277,25 +266,4 @@
     {/if}
   </div>
 
-  {#if hov && !editing}
-    {@const { a, o } = hov}
-    <div class="hovercard" bind:this={card} style:--ar={ar ?? "auto"} class:sound={a?.kind === "audio" || o?.kind === "audio"}>
-      <div class="media">
-        {#if a}
-          {#if a.kind === "video"}<video src="/asset/file/{a.id}" muted autoplay playsinline loop={a.start == null}
-              onloadedmetadata={e => scene(e.target, a)} ontimeupdate={e => scene(e.target, a)}></video>
-          {:else if a.kind === "audio"}<audio src="/asset/file/{a.id}" autoplay></audio><div class="wave">{#each bars(a.id) as h}<i style:height="{h}%"></i>{/each}</div>
-          {:else}<img src="/asset/file/{a.id}" alt="" />{/if}
-        {:else if o.kind === "audio"}<audio src={o.url} autoplay></audio><div class="wave">{#each bars(o.id.length * 7) as h}<i style:height="{h}%"></i>{/each}</div>
-        {:else if o.kind === "video" && playable(o.url)}<video src={o.url} poster={o.preview} muted autoplay playsinline loop></video>
-        {:else}<img src={o.kind === "gif" ? o.url : o.preview} alt="" />{/if}
-      </div>
-      <div class="about">
-        <b>{a ? a.caption || a.title || "a" + a.id : o.title || o.id}</b>
-        {#if a?.caption && a.title}<span>{a.title}</span>{/if}
-        <small class="mono">{#if a}a{a.id} · {a.branch}{a.len ? " · " + secs(a.len) : ""}{a.w ? ` · ${a.w}×${a.h}` : ""}{:else}{o.kind}{/if}</small>
-        <small>{(a ? a.license : o.license) || "license unknown"}{(a?.author || o?.author) ? " · " + (a?.author || o?.author) : ""}</small>
-      </div>
-    </div>
-  {/if}
 </section>

@@ -852,7 +852,7 @@ pub enum AssetsAction {
     Branches,
     /// One asset in full: file, thumbnail, license and credit
     Show { id: String },
-    /// Delete an asset: a scene from the catalog, a whole file from the disk too
+    /// Delete an asset: a scene from the catalog, a whole file to the library's .trash
     Rm { id: String },
     /// Find the same video, picture or sound twice (by what is in it, whatever its name), and
     /// videos and pictures too small to use; with --delete, move them to the library's .trash

@@ -480,7 +480,7 @@ pub fn find_clean(home: &Home, cat: &Catalog, min: i64, stop: &AtomicBool) -> Re
 
 /// Moves a whole file into `.trash` under its library root (keeping its folders), and out of
 /// the catalog. Nothing is deleted: emptying .trash is the owner's.
-pub fn trash(home: &Home, cat: &mut Catalog, id: i64) -> Res<PathBuf> {
+pub fn trash(home: &Home, cat: &mut Catalog, id: i64) -> Res<(Vec<i64>, PathBuf)> {
     let roots = cat.roots()?;
     let Some(a) = cat.get(id)? else {
         return Err(format!("no asset a{id}"));
@@ -496,11 +496,12 @@ pub fn trash(home: &Home, cat: &mut Catalog, id: i64) -> Res<PathBuf> {
         .join(a.path.strip_prefix(root).unwrap_or(&a.path));
     std::fs::create_dir_all(to.parent().expect("has a parent")).map_err(|e| e.to_string())?;
     // Out of the catalog first: should the move then fail, the file is only found again.
-    for gone in cat.remove(id)?.0 {
-        let _ = std::fs::remove_file(thumb(home, gone));
+    let ids = cat.remove(id)?.0;
+    for gone in &ids {
+        let _ = std::fs::remove_file(thumb(home, *gone));
     }
     std::fs::rename(&a.path, &to).map_err(|e| format!("{}: {e}", a.path.display()))?;
-    Ok(to)
+    Ok((ids, to))
 }
 
 fn clean(home: &Home, cat: &mut Catalog, min: i64, delete: bool, kind: Option<&str>) -> Res<()> {
@@ -565,26 +566,16 @@ fn clean(home: &Home, cat: &mut Catalog, min: i64, delete: bool, kind: Option<&s
     Ok(())
 }
 
-/// Deletes an asset: a scene leaves the catalog alone; a whole file leaves the disk too,
-/// only when it lies under one of the library's roots.
+/// Deletes an asset: a scene leaves the catalog (its film stays for its other scenes); a
+/// whole file goes to `.trash` under its library root, so a slip is undone by moving it back.
 pub fn delete(home: &Home, cat: &mut Catalog, id: i64) -> Res<Vec<i64>> {
-    let roots = cat.roots()?;
     let Some(a) = cat.get(id)? else {
         return Err(format!("no asset a{id}"));
     };
-    if a.parent.is_none() && !roots.iter().any(|r| a.path.starts_with(r)) {
-        return Err(format!(
-            "{} is outside the library's folders",
-            a.path.display()
-        ));
+    if a.parent.is_none() {
+        return Ok(trash(home, cat, id)?.0);
     }
-    let (ids, path) = cat.remove(id)?;
-    if let Some(path) = path
-        && let Err(e) = std::fs::remove_file(&path)
-        && path.exists()
-    {
-        return Err(format!("{}: {e}", path.display()));
-    }
+    let ids = cat.remove(id)?.0;
     for id in &ids {
         let _ = std::fs::remove_file(thumb(home, *id));
     }
@@ -1250,6 +1241,7 @@ mod tests {
             .unwrap();
         delete(&home, &mut cat, a.id).unwrap();
         assert!(!lib.join("rain/a.jpg").exists());
+        assert!(lib.join(".trash/rain/a.jpg").exists()); // a slip is undone by moving it back
         // b.jpg deleted by hand, c.jpg put in by hand.
         std::fs::remove_file(lib.join("rain/b.jpg")).unwrap();
         std::fs::write(lib.join("rain/c.jpg"), "x").unwrap();
