@@ -62,7 +62,7 @@
   // switched off when not wanted. The full video of sound alone has none: its canvas is it.
   let under = $state();
   let board = $derived(!!sel && (!!P?.picture || !!app.Q?.seq.clips.length));
-  let previewable = $derived(!!sel && (sel.item.kind !== "full" || !!P?.picture));
+  let previewable = $derived(!!sel && !!up && (sel.item.kind !== "full" || !!P?.picture));
   let beside = $state(localStorage.getItem("vpreview") !== "off");
   const showBeside = on => { beside = on; localStorage.setItem("vpreview", on ? "on" : "off"); };
   // Whether the canvas is what plays (the recording's sound), else the preview's player does
@@ -245,6 +245,13 @@
   let win = $derived((9 / 16 / (V?.aspect ?? 16 / 9)) * 100), drag = $state(null);
   let left = $derived((100 - win) * (drag ?? up?.x ?? 0.5));
   function slide(e) { const r = e.currentTarget.parentElement.getBoundingClientRect(), w = win / 100; drag = Math.max(0, Math.min(1, ((e.clientX - r.left) / r.width - w / 2) / (1 - w))); }
+  function pan(e) { // the picture dragged in the upright view: the window goes the other way
+    if (!up || up.fit) return toggle();
+    const el = e.currentTarget, box = el.getBoundingClientRect(), x0 = e.clientX, from = left / (100 - win);
+    el.setPointerCapture(e.pointerId);
+    el.onpointermove = ev => { if (drag != null || Math.abs(ev.clientX - x0) > 3) drag = Math.max(0, Math.min(1, from - ((ev.clientX - x0) / box.width) * (win / (100 - win)))); };
+    el.onpointerup = () => { el.onpointermove = el.onpointerup = null; if (drag == null) toggle(); else slid(); };
+  }
   const slid = () => { if (drag != null) save({ vertical: { ...up, x: +drag.toFixed(3) } }).then(() => (drag = null)); };
   /* ---- upright, as it will be: the frame drawn from the picture, layer by layer ---- */
   const W = 540, H = 960;
@@ -333,7 +340,7 @@
     };
     addEventListener("pointermove", move); addEventListener("pointerup", done); addEventListener("pointercancel", done);
   }
-  function grab(e, k, which, corner) { // move a cut (a point of the layer's movement, by its number) or a place ("to"), or resize it by a corner
+  function grab(e, k, which, corner, inside) { // inside: the picture itself is dragged, in the upright view // move a cut (a point of the layer's movement, by its number) or a place ("to"), or resize it by a corner
     e.stopPropagation(); e.preventDefault(); ly = k; if (which !== "to") kp = which;
     const el = e.currentTarget, box = el.closest(".vframe, .upframe").getBoundingClientRect();
     // A place taken in Animate is the place at the key in hand: the layer slides or grows to it.
@@ -344,7 +351,7 @@
     const full = fills(base), first = which === 0; // the first cut gives the layer its shape
     el.setPointerCapture(e.pointerId); work = base; peek = which === "to" && mid !== "animate" ? null : P0[pi].at;
     const move = ev => {
-      const dx = (ev.clientX - x0) / box.width, dy = (ev.clientY - y0) / box.height;
+      const dx = ((ev.clientX - x0) / box.width) * (inside ? -r0.w : 1), dy = ((ev.clientY - y0) / box.height) * (inside ? -r0.h : 1);
       let r;
       if (!corner) r = { ...r0, x: lim(r0.x + dx, 0, 1 - r0.w), y: lim(r0.y + dy, 0, 1 - r0.h) };
       else if (first) { // freely
@@ -696,7 +703,8 @@
         {/if}
         <!-- svelte-ignore a11y_media_has_caption -->
         <div class="preview" hidden={board && !(previewable && beside)}>
-        <div class="vframe" style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9}>
+        <!-- Beside the canvas the picture is there already; it shows here only to cut layers from. -->
+        <div class="vframe" hidden={board && !(layers && !single)} style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9}>
           {#each [0, 1] as i}<video muted class:waits={i !== front} disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback noplaybackrate" bind:this={vids[i]} {src} preload="auto" onclick={toggle} onloadedmetadata={() => i === front && loaded()} onseeking={() => i === front && seeked()}></video>{/each}
           <audio bind:this={snd} src={audio.src} preload="auto"></audio>
           {#if ui.scrub && ui.pic === "ok"}<video class="scrubpic" bind:this={sv} src="/media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture disableremoteplayback hidden={!scrub}></video>{/if}
@@ -722,12 +730,12 @@
         </div>
         {#if up}
           <div class="upframe" title="The video as it will be">
-            <canvas bind:this={cv} width={W} height={H} onclick={toggle}></canvas>
+            <canvas bind:this={cv} width={W} height={H} onpointerdown={pan}></canvas>
             {@render burnt(true)}
             {#each layers ?? [] as l, k}
               <!-- svelte-ignore a11y_no_static_element_interactions -->
-              <div class="lay" class:away={!here(l)} class:on={k === ly} style={pct(k === ly && mid === "animate" ? pts(l)[Math.min(kp, pts(l).length - 1)].to : view(l, prog).to)} title="{l.name || "part"}: its place in the video{mid === "animate" ? " at the key in hand" : ""}. Drag it; drag a corner to resize." onpointerdown={e => grab(e, k, "to")}>
-                {@render corners(k, "to")}</div>
+              <div class="lay" class:away={!here(l)} class:on={k === ly} style={pct(k === ly && mid === "animate" ? pts(l)[Math.min(kp, pts(l).length - 1)].to : view(l, prog).to)} title={single ? "Drag the picture to choose what shows" : `${l.name || "part"}: its place in the video${mid === "animate" ? " at the key in hand" : ""}. Drag it; drag a corner to resize.`} onpointerdown={e => (single ? grab(e, k, mid === "animate" ? Math.min(kp, pts(l).length - 1) : 0, undefined, true) : grab(e, k, "to"))}>
+                {#if !single}{@render corners(k, "to")}{/if}</div>
             {/each}
           </div>
         {/if}
