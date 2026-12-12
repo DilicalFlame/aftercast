@@ -1242,21 +1242,26 @@ pub const PICTURE: &str = "derived/seq/picture.mp4";
 /// The same, from the preview: small, to watch and plan with until the full one is made.
 pub const PICTURE_DRAFT: &str = "derived/seq/picture-draft.mp4";
 
-/// An expression of the recording's second at the edit's second `T`: each kept stretch
-/// moved back to where it was recorded.
-fn recorded_at(plan: &[Seg]) -> String {
-    let mut e = 0.0;
-    let mut terms = Vec::new();
-    for s in plan {
-        let len = (s.end - s.start) / s.speed;
-        terms.push(format!(
-            "gte(T,{e:.4})*lt(T,{:.4})*({:.4}+(T-{e:.4})*{:.4})",
-            e + len,
-            s.start,
-            s.speed
-        ));
-        e += len;
-    }
+/// The stretches of the edit in one piece of the picture at most: ffmpeg's expressions
+/// refuse more terms than this (somewhere between 50 and 100).
+const PIECE: usize = 40;
+
+/// An expression of the second of a piece (from the recording's `r0`) at the second `T`
+/// of the edit from `e0`: each kept stretch (at `e` in the edit) moved back to where it was
+/// recorded.
+fn recorded_at(stretches: &[(f64, &Seg)], e0: f64, r0: f64) -> String {
+    let terms: Vec<String> = stretches
+        .iter()
+        .map(|(e, s)| {
+            let (a, len) = (e - e0, (s.end - s.start) / s.speed);
+            format!(
+                "gte(T,{a:.4})*lt(T,{:.4})*({:.4}+(T-{a:.4})*{:.4})",
+                a + len,
+                s.start - r0,
+                s.speed
+            )
+        })
+        .collect();
     if terms.is_empty() {
         "T".into()
     } else {
@@ -1266,53 +1271,109 @@ fn recorded_at(plan: &[Seg]) -> String {
 
 /// Lays the made video back on the recording's time: what the edit cut holds its last
 /// frame in silence. Videos (shorts, clips, the full one) are then cut from it as from a
-/// recorded picture ([`ac_post::Ctx::shown`]).
-// ponytail: made again in whole with each full export; per stretch if exports get long.
+/// recorded picture ([`ac_post::Ctx::shown`]). Made in pieces of [`PIECE`] stretches, each
+/// a whole number of frames and samples long, joined without encoding the picture again.
+// ponytail: made again in whole with each export; per piece by its stretches if exports get long.
 fn lay_back(ctx: &mut Ctx, made: &Path, plan: &[Seg], look: &Look, draft: bool) -> Result<()> {
     let length = ctx.master()?.duration_s;
     let file = if draft { PICTURE_DRAFT } else { PICTURE };
     let out = ctx.dir.join(file);
-    let part = out.with_extension("part.mp4");
-    let at = recorded_at(plan);
-    let filter = ctx.derived("seq/picture.filter");
-    fs::write(
-        &filter,
-        format!(
-            "[0:v]setpts='({at})/TB',fps={fps}:start_time=0,tpad=stop_mode=clone:stop=-1[v];\n[0:a]asetpts='({at})/TB',aresample=48000:async=1:first_pts=0,apad[a]",
-            fps = look.fps
-        ),
-    )
-    .map_err(|e| e.to_string())?;
-    let mut args: Vec<OsString> = vec![
-        "-i".into(),
-        made.into(),
-        "-/filter_complex".into(),
-        filter.into(),
-        "-map".into(),
-        "[v]".into(),
-        "-map".into(),
-        "[a]".into(),
-    ];
-    if draft {
-        args.extend(look.codec().into_iter().map(OsString::from));
+    let work = ctx.derived(if draft {
+        "seq/pieces-draft"
     } else {
-        args.extend(crate::video_codec(ctx).into_iter().map(OsString::from));
-    }
-    args.extend(
-        [
-            "-c:a",
-            "aac",
-            "-b:a",
-            if draft { "128k" } else { "192k" },
-            "-t",
-            &format!("{length:.3}"),
-            "-movflags",
-            "+faststart",
-        ]
-        .map(OsString::from),
-    );
-    args.push(part.clone().into());
+        "seq/pieces"
+    });
+    let _ = fs::remove_dir_all(&work);
+    fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    let fps = look.fps;
+    let frame = |t: f64| (t * fps).round() / fps;
+    let rate = 48000.0;
+    // Each stretch with where it starts in the edit.
+    let mut e = 0.0;
+    let stretches: Vec<(f64, &Seg)> = plan
+        .iter()
+        .map(|s| {
+            let at = e;
+            e += (s.end - s.start) / s.speed;
+            (at, s)
+        })
+        .collect();
+    let groups: Vec<&[(f64, &Seg)]> = stretches.chunks(PIECE).collect();
+    let codec = if draft {
+        look.codec()
+    } else {
+        crate::video_codec(ctx)
+    };
+    let mut list = String::new();
     ctx.begin_task("picture", ctx.derived("logs/seq.log"));
+    for (k, g) in groups.iter().enumerate() {
+        let r0 = if k == 0 { 0.0 } else { frame(g[0].1.start) };
+        let r1 = groups
+            .get(k + 1)
+            .map_or(frame(length), |n| frame(n[0].1.start));
+        let frames = ((r1 - r0) * fps).round().max(1.0) as u64;
+        let samples = (frames as f64 * rate / fps).round() as u64;
+        let (e0, last) = (g[0].0, g[g.len() - 1]);
+        let e1 = last.0 + (last.1.end - last.1.start) / last.1.speed;
+        let at = recorded_at(g, e0, r0);
+        let filter = work.join(format!("{k}.filter"));
+        fs::write(
+            &filter,
+            format!(
+                "[0:v]setpts=PTS-STARTPTS,setpts='({at})/TB',fps={fps}:start_time=0,tpad=stop_mode=clone:stop=-1,trim=end_frame={frames}[v];\n[0:a]asetpts=PTS-STARTPTS,asetpts='({at})/TB',aresample={rate}:async=1:first_pts=0,apad,atrim=end_sample={samples}[a]"
+            ),
+        )
+        .map_err(|e| e.to_string())?;
+        let piece = work.join(format!("{k}.mkv"));
+        let mut args: Vec<OsString> = vec![
+            "-ss".into(),
+            format!("{e0:.4}").into(),
+            "-t".into(),
+            format!("{:.4}", e1 - e0).into(),
+            "-i".into(),
+            made.into(),
+            "-/filter_complex".into(),
+            filter.into(),
+            "-map".into(),
+            "[v]".into(),
+            "-map".into(),
+            "[a]".into(),
+        ];
+        args.extend(codec.iter().map(OsString::from));
+        args.extend(["-c:a", "pcm_s16le"].map(OsString::from));
+        args.push(piece.clone().into());
+        if let Err(e) = tool::ffmpeg(ctx, args, r1 - r0) {
+            ctx.end();
+            return Err(e);
+        }
+        let _ = writeln!(
+            list,
+            "file '{}'",
+            piece.to_string_lossy().replace('\\', "/")
+        );
+    }
+    let list_file = work.join("pieces.txt");
+    fs::write(&list_file, list).map_err(|e| e.to_string())?;
+    let part = out.with_extension("part.mp4");
+    let args: Vec<OsString> = ["-f", "concat", "-safe", "0", "-i"]
+        .map(OsString::from)
+        .into_iter()
+        .chain([list_file.into()])
+        .chain(
+            [
+                "-c:v",
+                "copy",
+                "-c:a",
+                "aac",
+                "-b:a",
+                if draft { "128k" } else { "192k" },
+                "-movflags",
+                "+faststart",
+            ]
+            .map(OsString::from),
+        )
+        .chain([part.clone().into()])
+        .collect();
     let r = tool::ffmpeg(ctx, args, length);
     ctx.end();
     if let Err(e) = r {
@@ -1320,6 +1381,7 @@ fn lay_back(ctx: &mut Ctx, made: &Path, plan: &[Seg], look: &Look, draft: bool) 
         return Err(e);
     }
     fs::rename(&part, &out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let _ = fs::remove_dir_all(&work);
     // The editor's small copy for scrubbing was of the picture before.
     let _ = fs::remove_file(ctx.dir.join("media/scrub.mp4"));
     let about = serde_json::json!({
@@ -1415,7 +1477,11 @@ mod tests {
             e,
             "if(lt(t,1.0000),10.0000,if(lt(t,3.0000),10.0000+(20.0000)*(t-1.0000)/2.0000,30.0000))"
         );
-        let r = recorded_at(&[seg(0.0, 2.0), seg(5.0, 6.0)]);
+        // The second piece: from 2 s into the edit, 4 s into the recording.
+        let (a, b) = (seg(0.0, 2.0), seg(5.0, 6.0));
+        let r = recorded_at(&[(2.0, &b)], 2.0, 4.0);
+        assert_eq!(r, "gte(T,0.0000)*lt(T,1.0000)*(1.0000+(T-0.0000)*1.0000)");
+        let r = recorded_at(&[(0.0, &a), (2.0, &b)], 0.0, 0.0);
         assert!(
             r.contains("gte(T,2.0000)*lt(T,3.0000)*(5.0000+(T-2.0000)*1.0000)"),
             "{r}"
