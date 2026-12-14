@@ -83,6 +83,7 @@ auto_latency = false            # measure latency by itself while live: a small 
 auto_latency_interval_s = 300   # seconds between automatic measurements (60 to 3600)
 end_screen = true               # :end shows the ending scene first, asking how long
 end_screen_s = 30               # seconds it offers (1 to 600); then streaming, recording, virtual camera stop
+end_on_youtube = false          # :end also ends the broadcast on YouTube; off leaves YouTube as it is (it may end by itself when the encoder drops)
 starting_screen = true          # Go Live opens on the starting scene; Enter in the TUI goes to the main scene
 # Delay OBS's cameras, screen captures and audio by this much (0 to 500 ms) so live captions
 # land on the words. Overlays and scene switches wait as long; privacy on stays instant.

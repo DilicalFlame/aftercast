@@ -679,6 +679,18 @@ impl Controller {
             );
             self.set_status(Status::Ended);
         }
+        if self.config.stream.end_on_youtube && !self.session.meta.video_id.is_empty() {
+            let (yt, id, tx) = (
+                self.yt.clone(),
+                self.session.meta.video_id.clone(),
+                self.msg_tx.clone(),
+            );
+            tokio::spawn(async move {
+                if let Err(e) = yt.transition(&id, "complete").await {
+                    let _ = tx.send(Msg::Notice(format!("YouTube did not end the broadcast: {e}")));
+                }
+            });
+        }
         self.notice = Some("stream ended: OBS stopped streaming, recording and the virtual camera; :finalize when ready".into());
     }
 

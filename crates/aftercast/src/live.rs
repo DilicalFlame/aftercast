@@ -73,6 +73,8 @@ pub enum Msg {
     Caption(captions::Caption),
     /// The `:end` end screen has run its time.
     EndDue,
+    /// Something to tell the streamer from a background task.
+    Notice(String),
     /// Time to see whether an automatic latency measurement is due.
     LatencyTick,
     /// An automatic latency measurement finished.
@@ -586,6 +588,7 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
     controller.view = Some(view_tx);
 
     if !opts.record {
+        controller.revive(&broadcast);
         controller.on_broadcast(Ok(broadcast));
     }
     controller.render();
@@ -1436,6 +1439,7 @@ impl Controller {
                     Msg::ShellPoll => self.shell_poll(),
                     Msg::Caption(c) => self.on_caption(c),
                     Msg::EndDue => self.end_due(),
+                    Msg::Notice(text) => self.notice = Some(text),
                     Msg::LatencyTick => self.latency_tick(),
                     Msg::LatencyAuto(r) => self.latency_auto_done(r),
                     Msg::StatsTick if self.obs_scenes.is_some() => {
@@ -2011,6 +2015,27 @@ impl Controller {
             Err(e) => self.notice = Some(format!("reload failed, keeping old config: {e}")),
         }
         self.render();
+    }
+
+    /// A session resumed while YouTube still has the broadcast live only ended on this side
+    /// (`:end`, OBS stopping, a finalize): YouTube decides, so it goes back to live.
+    fn revive(&mut self, broadcast: &Broadcast) {
+        if !self.resumed
+            || !self.state.ended
+            || broadcast.content != LiveContent::Live
+            || broadcast.actual_end.is_some()
+        {
+            return;
+        }
+        self.emit(
+            "youtube",
+            EventKind::StreamStatus {
+                status: StreamStatus::Live,
+                source: Source::Youtube,
+            },
+        );
+        self.session.meta.status = Status::Live;
+        self.save_session();
     }
 
     /// Applies a `videos.list` result: anchors, live/ended status, service state.

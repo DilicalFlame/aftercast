@@ -626,6 +626,9 @@ pub struct Stream {
     pub end_screen: bool,
     /// Seconds of end screen `:end` offers (1 to 600).
     pub end_screen_s: u32,
+    /// `:end` also completes the broadcast on YouTube. Off: only OBS stops, YouTube is left
+    /// as it is (it may still end by itself when the encoder drops).
+    pub end_on_youtube: bool,
     /// Go Live opens on the `starting` scene (with the starting overlay counting up); Enter
     /// in the TUI moves on to the main scene.
     pub starting_screen: bool,
@@ -647,6 +650,7 @@ impl Default for Stream {
             delay_ms: 0,
             end_screen: true,
             end_screen_s: 30,
+            end_on_youtube: false,
             starting_screen: true,
         }
     }

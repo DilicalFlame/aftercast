@@ -1353,6 +1353,16 @@ pub fn all() -> Vec<Setting> {
             get: |c| Value::Bool(c.stream.end_screen),
         },
         Setting {
+            section: 7,
+            group: "End",
+            key: "stream.end_on_youtube",
+            label: "End on YouTube",
+            help: ":end also ends the broadcast on YouTube. Off: only OBS stops and YouTube is left as it is.",
+            kind: Kind::Bool,
+            when: When::Now,
+            get: |c| Value::Bool(c.stream.end_on_youtube),
+        },
+        Setting {
             section: 9,
             group: "Recording",
             key: "record.retake_s",
