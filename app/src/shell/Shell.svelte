@@ -22,6 +22,7 @@
   import Settings from "../settings/Settings.svelte";
   import { shell, go, close, step, say } from "./shell.svelte.js";
   import { read } from "./places.js";
+  import { U, follow as newer } from "./update.svelte.js";
 
   const PAGES = { home: Home, welcome: Welcome, sessions: Sessions, session: Session, series: Series, editor: Editor, live: Air, record: Air, rehearse: Air, player: Player, overlays: Overlays, library: Library, settings: Settings, addons: Settings, update: Settings };
   const OVER = { new: NewProject, series: NewSeries, delete: DeleteProject, search: Search };
@@ -34,7 +35,7 @@
     go(q.unknown ? "home" : place);
   }
   $effect(() => { localStorage.tabs = JSON.stringify(shell.tabs.map(({ id, place, title, icon }) => ({ id, place, title, icon }))); });
-  onMount(() => { window.asked = asked; asked(); follow(); });
+  onMount(() => { window.asked = asked; asked(); follow(); newer(); });
 
   function keys(e) {
     if (!e.ctrlKey || e.altKey) return;
@@ -66,6 +67,7 @@
     {/each}
     <button class="tool plus" title="New tab" aria-label="New tab" onclick={() => go("home")}><Icon name="plus" size={16} /></button>
   </div>
+  {#if U.v?.ready && shell.at !== "settings"}<button class="new" title="Aftercast {U.v.next} is ready" onclick={() => go("update")}><Icon name="down2" size={15} />Update</button>{/if}
   <button class="tool" title="Search anything  Ctrl K" aria-label="Search anything" onclick={() => go("search")}><Icon name="search" /></button>
   <button class="tool" title="Settings  Ctrl ," aria-label="Settings" onclick={() => go("settings")}><Icon name="gear" /></button>
   <span class="gap" data-tauri-drag-region></span>
@@ -108,6 +110,7 @@
   .x { width: 21px; height: 21px; margin-right: 6px; border-radius: 7px; display: grid; place-items: center; color: var(--faint); }
   .x:hover { background: var(--raised); color: var(--text); }
   .tool:hover { background: var(--raised); }
+  .new { display: flex; align-items: center; gap: 6px; height: 28px; min-height: 0; padding: 0 12px; margin-right: 6px; border-radius: 10px; background: var(--marigold); color: var(--on-marigold); font-size: 14px; font-weight: 600; }
   .plus { width: 34px; height: 34px; border-radius: 10px; margin: 0 0 4px 2px; }
   .bye:hover { background: var(--red); color: var(--on-red); }
   .gap { width: 10px; }

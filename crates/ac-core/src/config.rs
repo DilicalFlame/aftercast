@@ -39,6 +39,22 @@ pub struct Config {
     pub tui: Tui,
     pub notify: Notify,
     pub record: Record,
+    /// `[app]`: the desktop app itself.
+    pub app: App,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct App {
+    /// Look on GitHub for a newer version after a start and once a day, and bring it down. It
+    /// is put in only when you say so.
+    pub updates: bool,
+}
+
+impl Default for App {
+    fn default() -> Self {
+        Self { updates: true }
+    }
 }
 
 /// `[record]`: recording without streaming (`aftercast record`).

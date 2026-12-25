@@ -6,6 +6,7 @@
 mod engine;
 #[cfg(windows)]
 mod files;
+mod update;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -95,6 +96,7 @@ fn main() {
         }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::Builder::new().build())
         // Where the window was, its size and whether it filled the screen: as it was left.
         .plugin(
@@ -103,6 +105,7 @@ fn main() {
                 .build(),
         )
         .manage(Asked::default())
+        .manage(update::Updates::default())
         .register_asynchronous_uri_scheme_protocol(SCHEME, |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             tauri::async_runtime::spawn(async move {
@@ -132,7 +135,7 @@ fn main() {
             });
             let url = format!("{SCHEME}://localhost/").parse()?;
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol(url))
-                .title("aftercast")
+                .title("Aftercast")
                 // The size it goes to when it stops filling the screen.
                 .inner_size(1360.0, 800.0)
                 .min_inner_size(960.0, 600.0)
@@ -159,6 +162,7 @@ fn main() {
                 window.maximize()?;
             }
             window.show()?;
+            update::watch(app.handle());
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -236,7 +240,7 @@ async fn own(app: &AppHandle, req: Request) -> Response {
                 let on = app.autolaunch().is_enabled().unwrap_or(false);
                 Json(json!({ "on": on })).into_response()
             }
-            "/app/version" => Json(json!({ "version": env!("CARGO_PKG_VERSION") })).into_response(),
+            "/app/update" => update::stands(app).await,
             _ => StatusCode::NOT_FOUND.into_response(),
         };
     }
@@ -248,6 +252,9 @@ async fn own(app: &AppHandle, req: Request) -> Response {
     let body: Value = serde_json::from_slice(&body.unwrap_or_default()).unwrap_or_default();
     if path == "/app/session" {
         return app.state::<Engine>().start(&body).await;
+    }
+    if path == "/app/update" {
+        return update::act(app, &body).await;
     }
     if path == "/app/starts" {
         let on = body["on"].as_bool().unwrap_or(false);

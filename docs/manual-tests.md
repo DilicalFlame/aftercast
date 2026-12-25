@@ -380,3 +380,45 @@ Use the session from Phase 5.
    `HH:MM:SS`. Ask Claude the same through `search_transcript`.
 8. Optional: add the server to the Claude desktop app config, restart it, ask the same as in
    step 2.
+
+## Phase 8: the desktop app
+
+### Installing and the first start
+
+1. On a computer (or a Windows user) without aftercast: run `Aftercast_<version>_x64-setup.exe`.
+   Expect: SmartScreen names an unknown publisher; after "Run anyway" it installs without asking for
+   an administrator, and Aftercast is in the start menu.
+2. Open it. Expect: the first steps (OBS, YouTube, microphone, tools), each one can be left out.
+3. In a new terminal: `aftercast --version`, then `aftercast open settings/obs`. Expect: the version,
+   and the app at that page. Press Win+R, type `aftercast://library`. Expect: the library.
+4. Move the window, make it smaller, close it and open it again. Expect: the same place and size.
+   The same with the window filling the screen.
+
+### A real stream from the app
+
+5. Go live on an unlisted stream. Expect: the checks, the series and episode, then the stream with
+   chat, chapters and the player. Close the window in the middle: OBS keeps streaming, and opening
+   the app again leads back to it.
+6. Name a chapter, show a question, take a break, hide the screen, end the stream with the ending
+   scene. Expect: the same on YouTube and in OBS, and the finished description on the video.
+7. Start a stream with `aftercast <link>` in a terminal and open the app. Expect: the app shows the
+   same stream, and what you do in one shows in the other.
+
+### Settings and add-ons
+
+8. Settings, OBS: with OBS open, choose the scenes. Expect: a list of OBS's own scenes. Close OBS
+   and look again: "OBS is closed", and the button that opens it.
+9. Settings, YouTube: sign out, then sign in again.
+10. Keys and privacy: add a Groq key and forget it. Expect: never shown again after it is kept.
+11. Turn on "Open when Windows starts", sign out of Windows and in again.
+12. Write a mistake into `aftercast.toml` and open the app. Expect: it names the line; after putting
+    it right, "Look again" goes on.
+
+### Updating
+
+13. With version 1.0.0 installed and a newer one published: open the app and wait. Expect: the yellow
+    Update button within a few minutes; on the page the new version and what is new.
+14. Start a recording. Expect: the button waits and says why. End it: the button works.
+15. Press Update. Expect: a small bar, the app opens again with the same tabs and says its version;
+    `aftercast --version` in a terminal says the same. Projects and settings are as they were.
+16. Take Aftercast off in Windows' settings. Expect: the aftercast home is still there.

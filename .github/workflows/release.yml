@@ -1,0 +1,39 @@
+# A tag v<version> builds the installer and publishes it (docs/updates.md).
+name: release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm, cache-dependency-path: app/package-lock.json }
+      # No cache: nothing another run wrote goes into what people install.
+      - name: The tag is the version
+        shell: pwsh
+        run: |
+          $v = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages.Where({ $_.name -eq "aftercast" }).version
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "The tag is $env:GITHUB_REF_NAME, the version is $v" }
+      - name: Build
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: ./crates/ac-app/ship.ps1
+      # latest.json goes up with the installer it names, before the release is seen.
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = "docs/releases/$env:GITHUB_REF_NAME.md"
+          $setup = Get-Item target/ship/*-setup.exe
+          gh release create $env:GITHUB_REF_NAME $setup target/ship/latest.json --draft --title "Aftercast $($env:GITHUB_REF_NAME.TrimStart('v'))" --notes-file $notes
+          gh release edit $env:GITHUB_REF_NAME --draft=false --latest

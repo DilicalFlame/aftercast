@@ -282,6 +282,9 @@ short_max_s = 60
 keys_overlay = "alpha"          # burn | alpha | none
 captions = "srt"                # burn | srt | none
 
+[app]
+updates = true                  # the desktop app looks on GitHub once a day for a newer version; it goes in when you say so
+
 [external]
 # Optional: a future quest app writes the current quest here; aftercast watches it.
 current_quest_file = ""         # e.g. "P:/quests/current.json"

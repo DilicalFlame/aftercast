@@ -1,8 +1,8 @@
 # Privacy policy
 
-Last updated: 2026-12-07
+Last updated: 2026-12-26
 
-aftercast is a command line tool that runs on your own computer. It has no server, no
+aftercast is a desktop app and a command line tool that run on your own computer. It has no server, no
 account system and no analytics. This policy explains what it does with your data when
 you sign in with your Google account, and what leaves your computer when a recording is
 transcribed.
@@ -41,6 +41,9 @@ It does not read your Google profile, email address, contacts or any other Googl
   sign-in page, or while a password box has focus; text that looks like an access token or
   key is dropped or redacted before it is written, and window titles are never stored.
   Turn either off with `capture.keys` / `capture.shell`.
+- **Newer versions.** The desktop app asks GitHub once a day for the newest version and downloads
+  it. GitHub sees your IP address, as for any download; nothing about you or your work is sent.
+  Turn it off with `updates = false` under `[app]`, or in Settings, This computer.
 - The overlay and local API server listens only on `127.0.0.1`; other computers cannot
   reach it.
 - **Transcription and reading by Groq.** By default the audio of a recording is sent to

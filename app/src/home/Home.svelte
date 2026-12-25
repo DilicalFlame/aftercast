@@ -26,7 +26,7 @@
   let room = $derived(Math.max(1, Math.floor((wide - 80) / 276)) * Math.max(1, Math.floor((high - 600) / 268)) - 1);
   let rest = $derived((pick ? recent.filter(p => p.series === pick) : recent.filter(p => p !== last).slice(0, room)));
   // Going live and recording go on in the series they were last used for.
-  const nextFor = is => { const s = series.get(H.projects.find(is)?.series) ?? series.get(H.series[0]?.slug); return s ? `${s.name}, episode ${s.next}` : ""; };
+  const nextFor = is => { const s = series.get(H.projects.find(p => !p.rehearsal && is(p))?.series) ?? series.get(H.series.find(s => s.slug !== "rehearse")?.slug); return s ? `${s.name}, episode ${s.next}` : ""; };
 
   $effect(() => { const n = last?.name; if (on && n) api(project(n) + "/api/project").then(P => (top = P), () => (top = null)); });
   let sum = $derived.by(() => {

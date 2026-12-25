@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "createUpdaterArtifacts": true,
+    "resources": { "../../target/ship/aftercast.exe": "aftercast.exe" }
+  }
+}

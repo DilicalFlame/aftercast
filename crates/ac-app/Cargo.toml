@@ -12,7 +12,7 @@ name = "aftercast-app"
 path = "src/main.rs"
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 aftercast = { path = "../aftercast" }
@@ -23,11 +23,12 @@ open = "5"
 reqwest = "0.13"
 serde.workspace = true
 serde_json.workspace = true
-tauri = "2"
+tauri = { version = "2", features = [] }
 tauri-plugin-autostart = "2"
 tauri-plugin-deep-link = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+tauri-plugin-updater = "2"
 tauri-plugin-window-state = "2"
 tokio = { workspace = true, features = ["sync", "time"] }
 tracing.workspace = true

@@ -8,6 +8,7 @@
   import AllSeries from "./AllSeries.svelte";
   import Banner from "./Banner.svelte";
   import Broken from "./Broken.svelte";
+  import Newer from "./Newer.svelte";
   import Part from "./Part.svelte";
   import Pref from "./Pref.svelte";
   import Themes from "./Themes.svelte";
@@ -57,7 +58,7 @@
         {#if page.id === "addons"}<Addons {on} />
         {:else}
           <div class="head"><div><h2>{page.name}</h2>{#if page.line}<p>{page.line}</p>{/if}</div>{#if page.act}<button class="btn raised" onclick={() => go(page.act[2])}><Icon name={page.act[1]} size={18} />{page.act[0]}</button>{/if}</div>
-          {#if page.top === "Themes"}<Themes />{:else if page.top}<Banner what={page.top} />{/if}
+          {#if page.top === "Themes"}<Themes />{:else if page.top === "Newer"}<Newer />{:else if page.top}<Banner what={page.top} />{/if}
           {#if page.whole === "AllSeries"}<AllSeries {on} />{/if}
           <div class="cols">
             {#each page.cards ?? [] as col}

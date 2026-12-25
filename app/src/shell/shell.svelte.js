@@ -5,7 +5,7 @@ import { KINDS, read, tabOf } from "./places.js";
 function kept(name) { try { return JSON.parse(localStorage[name]); } catch { return null; } }
 const HOME = { id: "home", place: "home", title: "Home" };
 // What goes on now is not begun again by opening the app.
-const again = () => (kept("look2")?.back && kept("tabs")?.filter(t => t.id !== "home" && !["live", "record", "rehearse", "player"].includes(t.id))) || [];
+const again = () => ((kept("look2")?.back || localStorage.back) && kept("tabs")?.filter(t => t.id !== "home" && !["live", "record", "rehearse", "player"].includes(t.id))) || [];
 
 class Shell {
   tabs = $state([HOME, ...again()]);
@@ -16,6 +16,7 @@ class Shell {
   look = $state(kept("look2") ?? { theme: "graphite" }); // { theme, still, plain, back }
 }
 export const shell = new Shell();
+delete localStorage.back; // said once, by an update
 
 export function go(place, { behind = false } = {}) {
   const { kind, q } = read(place);

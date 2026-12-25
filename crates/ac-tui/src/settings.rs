@@ -1641,6 +1641,16 @@ pub fn all() -> Vec<Setting> {
             when: When::NextPost,
             get: |c| text(&c.post.groq_text_model),
         },
+        Setting {
+            section: 3,
+            group: "App",
+            key: "app.updates",
+            label: "Newer versions",
+            help: "The desktop app looks on GitHub once a day and brings a newer version down. It goes in when you say so.",
+            kind: Kind::Bool,
+            when: When::Now,
+            get: |c| Value::Bool(c.app.updates),
+        },
     ]);
     settings
 }

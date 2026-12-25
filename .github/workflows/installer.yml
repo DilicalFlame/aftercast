@@ -1,0 +1,25 @@
+# Installs, updates and removes the app on a clean Windows, with a key and a server of its own.
+name: installer
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ["crates/ac-app/**", ".github/workflows/installer.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm, cache-dependency-path: app/package-lock.json }
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: release }
+      - shell: pwsh
+        run: ./crates/ac-app/try-update.ps1
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: logs, path: "~/aftercast/logs", if-no-files-found: ignore }

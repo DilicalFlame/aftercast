@@ -44,6 +44,20 @@ impl Engine {
         }
     }
 
+    pub fn config(&self) -> &Path {
+        &self.config
+    }
+
+    /// What goes on in a session that may not be interrupted.
+    pub async fn held(&self) -> Option<&'static str> {
+        if !self.answers() {
+            return None;
+        }
+        let view = self.view().await?;
+        let on = view["begun"] != false && view["state"]["ended"] != true;
+        on.then_some("A stream or a recording is on")
+    }
+
     fn port(&self) -> u16 {
         ac_core::Config::load(&self.config).map_or(7878, |c| c.overlay.port)
     }
