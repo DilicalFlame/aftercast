@@ -6,4 +6,5 @@ python/__pycache__/
 # The page of the desktop app is built from app/ into app/dist
 app/node_modules/
 app/dist/
+/app/dist-names
 crates/ac-app/gen/

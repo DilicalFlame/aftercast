@@ -25,7 +25,7 @@
   let series = $derived(seriesOf(H));
   let mine = $derived(series.get(v.series.slug));
   let hours = $derived(v.series.aired_s / 3600);
-  let what = $derived(`${cap(count(v.series.episodes - (v.fresh ? 1 : 0), "episode"))}${hours >= 1 ? `, ${Math.round(hours)} ${rec ? "hours recorded" : "hours live"}` : ""}`);
+  let what = $derived(`${cap(count(v.series.episodes - (v.fresh ? 1 : 0), "episode"))}${hours >= 1 ? `, ${count(Math.round(hours), "hour").toLowerCase()} ${rec ? "recorded" : "live"}` : ""}`);
   let all = $derived(checks(v)), ok = $derived(all.filter(c => c.state === "ok").length), bad = $derived(all.filter(c => c.state === "fail"));
   let can = $derived(!all.some(c => c.state === "fail" && c.stops));
   const WORDS = { live: ["Go live", "live", "Starting soon shows first"], record: ["Record", "rec", ""], rehearse: ["Rehearse", "live", "Only you see it"] };

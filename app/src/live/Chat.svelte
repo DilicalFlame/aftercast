@@ -3,7 +3,7 @@
   import { tick, untrack } from "svelte";
   import Icon from "../ui/Icon.svelte";
   import { menu } from "../ui/Menu.svelte";
-  import { say } from "../shell/shell.svelte.js";
+  import { say, shell } from "../shell/shell.svelte.js";
   import { L, by, stamp, tell, viewer } from "./live.svelte.js";
   let v = $derived(L.v), pretend = $derived(v.kind === "rehearse");
   let box = $state(), text = $state(""), only = $state(null), finding = $state(false), find = $state(""), stuck = $state(true);

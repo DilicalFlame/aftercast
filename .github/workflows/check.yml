@@ -24,6 +24,8 @@ jobs:
         working-directory: app
       - run: npm test
         working-directory: app
+      - run: npm run names
+        working-directory: app
       - run: npm run build
         working-directory: app
       - run: cargo fmt --all --check
