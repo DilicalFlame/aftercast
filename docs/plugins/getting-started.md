@@ -40,24 +40,24 @@ keep editing it where it is. Leave `--link` out to install a copy instead.
 ## 3. See it in the editor
 
 ```
-aftercast rehearse
+aftercast overlay edit
 ```
 
-Open the rehearse page, press **Edit**. Your overlay is a layer in the list on the left, next to the
-built-in ones. Select it and:
+The app opens at **Overlays**. Choose **All overlays** as the scene: your overlay is a layer in the
+list on the left, next to the built-in ones. Select it and:
 
-- drag, scale and rotate it on the canvas, or type numbers in the Transform panel;
-- open the **Content** tab: the **Settings** panel there is a form built from your `[[param]]`s;
-- pick a scenario under **Sample shown here**: the page switches to it;
-- look below the video: the **skin gallery** shows each of your `[[skin]]`s on your sample data.
+- drag, scale and rotate it on the picture, or type numbers under **Place** on the right;
+- change its settings below that: they are built from your `[[param]]`s;
+- pick a scenario under **Shown here**: the page switches to it;
+- look below the picture: each of your `[[skin]]`s is there, on your sample data.
 
-The editor also shows the overlay in OBS terms: right-click a scene to add it to OBS as a Browser
-source (`http://127.0.0.1:7878/overlay/goal-bar`).
+To put it on stream, choose one of your OBS scenes, press **+** and pick it under **One of your
+overlays**. It becomes a Browser source in OBS (`http://127.0.0.1:7878/overlay/goal-bar`).
 
 ## 4. Change it while it runs
 
-Open `main.js` or `style.css`, change something, save. While `aftercast rehearse` runs, the page
-reloads in the editor and in OBS within a second or two. Settings you change in the form reach the
+Open `main.js` or `style.css`, change something, save. While the editor or a rehearsal is open, the page
+reloads in the editor and in OBS within a second or two. Settings you change in the editor reach the
 page without a reload.
 
 ## 5. Read the code you got

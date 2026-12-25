@@ -105,7 +105,7 @@ You can ignore both unless you are extending the editor's behaviour for your ove
 - Applies theme changes live: colors, fonts, your frame, settings, skin.
 - Positions your movable parts and keeps them placed when you change the DOM.
 - Loads a user's custom skin style sheet when a custom skin is worn.
-- In rehearse mode, reloads your page when a file of the plugin changes.
+- In the editor and in a rehearsal, reloads your page when a file of the plugin changes.
 - Adds the base style: `html, body` are 1920x1080 and transparent with no scrollbars, `#ac-frame` is
   positioned, sized, scaled, rotated and clipped, and fades while suppressed and hides while docked.
 

@@ -1,7 +1,7 @@
 # Settings, skins, samples and parts
 
-What the rehearse editor (`aftercast rehearse`, then **Edit**) does with a plugin, and what you do in
-the manifest and the page to make it work.
+What the app's **Overlays** tab (`aftercast overlay edit`, or the link `aftercast://overlays`) does
+with a plugin, and what you do in the manifest and the page to make it work.
 
 ## The frame
 
@@ -33,8 +33,8 @@ name (`now`, `brb`, ...) uses that overlay's frame, `[overlay.<id>]`, together w
 
 ## Settings
 
-Your `[[param]]`s become a form in the **Content** tab, in manifest order, with `group` as section
-titles. Changing a control:
+Your `[[param]]`s become settings in the panel on the right, in manifest order, with `group` as
+section titles and `help` as the tooltip. Changing a control:
 
 1. updates the page at once (no reload; `ac.params` fires), then
 2. saves it to `[plugins.<id>.params]` in `aftercast.toml`.
@@ -46,7 +46,8 @@ Rules your code can rely on:
   in place (change text, toggle `hidden`, set a size). A slider fires many times a second, and
   rebuilding would restart music or animations. The BRB plugin builds its page once and applies
   settings in place.
-- **Reset settings** in the form puts every param back to its default.
+- The reset button beside the overlay's name puts its place, its settings and its parts back to how
+  they came. Undo brings them back.
 
 ## Skins
 
@@ -58,8 +59,8 @@ id = "dark"
 name = "Dark"
 ```
 
-The gallery under the video shows each skin: a small live copy of your page with `?skin=<id>`,
-running your first scenario. Clicking one wears it for this overlay; the **pack** (one skin for all
+The row under the picture shows each skin: a small live copy of your page with `?skin=<id>`,
+running your first scenario. Pointing at one tries it on the picture, clicking wears it for this overlay; the **pack** (one skin for all
 overlays) is used by overlays that do not choose their own. If the pack's skin is not one of yours,
 the first of yours is worn.
 
@@ -88,11 +89,12 @@ See [the manifest](manifest.md#scenario). Good scenarios:
 - For an overlay driven by events (keys, alerts), `ac.mode !== "live"` is the place to run your own
   demo loop; scenarios deliver a single message.
 
-The form's **Sample shown here** picker switches the preview between scenarios.
+**Sample** under **Shown here** switches the picture between scenarios.
 
 ## Sound in the editor
 
-Sound is off in the editor except for the overlay selected while the editor's sound switch is on. Gate
+Sound is off in the editor except for the chosen overlay while the speaker above the picture is on, and
+for a few seconds after **Try it**. Gate
 your audio on `ac.sound`; the SDK keeps it correct. In OBS it is always true.
 
 ## Parts
@@ -115,8 +117,7 @@ resizable = true
 <div class="music" data-part="music"> ... </div>
 ```
 
-In the editor, select the overlay and switch on **Drag parts on the canvas** (in its Settings panel):
-a dashed box appears over each part. Drag to place it (it snaps to
+In the editor, select the overlay and point at a part: a box appears around it. Drag to place it (it snaps to
 the canvas edges and centre, to other overlays and to your other parts; Alt switches snapping off).
 A part with `resizable = true` has a grip on its right edge that sets its width.
 
@@ -126,8 +127,8 @@ What happens underneath:
 - The first move **freezes every visible part** where it stands, so moving one leaves the rest.
 - A moved part gets `position: absolute` against `#ac-frame` at the saved place (and `data-ac-free`
   on the element). The SDK keeps it there when your DOM changes.
-- Each skin has its own layout: `[plugins.<id>.parts.<skin>.<part>]`. **Reset this skin's layout** in
-  the form puts a skin back to yours.
+- Each skin has its own layout: `[plugins.<id>.parts.<skin>.<part>]`. The reset button
+  puts the skin being worn back to yours.
 - A part that is not shown (no width and height) has no box and no saved place.
 
 Design for it:
@@ -144,7 +145,7 @@ Design for it:
 
 The built-in `now`, `brb`, `latency`, `chapters` and `toast` can dock in the status bar. So can
 any plugin whose manifest has a [`[dock]`](manifest.md#dock) section; the editor then shows a
-"Show in the status bar" switch for it (saved as `[plugins.<id>] dock = true`, and `pin`).
+"In the status bar" switch for it (saved as `[plugins.<id>] dock = true`, and `pin`).
 
 A docked overlay's own page is hidden for you (`ac.docked`). The status bar draws the segment
 itself: its label (from `[dock] label`) and, for a plugin, your page loaded with `?seg` in a

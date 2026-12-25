@@ -181,7 +181,7 @@ Install, see, change:
 
 ```
 aftercast plugin add goal --link
-aftercast rehearse
+aftercast overlay edit
 ```
 
 (Plugins that count donations should keep the total in memory only, as above: a sandboxed page has no

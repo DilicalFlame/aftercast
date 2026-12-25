@@ -201,20 +201,32 @@ viewer, and ideally a third account you made a moderator.
    stream.
 3. Edit `<home>\overlays\overlay.css` (or a custom `brb.html`) and save. Expect: OBS shows the
    change within a second, and the TUI says "overlays reloaded in OBS".
-4. The rehearse page opens in the browser. Allow camera access. Expect: the OBS output in
-   the player (OBS shows Virtual Camera as started), the title, a live timer and the pushed
-   description.
-5. In the page chat, send `!links` as a viewer. Expect: the bot's reply appears in the chat
+4. In the app, press Rehearse. Expect: the same session in the app's own look, with the picture OBS
+   sends out, the chat, the questions and the description, and "Not sent anywhere" on it.
+5. In the chat box, send `!links` as a viewer. Expect: the bot's reply appears in the chat
    from the channel, and in OBS if the reply mode is overlay. Send `!chapter Test` as a
-   moderator: the TUI shows the chapter and the page says the README changed; `:push` updates
-   the page's description. Send a Super Chat as a member and `!q` as a viewer: check the
-   overlays in the player.
+   moderator: the chapter shows and the description changes. Send a Super Chat as a member and
+   `!q` as a viewer: check the overlays in the player.
 6. Record in OBS for a few minutes during the rehearse (talk, type, `p`, `b`, a commit), then
    quit. Expect: `sessions\<year>\<date>_ep000`, `aftercast post` without a session still
    means your last real stream, and `aftercast auth status` shows no quota spent.
 7. `aftercast post rehearse`, then ask Claude to "find clips in the rehearse session" and
    `aftercast render rehearse`. Expect: Phases 5 to 7 work on it like on a real stream.
 8. `aftercast rehearse` again. Expect: the old ep000 folder is gone, a new one is created.
+
+### Overlays in the app
+
+1. With OBS running and nothing else going on: `aftercast overlay edit`. Expect: the Overlays tab,
+   the scene that is on in OBS, its sources and overlays in the list in OBS's order, and live
+   pictures of the camera and screen.
+2. Drag, resize, turn and cut the camera. Expect: OBS follows, and Ctrl Z puts it back in both.
+3. Hide, lock and reorder a source, add a text, rename it, make a copy, take it out. Expect: OBS
+   shows the same each time. Do one of them in OBS: the list follows within a few seconds.
+4. Add a filter to the camera, change it, turn it off, take it away. Expect: the same in OBS.
+5. Close OBS. Expect: "OBS is closed" under the list, all overlays still there to edit. Open it
+   again from there: the scenes come back.
+6. While live, change the look of the question. Expect: "Viewers see each change" under the list and
+   the new look on stream.
 
 ### Overlays and API
 
