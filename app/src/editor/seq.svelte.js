@@ -105,7 +105,7 @@ export function mixer() {
         if (track.kind !== "audio" || track.off) continue;
         for (const x of lanes(track.id)) {
           if (now < x.a || now >= x.b) continue;
-          const url = clipUrl(x.c) + "&of=" + x.c.id; // two of one sound at once are two players
+          const url = clipUrl(x.c) + "#" + x.c.id; // two of one sound at once are two players
           on.add(url);
           let p = sounds.get(url);
           if (!p) sounds.set(url, (p = player(url)));

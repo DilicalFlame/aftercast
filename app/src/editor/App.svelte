@@ -65,7 +65,7 @@
   {#if app.S}<Prepare />{/if}
 {/if}
 
-<Job />
+{#if !(ui.view === "motion" && app.job?.kind === "motion")}<Job />{/if}
 {#if ui.exporting && app.Q}<Export />{/if}
 <Menu />
 

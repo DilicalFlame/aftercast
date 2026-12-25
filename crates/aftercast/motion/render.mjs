@@ -151,6 +151,9 @@ try {
       await open(`${site}/${rel}?t=0&scale=0.5`, W, H, I.canvas ? 1 : 0.5);
       for (const s of shots) pics.push(await frame(s.still ?? (s.from + Math.min((s.to - s.from) / 2, 1.2)), false, I.canvas));
     }
+    // Each shot's frame by itself too, for the app's row of scenes.
+    const each = join(dirname(resolve(o.out)), "shots"); rmSync(each, { recursive: true, force: true }); mkdirSync(each, { recursive: true });
+    pics.forEach((p, i) => writeFileSync(join(each, `${i + 1}.jpg`), Buffer.from(p, "base64")));
     const pw = 440, ph = Math.round(pw * H / W);
     await shoot(`<!doctype html><meta charset=utf-8><style>body{margin:0;background:#0d0d10;color:#eee;font:15px/1.45 system-ui;padding:34px 30px}
       h1{margin:0 0 4px;font-size:34px;font-weight:600;letter-spacing:-.02em}.sub{color:#999;margin-bottom:22px;max-width:1700px}

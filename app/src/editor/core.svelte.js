@@ -465,7 +465,7 @@ export async function poll() {
       }
       if (job.stopped || job.error) {}
       else if (job.kind === "preview") { toast("Preview ready."); if (!app.P?.picture) { ui.pic = ""; ui.scrub = false; wantPicture(); } }
-      else if (!["picture", "calibrate", "export", "video", "videos"].includes(job.kind)) toast("Done.");
+      else if (!["picture", "calibrate", "export", "video", "videos", "motion"].includes(job.kind)) toast("Done.");
       if (job.kind === "calibrate") { await loadPublish(); if (!job.error && !job.stopped) toast(`Measured: the video runs ${(app.Pub.offset_ms / 1000).toFixed(1)} s behind. The chapters are moved.`); }
       if (job.kind === "picture") { ui.pic = job.error || job.stopped ? "" : "ok"; if (ui.pic) wantScrub(); }
       await load();

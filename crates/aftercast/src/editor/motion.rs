@@ -25,6 +25,7 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/api/motion", get(list))
         .route("/api/motion/notes", post(set_notes))
         .route("/api/motion/run", post(run))
+        .route("/api/motion/new", post(begin))
         .route("/motion/{name}/{*path}", get(serve))
 }
 
@@ -91,11 +92,17 @@ async fn list(State(app): State<Arc<App>>) -> Api {
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_else(|| json!([]));
         let board = out.join("storyboard.jpg");
+        let story: Value = fs::read_to_string(dir.join("storyboard.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
         list.push(json!({
             "name": entry.file_name().to_string_lossy(),
             "at": secs(if page.is_file() { &page } else { &scene }),
             "page": page.is_file(),
             "board": board.is_file().then(|| secs(&board)),
+            "shots": story["shots"].as_array().cloned().unwrap_or_default(),
+            "pictures": fs::read_dir(out.join("shots")).map_or(0, |d| d.flatten().count()),
             "voice": dir.join("voice.m4a").is_file(),
             "sound": out.join("sound.wav").is_file().then(|| secs(&out.join("sound.wav"))),
             "renders": renders,
@@ -122,8 +129,15 @@ async fn set_notes(State(app): State<Arc<App>>, Json(req): Json<NotesReq>) -> Ap
 #[derive(Deserialize)]
 struct RunReq {
     name: String,
-    /// board, sheet, draft or render.
+    /// board, draft or render.
     what: String,
+    /// The full render at twice the page's size: 4K from a 1080p page.
+    #[serde(default)]
+    double: bool,
+    fps: Option<u32>,
+    /// Nothing behind it, to lay over a picture.
+    #[serde(default)]
+    alpha: bool,
 }
 
 async fn run(State(app): State<Arc<App>>, Json(req): Json<RunReq>) -> Api {
@@ -138,18 +152,30 @@ async fn run(State(app): State<Arc<App>>, Json(req): Json<RunReq>) -> Api {
         ("render", false) => &["blender"],
         _ => return Err(refuse("board, draft or render")),
     };
+    let mut args: Vec<String> = args.iter().map(ToString::to_string).collect();
+    if req.what == "render" && page {
+        if req.double {
+            args.extend(["--scale".into(), "2".into()]);
+        }
+        if let Some(fps) = req.fps.filter(|f| (1..=120).contains(f)) {
+            args.extend(["--fps".into(), fps.to_string()]);
+        }
+        if req.alpha {
+            args.push("--alpha".into());
+        }
+    }
     let exe = crate::cli_exe().map_err(refuse)?;
     let (home, config) = (app.home.root().to_owned(), app.config_path.clone());
     let label = match req.what.as_str() {
         "board" => "Storyboard",
-        "draft" => "Draft",
+        "draft" => "A quick look",
         _ => "Rendering",
     };
     // ponytail: always --gpu, the one machine this runs on has one; a flag when one lacks it
     app.start_work("motion", move |_, r| {
         (r.step)(label, 0, 1);
         let mut child = Command::new(exe)
-            .args(["motion", args[0]])
+            .args(["motion", args[0].as_str()])
             .arg(&dir)
             .args(&args[1..])
             .args(page.then_some("--gpu"))
@@ -178,6 +204,24 @@ async fn run(State(app): State<Arc<App>>, Json(req): Json<RunReq>) -> Api {
             std::thread::sleep(Duration::from_millis(200));
         }
     })
+}
+
+/// A new animation, `animation-<n>`: the starter page and the kit.
+async fn begin(State(app): State<Arc<App>>) -> Api {
+    let root = root(&app)?;
+    let dir = (1..)
+        .map(|n| root.join(format!("animation-{n}")))
+        .find(|d| !d.exists())
+        .expect("a free number");
+    crate::motion_cmd::starter(&dir).map_err(refuse)?;
+    list(State(app)).await
+}
+
+/// A render of an animation, `<name>/<file>`, for `/api/out`.
+pub fn made(app: &App, at: &str) -> Option<PathBuf> {
+    let (name, file) = at.split_once('/')?;
+    let plain = !file.contains(['/', '\\', ':']) && !file.starts_with('.');
+    plain.then(|| Some(folder(app, name).ok()?.join("out").join(file)))?
 }
 
 /// A file of an animation, for the sandboxed frame (so with CORS: its fonts load).

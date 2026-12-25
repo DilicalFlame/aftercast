@@ -2404,7 +2404,7 @@ fn video_file(app: &App, id: &str, thumb: bool, headers: &HeaderMap) -> Response
 
 #[derive(Deserialize)]
 struct OutReq {
-    /// "sound", "video" (the whole one), or the id of a short.
+    /// "sound", "video" (the whole one), "motion/<name>/<file>", or the id of a short.
     what: String,
     /// "play" opens it in the computer's own player, "folder" shows where it is.
     open: Option<String>,
@@ -2427,7 +2427,10 @@ async fn exported(State(app): State<Arc<App>>, Json(req): Json<OutReq>) -> Api {
             .flatten()
             .filter(|p| p.is_file())
             .max_by_key(when),
-        id => made(id),
+        id => match id.strip_prefix("motion/") {
+            Some(at) => motion::made(&app, at),
+            None => made(id),
+        },
     }
     .filter(|p| p.is_file())
     .ok_or_else(|| refuse("It is not exported yet"))?;
@@ -3153,10 +3156,14 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
         );
     }
     if let Some(m) = &req.motion {
-        prompt = format!(
-            "The owner is in Motion, looking at the animation `ai/motion/{m}`. This is about \
-             it unless they say otherwise.\n\n"
-        );
+        prompt = if m.is_empty() {
+            "The owner is in Motion, which has no animation yet: this is for a new one.\n\n".into()
+        } else {
+            format!(
+                "The owner is in Motion, looking at the animation `ai/motion/{m}`. This is about \
+                 it unless they say otherwise.\n\n"
+            )
+        };
     }
     prompt.push_str(req.prompt.trim());
     // The skill without its front matter, and where this run differs from a terminal.

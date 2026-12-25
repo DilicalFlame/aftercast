@@ -33,6 +33,13 @@ fn usage(msg: impl Into<String>) -> AppError {
     AppError::Usage(msg.into())
 }
 
+/// The starter page and the kit it draws with, in a folder of their own.
+pub fn starter(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir.join("fonts"))?;
+    std::fs::write(dir.join("index.html"), STARTER)?;
+    std::fs::write(dir.join("motion.js"), KIT)
+}
+
 pub fn run(home: &Home, config_path: &Path, action: MotionAction) -> Result<u8> {
     let config = Config::load(config_path)?;
     match action {
@@ -62,9 +69,7 @@ pub fn run(home: &Home, config_path: &Path, action: MotionAction) -> Result<u8> 
             if page.exists() {
                 return Err(usage(format!("{} has a page already", dir.display())));
             }
-            std::fs::create_dir_all(dir.join("fonts"))?;
-            std::fs::write(&page, STARTER)?;
-            std::fs::write(dir.join("motion.js"), KIT)?;
+            starter(&dir)?;
             if let Some(p) = project {
                 let (lines, len) = voice(home, config_path, &p, &dir, from, to).map_err(usage)?;
                 println!("voice.js: {lines} lines, {len:.1} s of the edited voice (voice.m4a)");
