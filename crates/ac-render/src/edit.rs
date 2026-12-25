@@ -121,6 +121,12 @@ pub struct Seg {
 }
 
 /// How long the stretches play.
+/// Where a second of the recording comes in the edit; one that was cut, where the cut is.
+pub fn on_edit(plan: &[Seg], t: f64) -> f64 {
+    let until = |s: &Seg| (t.min(s.end) - s.start) / s.speed;
+    plan.iter().take_while(|s| s.start < t).map(until).sum()
+}
+
 pub fn length(plan: &[Seg]) -> f64 {
     plan.iter().map(|s| (s.end - s.start) / s.speed).sum()
 }
@@ -1895,6 +1901,13 @@ mod tests {
         cuts.pause_speed = Some(4.0);
         let fast = plan(&cuts, &c, 9.0);
         assert_eq!((fast[1].start, fast[1].end, fast[1].speed), (0.3, 0.7, 4.0));
+        // A second of the recording in the edit: cut ones stand where the cut is.
+        let two =
+            [(0.0, 2.0, 1.0), (4.0, 8.0, 2.0)].map(|(start, end, speed)| Seg { start, end, speed });
+        assert_eq!(
+            [1.0, 3.0, 6.0, 9.0].map(|t| on_edit(&two, t)),
+            [1.0, 2.0, 3.0, 4.0]
+        );
         assert!((length(&fast) - (0.3 + 0.1 + 1.6 + 0.1 + 0.2 + 1.4 + 0.1 + 0.3)).abs() < 1e-9);
         // One pause with its own rule: the first stays as recorded.
         cuts.pause_speed = None;

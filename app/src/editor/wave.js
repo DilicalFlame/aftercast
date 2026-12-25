@@ -59,6 +59,12 @@ function paintWave(g, w, h, d) {
   const band = nr.wave ?? { top: RULER, bottom: h / d }, top = band.top * d, words = band.bottom - band.top > 78 && pps >= 6; // the words under it, when the row is tall
   const bot = (band.bottom - (words ? WORDS : 0)) * d, mid = (top + bot) / 2, amp = bot - top - 6 * d;
   g.clearRect(0, 0, w, h);
+  if (band.blocks) { // sound alone: a block for every stretch between two cuts
+    g.fillStyle = C.panel; let a = 0;
+    const cut = (from, to) => P.removed.some(r => r[1] > from + 0.02 && r[0] < to - 0.02), block = b => { const x = X(a), e = X(b); if (e > 0 && x < w) { g.beginPath(); g.roundRect(x + d, top + 2 * d, Math.max(2 * d, e - x - 4 * d), bot - top - 4 * d, 12 * d); g.fill(); } a = b; };
+    if (!original) for (let i = 1; i < P.plan.length; i++) if (cut(P.plan[i - 1].end, P.plan[i].start)) block(P.cum[i]);
+    block(original ? P.duration : P.length);
+  }
   // Bars that stay with their sound as it scrolls: each stands for the same stretch of time.
   const one = 6 * d * per, from = Math.floor(tl.start / one);
   for (let k = from; k * one < tl.start + tl.span; k++) {
@@ -69,7 +75,7 @@ function paintWave(g, w, h, d) {
     if (m > 0.03) bar(g, X(a), mid, Math.max(4 * d, m * amp), 3 * d);
   }
   // Where the edit joins two stretches: a small notch.
-  if (!original) { g.fillStyle = C.marigold; for (let i = 1; i < P.plan.length; i++) if (P.plan[i].start - P.plan[i - 1].end > 0.02) { const x = X(P.cum[i]); if (x >= 0 && x <= w) { g.beginPath(); g.arc(x, bot - 2 * d, 2 * d, 0, 7); g.fill(); } } }
+  if (!original && !band.blocks) { g.fillStyle = C.marigold; for (let i = 1; i < P.plan.length; i++) if (P.plan[i].start - P.plan[i - 1].end > 0.02) { const x = X(P.cum[i]); if (x >= 0 && x <= w) { g.beginPath(); g.arc(x, bot - 2 * d, 2 * d, 0, 7); g.fill(); } } }
   if (words) {
     g.font = `500 ${12 * d}px Figtree, "Anek Devanagari", sans-serif`; g.textBaseline = "middle";
     for (const c of P.chunks) {

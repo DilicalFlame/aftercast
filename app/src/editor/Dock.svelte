@@ -3,6 +3,7 @@
   // again folds away. A panel's name is dragged along the rail to move it, and right click
   // hides it. The panel's edge is dragged to size it.
   import { app, ui, dock, PANELS, openPanel, movePanel, setDock, panelShown } from "./core.svelte.js";
+  import { soundOnly } from "./seq.svelte.js";
   import { menu } from "./pop.js";
   import Icon from "../ui/Icon.svelte";
   import Add from "./Add.svelte";
@@ -13,14 +14,18 @@
   import Board from "./Board.svelte";
   import Layers from "./Layers.svelte";
   import Chapters from "./Chapters.svelte";
+  import Pictures from "./Pictures.svelte";
   import Chat from "./Chat.svelte";
   import History from "./History.svelte";
 
-  const VIEW = { add: Add, words: Words, review: Review, pauses: Pauses, spelling: Spelling, board: Board, layers: Layers, chapters: Chapters, assistant: Chat, history: History };
-  const ICON = { add: "plus", words: "text", review: "check", pauses: "pause", spelling: "spell", board: "board", layers: "layers", chapters: "list", assistant: "spark", history: "clock" };
+  const VIEW = { add: Add, words: Words, review: Review, pauses: Pauses, spelling: Spelling, board: Board, layers: Layers, chapters: Chapters, pictures: Pictures, assistant: Chat, history: History };
+  const ICON = { add: "plus", words: "text", review: "check", pauses: "pause", spelling: "spell", board: "board", layers: "layers", chapters: "list", pictures: "pic", assistant: "spark", history: "clock" };
   let P = $derived(app.P);
   let dot = $derived({ review: P.items.length, assistant: app.job?.running && app.job.kind === "assistant" }); // what waits there
-  let rail = $derived(dock.order.filter(id => !dock.hidden.includes(id)));
+  let sound = $derived(soundOnly()); // sound alone has no board or layers yet, and is offered pictures
+  const other = id => (sound ? ["board", "layers"] : ["pictures"]).includes(id);
+  let rail = $derived(dock.order.filter(id => !dock.hidden.includes(id) && !other(id)));
+  $effect(() => { if (other(dock.at)) openPanel(sound ? "pictures" : "words"); });
 
   let held = $state(""), over = $state("");
   const drop = before => e => { e.preventDefault(); if (held && held !== before) movePanel(held, before); held = over = ""; };
@@ -36,7 +41,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="dock" ondragend={() => (held = over = "")}>
+<div class="dock" class:sound ondragend={() => (held = over = "")}>
   <nav aria-label="Panels">
     {#each rail as id (id)}
       <button class:on={panelShown(id)} class:before={over === id} draggable="true" data-tab={id} aria-pressed={panelShown(id)}
@@ -67,4 +72,5 @@
   nav .before::before { content: ""; position: absolute; left: 10px; right: 10px; top: -1px; height: 2px; background: var(--marigold); }
   aside { position: relative; flex: 1; min-width: 0; background: var(--panel); border-radius: 24px; padding: 12px 0 0; display: flex; flex-direction: column; overflow: hidden; }
   .edge { position: absolute; right: 0; top: 0; bottom: 0; width: 6px; cursor: ew-resize; touch-action: none; }
+  .sound { display: contents; } .sound nav { grid-area: nav; margin-top: 48px; } .sound aside { grid-area: side; margin-top: 48px; }
 </style>

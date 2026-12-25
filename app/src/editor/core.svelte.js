@@ -8,7 +8,7 @@ import { paintDetail, paintPlayhead } from "./wave.js";
 export const q = (s, el = document) => el.querySelector(s);
 export const qa = (s, el = document) => [...el.querySelectorAll(s)];
 export const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-export const clock = (t, d = 1) => { t = Math.max(0, t); const m = Math.floor(t / 60); return m + ":" + (t % 60).toFixed(d).padStart(d ? 3 + d : 2, "0"); };
+export const clock = (t, d = 1) => { t = +Math.max(0, t).toFixed(d); const m = Math.floor(t / 60); return m + ":" + (t % 60).toFixed(d).padStart(d ? 3 + d : 2, "0"); };
 export const secs = t => (t >= 60 ? clock(t, 0) : t.toFixed(1) + " s");
 
 /* ---- the letters of the lines: kept on this computer ---- */
@@ -62,6 +62,7 @@ export const ui = $state({
   pic: "", // the picture to look at: "" not asked yet, ok, making (its copy), none (sound only)
   moving: false, // the picture in hand is moved about on the canvas
   join: "", // the clip whose way in is being chosen
+  without: false, // the recording is not where it was, and is edited without it
   swap: null, // a picture or a sound is being chosen: { clip, sounds, done, first, at }
   rev: 0, // goes up when the sound's shape was read again
   exported: "", // the kind of the export that has just ended
@@ -521,13 +522,14 @@ const project = new URLSearchParams(location.search).get("p");
 export const tab = parent.editors?.get(project) ?? { go() {}, ready() {}, title() {}, busy() {}, key() {} };
 
 /* ---- the panels at the left: which, in what order, how wide ---- */
-export const PANELS = { add: "Add", words: "Words", review: "Check", pauses: "Pauses", spelling: "Spelling", board: "Board", layers: "Layers", chapters: "Chapters", assistant: "Claude", history: "History" };
+export const PANELS = { add: "Add", words: "Words", review: "Check", pauses: "Pauses", spelling: "Spelling", board: "Board", layers: "Layers", chapters: "Chapters", pictures: "Pictures", assistant: "Claude", history: "History" };
 const ALIAS = { check: "review", claude: "assistant", storyboard: "board", description: "chapters" }; // as links name them
 export const dock = $state({ order: Object.keys(PANELS), hidden: [], at: "words", width: 434, open: true });
 try { Object.assign(dock, JSON.parse(localStorage.getItem("panels"))); } catch {}
 export function setDock(change) { // every panel is there once, in the order it was put
   Object.assign(dock, change);
-  dock.order = [...new Set([...dock.order.filter(id => id in PANELS), ...Object.keys(PANELS)])];
+  const all = Object.keys(PANELS); dock.order = dock.order.filter((id, i, o) => id in PANELS && o.indexOf(id) === i);
+  for (const id of all) if (!dock.order.includes(id)) { const i = dock.order.indexOf(all[all.indexOf(id) - 1]); dock.order.splice(i + 1, 0, id); } // a new one after its neighbour
   if (!(dock.at in PANELS)) dock.at = "words";
   localStorage.setItem("panels", JSON.stringify(dock));
 }

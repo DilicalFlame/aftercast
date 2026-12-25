@@ -15,7 +15,7 @@
   open.set(project, {
     go,
     ready: p => (page = p),
-    title: t => name(id, t),
+    title: (t, icon) => name(id, t, icon),
     busy: part => { const t = shell.tabs.find(t => t.id === id); if (t) t.busy = part; }, // how far its work is, 0 to 1, or null
     key: e => window.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey })),
     paths: pathsOf, // where the files of a drop are: only the app's own page can ask

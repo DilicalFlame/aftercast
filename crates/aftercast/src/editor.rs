@@ -800,6 +800,7 @@ fn state(app: &App) -> std::result::Result<Value, String> {
                 "name": Path::new(&r.path).file_name().map(|n| n.to_string_lossy()),
                 "seconds": f.map(|f| f.duration_s),
                 "at": f.map(|f| f.offset_s),
+                "gone": !ctx.dir.join(&r.path).is_file(),
             })
         })
         .collect();
@@ -814,6 +815,7 @@ fn state(app: &App) -> std::result::Result<Value, String> {
         "model": ctx.whisper_model(),
         "clips": clips,
         "audio_stale": audio_stale,
+        "lost": shelf::lost(&ctx),
         "stream": is_stream(&ctx.session),
     });
     let Ok(master) = ctx.master() else {
@@ -1423,13 +1425,30 @@ fn published(ctx: &Ctx) -> std::result::Result<Published, String> {
     let events = ac_core::event::read_events(&session.events_file()).unwrap_or_default();
     let state = ac_core::session_state::SessionState::from_events(&events);
     let series = ac_template::series_ctx(&ctx.home, &ctx.config, &session.meta.series);
-    let (vars, chapters) = ac_template::context(&ac_template::ContextInput {
+    let (mut vars, mut chapters) = ac_template::context(&ac_template::ContextInput {
         config: &ctx.config,
         meta: &session.meta,
         state: &state,
         now: ac_core::time::Timestamp::now(),
         series: Some(&series),
     });
+    // A project of its own is watched as edited: its chapters stand at the edit's seconds.
+    if !is_stream(session)
+        && let Some(plan) = edit_plan(ctx)?
+    {
+        use ac_template::chapters::{ChapterKind, block, build};
+        let at = |c: &ac_core::session_state::Checkpoint| {
+            let t = edit::on_edit(&plan, video_t(ctx, c.pressed_at)?);
+            Some((t, c.title.clone(), ChapterKind::Checkpoint))
+        };
+        chapters = build(
+            state.checkpoints.iter().filter_map(at).collect(),
+            edit::length(&plan),
+            &ctx.config.stream.first_chapter_title,
+        );
+        vars["chapters"] = json!(chapters);
+        vars["chapters_block"] = json!(block(&chapters));
+    }
     let readme = fs::read_to_string(session.readme()).unwrap_or_default();
     let templates = ctx.home.path(&ctx.config.paths.templates);
     let description = ac_template::Renderer::for_series(&templates, Some(&series.slug))
@@ -1442,6 +1461,18 @@ fn published(ctx: &Ctx) -> std::result::Result<Published, String> {
         readme,
         description,
     })
+}
+
+/// What is left of the recording, stretch by stretch; none before it has its lines.
+fn edit_plan(ctx: &Ctx) -> std::result::Result<Option<Vec<edit::Seg>>, String> {
+    let (Ok(master), Ok(lines)) = (
+        ctx.master(),
+        ac_post::read_json::<edit::Chunks>(&ctx.derived("chunks.json")),
+    ) else {
+        return Ok(None);
+    };
+    let cuts = edit::load(&ctx.dir)?;
+    Ok(Some(edit::plan(&cuts, &lines.chunks, master.duration_s)))
 }
 
 fn pushed_file(ctx: &Ctx) -> PathBuf {
@@ -1590,8 +1621,12 @@ pub fn chapter_cmd(
         let secs = crate::board_cmd::clock(text).ok_or_else(|| {
             AppError::Usage(format!("{text:?} is not a time: seconds, or 1:02:03"))
         })?;
-        wall_of(&ctx, secs)
-            .ok_or_else(|| AppError::Usage(format!("{text} is outside the recording")))
+        let wall = if recorded(&ctx) {
+            ac_core::time::wall_t(&ctx.recordings, secs)
+        } else {
+            wall_of(&ctx, secs)
+        };
+        wall.ok_or_else(|| AppError::Usage(format!("{text} is outside the recording")))
     };
     let done = match action.unwrap_or(A::List) {
         A::List => Ok(()),
@@ -2641,11 +2676,11 @@ fn find_project(
     Ok(session.dir)
 }
 
-/// A stream's session: its media are OBS recordings, not clips brought to a project.
-/// A recording (`aftercast record`) with its files: its chapters run on the recording,
-/// pauses left out, as OBS wrote it.
+/// A recording (`aftercast record`) or a project of its own, with its files: chapters run on
+/// the recording, pauses left out, as OBS wrote it. Files brought to a project have no end
+/// noted, so its chapters are counted from the first file on.
 fn recorded(ctx: &Ctx) -> bool {
-    ctx.session.meta.is_recording() && !ctx.recordings.is_empty()
+    (ctx.session.meta.is_recording() || !is_stream(&ctx.session)) && !ctx.recordings.is_empty()
 }
 
 /// Chapters can be placed: on the recording, or on the VOD once YouTube said when it began.
@@ -2664,6 +2699,7 @@ fn video_t(ctx: &Ctx, t: ac_core::time::Timestamp) -> Option<f64> {
         .map(|start| ac_core::time::vod_t(t, start, anchors.vod_offset_ms))
 }
 
+/// A stream's session: its media are OBS recordings, not clips brought to a project.
 fn is_stream(session: &Session) -> bool {
     session.meta.platform != "local"
 }

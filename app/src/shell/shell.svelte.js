@@ -33,7 +33,7 @@ export function step(by) {
   const n = shell.tabs.length, i = shell.tabs.findIndex(t => t.id === shell.at);
   shell.at = shell.tabs[(i + by + n) % n].id;
 }
-export const name = (id, title) => { const t = shell.tabs.find(t => t.id === id); if (t && title) t.title = title; };
+export const name = (id, title, icon) => { const t = shell.tabs.find(t => t.id === id); if (t && title) t.title = title; if (t && icon) t.icon = icon; };
 
 let timer;
 export function say(text, bad = false) {

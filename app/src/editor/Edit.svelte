@@ -4,11 +4,12 @@
   import { onMount, untrack } from "svelte";
   import { app, ui, dock, audio, wantPicture, frame, clock, setMode, loadVideos, keepVideo, stepBack, panelShown } from "./core.svelte.js";
   import { wire } from "./wave.js";
-  import { tlx, preview, setMode as show } from "./seq.svelte.js";
+  import { tlx, preview, soundOnly, setMode as show } from "./seq.svelte.js";
   import { menu } from "./pop.js";
   import Icon from "../ui/Icon.svelte";
   import Dock from "./Dock.svelte";
   import Timeline from "./Timeline.svelte";
+  import Cover from "./Cover.svelte";
   import Canvas from "./Canvas.svelte";
   import Stage from "./Stage.svelte";
   import Burn from "./Burn.svelte";
@@ -19,6 +20,7 @@
   import Transport from "./Transport.svelte";
 
   let P = $derived(app.P), Q = $derived(app.Q);
+  let sound = $derived(soundOnly()), wide = $derived(!dock.open ? "folded" : dock.at === "words" ? "words" : dock.at === "pictures" ? "pictures" : "beside");
   let detail = $state(), overview;
   onMount(() => {
     wire(detail, overview);
@@ -58,21 +60,21 @@
 </script>
 
 <section id="edit" hidden={ui.view !== "edit"}>
-  <div class="top" class:folded={!dock.open} style:--left="{dock.open ? dock.width + 72 : 72}px">
+  <div class="top {sound ? "sound " + wide : ""}" class:folded={!dock.open} style:--left="{dock.open ? dock.width + 72 : 72}px" style:--side="{dock.width}px">
     <Dock />
     <div class="mid">
       <div class="pic">
-        <Canvas size={Q?.seq.size ?? [1920, 1080]}>
+        {#if sound}<Cover />{:else}<Canvas size={Q?.seq.size ?? [1920, 1080]}>
           {#if ui.pic === "ok" && P.picture}
             <video class="under" bind:this={mon} muted preload="auto" src="media/video?v={encodeURIComponent(P.name)}" disablepictureinpicture disableremoteplayback></video>
             {#if ui.scrub}<video class="under" bind:this={smon} src="media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture hidden={!scrub}></video>{/if}
           {/if}
           <Stage />
           {#if full && !ui.original}<Burn video={full} save={change => keepVideo({ ...full.item, ...change })} />{/if}
-        </Canvas>
+        </Canvas>{/if}
         {#if checking}<Compare />{/if}
         {#if busy}<p class="wait">{busy}</p>{/if}
-        <button class="pill" onclick={looks}>{ui.original ? "As recorded" : made ? "As it will be made" : "As edited"}<Icon name="down" size={16} /></button>
+        {#if !sound}<button class="pill" onclick={looks}>{ui.original ? "As recorded" : made ? "As it will be made" : "As edited"}<Icon name="down" size={16} /></button>{/if}
       </div>
       <div class="bar">
         <p class="clock"><b id="now">0:00</b> <span>of {clock(ui.original ? P.duration : P.length, 0)}{#if !ui.original && P.duration - P.length > 1}, was {clock(P.duration, 0)}{/if}</span></p>
@@ -104,4 +106,11 @@
   .clock { white-space: nowrap; overflow: hidden; padding-left: 2px; } .clock b { font: 800 30px var(--head); margin-right: 5px; font-variant-numeric: tabular-nums; } .clock span { color: var(--dim); }
   .end { display: flex; justify-content: flex-end; align-items: center; gap: 2px; } .end .btn { height: 42px; margin-left: 6px; }
   #overview { width: 100%; height: 42px; border-radius: 13px; background: var(--panel); cursor: pointer; touch-action: none; }
+  /* Sound alone: the words wide with the cover beside them, or another panel and a wide cover. */
+  .sound { gap: 0 14px; grid-template: "nav side pic insp" minmax(0, 1fr) "nav bar bar insp" 62px "nav over over insp" 42px / 68px minmax(0, 1fr) 340px 300px; }
+  .beside { grid-template: "nav side pic insp" minmax(0, 1fr) "nav side bar insp" 62px "nav side over insp" 42px / 68px var(--side) minmax(0, 1fr) 300px; }
+  .sound.folded { grid-template: "nav pic insp" minmax(0, 1fr) "nav bar insp" 62px "nav over insp" 42px / 68px minmax(0, 1fr) 300px; }
+  .pictures { grid-template: "nav side side" minmax(0, 1fr) "nav bar insp" 62px "nav over insp" 42px / 68px minmax(0, 1fr) 300px; }
+  .sound .mid { display: contents; } .sound .pic { grid-area: pic; } .sound .bar { grid-area: bar; } .sound #overview { grid-area: over; }
+  .sound.folded .pic { padding-top: 48px; } .pictures .pic, .pictures > :global(aside) { display: none; } .sound > :global(aside) { grid-area: insp; }
 </style>

@@ -388,6 +388,14 @@ export function addClip(track, at, a) {
   if (kind === "video" && track !== scenesTrack()) Object.assign(c, { place: [0.62, 0.06, 0.33, 0], fade_in: 0.25, fade_out: 0.25 });
   s.clips.push(c); tlx.clip = c.id; saveSeq(s);
 }
+// Sound alone: no picture of its own, and none laid over it yet.
+export const soundOnly = () => !!app.P && !app.P.picture && !app.Q?.seq.clips.some(c => trackOf(c)?.kind === "video");
+export function saveScene(what) { // one picture from beginning to end
+  const s = copy(); let t = scenesTrack();
+  if (!t) { t = "v1"; s.tracks.unshift({ id: t, kind: "video", name: "Pictures" }); }
+  s.clips.push({ id: newId("c"), track: t, start: 0, end: +recAt(total()).toFixed(3), ...what });
+  return saveSeq(s);
+}
 export function replaceAsset(id, a) { change(id, c => { c.asset = a.id; delete c.file; c.from = 0; c.label = (a.caption || a.title || c.label || "").slice(0, 80); }); }
 export function setTrack(id, change, how = saveSeq) { const s = copy(), t = s.tracks.find(x => x.id === id); if (!t) return; Object.assign(t, change); how(s); }
 // The video goes on this many seconds after the recording: the edit is longer by them.

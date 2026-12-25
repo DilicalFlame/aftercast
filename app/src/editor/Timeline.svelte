@@ -3,19 +3,23 @@
   // (the waveform, with its own tools), sound tracks under it. Clips are dragged to move
   // (across tracks of their kind too), their ends to trim; they snap to the playhead, to
   // lines and to each other (Alt: they do not).
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { view, zoom, app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, clipMenu, laneMenu, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, recAt, saveGrown, addImport, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
+  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, clipMenu, laneMenu, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, recAt, saveGrown, addImport, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import Pick from "./Pick.svelte";
   import Tile from "./Tile.svelte";
   import Num from "./Num.svelte";
   import { wheelAlong, RULER } from "./wave.js";
   import { add } from "./elements.svelte.js";
-  import { saveSeq } from "./core.svelte.js";
+  import { saveSeq, openPanel, publish, loadPublish } from "./core.svelte.js";
 
   let { detail = $bindable() } = $props();
+  // The chapters of a recording of sound: they stand where the pictures would.
+  $effect(() => { if (sound) untrack(() => app.Pub ?? loadPublish()); });
+  let parts = $derived((app.Pub?.own ?? []).filter(c => c.vod_t != null).map(c => ({ ...c, at: c.vod_t + (app.Pub.zero ?? 0) })).sort((a, b) => a.at - b.at));
+  const addPart = async () => { await publish("chapter", { title: "New chapter", vod_t: Math.max(0, audio.currentTime - (app.Pub?.zero ?? 0)) }); openPanel("chapters"); };
   // The rows: the pictures tall, words over them low, sounds lower still; the voice has what is left.
   const GAP = 8, TALL = { scenes: 72, video: 36, audio: 34 };
   let W = $state(0), body = $state();
@@ -33,18 +37,20 @@
   const s0c = id => app.Q.seq.clips.find(x => x.id === id);
 
   let tracks = $derived(app.Q?.seq.tracks ?? []);
-  let vids = $derived(tracks.filter(t => t.kind === "video")), auds = $derived(tracks.filter(t => t.kind === "audio"));
+  let sound = $derived(soundOnly());
+  let vids = $derived(sound ? [] : tracks.filter(t => t.kind === "video")), auds = $derived(tracks.filter(t => t.kind === "audio"));
   // Each track's lanes: as many as its clips overlap, one when none do.
   const MORE = { video: 34, audio: 30 }; // a lane after the first
   let lay = $derived(Object.fromEntries(tracks.map(t => [t.id, lanes(t.id)])));
   const count = t => Math.max(1, ...lay[t.id].map(x => x.lane + 1));
   const tall = t => TALL[t.id === scenesTrack() ? "scenes" : t.kind] + (count(t) - 1) * MORE[t.kind];
-  let fixed = $derived(RULER + tracks.reduce((s, t) => s + tall(t), 0));
+  let fixed = $derived(RULER + (sound ? 40 : 0) + [...vids, ...auds].reduce((s, t) => s + tall(t), 0));
   let H = $derived(Math.max(tlx.height, fixed + 52));
   let rows = $derived.by(() => { // every row's place: video tracks, the voice, sound tracks
     const voice = H - fixed; // a strip in Video, what is left in Audio
     let y = RULER; const out = [];
     const add = t => { const h = tall(t), n = count(t); out.push({ t, top: y, h, n, clips: lay[t.id] }); y += h; };
+    if (sound) { out.push({ parts: true, top: y, h: 40 }); y += 40; }
     for (const t of vids) add(t);
     out.push({ voice: true, top: y, h: voice }); y += voice;
     for (const t of auds) add(t);
@@ -52,7 +58,7 @@
   });
   // A clip's lane within its row: a picture in front is above, a sound added over another below.
   const spot = (r, lane) => r.n < 2 ? "" : `top:${(r.t.kind === "video" ? r.n - 1 - lane : lane) * ((r.h - GAP) / r.n)}px;height:${(r.h - GAP) / r.n - 3}px;bottom:auto;`;
-  $effect(() => { const v = rows.find(r => r.voice); nr.wave = { top: v.top, bottom: v.top + v.h }; nr.rev++; });
+  $effect(() => { const v = rows.find(r => r.voice); nr.wave = { top: v.top, bottom: v.top + v.h, blocks: sound }; nr.rev++; });
 
   /* ---- dragging a clip, or its ends ---- */
   let held = $state(null); // { id, what: move|start|end }
@@ -189,8 +195,10 @@
       <button title="Further away (-, or Ctrl and the wheel). Double click: all of it (0)" aria-label="Further away" onclick={() => zoom(2)} ondblclick={() => view(0, Infinity)}><Icon name="minus" size={18} /></button>
       <button title="Closer (+, or Ctrl and the wheel)" aria-label="Closer" onclick={() => zoom(0.5)}><Icon name="plus" size={18} /></button>
     </div>
-    {#each rows as r (r.t?.id ?? "voice")}
-      {#if r.voice}
+    {#each rows as r (r.t?.id ?? (r.parts ? "parts" : "voice"))}
+      {#if r.parts}
+        <button class="head parts" style:height="{r.h}px" title="Name what begins at the playhead" onclick={addPart}><Icon name="list" size={17} /><span>Chapters</span></button>
+      {:else if r.voice}
         <div class="head" style:height="{r.h}px"><Icon name="mic" size={17} /><span>Voice</span>
           <Num value={dB(app.Q?.seq.voice ?? 1)} min={-30} max={12} step={0.5} unit=" dB" title="How loud your voice is. Drag or type" {...live(setVoice)} plain />
         </div>
@@ -208,6 +216,14 @@
   </div>
   <div class="body" bind:this={body} bind:clientWidth={W}>
     <canvas id="detail" aria-label="Your voice. Drag to choose a stretch, the wheel moves along, Ctrl and the wheel come closer." bind:this={detail} ondragover={e => e.preventDefault()} ondrop={e => drop(e, { id: "a1", kind: "audio" })}></canvas>
+    {#if sound}
+      {#each parts as c, i (c.cid)}
+        {@const x = X(c.at)}
+        {@const w = X(parts[i + 1]?.at ?? app.P.duration) - x}
+        {#if x + w > 0 && x < W && w > 1}<button class="part" class:on={now >= c.at && now < (parts[i + 1]?.at ?? Infinity)} style:left="{x + 1}px" style:width="{w - 3}px" style:top="{RULER + 2}px" title={c.title} onclick={() => seekTo(c.at)} ondblclick={() => openPanel("chapters")}><span style:margin-left="{Math.max(0, -x)}px">{c.title}</span></button>{/if}
+      {/each}
+      <button class="more" onclick={() => openPanel("pictures")}><Icon name="pic" size={16} />Add pictures</button>
+    {/if}
     {#each rows.filter(r => r.t) as r (r.t.id)}
       {@const t = r.t}
       {@const scenes = t.id === scenesTrack()}
@@ -275,4 +291,7 @@
   .tail span { position: absolute; right: 12px; top: 4px; font-size: 13px; font-weight: 600; white-space: nowrap; }
   .playhead { position: absolute; z-index: 4; top: 18px; bottom: 0; width: 2px; margin-left: -1px; background: var(--marigold); pointer-events: none; }
   .playhead::before { content: ""; position: absolute; left: -6px; top: -2px; width: 14px; height: 14px; border-radius: 50%; background: var(--marigold); }
+  .part { position: absolute; height: 34px; padding: 0 11px; border-radius: 10px; background: var(--panel); color: var(--dim); font-weight: 500; text-align: left; overflow: hidden; white-space: nowrap; min-height: 0; } .part:hover, .part.on { background: var(--raised); color: var(--text); }
+  .parts { width: 100%; text-align: left; } .parts:hover { color: var(--marigold-text); }
+  .more { position: absolute; right: 14px; bottom: 10px; z-index: 3; height: 34px; min-height: 0; padding: 0 14px 0 11px; border-radius: 17px; background: var(--raised); font-weight: 600; display: flex; align-items: center; gap: 7px; } .more:hover { background: var(--hover); }
 </style>

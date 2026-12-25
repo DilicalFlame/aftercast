@@ -3,13 +3,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ac_core::config::{self, Config, SeriesPost};
 use ac_core::session::Session;
 use ac_core::session_state::SessionState;
 use ac_core::state::State as Kept;
+use ac_post::Ctx;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -37,6 +38,8 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/api/series/remove", post(remove_series))
         .route("/api/find", get(find))
         .route("/api/session", get(session))
+        .route("/api/clips/find", get(find_lost))
+        .route("/api/clips/moved", post(moved))
         .route("/api/around", get(around))
         .route("/media/frame", get(frame))
 }
@@ -129,6 +132,137 @@ async fn add_here(State(app): State<Arc<App>>, Json(req): Json<HereReq>) -> Api 
         return Err(refuse(super::STREAM_CLIPS));
     }
     crate::project_cmd::add(&session, &req.paths).map_err(refuse)?;
+    super::project(State(app)).await
+}
+
+/// The recording that has to be there to play the project and is not: which clip it is, its
+/// name, and the folder it was in. A project whose files were joined plays without them.
+pub(super) fn lost(ctx: &Ctx) -> Option<Value> {
+    let master = ctx.master().ok()?;
+    let path = ctx.dir.join(&master.path);
+    if path.is_file() {
+        return None;
+    }
+    let index = ctx.recordings.iter().position(|r| r.path == master.path)?;
+    Some(json!({
+        "index": index,
+        "name": path.file_name().map(|n| n.to_string_lossy()),
+        "folder": path.parent(),
+        "seconds": master.duration_s,
+    }))
+}
+
+/// How far a file's length may be from the one it stands for.
+const SAME_S: f64 = 0.5;
+
+fn seconds(ctx: &Ctx, path: &Path) -> Option<f64> {
+    let info = ac_post::tool::probe(ctx, path).ok()?;
+    info["format"]["duration"].as_str()?.parse().ok()
+}
+
+/// Files called `name` in `dir` and the folders in it, at most `deep` levels down.
+fn named(dir: &Path, name: &std::ffi::OsStr, deep: u8, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        // A link is not followed: it may lead back up.
+        match e.file_type() {
+            Ok(t) if t.is_dir() && deep > 0 => named(&e.path(), name, deep - 1, out),
+            Ok(t) if t.is_file() && e.file_name().eq_ignore_ascii_case(name) => out.push(e.path()),
+            _ => {}
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Which {
+    index: usize,
+}
+
+/// The clip and how long it is.
+fn clip(ctx: &Ctx, index: usize) -> Result<(PathBuf, f64), Refused> {
+    let r = ctx.recordings.get(index).ok_or(refuse("no such clip"))?;
+    let files = ctx.master().map_err(refuse)?.files;
+    let known = files.iter().find(|f| f.path == r.path);
+    let known = known.ok_or(refuse("this recording was never read: add it again"))?;
+    Ok((PathBuf::from(&r.path), known.duration_s))
+}
+
+/// Looks for a recording that is not where it was: on the other drives, beside the other
+/// projects' recordings, and in the folders people keep such files in.
+async fn find_lost(State(app): State<Arc<App>>, Query(req): Query<Which>) -> Api {
+    let ctx = app.ctx().map_err(refuse)?;
+    let (path, length) = clip(&ctx, req.index)?;
+    let found = tokio::task::spawn_blocking(move || {
+        let name = path.file_name()?.to_owned();
+        let mut all = Vec::new();
+        let old = path.to_string_lossy().into_owned();
+        if old.get(1..2) == Some(":") {
+            let drives =
+                (b'A'..=b'Z').map(|d| PathBuf::from(format!("{}{}", d as char, &old[1..])));
+            all.extend(drives.filter(|p| p.is_file()));
+        }
+        let mut dirs = vec![(ctx.media("clips"), 0)];
+        for s in Session::list(&ctx.home, &ctx.config) {
+            let recs = ac_core::recordings::Recordings::load(&s.recordings_file());
+            for r in recs.map(|r| r.files).unwrap_or_default() {
+                dirs.extend(Path::new(&r.path).parent().map(|p| (p.to_owned(), 1)));
+            }
+        }
+        if let Some(own) = std::env::home_dir() {
+            for d in ["Downloads", "Videos", "Music", "Documents", "Desktop"] {
+                dirs.push((own.join(d), 3));
+            }
+        }
+        dirs.sort_by(|a, b| (&a.0, b.1).cmp(&(&b.0, a.1)));
+        dirs.dedup_by(|a, b| a.0 == b.0);
+        for (d, deep) in dirs {
+            named(&d, &name, deep, &mut all);
+        }
+        all.into_iter()
+            .find(|p| seconds(&ctx, p).is_some_and(|s| (s - length).abs() < SAME_S))
+    });
+    let found = found.await.map_err(refuse)?;
+    Ok(Json(
+        json!({ "path": found, "folder": found.as_deref().and_then(Path::parent) }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct MovedReq {
+    index: usize,
+    path: PathBuf,
+}
+
+/// The recording is somewhere else now. The edit stays: only the same recording is taken.
+async fn moved(State(app): State<Arc<App>>, Json(req): Json<MovedReq>) -> Api {
+    app.idle()?;
+    let ctx = app.ctx().map_err(refuse)?;
+    let (old, length) = clip(&ctx, req.index)?;
+    let new = std::path::absolute(&req.path).map_err(refuse)?;
+    let is = seconds(&ctx, &new).ok_or(refuse("this file cannot be played"))?;
+    if (is - length).abs() >= SAME_S {
+        let say = ac_core::time::hms;
+        return Err(refuse(format!(
+            "This is another recording: it lasts {}, the one missing {}",
+            say(is),
+            say(length)
+        )));
+    }
+    let (old, new) = (old.to_string_lossy(), new.to_string_lossy().into_owned());
+    let file = ctx.session.recordings_file();
+    let mut all = ac_core::recordings::Recordings::load(&file).map_err(refuse)?;
+    for r in all.files.iter_mut().filter(|r| r.path == old) {
+        r.path.clone_from(&new);
+    }
+    let mut master = ctx.master().map_err(refuse)?;
+    for path in
+        std::iter::once(&mut master.path).chain(master.files.iter_mut().map(|f| &mut f.path))
+    {
+        if *path == old {
+            path.clone_from(&new);
+        }
+    }
+    ac_post::write_json(&ctx.media("master.json"), &master).map_err(refuse)?;
+    all.save(&file).map_err(refuse)?;
     super::project(State(app)).await
 }
 

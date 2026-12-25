@@ -106,7 +106,7 @@
     <div>
       <h2>Recordings</h2>
       {#each clips as c, i}
-        <div class="rec"><Icon name={VIDEO.test(c.name) ? "film" : "mic"} /><span><b title={c.name}>{c.name}</b><small>{c.seconds == null ? "New" : clock(c.seconds, 0)}</small></span>
+        <div class="rec"><Icon name={VIDEO.test(c.name) ? "film" : "mic"} /><span><b title={c.name}>{c.name}</b>{#if c.gone && P.lost}<button class="lost" onclick={() => (ui.without = false)}>Not where it was. Find it</button>{:else}<small>{c.seconds == null ? "New" : clock(c.seconds, 0)}</small>{/if}</span>
           <canvas use:wave={() => [before(i), c.seconds]}></canvas>
           {#if !P.stream && !job?.running}<button class="tool" title="Take it out. The file itself stays." aria-label="Take out {c.name}" onclick={() => change("api/clips/remove", { index: i })}><Icon name="trash" size={18} /></button>{/if}</div>
       {/each}
@@ -160,4 +160,5 @@
   .mark { width: 22px; display: grid; place-items: center; } .mark:empty::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); } .s-done .mark { color: var(--moss-text); } .s-now .mark { color: var(--marigold-text); }
   .far { display: flex; justify-content: space-between; } .far b { font: 800 26px var(--head); color: var(--marigold-text); } .bar { height: 8px; border-radius: 4px; background: var(--hover); overflow: hidden; } .bar i { display: block; height: 100%; border-radius: 4px; background: var(--marigold); transition: width .4s; } .does > p { color: var(--dim); margin: 10px 0 12px; }
   @media (max-width: 1100px) { .cols { grid-template-columns: 1fr; } section { padding: 80px 28px 30px; } }
+  .lost { min-height: 0; display: block; font-size: 14px; color: var(--marigold-text); } .lost:hover { text-decoration: underline; }
 </style>
