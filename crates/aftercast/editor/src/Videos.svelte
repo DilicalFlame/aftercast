@@ -20,7 +20,7 @@
   // stretches of the recording in order; it plays here straight from the recording, as it
   // will be exported, and is exported on its own or with the rest.
   import { onMount, untrack } from "svelte";
-  import { app, ui, audio, clock, api, fail, toast, start, show, change, sendAsk, loadVideos, keepVideo, wantPicture, short, canAsk, typingIn, letGo, seekTo, doing, saveSeq } from "./core.svelte.js";
+  import { app, ui, audio, clock, api, fail, toast, start, show, change, sendAsk, loadVideos, keepVideo, wantPicture, short, canAsk, typingIn, letGo, seekTo, doing, saveSeq, stop, exporting } from "./core.svelte.js";
 
   // The frames a video can be made in.
   const SIZES = [["1920x1080", "1920 × 1080, wide"], ["1280x720", "1280 × 720, wide"], ["3840x2160", "3840 × 2160, 4K"], ["1080x1920", "1080 × 1920, upright"], ["1080x1080", "1080 × 1080, square"], ["1080x1350", "1080 × 1350, portrait"]];
@@ -28,7 +28,13 @@
   const KINDS = [["short", "Shorts"], ["clip", "Clips"], ["topic", "Topics"]];
   const STATE = { new: ["stale", "not exported"], changed: ["stale", "changed"], exported: ["done", "exported"] };
   let V = $derived(app.V), P = $derived(app.P), busy = $derived(!!app.job?.running);
-  let going = $derived(app.job?.running && app.job.kind === "videos" ? Math.round(app.job.fraction * 100) : -1); // how far an export of videos is, in percent
+  // An export of videos: more can be added while it runs, several are made at once.
+  let batching = $derived(!!app.job?.running && app.job.kind === "videos");
+  let batch = $derived(app.job?.kind === "videos" ? app.job.batch ?? [] : []);
+  const inBatch = id => (batching ? batch.find(e => e.id === id && ["waiting", "preparing", "making"].includes(e.state)) : undefined);
+  const EXPORT_STATES = { waiting: "Waiting", done: "Done", failed: "Failed", stopped: "Stopped" };
+  const progress = e => (e.state === "making" ? "Exporting " : e.state === "preparing" ? "Preparing " : "") + (["making", "preparing"].includes(e.state) ? Math.round(e.fraction * 100) + "%" : EXPORT_STATES[e.state]);
+  let hidden_batch = $state(0); // the job whose finished list was put away
   let items = $derived(V?.items ?? []);
   // What the list shows: the kinds and the states ticked in the filter; none ticked, all.
   const FILTERS = [["kind", KINDS], ["state", [["new", "Not exported"], ["changed", "Changed"], ["exported", "Exported"]]]];
@@ -47,7 +53,7 @@
   // While the video is being made an export can be asked for: it runs when that ends.
   let remaking = $derived(!!app.job?.running && ["video", "preview"].includes(app.job.kind));
   let made = $derived(remaking ? Math.round(app.job.fraction * 100) : 0);
-  let todo = $derived(items.filter(x => x.state !== "exported" && !x.errors.length));
+  let todo = $derived(items.filter(x => x.state !== "exported" && !x.errors.length && !inBatch(x.item.id)));
   const stand = x => (x.errors.length ? ["failed", "cannot export"] : STATE[x.state]);
   const version = x => encodeURIComponent(x.item.slug + x.length + x.state);
 
@@ -661,6 +667,7 @@
   {/if}
 {/snippet}
 
+{#snippet halt(cls)}{#if exporting()}<button class={cls} title="Stop the export here. What is done is kept." onclick={stop}>Stop{batching ? "" : ` ${Math.round(app.job.fraction * 100)}%`}</button>{/if}{/snippet}
 {#snippet corners(k, which)}{#each ["nw", "ne", "sw", "se"] as c}<!-- svelte-ignore a11y_no_static_element_interactions --><i class={c} onpointerdown={e => grab(e, k, which, c)}></i>{/each}{/snippet}
 
 <section id="videos">
@@ -682,11 +689,24 @@
         <div class="empty">{items.length ? "None of this kind." : "No videos yet."}</div>
       {/each}
     </div>
+    {#if batch.length && (batching || (hidden_batch !== app.job.id && batch.some(e => e.state === "failed")))}
+      <div class="vbatch">
+        <div class="vbatchhead"><b>{batching ? "Exporting" : "Export finished"}</b><small>{batch.filter(e => e.state === "done").length} of {batch.length} done</small><span class="grow"></span>
+          {#if !batching}<button class="tx" onclick={() => (hidden_batch = app.job.id)}>Clear</button>{/if}</div>
+        {#each batch as e (e.id)}
+          <button class="vjob {e.state}" title={e.error ?? "Open this video"} onclick={() => (ui.video = e.id)}>
+            <span>{items.find(x => x.item.id === e.id)?.item.title ?? e.id}</span><small class="mono">{progress(e)}</small>
+            <i style:width="{["stopped", "failed"].includes(e.state) ? 0 : e.fraction * 100}%"></i>
+          </button>
+        {/each}
+      </div>
+    {/if}
     <div class="vfoot">
       <button class="btn small" disabled={!V?.ready} onclick={fresh}>New</button>
       <button class="btn small" disabled={busy || !canAsk() || !V?.ready} title="Finds shorts, clips and topic videos in the recording" onclick={find}>Find</button>
       <span class="grow"></span>
-      <button class="btn small" class:primary={todo.length} class:going={going >= 0} style:--p="{going}%" disabled={(busy && !remaking) || !todo.length || !!ui.next} title={remaking ? "Exports when the video is made" : null} onclick={() => exportThese(todo.map(x => x.item.id))}>{going >= 0 ? `Exporting ${going}%` : ui.next ? `Queued ${made}%` : `Export ${todo.length || ""}`}</button>
+      {@render halt("btn small")}
+      <button class="btn small" class:primary={todo.length} disabled={(busy && !remaking && !batching) || !todo.length || !!ui.next} title={remaking ? "Exports when the video is made" : batching ? "Adds them to the export that is running" : null} onclick={() => exportThese(todo.map(x => x.item.id))}>{ui.next ? `Queued ${made}%` : `Export ${todo.length || ""}`}</button>
     </div>
     {/if}
   </div>
@@ -725,7 +745,7 @@
             <div class="window" title="What the upright video shows. Drag it." style:left="{left}%" style:width="{win}%"
               onpointerdown={e => { e.currentTarget.setPointerCapture(e.pointerId); slide(e); }} onpointermove={e => e.buttons && slide(e)} onpointerup={slid}></div>
           {/if}
-          {#if P.videos_draft}<div class="small" title="An export makes the video at full size first">{making >= 0 ? `Updating the small preview, ${making}%` : "Small preview"}</div>{/if}
+          {#if P.videos_draft}<div class="small" title="An export makes what it uses at full size">{making >= 0 ? `Updating the small preview, ${making}%` : "Small preview"}</div>{/if}
           {#if ui.pic === "making"}<div class="wait">Getting the picture ready{app.job?.kind === "picture" && app.job.fraction ? " " + Math.round(app.job.fraction * 100) + "%" : ""}. This happens once for a recording.</div>{/if}
         </div>
         {#if up}
@@ -748,7 +768,6 @@
         <button class="tx" aria-pressed={round} title="At its end the video plays again" onclick={() => (round = !round)}>Loop</button>
         {#if board && previewable}<button class="tx" aria-pressed={beside} title="The video as it will be, beside the canvas" onclick={() => showBeside(!beside)}>Preview</button>{/if}
         {#if P.picture && board && sel?.item.kind === "full"}<button class="tx" disabled={app.job?.running} title="The whole edit with what is on the canvas, at full size. The Export on the right leaves the canvas out of a camera recording." onclick={exportVideo}>Export with canvas</button>{/if}
-        <small class="mono">recording {clock(source)}</small>
       </div>
       <div class="vdock" style:height="{tlx.dock}px">
         <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -825,16 +844,21 @@
     {#snippet pVideo()}
       {@const it = sel.item}
       {@const [cls, text] = stand(sel)}
+      {@const mine = inBatch(it.id)}
       <input type="text" aria-label="Title" value={it.title} maxlength="100" onchange={e => save({ title: e.target.value })}>
       {#if it.kind !== "full"}{@render pick1(KINDS.map(([k]) => [k, k]), it.kind, k => save(short({ ...it, kind: k, vertical: it.vertical && { ...it.vertical, off: k === "short" ? undefined : true } })))}{/if}
-      <button class="btn wide" class:primary={sel.state !== "exported"} class:going={going >= 0} style:--p="{going}%" disabled={(busy && !remaking) || !!sel.errors.length || !!ui.next} title={going >= 0 ? doing(app.job) : remaking ? "Exports when the video is made" : sel.file ? sel.folder : "This video alone"} onclick={() => exportThese([it.id])}>{going >= 0 ? `Exporting ${going}%` : ui.next ? `Queued, video ${made}%` : "Export"}</button>
+      <div class="row">
+      <button class="btn wide" class:primary={sel.state !== "exported"} class:going={!!mine} style:--p="{(mine?.fraction ?? 0) * 100}%" disabled={(busy && !remaking && !batching) || !!mine || !!sel.errors.length || !!ui.next} title={remaking ? "Exports when the video is made" : batching ? "Adds it to the export that is running" : sel.file ? sel.folder : "This video alone"} onclick={() => exportThese([it.id])}>{mine ? progress(mine) : ui.next ? `Queued, video ${made}%` : "Export"}</button>
+      {@render halt("btn")}
+      </div>
       {#if sel.file}<a class="tx" href="/media/video/{it.id}?v={version(sel)}" target="_blank" rel="noreferrer">Play the exported file</a>{/if}
       {#if app.Q}
         {@const q = app.Q.seq}
         <h4 title="How every export is made. A camera recording's shorts and clips keep its own size and frame rate.">Export as</h4>
-        <label class="fv"><span>Size</span><select value={q.size.join("x")} onchange={e => setSeq({ size: e.target.value.split("x").map(Number) })}>
+        {#if it.vertical && !it.vertical.off}<div class="fv" title="What the upright preview shows is what is exported, whatever size the canvas is."><span>Size</span><span>Upright, 1080 × 1920</span></div>
+        {:else}<label class="fv"><span>Size</span><select value={q.size.join("x")} onchange={e => setSeq({ size: e.target.value.split("x").map(Number) })}>
           {#if !SIZES.some(([v]) => v === q.size.join("x"))}<option value={q.size.join("x")}>{q.size.join(" × ")}</option>{/if}
-          {#each SIZES as [v, name]}<option value={v}>{name}</option>{/each}</select></label>
+          {#each SIZES as [v, name]}<option value={v}>{name}</option>{/each}</select></label>{/if}
         <label class="fv"><span>Frames a second</span><select value={q.fps} onchange={e => setSeq({ fps: +e.target.value })}>{#each [...new Set([24, 25, 30, 50, 60, q.fps])].sort((a, b) => a - b) as f}<option value={f}>{f}</option>{/each}</select></label>
         <label class="fv"><span>Format</span><select value={q.format ?? "mp4"} onchange={e => setSeq({ format: e.target.value === "mp4" ? undefined : e.target.value })}>
           <option value="mp4">MP4</option><option value="mov">MOV, and an MP4</option><option value="mkv">MKV, and an MP4</option><option value="webm">WebM, and an MP4</option><option value="gif">GIF, and an MP4</option></select></label>

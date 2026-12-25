@@ -439,8 +439,9 @@ export async function poll() {
       if (job.kind === "prepare" && job.label !== label && app.P?.open) { label = job.label; app.S = await api("/api/settings"); }
       app.job = job;
       if (job.running && job.kind === "assistant") await chatTick();
-      // Videos export one after another: each shows as exported, and plays, once it is.
-      if (job.running && job.kind === "videos" && app.V && job.label !== label) { label = job.label; await loadVideos(); }
+      // Each video of an export shows as exported, and plays, once it is.
+      const ready = job.batch?.filter(e => e.state === "done").length;
+      if (job.running && job.kind === "videos" && app.V && ready !== label) { label = ready; await loadVideos(); }
       if (!job.running) break;
       watching = true; await new Promise(r => setTimeout(r, 400));
     }
@@ -483,6 +484,8 @@ export async function poll() {
   } catch (e) { fail(e); }
 }
 export const stop = () => api("/api/stop", {}).catch(fail);
+// Whether the running job is an export: it is shown and stopped by the Export buttons.
+export const exporting = () => !!app.job?.running && ["export", "videos", "video"].includes(app.job.kind);
 export async function setting(body) { try { app.S = await api("/api/settings", body); } catch (e) { fail(e); } }
 
 /* ---- what the running job is at, in words: the server names its steps for itself ---- */
@@ -500,9 +503,9 @@ const KINDS = {
   assets: "Updating the library", assistant: "Claude is working",
 };
 export function doing(job) {
-  if (job.kind === "videos") { // "clip 3f2a", "keys 3f2a", "thumb 3f2a": which video, and what of it
-    const [part, id] = (job.label || "").split(" "), title = app.V?.items.find(x => x.item.id === id)?.item.title;
-    return ["edit", "scenes", "picture", "export"].includes(part) && !id ? "Making the video first" : !title ? "Exporting" : part === "thumb" ? `Making the thumbnail of ${title}` : part === "keys" ? `Exporting the keys of ${title}` : `Exporting ${title}`;
+  if (job.kind === "videos") {
+    const n = job.batch?.length ?? 0, over = job.batch?.filter(e => ["done", "failed", "stopped"].includes(e.state)).length ?? 0;
+    return n > 1 ? `Exporting, ${over} of ${n} done` : "Exporting";
   }
   // The steps inside an export or a render are ffmpeg's business.
   const own = ["export", "video", "preview", "picture", "split", "assistant"].includes(job.kind);

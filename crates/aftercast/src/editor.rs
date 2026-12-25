@@ -15,6 +15,7 @@
 //! Without Claude Code, a model at Groq can take its place (`agent`), with the same
 //! instructions and limits.
 
+use std::collections::VecDeque;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -201,6 +202,35 @@ struct Job {
     error: Option<String>,
     /// It was stopped: what it had finished is kept.
     stopped: bool,
+    /// The videos of an export, in the order they were asked for.
+    batch: Vec<Entry>,
+    /// The export has taken its last video: another one asked for now is a new job.
+    #[serde(skip)]
+    closed: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct Entry {
+    id: String,
+    /// `waiting`, `preparing`, `making`, `done`, `failed` or `stopped`.
+    state: &'static str,
+    fraction: f64,
+    error: Option<String>,
+}
+
+impl Entry {
+    fn new(id: &str) -> Self {
+        Self {
+            id: id.to_owned(),
+            state: "waiting",
+            fraction: 0.0,
+            error: None,
+        }
+    }
+
+    fn open(&self) -> bool {
+        matches!(self.state, "waiting" | "preparing" | "making")
+    }
 }
 
 type Api = std::result::Result<Json<Value>, (StatusCode, String)>;
@@ -1612,6 +1642,8 @@ async fn videos(State(app): State<Arc<App>>) -> Api {
         Err(why) => return Ok(Json(json!({ "ready": false, "why": why, "items": [] }))),
     };
     let stale = ac_render::seq::made_stale(&ctx);
+    // A video exported while the made one was behind carries what it was made from.
+    let now = ac_render::seq::made_of(&ctx.dir);
     let timeline = ac_render::seq::added(&ctx);
     let modified = |p: PathBuf| fs::metadata(p).and_then(|m| m.modified()).ok();
     // When the made video in use was made; none: the recording has its own picture.
@@ -1632,9 +1664,10 @@ async fn videos(State(app): State<Arc<App>>) -> Api {
                     if json!(m.item) == json!(c.item)
                         && json!(m.ranges) == json!(c.cuts)
                         && said(m)
-                        && !stale
-                        && m.timeline == timeline
-                        && made <= modified(dir.join("meta.json")) =>
+                        && (m.timeline.as_ref() == Some(&now)
+                            || (!stale
+                                && m.timeline == timeline
+                                && made <= modified(dir.join("meta.json")))) =>
                 {
                     "exported"
                 }
@@ -1802,37 +1835,230 @@ struct VideosExportReq {
     ids: Vec<String>,
 }
 
-/// Renders the videos, as `aftercast render` does. One that fails does not stop the others.
+/// How many videos are encoded at once.
+// ponytail: fixed; a setting if a card allows fewer sessions or the filters starve.
+const AT_ONCE: usize = 3;
+
+/// Renders the videos, as `aftercast render` does, several at once. Asked again while it
+/// runs, it takes the new ones into the same batch. One that fails does not stop the others.
 async fn export_videos(State(app): State<Arc<App>>, Json(req): Json<VideosExportReq>) -> Api {
-    let home = app.home.clone();
-    app.start("videos", move |ctx| {
-        // A made video that is small, or from before the timeline changed, is made first.
-        if ac_render::seq::made_stale(ctx) || ctx.shown_draft() {
-            crate::board_cmd::render(&home, ctx, false)?;
-        }
-        let opts = ac_render::Options {
-            ids: req.ids,
-            dry_run: false,
-            force: false,
-            // As the page's preview shows them: on the picture. (`aftercast render` goes by
-            // `render.keys_overlay` and `render.captions`.)
-            keys: config::KeysOverlay::Burn,
-            captions: config::Captions::Burn,
-            media: crate::board_cmd::media(&home, &ctx.dir, &ac_render::seq::load(&ctx.dir)?),
-        };
-        let failed: Vec<String> = ac_render::run(ctx, &opts)?
+    let mut ids = req.ids;
+    if ids.is_empty() {
+        ids = load_videos(&app.ctx().map_err(refuse)?)
+            .items
             .into_iter()
-            .filter_map(|(c, outcome)| match outcome {
-                ac_render::Outcome::Failed(why) => Some(format!("{}: {why}", c.item.title)),
-                _ => None,
-            })
+            .map(|i| i.id)
             .collect();
-        if failed.is_empty() {
-            Ok(())
-        } else {
-            Err(failed.join("\n"))
+    }
+    let add = |job: &mut Job, ids: &[String]| {
+        for id in ids {
+            if !job.batch.iter().any(|e| &e.id == id && e.open()) {
+                job.batch.retain(|e| &e.id != id);
+                job.batch.push(Entry::new(id));
+            }
         }
-    })
+    };
+    {
+        let mut job = app.job();
+        if job.running && job.kind == "videos" && !job.closed {
+            add(&mut job, &ids);
+            return Ok(Json(json!(*job)));
+        }
+    }
+    let worker = Arc::clone(&app);
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    let started = app.start("videos", move |_| {
+        // The batch is filled in first.
+        let _ = gate.recv();
+        export_batch(&worker)
+    })?;
+    let mut job = app.job();
+    add(&mut job, &ids);
+    drop(go);
+    let _ = started;
+    Ok(Json(json!(*job)))
+}
+
+/// What a video is encoded from: what the timeline's clips play, and the made video where it
+/// had to be made again. Shared by the videos made together, the last one removes its files.
+type Made = Arc<(
+    std::collections::HashMap<String, ac_render::seq::Media>,
+    Option<ac_render::seq::Slices>,
+)>;
+
+/// Takes the batch's videos as they come. The pictures of all those waiting are made in one
+/// go ([`prepare_videos`]), then they are encoded [`AT_ONCE`] at a time, while the pictures
+/// of any asked for since are made.
+fn export_batch(app: &Arc<App>) -> std::result::Result<(), String> {
+    let ready: Mutex<VecDeque<(String, Made)>> = Mutex::default();
+    let stopped = || app.stop.load(Ordering::Relaxed);
+    std::thread::scope(|scope| {
+        let mut preparing: Option<std::thread::ScopedJoinHandle<'_, ()>> = None;
+        loop {
+            if preparing.as_ref().is_some_and(|t| t.is_finished()) {
+                preparing = None;
+            }
+            let mut queue = ready.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut job = app.job();
+            if stopped() {
+                queue.clear();
+                for e in job
+                    .batch
+                    .iter_mut()
+                    .filter(|e| e.state != "making" && e.open())
+                {
+                    e.state = "stopped";
+                }
+            }
+            let waiting: Vec<String> = job
+                .batch
+                .iter()
+                .filter(|e| e.state == "waiting")
+                .map(|e| e.id.clone())
+                .collect();
+            if preparing.is_none() && !waiting.is_empty() {
+                for e in job.batch.iter_mut().filter(|e| e.state == "waiting") {
+                    e.state = "preparing";
+                }
+                let ready = &ready;
+                preparing = Some(scope.spawn(move || {
+                    let run = std::panic::AssertUnwindSafe(|| prepare_videos(app, &waiting));
+                    let made = std::panic::catch_unwind(run).unwrap_or_else(|_| {
+                        Err("it crashed: see the log in the project's derived/logs".into())
+                    });
+                    match made {
+                        Ok(made) => ready
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .extend(waiting.into_iter().map(|id| (id, Arc::clone(&made)))),
+                        Err(why) => {
+                            for id in waiting {
+                                ended(app, &id, Err(why.clone()));
+                            }
+                        }
+                    }
+                }));
+            }
+            let making = job.batch.iter().filter(|e| e.state == "making").count();
+            if making < AT_ONCE
+                && let Some((id, made)) = queue.pop_front()
+            {
+                if let Some(e) = job.batch.iter_mut().find(|e| e.id == id) {
+                    e.state = "making";
+                }
+                scope.spawn(move || {
+                    let run = std::panic::AssertUnwindSafe(|| export_one(app, &id, &made));
+                    let done = std::panic::catch_unwind(run).unwrap_or_else(|_| {
+                        Err("it crashed: see the log in the video's folder".into())
+                    });
+                    if let Some((_, Some(slices))) = Arc::into_inner(made) {
+                        for f in slices.files {
+                            let _ = fs::remove_file(f.path);
+                        }
+                    }
+                    ended(app, &id, done);
+                });
+            } else if preparing.is_none() && !job.batch.iter().any(Entry::open) {
+                job.closed = true;
+                break;
+            }
+            drop((job, queue));
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    });
+    let failed: Vec<String> = app
+        .job()
+        .batch
+        .iter()
+        .filter_map(|e| e.error.clone())
+        .collect();
+    if stopped() {
+        Err(tool::STOPPED.into())
+    } else if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(failed.join("\n"))
+    }
+}
+
+/// Changes the batch's entry of `id`; the job's one bar is how far the whole batch is.
+fn entry(app: &App, id: &str, change: impl FnOnce(&mut Entry)) {
+    let mut job = app.job();
+    if let Some(e) = job.batch.iter_mut().find(|e| e.id == id) {
+        change(e);
+    }
+    let sum: f64 = job.batch.iter().map(|e| e.fraction).sum();
+    job.fraction = sum / job.batch.len().max(1) as f64;
+}
+
+fn ended(app: &App, id: &str, done: std::result::Result<(), String>) {
+    let stopped = app.stop.load(Ordering::Relaxed);
+    entry(app, id, |e| {
+        e.fraction = 1.0;
+        e.state = match &done {
+            Ok(()) => "done",
+            Err(_) if stopped => "stopped",
+            Err(_) => "failed",
+        };
+        e.error = done.err().filter(|_| !stopped);
+    });
+}
+
+/// How much of a video's bar is its pictures; the rest is its encode.
+const PICTURES: f64 = 0.6;
+
+/// A made video that is small, or from before the timeline changed, is made again where
+/// the videos `ids` cut from it, and nowhere else.
+fn prepare_videos(app: &Arc<App>, ids: &[String]) -> std::result::Result<Made, String> {
+    let mut ctx = app.ctx()?;
+    ctx.stop = Some(Arc::clone(&app.stop));
+    let (tell, mine) = (Arc::clone(app), ids.to_vec());
+    ctx.on_progress = Some(Box::new(move |_, fraction| {
+        for id in &mine {
+            entry(&tell, id, |e| {
+                e.fraction = e.fraction.max(fraction * PICTURES)
+            });
+        }
+    }));
+    let seq = ac_render::seq::load(&ctx.dir)?;
+    let media = crate::board_cmd::media(&app.home, &ctx.dir, &seq);
+    let mut slices = None;
+    if ac_render::seq::made_stale(&ctx) || ctx.shown_draft() {
+        let want = ac_render::cuts(&mut ctx, ids)?;
+        let found = |c: &ac_render::seq::Clip| media.get(&c.id).cloned();
+        slices = Some(ac_render::seq::slices(&mut ctx, &want, &found)?.0);
+    }
+    Ok(Arc::new((media, slices)))
+}
+
+fn export_one(app: &Arc<App>, id: &str, made: &Made) -> std::result::Result<(), String> {
+    let mut ctx = app.ctx()?;
+    ctx.stop = Some(Arc::clone(&app.stop));
+    // The bar is the main encode's; the keys and thumbnail after it are quick.
+    let (tell, mine) = (Arc::clone(app), id.to_owned());
+    ctx.on_progress = Some(Box::new(move |label, fraction| {
+        if !label.starts_with("keys ") && !label.starts_with("thumb ") {
+            let at = PICTURES + (1.0 - PICTURES) * fraction;
+            entry(&tell, &mine, |e| e.fraction = e.fraction.max(at));
+        }
+    }));
+    let opts = ac_render::Options {
+        ids: vec![id.to_owned()],
+        dry_run: false,
+        force: false,
+        // As the page's preview shows them: on the picture. (`aftercast render` goes by
+        // `render.keys_overlay` and `render.captions`.)
+        keys: config::KeysOverlay::Burn,
+        captions: config::Captions::Burn,
+        media: made.0.clone(),
+        slices: made.1.clone(),
+    };
+    for (c, outcome) in ac_render::run(&mut ctx, &opts)? {
+        if let ac_render::Outcome::Failed(why) = outcome {
+            return Err(format!("{}: {why}", c.item.title));
+        }
+    }
+    Ok(())
 }
 
 /// The recording as a copy the page can jump about in.

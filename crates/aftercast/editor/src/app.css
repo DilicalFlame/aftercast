@@ -344,6 +344,15 @@ kbd { font: 11px var(--mono); background: var(--bg); border: 1px solid var(--lin
 .vrow small { color: var(--faint); }
 .vrow .state { margin-left: 8px; }
 .vfoot { padding: 10px; border-top: 1px solid var(--line); display: flex; gap: 6px; align-items: center; }
+.vbatch { border-top: 1px solid var(--line); padding: 8px 10px; display: grid; gap: 4px; max-height: 40%; overflow-y: auto; flex: none; }
+.vbatchhead { display: flex; gap: 8px; align-items: baseline; }
+.vbatchhead small { color: var(--faint); }
+.vjob { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; text-align: left; padding: 2px 0; }
+.vjob span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vjob small { color: var(--faint); }
+.vjob i { grid-column: 1 / -1; height: 3px; background: var(--blue); justify-self: start; }
+.vjob.done i { background: var(--green); }
+.vjob.failed small { color: var(--accent); }
 .vstage { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1.4fr) auto auto minmax(0, 1fr); min-width: 0; min-height: 0; overflow: hidden; }
 .vstage > .empty { grid-row: 1 / -1; align-self: center; }
 .vscreen { background: #000; min-height: 0; display: grid; place-items: center; container-type: size; overflow: hidden; }

@@ -115,6 +115,7 @@ fn run(cli: Cli) -> Result<u8> {
                 .unwrap_or_default();
             let opts = ac_render::Options {
                 media,
+                slices: None,
                 ids,
                 dry_run,
                 force,

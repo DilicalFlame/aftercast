@@ -1,6 +1,6 @@
 <script>
   import { onMount, untrack } from "svelte";
-  import { app, ui, nr, clock, toast, fail, load, poll, stop, start, startAgain, show, openProject, onSelection, stepBack, loadVideos, scope, typingIn, doing } from "./core.svelte.js";
+  import { app, ui, nr, clock, toast, fail, load, poll, stop, exporting, start, startAgain, show, openProject, onSelection, stepBack, loadVideos, scope, typingIn, doing } from "./core.svelte.js";
   import { menu, closePop, popOpen } from "./pop.js";
   import { menuFor, editKey, palette, lookBox, newProject, helpPop, versionsPop } from "./menus.js";
   import Home from "./Home.svelte";
@@ -14,6 +14,9 @@
   let P = $derived(app.P), job = $derived(app.job);
   let home = $derived(!P || P.open === false);
   let on = $derived(!!job?.running), claude = $derived(on && job.kind === "assistant");
+  // Whether this bar has the Export button: in Video the buttons are there.
+  let exports = $derived(!!P?.ready && !["videos", "library", "motion"].includes(ui.view) && !P.scope);
+  let out = $derived(exporting() && (exports || ui.view === "videos"));
   $effect(() => { document.title = (home ? (ui.home === "library" ? "Library" : "Projects") : P.title || "Project") + " · aftercast"; });
   $effect(() => { if (home) history.replaceState(null, "", ui.home === "library" ? "#library" : location.pathname); });
   onMount(() => { load().then(poll, fail); });
@@ -63,7 +66,7 @@
     <button role="tab" aria-selected={ui.view === "library"} onclick={() => tab("library")}>Library</button>
   </div>
   <div class="right">
-    {#if on}
+    {#if on && !out}
       <div class="pill" class:busy={claude} id="pill">
         <span>{doing(job)}</span>
         <div class="bar"><i style:width="{job.fraction * 100}%"></i></div>
@@ -76,7 +79,8 @@
     <button class="btn small" id="goto" title="Go to a series, a project or a command" onclick={() => palette()}>Go to<kbd>Ctrl K</kbd></button>
     {#if P?.ready}<button class="btn small" title="Every change to the edit, kept: go back to any of them" onclick={versionsPop}>History</button>{/if}
     {#if !home}<button class="btn small" id="help" aria-label="Keyboard shortcuts" onclick={helpPop}>?</button>{/if}
-    {#if P?.ready && ui.view !== "videos" && ui.view !== "library" && ui.view !== "motion" && !P.scope}
+    {#if exports}
+      {#if out}<span class="mono" title={doing(job)}>Exporting {Math.round(job.fraction * 100)}%</span><button class="btn" id="stop" title="Stop here. What is done is kept." onclick={stop}>Stop</button>{/if}
       {#if app.Q?.seq.clips.length}<button class="btn" class:primary={!app.Q.final.at || app.Q.preview.stale} id="export" title="Export the edit with its timeline: the video at full size, or the sound alone" disabled={on} onclick={e => menu(e, [["Video, full size", exportVideo], ["Sound alone", () => start("/api/export")], app.Q.final.at && "-", app.Q.final.at && ["Play the exported video", () => open("/media/final")]])}>Export</button>
       {:else}<button class="btn" class:primary={P.out.stale} id="export" title="Export the edit as one file" disabled={on} onclick={() => start("/api/export")}>{P.out.stale ? "Export" : "Exported"}</button>{/if}
     {/if}

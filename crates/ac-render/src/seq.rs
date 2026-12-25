@@ -13,7 +13,9 @@ use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+use ac_core::config::Encoder;
 use ac_post::{Ctx, tool};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -27,6 +29,9 @@ pub const PREVIEW: &str = "derived/seq/preview.mp4";
 const ZOOM: f64 = 0.12;
 /// The longest piece of the video made as one file, in seconds.
 const PART_S: f64 = 10.0;
+/// How many of those files are encoded at once.
+// ponytail: fixed; with three videos encoding too this stays under a GeForce's sessions.
+const SCENES_AT_ONCE: usize = 4;
 const ONE_FORMAT: &str = "scale=out_range=tv:out_color_matrix=bt709,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -865,15 +870,39 @@ impl Look {
         if self.draft { 4 } else { 2 }
     }
 
-    fn codec(&self) -> Vec<String> {
-        let crf = if self.draft { "30" } else { "18" };
-        let preset = if self.draft { "veryfast" } else { "medium" };
-        [
-            "-c:v", "libx264", "-preset", preset, "-crf", crf, "-pix_fmt", "yuv420p",
-        ]
-        .map(String::from)
-        .to_vec()
+    /// On `render.encoder`, the GPU unless it says otherwise; a draft smaller and rougher.
+    fn codec(&self, ctx: &Ctx) -> Vec<String> {
+        if !self.draft {
+            return crate::video_codec(ctx);
+        }
+        let args: &[&str] = match ctx.config.render.encoder {
+            Encoder::H264Nvenc => &["-c:v", "h264_nvenc", "-preset", "p1", "-cq", "32"],
+            Encoder::Libx264 => &["-c:v", "libx264", "-preset", "veryfast", "-crf", "30"],
+        };
+        args.iter()
+            .chain(&["-pix_fmt", "yuv420p"])
+            .map(|a| (*a).to_owned())
+            .collect()
     }
+}
+
+/// A stretch of the made video on its own, `from` to `to` seconds of the recording.
+#[derive(Debug, Clone)]
+pub struct Slice {
+    pub from: f64,
+    pub to: f64,
+    pub path: PathBuf,
+}
+
+/// The made video only where videos are cut from it, at full size.
+#[derive(Debug, Clone)]
+pub struct Slices {
+    pub width: u32,
+    pub height: u32,
+    pub fps: f64,
+    /// What they are made from (see [`made_of`]).
+    pub of: String,
+    pub files: Vec<Slice>,
 }
 
 /// One input of a segment and the filter chain that makes its picture: `dur` seconds of a
@@ -1020,7 +1049,7 @@ fn hash(text: &str) -> String {
 }
 
 /// What a video is made from, the timeline and the edit, to tell when it no longer is.
-fn made_of(dir: &Path) -> String {
+pub fn made_of(dir: &Path) -> String {
     let read = |f: &str| fs::read_to_string(dir.join(f)).unwrap_or_default();
     hash(&(read(FILE) + &read(".trash/cuts.json")))
 }
@@ -1084,6 +1113,8 @@ fn scenes(
     base: Option<(&Path, f64)>,
     look: &Look,
     dir: &Path,
+    // Only the files showing in these stretches of the edit, and they are not joined.
+    only: Option<&[(f64, f64)]>,
 ) -> Result<(PathBuf, Vec<(String, f64, f64)>)> {
     let under = |s: &Shot| base.filter(|b| s.from < b.1 - 0.05).map(|b| b.0);
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -1107,12 +1138,17 @@ fn scenes(
             at = next;
         }
     }
-    let of = pieces.len();
-    for (j, &(k, skip, frames)) in pieces.iter().enumerate() {
-        if ctx.stopping() {
-            return Err(tool::STOPPED.into());
-        }
-        ctx.set_progress(j as f64 / of as f64);
+    if let Some(only) = only {
+        pieces.retain(|&(k, skip, frames)| {
+            let a = (frame_of(shots[k].from, fps) + skip) as f64 / fps;
+            let b = a + frames as f64 / fps;
+            only.iter().any(|&(x, y)| a < y && b > x)
+        });
+    }
+    let codec = look.codec(ctx);
+    // The files still to make.
+    let mut jobs: Vec<(Vec<OsString>, PathBuf)> = Vec::new();
+    for &(k, skip, frames) in &pieces {
         let shot = &shots[k];
         let len = frames as f64 / fps;
         let w0 = skip as f64 / fps;
@@ -1184,7 +1220,7 @@ fn scenes(
         let _ = write!(graph, ";[{last}]{ONE_FORMAT}[out]");
         let last = "[out]".to_owned();
         let key = format!(
-            "{w}x{h}@{fps} {frames} {graph} {over} {}",
+            "{w}x{h}@{fps} {frames} {codec:?} {graph} {over} {}",
             parts
                 .iter()
                 .map(|p| p.stamp.as_str())
@@ -1195,8 +1231,7 @@ fn scenes(
         );
         let name = format!("{}.mp4", hash(&key));
         let file = dir.join(&name);
-        if !file.exists() {
-            let part_file = dir.join(format!("{name}.part.mp4"));
+        if !file.exists() && !jobs.iter().any(|j| j.1 == file) {
             let mut args: Vec<OsString> = Vec::new();
             for p in &parts {
                 args.extend(p.args.iter().map(OsString::from));
@@ -1207,7 +1242,7 @@ fn scenes(
                 "-map".into(),
                 last.into(),
             ]);
-            args.extend(look.codec().into_iter().map(OsString::from));
+            args.extend(codec.iter().map(OsString::from));
             args.extend([
                 "-g".into(),
                 fps.round().to_string().into(),
@@ -1216,13 +1251,16 @@ fn scenes(
                 "-frames:v".into(),
                 frames.to_string().into(),
                 "-an".into(),
-                part_file.clone().into(),
             ]);
-            tool::ffmpeg(ctx, args, 0.0)?;
-            fs::rename(&part_file, &file).map_err(|e| e.to_string())?;
+            jobs.push((args, file));
         }
         let _ = writeln!(list, "file '{name}'");
         made.push((name, from, from + len));
+    }
+    tool::ffmpeg_many(ctx, jobs, SCENES_AT_ONCE)?;
+    let out = dir.join("scenes.mp4");
+    if only.is_some() {
+        return Ok((out, made));
     }
     // Shots no longer on the timeline leave the cache.
     for e in fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -1232,7 +1270,6 @@ fn scenes(
         }
     }
     fs::write(dir.join("list.txt"), list).map_err(|e| e.to_string())?;
-    let out = dir.join("scenes.mp4");
     tool::ffmpeg_in(
         ctx,
         Some(dir),
@@ -1663,7 +1700,8 @@ pub fn mix(
         None => ("0:a", None),
     };
     sound(&mut graph, &seq, plan, length, &media, from, loudness);
-    let filter = ctx.derived("seq/mix.filter");
+    // Beside the video it is for: several export at once.
+    let filter = file.with_extension("filter");
     fs::create_dir_all(filter.parent().expect("has a parent")).map_err(|e| e.to_string())?;
     fs::write(&filter, graph).map_err(|e| e.to_string())?;
     let part = beside(file);
@@ -1754,6 +1792,7 @@ pub fn over(
         Some((file, length)),
         &look,
         &work,
+        None,
     );
     ctx.end();
     let (scenes_file, _) = made?;
@@ -1839,6 +1878,37 @@ pub fn render(
     draft: bool,
     resolve: &dyn Fn(&Clip) -> Option<Media>,
 ) -> Result<(PathBuf, Vec<String>)> {
+    make(ctx, draft, resolve, None).map(|(out, missing, _)| (out, missing))
+}
+
+/// The made video of a recording of sound alone, at full size, only in the stretches that
+/// hold `want` (seconds of the recording): what an export of a short needs, in place of
+/// the whole of it.
+pub fn slices(
+    ctx: &mut Ctx,
+    want: &[(f64, f64)],
+    resolve: &dyn Fn(&Clip) -> Option<Media>,
+) -> Result<(Slices, Vec<String>)> {
+    let of = made_of(&ctx.dir);
+    let [width, height] = load(&ctx.dir)?.size;
+    let fps = load(&ctx.dir)?.fps;
+    let (_, missing, files) = make(ctx, false, resolve, Some(want))?;
+    let made = Slices {
+        width,
+        height,
+        fps,
+        of,
+        files,
+    };
+    Ok((made, missing))
+}
+
+fn make(
+    ctx: &mut Ctx,
+    draft: bool,
+    resolve: &dyn Fn(&Clip) -> Option<Media>,
+    want: Option<&[(f64, f64)]>,
+) -> Result<(PathBuf, Vec<String>, Vec<Slice>)> {
     let of = (made_of(&ctx.dir), seen_of(&ctx.dir)); // as read: a change while it renders is not in it
     let seq = load(&ctx.dir)?;
     // The voice: the edit as it stands.
@@ -1868,6 +1938,22 @@ pub fn render(
         }
     }
     let cache = ctx.derived(if draft { "seq/draft" } else { "seq/full" });
+    // The stretches of the edit the wanted groups of stretches cover.
+    let only: Option<Vec<(f64, f64)>> = want.map(|want| {
+        let chunks = chunked(&plan);
+        let starts = starts(&chunks);
+        groups(&starts)
+            .into_iter()
+            .filter(|g| wanted(&starts[g.clone()], want))
+            .map(|g| {
+                let last = starts[g.end - 1];
+                (
+                    starts[g.start].0,
+                    last.0 + (last.1.end - last.1.start) / last.1.speed,
+                )
+            })
+            .collect()
+    });
     ctx.share(0.1, if picture { 0.85 } else { 0.6 });
     ctx.begin_task("scenes", ctx.derived("logs/seq.log"));
     let made = scenes(
@@ -1878,6 +1964,7 @@ pub fn render(
         picture.then_some((voice.as_path(), length - seq.tail)),
         &look,
         &cache,
+        only.as_deref(),
     );
     ctx.end();
     let (scenes_file, made) = made?;
@@ -1906,20 +1993,33 @@ pub fn render(
         if draft { "128k" } else { "192k" },
         &audio,
     )
-    .and_then(|()| mux(ctx, &scenes_file, &audio, length, &out));
+    .and_then(|()| match want {
+        Some(_) => Ok(()),
+        None => mux(ctx, &scenes_file, &audio, length, &out),
+    });
     ctx.end();
     r?;
     // A recording of sound alone: its made video, small or full, is the picture Videos cuts
     // from; the full one replaces the small one when it is done.
+    let mut files = Vec::new();
     if !picture {
         ctx.share(0.7, 1.0);
-        lay_back(ctx, (&scenes_file, &audio), &made, &plan, &look, draft, of)?;
+        files = lay_back(
+            ctx,
+            (&scenes_file, &audio),
+            &made,
+            &plan,
+            &look,
+            draft,
+            of,
+            want,
+        )?;
     }
-    if !draft {
+    if !draft && want.is_none() {
         also_as(ctx, &out)?;
     }
     ctx.share(0.0, 1.0);
-    Ok((out, missing))
+    Ok((out, missing, files))
 }
 
 /// A title's picture: its words drawn once, white on a clear frame as wide as the timeline.
@@ -2044,11 +2144,65 @@ fn recorded_at(stretches: &[(f64, &Seg)], e0: f64, r0: f64) -> String {
     }
 }
 
+/// The plan with its long stretches in pieces, so a recording with few cuts still has short
+/// groups to make on their own.
+fn chunked(plan: &[Seg]) -> Vec<Seg> {
+    let mut out = Vec::new();
+    for s in plan {
+        let step = 10.0 * s.speed;
+        let mut at = s.start;
+        while s.end - at > step * 1.5 {
+            out.push(Seg {
+                start: at,
+                end: at + step,
+                ..*s
+            });
+            at += step;
+        }
+        out.push(Seg { start: at, ..*s });
+    }
+    out
+}
+
+/// Each stretch of the edit with the second it starts at.
+fn starts(plan: &[Seg]) -> Vec<(f64, &Seg)> {
+    let mut e = 0.0;
+    plan.iter()
+        .map(|s| {
+            let at = e;
+            e += (s.end - s.start) / s.speed;
+            (at, s)
+        })
+        .collect()
+}
+
+/// The stretches [`lay_back`] makes together: short groups, so a change on the timeline
+/// encodes only the ones it shows in.
+fn groups(stretches: &[(f64, &Seg)]) -> Vec<std::ops::Range<usize>> {
+    let mut groups = Vec::new();
+    let mut first = 0;
+    for i in 1..=stretches.len() {
+        if i == stretches.len() || i - first >= PIECE || stretches[i].0 - stretches[first].0 >= 30.0
+        {
+            groups.push(first..i);
+            first = i;
+        }
+    }
+    groups
+}
+
+/// Whether a group of stretches holds any of the recording in `want`.
+fn wanted(g: &[(f64, &Seg)], want: &[(f64, f64)]) -> bool {
+    let (a, b) = (g[0].1.start, g[g.len() - 1].1.end);
+    want.iter().any(|&(x, y)| x < b && y > a)
+}
+
 /// Lays the made video back on the recording's time: what the edit cut holds its last
 /// frame in silence. Videos (shorts, clips, the full one) are then cut from it as from a
 /// recorded picture ([`ac_post::Ctx::shown`]). Made in pieces of [`PIECE`] stretches, each
 /// a whole number of frames and samples long, joined without encoding the picture again.
 // ponytail: made again in whole with each export; per piece by its stretches if exports get long.
+#[allow(clippy::too_many_arguments)]
 fn lay_back(
     ctx: &mut Ctx,
     (video, audio): (&Path, &Path),
@@ -2057,7 +2211,10 @@ fn lay_back(
     look: &Look,
     draft: bool,
     (of, seen): (String, String),
-) -> Result<()> {
+    // Only the groups holding these seconds of the recording, each run of them in a file
+    // of its own (`video` is then not read: `shots` are joined run by run).
+    want: Option<&[(f64, f64)]>,
+) -> Result<Vec<Slice>> {
     // The recording's length, and past it when the video goes on.
     let recorded = ctx.master()?.duration_s;
     let length = plan.last().map_or(recorded, |s| s.end.max(recorded));
@@ -2072,33 +2229,20 @@ fn lay_back(
     let fps = look.fps;
     let frame = |t: f64| (t * fps).round() / fps;
     let rate = 48000.0;
-    // Each stretch with where it starts in the edit.
-    let mut e = 0.0;
-    let stretches: Vec<(f64, &Seg)> = plan
-        .iter()
-        .map(|s| {
-            let at = e;
-            e += (s.end - s.start) / s.speed;
-            (at, s)
-        })
+    let chunks = chunked(plan);
+    let stretches = starts(&chunks);
+    let groups: Vec<&[(f64, &Seg)]> = groups(&stretches)
+        .into_iter()
+        .map(|g| &stretches[g])
         .collect();
-    // Short groups, so a change on the timeline encodes only the ones it shows in.
-    let mut groups: Vec<&[(f64, &Seg)]> = Vec::new();
-    let mut first = 0;
-    for i in 1..=stretches.len() {
-        if i == stretches.len() || i - first >= PIECE || stretches[i].0 - stretches[first].0 >= 30.0
-        {
-            groups.push(&stretches[first..i]);
-            first = i;
-        }
-    }
-    let codec = if draft {
-        look.codec()
-    } else {
-        crate::video_codec(ctx)
-    };
+    let codec = look.codec(ctx);
     let (mut list, mut sounds) = (String::new(), String::new());
     let mut used = Vec::new();
+    // What is joined at the end: (from, to) of the recording and the two lists.
+    let mut runs: Vec<(f64, f64, String, String)> = Vec::new();
+    let mut open = false;
+    let scenes_dir = video.parent().expect("has a parent");
+    let mut from_video = (video.to_path_buf(), 0.0);
     let listed = |p: &Path| format!("file '{}'\n", p.to_string_lossy().replace('\\', "/"));
     ctx.begin_task("picture", ctx.derived("logs/seq.log"));
     for (k, g) in groups.iter().enumerate() {
@@ -2111,6 +2255,28 @@ fn lay_back(
         let samples = (frames as f64 * rate / fps).round() as u64;
         let (e0, last) = (g[0].0, g[g.len() - 1]);
         let e1 = last.0 + (last.1.end - last.1.start) / last.1.speed;
+        if let Some(want) = want {
+            if !wanted(g, want) {
+                open = false;
+                continue;
+            }
+            // Its scenes joined, from the first file showing in it.
+            let here: Vec<&(String, f64, f64)> =
+                shots.iter().filter(|s| s.2 > e0 && s.1 < e1).collect();
+            let text: String = here.iter().map(|s| format!("file '{}'\n", s.0)).collect();
+            fs::write(scenes_dir.join("part.txt"), text).map_err(|e| e.to_string())?;
+            let args = [
+                "-f", "concat", "-safe", "0", "-i", "part.txt", "-c", "copy", "part.mp4",
+            ];
+            if let Err(e) = tool::ffmpeg_in(ctx, Some(scenes_dir), args, 0.0) {
+                ctx.end();
+                return Err(e);
+            }
+            from_video = (
+                scenes_dir.join("part.mp4"),
+                here.first().map_or(e0, |s| s.1),
+            );
+        }
         let at = recorded_at(g, e0, r0);
         let seen = format!(
             "[0:v]setpts=PTS-STARTPTS,setpts='({at})/TB',fps={fps}:start_time=0,tpad=stop_mode=clone:stop=-1,trim=end_frame={frames}[v]"
@@ -2132,17 +2298,24 @@ fn lay_back(
         );
         let pictured = work.join(&name);
         let sounded = work.join(format!("{k}.wav"));
+        let (scenes_file, at_v) = (&from_video.0, from_video.1);
         let made = [
-            (!pictured.exists()).then_some((video, &seen, "[v]", &pictured)),
-            Some((audio, &heard, "[a]", &sounded)),
+            (!pictured.exists()).then_some((
+                scenes_file.as_path(),
+                e0 - at_v,
+                &seen,
+                "[v]",
+                &pictured,
+            )),
+            Some((audio, e0, &heard, "[a]", &sounded)),
         ];
-        for (from, graph, map, out) in made.into_iter().flatten() {
+        for (from, ss, graph, map, out) in made.into_iter().flatten() {
             let filter = work.join("piece.filter");
             fs::write(&filter, graph).map_err(|e| e.to_string())?;
             let part = beside(out);
             let mut args: Vec<OsString> = vec![
                 "-ss".into(),
-                format!("{e0:.4}").into(),
+                format!("{ss:.4}").into(),
                 "-t".into(),
                 format!("{:.4}", e1 - e0).into(),
                 "-i".into(),
@@ -2166,44 +2339,48 @@ fn lay_back(
                 return Err(e);
             }
         }
+        if want.is_some() {
+            if !open {
+                runs.push((r0, r1, String::new(), String::new()));
+                open = true;
+            }
+            let run = runs.last_mut().expect("just pushed");
+            run.1 = r1;
+            run.2.push_str(&listed(&pictured));
+            run.3.push_str(&listed(&sounded));
+        }
         list.push_str(&listed(&pictured));
         sounds.push_str(&listed(&sounded));
         used.push(name);
+    }
+    if want.is_some() {
+        let mut files = Vec::new();
+        for (i, (from, to, list, sounds)) in runs.into_iter().enumerate() {
+            let [l, s] = ["pieces", "sounds"].map(|n| work.join(format!("part-{n}-{i}.txt")));
+            fs::write(&l, list).map_err(|e| e.to_string())?;
+            fs::write(&s, sounds).map_err(|e| e.to_string())?;
+            // Each making its own: one export may still be reading the last.
+            static MADE: AtomicUsize = AtomicUsize::new(0);
+            let n = MADE.fetch_add(1, Ordering::Relaxed);
+            let path = ctx.derived(&format!("seq/part-{n}.mp4"));
+            if let Err(e) = join(ctx, &l, &s, "192k", &path) {
+                ctx.end();
+                return Err(e);
+            }
+            files.push(Slice { from, to, path });
+        }
+        ctx.end();
+        return Ok(files);
     }
     let list_file = work.join("pieces.txt");
     let same = fs::read_to_string(&list_file).is_ok_and(|was| was == list);
     fs::write(&list_file, list).map_err(|e| e.to_string())?;
     let sound_file = work.join("sounds.txt");
     fs::write(&sound_file, sounds).map_err(|e| e.to_string())?;
-    let part = out.with_extension("part.mp4");
-    let args: Vec<OsString> = ["-f", "concat", "-safe", "0", "-i"]
-        .map(OsString::from)
-        .into_iter()
-        .chain([list_file.into()])
-        .chain(["-f", "concat", "-safe", "0", "-i"].map(OsString::from))
-        .chain([sound_file.into()])
-        .chain(
-            [
-                "-map",
-                "0:v",
-                "-map",
-                "1:a",
-                "-c:v",
-                "copy",
-                "-c:a",
-                "aac",
-                "-b:a",
-                if draft { "128k" } else { "192k" },
-                "-movflags",
-                "+faststart",
-            ]
-            .map(OsString::from),
-        )
-        .chain([part.clone().into()])
-        .collect();
-    let r = tool::ffmpeg(ctx, args, 0.0);
+    let bitrate = if draft { "128k" } else { "192k" };
+    let r = join(ctx, &list_file, &sound_file, bitrate, &out);
     ctx.end();
-    finish(r.map(drop), &part, &out)?;
+    r?;
     for e in fs::read_dir(&work).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().into_owned();
         if n.ends_with(".mkv") && !used.contains(&n) {
@@ -2217,7 +2394,40 @@ fn lay_back(
     let about = serde_json::json!({
         "path": file, "width": look.w, "height": look.h, "fps": look.fps, "draft": draft, "of": of, "seen": seen,
     });
-    fs::write(ctx.derived("seq/picture.json"), about.to_string()).map_err(|e| e.to_string())
+    fs::write(ctx.derived("seq/picture.json"), about.to_string()).map_err(|e| e.to_string())?;
+    Ok(Vec::new())
+}
+
+/// The pieces listed in `list` and their sounds as one file, the picture as it is.
+fn join(ctx: &mut Ctx, list: &Path, sounds: &Path, bitrate: &str, out: &Path) -> Result<()> {
+    let part = out.with_extension("part.mp4");
+    let args: Vec<OsString> = ["-f", "concat", "-safe", "0", "-i"]
+        .map(OsString::from)
+        .into_iter()
+        .chain([list.into()])
+        .chain(["-f", "concat", "-safe", "0", "-i"].map(OsString::from))
+        .chain([sounds.into()])
+        .chain(
+            [
+                "-map",
+                "0:v",
+                "-map",
+                "1:a",
+                "-c:v",
+                "copy",
+                "-c:a",
+                "aac",
+                "-b:a",
+                bitrate,
+                "-movflags",
+                "+faststart",
+            ]
+            .map(OsString::from),
+        )
+        .chain([part.clone().into()])
+        .collect();
+    let r = tool::ffmpeg(ctx, args, 0.0);
+    finish(r.map(drop), &part, out)
 }
 
 /// Whether the preview is missing or older than the timeline or the edit.
@@ -2242,6 +2452,23 @@ mod tests {
             end,
             speed: 1.0,
         }
+    }
+
+    #[test]
+    fn a_long_stretch_is_made_in_short_groups() {
+        let chunks = chunked(&[seg(0.0, 1000.0)]);
+        let starts = starts(&chunks);
+        let groups = groups(&starts);
+        assert_eq!(starts.last().unwrap().1.end, 1000.0);
+        let near: Vec<_> = groups
+            .into_iter()
+            .filter(|g| wanted(&starts[g.clone()], &[(100.0, 124.0)]))
+            .collect();
+        assert_eq!(
+            (starts[near[0].start].1.start, starts[near[0].end - 1].1.end),
+            (90.0, 120.0)
+        );
+        assert_eq!(near.len(), 2);
     }
 
     #[test]

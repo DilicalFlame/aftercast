@@ -223,6 +223,12 @@
     e.preventDefault(); e.stopImmediatePropagation();
   }
 
+  // A press on the canvas or around it, off every element, lets go of what is in hand. The
+  // panels and the timeline work on it, so a press there keeps it.
+  function letDrop(e) {
+    if (!e.button && e.target.closest(".cfit, .monitor") && !e.target.closest("[data-clip], .handles, .pen, .zoombar")) choose(null);
+  }
+
   // What is dragged from the side panel, or picture files, put where they are let go.
   function drop(e) {
     if (base || rendered) return;
@@ -253,7 +259,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<svelte:window onkeydowncapture={penKey} />
+<svelte:window onkeydowncapture={penKey} onpointerdown={letDrop} />
 <div class="stage" class:base bind:this={stage} ondragover={e => e.preventDefault()} ondrop={drop}>
   {#if rendered}
     <video class="pv" bind:this={pv} src="/media/preview?v={Q.preview.at}" muted preload="auto" disablepictureinpicture></video>

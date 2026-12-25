@@ -1,7 +1,7 @@
 //! Running external tools: the full command line goes to the stage log, stderr is appended
 //! to it, and ffmpeg's `-progress` output drives the progress bar.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -206,6 +206,77 @@ where
     }
     ctx.set_progress(1.0);
     Ok(stderr)
+}
+
+/// Runs an ffmpeg for each of `jobs` (arguments without the output, and the file to make),
+/// `at_once` at a time. A file is put in place only when whole; the first failure ends all.
+pub fn ffmpeg_many(
+    ctx: &mut Ctx,
+    jobs: Vec<(Vec<OsString>, PathBuf)>,
+    at_once: usize,
+) -> Result<()> {
+    note_version(ctx, "ffmpeg");
+    let total = jobs.len();
+    let mut jobs = jobs.into_iter();
+    let mut running = Vec::new();
+    let mut done = 0;
+    let mut failed = None;
+    loop {
+        while failed.is_none() && !ctx.stopping() && running.len() < at_once {
+            let Some((args, out)) = jobs.next() else {
+                break;
+            };
+            let mut name = out.file_name().unwrap_or_default().to_owned();
+            name.push(".part.");
+            name.push(out.extension().unwrap_or_default());
+            let part = out.with_file_name(name);
+            let mut cmd = Command::new("ffmpeg");
+            cmd.args(["-hide_banner", "-nostats", "-y"])
+                .args(args)
+                .arg(&part);
+            match spawn_logged(ctx, &mut cmd) {
+                Ok(child) => {
+                    let watched = watch(ctx, &child);
+                    running.push((child, watched, part, out));
+                }
+                Err(e) => failed = Some(e),
+            }
+        }
+        if running.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let mut i = 0;
+        while i < running.len() {
+            if failed.is_some() {
+                let _ = running[i].0.kill();
+            } else if matches!(running[i].0.try_wait(), Ok(None)) {
+                i += 1;
+                continue;
+            }
+            let (mut child, watched, part, out) = running.swap_remove(i);
+            let status = child.wait();
+            drop(watched);
+            if failed.is_none() && status.is_ok_and(|s| s.success()) {
+                if let Err(e) = fs::rename(&part, &out) {
+                    failed = Some(format!("{}: {e}", out.display()));
+                }
+                done += 1;
+                ctx.set_progress(done as f64 / total as f64);
+            } else {
+                let _ = fs::remove_file(&part);
+                if failed.is_none() {
+                    let log = fs::read_to_string(ctx.log_file()).unwrap_or_default();
+                    let last = log.lines().rev().find(|l| !l.trim().is_empty());
+                    failed = Some(format!("ffmpeg failed: {}", last.unwrap_or("")));
+                }
+            }
+        }
+    }
+    if ctx.stopping() {
+        return Err(STOPPED.into());
+    }
+    failed.map_or(Ok(()), Err)
 }
 
 fn spawn_logged(ctx: &Ctx, cmd: &mut Command) -> Result<std::process::Child> {

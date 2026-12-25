@@ -1029,6 +1029,9 @@ pub struct Options {
     /// What the timeline's clips play, by clip id: laid over a video cut from a recording
     /// with its own picture.
     pub media: std::collections::HashMap<String, seq::Media>,
+    /// The made video in the stretches the chosen videos cut from, in place of the whole
+    /// of it (see [`seq::slices`]).
+    pub slices: Option<seq::Slices>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1271,6 +1274,21 @@ pub fn run(ctx: &mut Ctx, opts: &Options) -> Result<Vec<(Checked, Outcome)>> {
     Ok(report)
 }
 
+/// The seconds of the recording the videos `ids` (empty: all) are cut from.
+pub fn cuts(ctx: &mut Ctx, ids: &[String]) -> Result<Vec<(f64, f64)>> {
+    let mut suggestions: Suggestions = read_json(&ctx.dir.join("ai/suggestions.json"))?;
+    with_full(ctx, &mut suggestions);
+    one_framing(&mut suggestions);
+    let tl = Timeline::load(ctx)?;
+    Ok(
+        check(&suggestions, &ctx.session.name(), &tl, &ctx.config.render)
+            .into_iter()
+            .filter(|c| c.errors.is_empty() && (ids.is_empty() || ids.contains(&c.item.id)))
+            .flat_map(|c| c.cuts.into_iter().map(|k| (k.start, k.end)))
+            .collect(),
+    )
+}
+
 /// `out/<kind>s/<id>_<slug>/` of an item.
 pub fn out_dir(session_dir: &Path, item: &Item) -> PathBuf {
     session_dir
@@ -1282,20 +1300,29 @@ pub fn out_dir(session_dir: &Path, item: &Item) -> PathBuf {
 fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<Outcome> {
     let item = &c.item;
     let dir = out_dir(&ctx.dir, item);
-    if ctx.shown_draft() {
+    let slices = opts.slices.as_ref();
+    if slices.is_none() && ctx.shown_draft() {
         return Err(
             "the video is only made small so far: export it at full size first (Export, Video)"
                 .into(),
         );
     }
-    if seq::made_stale(ctx) {
+    if slices.is_none() && seq::made_stale(ctx) {
         return Err(
             "the timeline changed since the video was made: make it again first (Export, Video)"
                 .into(),
         );
     }
-    let master = std::path::absolute(ctx.shown_video()?).map_err(|e| e.to_string())?;
-    let m = ctx.shown()?;
+    let mut m = ctx.shown()?;
+    let master = match slices {
+        Some(s) => {
+            (m.width, m.height, m.fps) = (s.width, s.height, s.fps);
+            // Made again each time: the hash below goes by what it is made from.
+            ctx.dir.join(&m.path)
+        }
+        None => ctx.shown_video()?,
+    };
+    let master = std::path::absolute(master).map_err(|e| e.to_string())?;
     let audio_only = m.width == 0;
     let clip = if audio_only { AUDIO } else { VIDEO };
     let keys_mode = if item.keys_overlay && !audio_only {
@@ -1311,7 +1338,7 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
     } else {
         Captions::None
     };
-    let timeline = seq::added(ctx);
+    let timeline = slices.map(|s| s.of.clone()).or_else(|| seq::added(ctx));
     let cfg = &ctx.config.render;
     let theme = &ctx.config.overlay;
     let hash = {
@@ -1341,7 +1368,10 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
             "keys": format!("{keys_mode:?}"),
             "captions": format!("{captions_mode:?}"),
             "theme": [&theme.font_mono, &theme.font_sans, &theme.bg, &theme.accent, &theme.fg],
-            "master": [master.to_string_lossy().into_owned(), format!("{:?}", stamp(&master))],
+            "master": match slices {
+                Some(s) => serde_json::json!(s.of),
+                None => serde_json::json!([master.to_string_lossy(), format!("{:?}", stamp(&master))]),
+            },
             "words": format!("{:?}", stamp(&ctx.derived("words.json"))),
             // The captions as they come out, not only the file they are made from: the
             // editor calls a video changed when these differ from the ones it was exported
@@ -1470,6 +1500,7 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
         c,
         &dir,
         &master,
+        slices.map_or(&[][..], |s| &s.files),
         &m,
         total,
         keys_mode,
@@ -1481,7 +1512,7 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
     result?;
 
     // The recording's own picture: the timeline's sounds, pictures and titles go over it.
-    if timeline.is_some() && !audio_only {
+    if slices.is_none() && timeline.is_some() && !audio_only {
         let plan: Vec<edit::Seg> = c
             .cuts
             .iter()
@@ -1585,6 +1616,7 @@ fn encode(
     c: &Checked,
     dir: &Path,
     master: &Path,
+    slices: &[seq::Slice],
     m: &ac_post::Master,
     total: f64,
     keys: KeysOverlay,
@@ -1592,20 +1624,36 @@ fn encode(
     has_ass: bool,
     commands: &mut Vec<String>,
 ) -> Result<()> {
-    let has_audio = tool::probe(ctx, master)?["streams"]
+    // Each cut's file, and the second of the recording that file starts at.
+    let sources = c
+        .cuts
+        .iter()
+        .map(|cut| {
+            if slices.is_empty() {
+                return Ok((master, 0.0));
+            }
+            let overlap = |s: &&seq::Slice| s.to.min(cut.end) - s.from.max(cut.start);
+            slices
+                .iter()
+                .max_by(|a, b| overlap(a).total_cmp(&overlap(b)))
+                .filter(|s| overlap(s) > 0.0)
+                .map(|s| (s.path.as_path(), s.from))
+                .ok_or_else(|| format!("nothing was made at {:.1} s", cut.start))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let has_audio = tool::probe(ctx, sources.first().map_or(master, |s| s.0))?["streams"]
         .as_array()
         .is_some_and(|s| s.iter().any(|s| s["codec_type"] == "audio"));
     let n = c.cuts.len();
-    let master = master.to_string_lossy().into_owned();
     let mut args: Vec<String> = Vec::new();
-    for cut in &c.cuts {
+    for (cut, (path, from)) in c.cuts.iter().zip(&sources) {
         args.extend([
             "-ss".into(),
-            format!("{:.3}", cut.start),
+            format!("{:.3}", (cut.start - from).max(0.0)),
             "-t".into(),
             format!("{:.3}", cut.end - cut.start),
             "-i".into(),
-            master.clone(),
+            path.to_string_lossy().into_owned(),
         ]);
     }
     if !has_audio {
