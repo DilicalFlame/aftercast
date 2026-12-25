@@ -259,6 +259,14 @@ pub enum Command {
         #[arg(long)]
         no_open: bool,
     },
+    /// Open the desktop app at a place: `editor/ep042/spelling`, `settings/obs`, `live`
+    Open {
+        /// A place or an aftercast:// link (default: home)
+        place: Option<String>,
+        /// List the places
+        #[arg(long)]
+        list: bool,
+    },
     /// Render the description; --push uploads it
     Desc {
         session: Option<String>,

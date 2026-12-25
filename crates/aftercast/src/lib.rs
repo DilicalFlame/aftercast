@@ -8,6 +8,7 @@ pub mod editor;
 pub mod error;
 mod favorites;
 mod fetch;
+pub mod links;
 mod live;
 mod motion_cmd;
 mod move_home;
@@ -162,6 +163,18 @@ fn run(cli: Cli) -> Result<u8> {
             port,
             no_open,
         }) => editor::run(&home, &config_path, session.as_deref(), port, !no_open, ""),
+        Some(Command::Open { place, list }) => {
+            if list {
+                for (place, what) in links::PLACES {
+                    println!("{place:<28} {what}");
+                }
+                return Ok(exit::OK);
+            }
+            let url = links::open(&home, place.as_deref().unwrap_or("home"))
+                .map_err(error::AppError::Usage)?;
+            println!("{url}");
+            Ok(exit::OK)
+        }
         Some(Command::Browse { query }) => search::browse(&home, &config_path, &query.join(" ")),
         Some(Command::Series { action }) => series_cmd::series(&home, &config_path, action),
         Some(Command::Project { action }) => match action {
