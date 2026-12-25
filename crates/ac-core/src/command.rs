@@ -110,10 +110,12 @@ pub enum Command {
         name: String,
         settings: serde_json::Value,
     },
-    /// The editor shows OBS's own picture of a scene (repeated every few seconds): a few
-    /// screenshots a second while it does.
+    /// A page shows OBS's own picture of a scene or a source (repeated every few seconds): a
+    /// few a second while it does. `clear`: what is see-through in it stays so.
     WatchShot {
         scene: String,
+        #[serde(default)]
+        clear: bool,
     },
     /// The editor looks at a source's settings and filters (repeated every few seconds).
     WatchSource {

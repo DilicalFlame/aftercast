@@ -5,7 +5,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -28,13 +28,11 @@ fn ask(port: u16, token: &str, method: &str, path: &str, body: &str) -> Option<(
     Some((status, serde_json::from_str(body).unwrap_or_default()))
 }
 
-#[test]
-fn a_recording_is_followed_named_and_quit_over_the_server() {
-    let tmp = tempfile::tempdir().unwrap();
-    let home = tmp.path().join("Streams");
+/// A session of the pretend YouTube and OBS on a new home: it, its port and its token.
+fn serve(home: &Path, what: &[&str]) -> (Child, u16, String) {
     let bin = env!("CARGO_BIN_EXE_aftercast");
     let mut init = Command::new(bin);
-    init.arg("--home").arg(&home).arg("init");
+    init.arg("--home").arg(home).arg("init");
     assert!(init.output().unwrap().status.success());
     let port = {
         let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -45,14 +43,15 @@ fn a_recording_is_followed_named_and_quit_over_the_server() {
         .unwrap()
         .replace("port = 7878", &format!("port = {port}"));
     fs::write(&config, toml).unwrap();
-    let mut child = Command::new(bin)
+    let child = Command::new(bin)
         .arg("--home")
-        .arg(&home)
+        .arg(home)
         .arg("--config")
         .arg(&config)
         .arg("--mock")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/basic"))
-        .args(["--serve", "record"])
+        .arg("--serve")
+        .args(what)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -68,6 +67,13 @@ fn a_recording_is_followed_named_and_quit_over_the_server() {
         assert!(Instant::now() < until, "the session did not get ready");
         std::thread::sleep(Duration::from_millis(50));
     };
+    (child, port, token)
+}
+
+#[test]
+fn a_recording_is_followed_named_and_quit_over_the_server() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (mut child, port, token) = serve(&tmp.path().join("Streams"), &["record"]);
     assert_eq!(ask(port, "no", "GET", "/live/view", "").unwrap().0, 401);
 
     // The page says which view it has, and is answered once there is another.
@@ -105,5 +111,57 @@ fn a_recording_is_followed_named_and_quit_over_the_server() {
     let view = wait_for(&|v| v["state"]["obs_record"] == "stopped");
     assert!(view["anchors"]["recordings"][0]["stop"].is_string());
     assert_eq!(tell(r#"{"cmd":"quit"}"#), 202);
+    assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn the_overlays_and_obs_are_edited_without_a_session() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("Streams");
+    let (mut child, port, token) = serve(&home, &["overlay", "edit"]);
+    let send = |path: &str, body: &str| ask(port, &token, "POST", path, body).unwrap().0;
+    let editing = |cmd: &str, right: &dyn Fn(&Value) -> bool| {
+        assert_eq!(send("/api/command", cmd), 202);
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            let view = ask(port, &token, "GET", "/live/view", "").unwrap().1;
+            if right(&view["editing"]) {
+                break view;
+            }
+            assert!(Instant::now() < until, "{cmd}: {}", view["editing"]);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let main = ask(port, &token, "GET", "/live/view", "").unwrap().1["scenes"]["main"].clone();
+    let cmd = |cmd: &str, more: Value| {
+        let mut all = serde_json::json!({ "cmd": cmd, "scene": main });
+        all.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        all.to_string()
+    };
+    let view = editing(
+        &cmd("watch_scene", Value::Object(Default::default())),
+        &|e| e["scene"]["items"][0]["source"] == "Screen",
+    );
+    assert_eq!(view["kind"], "overlays");
+    let away = serde_json::json!({ "id": 1, "edit": { "x": 40.0, "enabled": false } });
+    editing(&cmd("edit_item", away), &|e| {
+        let items = e["scene"]["items"].as_array().unwrap();
+        items
+            .iter()
+            .any(|i| i["source"] == "Camera" && i["x"] == 40.0 && i["enabled"] == false)
+    });
+
+    // An overlay's place goes into the config, for who has the token.
+    let place = r#"{"name":"keys","x":12}"#;
+    assert_eq!(
+        ask(port, "no", "POST", "/edit/frames", place).unwrap().0,
+        401
+    );
+    assert_eq!(send("/edit/frames", place), 204);
+    let kept = ask(port, &token, "GET", "/edit/frames", "").unwrap().1;
+    assert_eq!(kept["frames"]["keys"]["x"], 12);
+    assert_eq!(send("/api/command", r#"{"cmd":"quit"}"#), 202);
     assert!(child.wait().unwrap().success());
 }

@@ -19,8 +19,7 @@ pub enum ObsLink {
     Fake {
         scenes: Vec<String>,
         msgs: mpsc::UnboundedSender<Msg>,
-        /// What OBS shows: `obs.jpg` of the fixture folder.
-        shot: Option<Vec<u8>>,
+        obs: super::fake::Fake,
     },
 }
 
@@ -278,13 +277,6 @@ impl Controller {
         let now = self.output_now();
         // Overlay pages OBS loaded while aftercast was down show an error and never retry.
         self.refresh_overlays();
-        // The rehearse page shows OBS through its Virtual Camera.
-        if self.rehearse_feed.is_some()
-            && let ObsLink::Real(tx) = &self.obs
-        {
-            let _ = tx.send(Request::StartVirtualCam);
-        }
-
         if let Some(scene) = snap.scene {
             self.scene_changed(scene, true);
         }
@@ -744,42 +736,12 @@ impl Controller {
 
     /// Sends a request to OBS; the mock echoes what OBS would report back.
     pub(super) fn obs_request(&mut self, request: Request) {
-        let sent = match &self.obs {
+        let sent = match &mut self.obs {
             ObsLink::Real(tx) => tx.send(request).is_ok(),
-            ObsLink::Fake { msgs, shot, .. } => {
-                let echo = match request {
-                    Request::Mute { input, muted } => Update::Mute { input, muted },
-                    Request::Volume { input, db } => Update::Volume { input, db },
-                    Request::ItemEnabled { scene, id, enabled } => {
-                        Update::ItemEnabled { scene, id, enabled }
-                    }
-                    Request::Record(action) => {
-                        use ac_core::command::OutputAction as A;
-                        let state = match action {
-                            A::Start => OutputState::Started,
-                            A::Stop => OutputState::Stopped,
-                            A::Pause => OutputState::Paused,
-                            A::Resume => OutputState::Resumed,
-                        };
-                        let path = (action == A::Start).then(|| "D:/OBS/mock.mkv".to_owned());
-                        Update::Record { state, path }
-                    }
-                    Request::Stream(on) => Update::Stream(if on {
-                        OutputState::Started
-                    } else {
-                        OutputState::Stopped
-                    }),
-                    Request::Shot { .. } => {
-                        use base64::Engine;
-                        let Some(jpg) = shot else { return };
-                        let text = base64::engine::general_purpose::STANDARD.encode(jpg);
-                        Update::Shot(format!("data:image/jpeg;base64,{text}"))
-                    }
-                    // The fake OBS has no audio to measure.
-                    _ => return,
-                };
-                msgs.send(Msg::Obs(echo)).is_ok()
-            }
+            ObsLink::Fake { msgs, obs, .. } => obs
+                .answer(request)
+                .into_iter()
+                .all(|echo| msgs.send(Msg::Obs(echo)).is_ok()),
         };
         if !sent {
             self.notice = Some("OBS is not connected".into());
@@ -916,10 +878,10 @@ impl Controller {
         }
         // A few pictures a second of the scene being edited.
         if self.watch_tick % 3 == 1
-            && let Some((scene, until)) = self.watch_shot.clone()
+            && let Some((scene, clear, until)) = self.watch_shot.clone()
         {
             if crate::live::Instant::now() < until {
-                self.obs_request(Request::Shot { scene });
+                self.obs_request(Request::Shot { scene, clear });
             } else {
                 self.watch_shot = None;
             }

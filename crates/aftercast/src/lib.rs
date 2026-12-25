@@ -280,8 +280,17 @@ fn run(cli: Cli) -> Result<u8> {
         Some(Command::Motion { action }) => motion_cmd::run(&home, &config_path, action),
         Some(Command::Skills { action }) => skills_cmd::run(action),
         Some(Command::Overlay {
-            action: OverlayAction::Edit { no_open },
-        }) => runtime()?.block_on(overlay_editor(&home, &config_path, &cli, no_open)),
+            action: OverlayAction::Edit,
+        }) => {
+            if cli.serve {
+                return runtime()?.block_on(overlay_editor(&home, &config_path, &cli));
+            }
+            println!(
+                "{}",
+                links::open(&home, "overlays").map_err(error::AppError::Usage)?
+            );
+            Ok(exit::OK)
+        }
         Some(Command::Overlay {
             action:
                 OverlayAction::New {
@@ -535,9 +544,6 @@ async fn live_session(
     }
     let (external_tx, external) = std::sync::mpsc::channel();
     let config = ac_core::Config::load(config_path)?;
-    if rehearse && !cli.serve {
-        open_rehearse_page(config.overlay.port);
-    }
     if let Err(e) = hotkeys(
         &config.hotkeys,
         clock.clone(),
@@ -897,17 +903,9 @@ fn library(home: &Home, config_path: &std::path::Path, action: cli::LibraryActio
     Ok(exit::OK)
 }
 
-/// Opens the rehearse page in the default browser.
-/// `aftercast overlay edit`: what a rehearse runs for its page (OBS, the overlays, the server),
-/// with no session begun (the unstarted one is dropped on the way out) and no TUI, until
-/// Ctrl+C.
-async fn overlay_editor(
-    home: &Home,
-    config_path: &std::path::Path,
-    cli: &Cli,
-    no_open: bool,
-) -> Result<u8> {
-    let config = ac_core::Config::load(config_path)?;
+/// What the app's overlay editor runs on: OBS, the overlays and the server, with no session
+/// begun (the unstarted one is dropped on the way out).
+async fn overlay_editor(home: &Home, config_path: &std::path::Path, cli: &Cli) -> Result<u8> {
     let handles = live::start(
         home,
         config_path,
@@ -920,19 +918,24 @@ async fn overlay_editor(
             record: false,
             begin: false,
             samples: true,
-            serve: false,
+            serve: true,
         },
     )
     .await?;
-    let url = format!("http://127.0.0.1:{}/rehearse?edit", config.overlay.port);
-    if !no_open {
-        open_page(&url);
+    if let Err(e) = handles.server {
+        return Err(error::AppError::Usage(format!(
+            "the overlay server could not start: {e}"
+        )));
     }
-    println!("overlay editor: {url}\nCtrl+C ends it");
-    let _ = tokio::signal::ctrl_c().await;
-    let _ = handles.commands.send(ac_core::command::Command::Quit);
-    let _ = handles.controller.await;
-    Ok(exit::OK)
+    let (_, external) = std::sync::mpsc::channel();
+    serve_app(
+        handles.clock,
+        handles.commands,
+        handles.view,
+        external,
+        handles.controller,
+    )
+    .await
 }
 
 /// The `aftercast` program itself: this one, or the one beside the desktop app when that is
@@ -941,25 +944,6 @@ pub(crate) fn cli_exe() -> std::io::Result<PathBuf> {
     let exe = std::env::current_exe()?;
     let cli = exe.with_file_name(format!("aftercast{}", std::env::consts::EXE_SUFFIX));
     Ok(if cli.is_file() { cli } else { exe })
-}
-
-fn open_rehearse_page(port: u16) {
-    open_page(&format!("http://127.0.0.1:{port}/rehearse"));
-}
-
-fn open_page(url: &str) {
-    let url = url.to_owned();
-    #[cfg(windows)]
-    let opened = std::process::Command::new("cmd")
-        .args(["/C", "start", "", &url])
-        .spawn();
-    #[cfg(target_os = "macos")]
-    let opened = std::process::Command::new("open").arg(&url).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let opened = std::process::Command::new("xdg-open").arg(&url).spawn();
-    if let Err(e) = opened {
-        tracing::warn!("opening {url}: {e}");
-    }
 }
 
 /// A session folder from a path, a folder name like `2026-11-19_ep042`, an episode (`42`,

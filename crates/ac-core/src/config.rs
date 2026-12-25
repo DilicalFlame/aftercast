@@ -792,7 +792,7 @@ pub struct Overlay {
     pub bar: Bar,
     /// `[overlay.brb_screen]`: the picture, QR code and texts of the BRB screen.
     pub brb_screen: BrbScreen,
-    /// `[overlay.sound]`: sound effects of the alert (and the rehearse page's mock player).
+    /// `[overlay.sound]`: sound effects of the alert.
     pub sound: Sound,
 }
 

@@ -167,12 +167,12 @@ fn only_session(home: &std::path::Path) -> std::path::PathBuf {
 }
 
 /// Minimal HTTP/1.1 request to the local server; returns status and body.
-fn http(port: u16, method: &str, path: &str, body: &str) -> (u16, String) {
+fn http(port: u16, token: &str, method: &str, path: &str, body: &str) -> (u16, String) {
     use std::io::Read;
     let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     write!(
         s,
-        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nx-aftercast-token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     )
     .unwrap();
@@ -184,7 +184,7 @@ fn http(port: u16, method: &str, path: &str, body: &str) -> (u16, String) {
 }
 
 #[test]
-fn rehearse_page_serves_the_feed_and_takes_chat() {
+fn a_rehearsal_takes_typed_chat_and_shows_it() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path().join("Streams");
     let bin = env!("CARGO_BIN_EXE_aftercast");
@@ -232,50 +232,46 @@ fn rehearse_page_serves_the_feed_and_takes_chat() {
     });
     assert!(ready, "server did not start");
 
-    let (status, page) = http(port, "GET", "/rehearse", "");
-    assert_eq!(status, 200);
-    assert!(
-        page.contains(">Rehearse<") && page.contains("--accent"),
-        "{page}"
-    );
+    let token = fs::read_to_string(home.join("state/api-token")).unwrap();
+    let http = |method: &str, path: &str, body: &str| http(port, token.trim(), method, path, body);
 
     let send = |role: &str, author: &str, text: &str| {
         let body = serde_json::json!({ "author": author, "role": role, "text": text }).to_string();
-        http(port, "POST", "/rehearse/chat", &body)
+        http("POST", "/rehearse/chat", &body)
     };
     // `!links` first: the bot's 3 s global cooldown would drop it after another command.
     assert_eq!(send("viewer", "dan", "!links").0, 204);
     assert_eq!(send("moderator", "mo", "!chapter From the page").0, 204);
     assert_eq!(send("guest", "x", "hi").0, 400);
     let sc = serde_json::json!({ "author": "eve", "role": "member", "text": "thanks", "amount": "₹50.00" });
-    assert_eq!(http(port, "POST", "/rehearse/chat", &sc.to_string()).0, 204);
+    assert_eq!(http("POST", "/rehearse/chat", &sc.to_string()).0, 204);
 
     // The bot's chat reply to !links comes back through the chat, from the channel.
     let feed = (0..50)
         .find_map(|_| {
             std::thread::sleep(Duration::from_millis(100));
-            let (_, body) = http(port, "GET", "/rehearse/feed", "");
+            let (_, body) = http("GET", "/live/view", "");
             let feed: serde_json::Value = serde_json::from_str(&body).unwrap();
             let chat = feed["chat"].as_array().unwrap();
             chat.iter()
-                .any(|m| m["owner"] == true && m["text"].as_str().unwrap().contains("GitHub"))
+                .any(|m| m["is_owner"] == true && m["text"].as_str().unwrap().contains("GitHub"))
                 .then_some(feed)
         })
         .unwrap_or_else(|| {
             panic!(
                 "bot reply not echoed into chat: {}",
-                http(port, "GET", "/rehearse/feed", "").1
+                http("GET", "/live/view", "").1
             )
         });
     assert_eq!(feed["title"], "Rehearse (not live)");
     assert!(!feed["description"].as_str().unwrap().is_empty(), "{feed}");
     let chat = feed["chat"].as_array().unwrap();
-    let mo = chat.iter().find(|m| m["author"] == "mo").unwrap();
-    assert_eq!(mo["moderator"], true);
-    let eve = chat.iter().find(|m| m["author"] == "eve").unwrap();
+    let mo = chat.iter().find(|m| m["author_name"] == "mo").unwrap();
+    assert_eq!(mo["is_moderator"], true);
+    let eve = chat.iter().find(|m| m["author_name"] == "eve").unwrap();
     assert_eq!(
-        (eve["superchat"].clone(), eve["amount"].clone()),
-        (true.into(), "₹50.00".into())
+        (eve["kind"].clone(), eve["amount"].clone()),
+        ("superchat".into(), "₹50.00".into())
     );
 
     stdin.write_all(b"quit\n").unwrap();

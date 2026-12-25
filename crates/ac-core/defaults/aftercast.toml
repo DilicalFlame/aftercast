@@ -142,8 +142,8 @@ avatar = "logo.jpg"             # starting screen picture, a file in <home>/over
 # Each overlay lays out in a frame on the 1920x1080 canvas, e.g. [overlay.keys] with
 # x = 1400, y = 120 (top left), width = 480, height = 520, size = 100 (scale, percent),
 # rotate = 0 (degrees), align = "center" ("left", "right"), bg = "" (#RRGGBB; empty is
-# the bg above) and opacity = 100 (percent). Edit them with the mouse on the rehearse page
-# (Edit overlays) or in the TUI settings. order = ["keys", ...] stacks them, frontmost first
+# the bg above) and opacity = 100 (percent). Edit them with the mouse in the app
+# (aftercast overlay edit) or in the TUI settings. order = ["keys", ...] stacks them, frontmost first
 # (OBS restacks their sources to match); unlisted overlays follow in the built-in order.
 # An overlay can wear its own skin (skin = "clean"); your own skins are stylesheets in
 # <home>/overlays/skins/<overlay>/<name>.css and show up in the editor's skins strip.

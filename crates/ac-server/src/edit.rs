@@ -1,372 +1,45 @@
-//! The rehearse page (`aftercast rehearse`): a stand-in for the stream page with the OBS
-//! output (Virtual Camera), the description as pushed, and a chat to type into as any
-//! viewer, moderator, member or the owner.
+//! What the desktop app changes about the overlays (their frames, looks, settings and order,
+//! saved in `aftercast.toml`), and a rehearsal's chat, typed into as any viewer, moderator,
+//! member or the owner. All of it only for who has the token.
 
-use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ac_core::chat::{ChatKind, ChatMessage};
 use ac_core::command::Command;
 use ac_core::config::{self, Config};
-use ac_core::time::Timestamp;
 use axum::Json;
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::json;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
 
 use crate::Shared;
 
-const PAGE: &str = include_str!("../overlays/rehearse.html");
 const MAX_TEXT: usize = 200;
 const MAX_NAME: usize = 40;
 
-/// What the page shows, published by the session.
-#[derive(Debug, Clone, Default)]
-pub struct Feed {
-    pub title: String,
-    pub live_since: Option<Timestamp>,
-    /// The description as last pushed (what viewers would see).
-    pub description: String,
-    /// The current rendered description when it differs from the pushed one.
-    pub draft: Option<String>,
-    pub scene: Option<String>,
-    pub chat: Arc<VecDeque<ChatMessage>>,
-    /// The scenes and sources OBS has (empty while OBS is not connected).
-    pub media: Arc<ac_core::obs::Media>,
-    /// The sources of the scene being edited.
-    pub items: Arc<ac_core::obs::SceneDetail>,
-    /// The settings and filters of the source being edited.
-    pub source: Arc<ac_core::obs::SourceDetail>,
-    pub brb: bool,
-    pub privacy: bool,
-}
-
-pub struct Rehearse {
-    pub feed: watch::Receiver<Feed>,
-    /// Typed messages go into the simulated chat stream.
-    pub chat: mpsc::UnboundedSender<ChatMessage>,
+/// What the session lends the desktop app's pages beyond its overlays.
+#[derive(Default)]
+pub struct Edit {
+    /// A rehearsal: typed messages go into the simulated chat stream.
+    pub chat: Option<mpsc::UnboundedSender<ChatMessage>>,
     next_id: AtomicU64,
-    /// The session's `media` folder: the recording the player can go back in.
-    media: Option<std::path::PathBuf>,
-    /// OBS's latest picture of the scene being edited, as an image address.
-    shot: std::sync::Arc<std::sync::Mutex<String>>,
-    /// `aftercast overlay edit`: OBS's overlay pages show their samples (nothing live drives
+    /// The overlay editor alone: OBS's overlay pages show their samples (nothing live drives
     /// them), but for the full screens (BRB, starting), which would cover every scene.
-    pub(crate) samples: bool,
+    pub samples: bool,
 }
 
-impl Rehearse {
-    /// The overlay editor alone: OBS's overlay pages play their samples.
-    pub fn with_samples(mut self) -> Self {
-        self.samples = true;
-        self
-    }
-
-    /// Lets the page's player go back in the recording in `dir`.
-    pub fn with_media(mut self, dir: std::path::PathBuf) -> Self {
-        self.media = Some(dir);
-        self
-    }
-
-    /// Where the controller puts OBS's latest picture of the scene being edited.
-    pub fn shot_slot(&self) -> std::sync::Arc<std::sync::Mutex<String>> {
-        self.shot.clone()
-    }
-
-    pub(crate) fn media(&self) -> Option<&std::path::Path> {
-        self.media.as_deref()
-    }
-
-    pub fn new(feed: watch::Receiver<Feed>, chat: mpsc::UnboundedSender<ChatMessage>) -> Self {
+impl Edit {
+    pub fn new(chat: Option<mpsc::UnboundedSender<ChatMessage>>, samples: bool) -> Self {
         Self {
-            feed,
             chat,
             next_id: AtomicU64::new(1),
-            media: None,
-            shot: Default::default(),
-            samples: false,
+            samples,
         }
     }
-}
-
-fn off() -> Response {
-    (
-        StatusCode::NOT_FOUND,
-        "the rehearse page exists only during `aftercast rehearse`",
-    )
-        .into_response()
-}
-
-pub(crate) async fn page(State(s): State<Arc<Shared>>) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
-    let html = PAGE.replace("/* theme */", &s.overlays.theme());
-    ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response()
-}
-
-pub(crate) async fn feed(State(s): State<Arc<Shared>>) -> Response {
-    let Some(r) = &s.rehearse else { return off() };
-    let f = r.feed.borrow().clone();
-    let chat: Vec<_> = f
-        .chat
-        .iter()
-        .map(|m| {
-            json!({ "id": m.id, "author": m.author_name, "text": m.text, "owner": m.is_owner,
-                    "moderator": m.is_moderator, "member": m.is_member,
-                    "superchat": m.kind == ChatKind::Superchat, "amount": m.amount,
-                    "t": m.t_received })
-        })
-        .collect();
-    Json(json!({
-        "title": f.title,
-        "live_since": f.live_since,
-        "now": s.clock.now_ts(),
-        "description": f.description,
-        "draft": f.draft,
-        "scene": f.scene,
-        "chat": chat,
-        // Which overlay sources each scene has, and whether they show: the editor lists
-        // those. Null without OBS.
-        "obs": overlays_in(&f.media),
-        "items": &*f.items,
-        "source": &*f.source,
-        "mode": if f.privacy { "privacy" } else if f.brb { "brb" } else { "normal" },
-    }))
-    .into_response()
-}
-
-/// OBS's scenes with the overlay sources in each, or `None` while OBS is not connected.
-fn overlays_in(media: &ac_core::obs::Media) -> Option<serde_json::Value> {
-    let overlays: Vec<_> = media
-        .items
-        .iter()
-        .filter_map(|i| {
-            let overlay = i.overlay.as_ref()?;
-            Some(
-                json!({ "scene": i.scene, "source": i.source, "overlay": overlay,
-                         "enabled": i.enabled }),
-            )
-        })
-        .collect();
-    (!media.scenes.is_empty()).then(|| json!({ "scenes": media.scenes, "overlays": overlays }))
-}
-
-#[derive(Deserialize)]
-pub(crate) struct Source {
-    scene: String,
-    source: String,
-    enabled: bool,
-}
-
-/// Shows or hides an overlay's source in a scene of OBS (the editor's eye button).
-pub(crate) async fn source(State(s): State<Arc<Shared>>, Json(p): Json<Source>) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
-    let _ = s.commands.send(Command::Source {
-        source: p.source,
-        scene: Some(p.scene),
-        visible: Some(p.enabled),
-    });
-    StatusCode::NO_CONTENT.into_response()
-}
-
-#[derive(Deserialize)]
-pub(crate) struct Watch {
-    scene: String,
-}
-
-/// The editor looks at a scene of OBS: its sources are listed in the feed (repeated every few
-/// seconds while it does).
-pub(crate) async fn watch(State(s): State<Arc<Shared>>, Json(p): Json<Watch>) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
-    let _ = s.commands.send(Command::WatchScene { scene: p.scene });
-    StatusCode::NO_CONTENT.into_response()
-}
-
-#[derive(Deserialize)]
-pub(crate) struct NewSource {
-    scene: String,
-    kind: String,
-    name: String,
-    #[serde(default)]
-    settings: serde_json::Value,
-}
-
-/// Adds a source to a scene of OBS (the editor's plus button).
-pub(crate) async fn add_obs_source(
-    State(s): State<Arc<Shared>>,
-    Json(p): Json<NewSource>,
-) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
-    let _ = s.commands.send(Command::AddSource {
-        scene: p.scene,
-        kind: p.kind,
-        name: p.name,
-        settings: p.settings,
-    });
-    StatusCode::NO_CONTENT.into_response()
-}
-
-#[derive(Deserialize)]
-pub(crate) struct WatchPic {
-    scene: String,
-}
-
-/// The editor wants OBS's own picture of a scene (repeated every few seconds while it does).
-pub(crate) async fn watch_shot(State(s): State<Arc<Shared>>, Json(p): Json<WatchPic>) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
-    let _ = s.commands.send(Command::WatchShot { scene: p.scene });
-    StatusCode::NO_CONTENT.into_response()
-}
-
-/// `/rehearse/obs/shot`: OBS's latest picture of the scene, as an image address (404 before one).
-pub(crate) async fn shot(State(s): State<Arc<Shared>>) -> Response {
-    let Some(r) = &s.rehearse else { return off() };
-    let text = r.shot.lock().map(|g| g.clone()).unwrap_or_default();
-    if text.is_empty() {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    ([(header::CACHE_CONTROL, "no-store")], text).into_response()
-}
-
-#[derive(Deserialize)]
-pub(crate) struct WatchSrc {
-    source: String,
-}
-
-/// The editor looks at a source: its settings and filters are listed in the feed.
-pub(crate) async fn watch_source(
-    State(s): State<Arc<Shared>>,
-    Json(p): Json<WatchSrc>,
-) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
-    let _ = s.commands.send(Command::WatchSource { source: p.source });
-    StatusCode::NO_CONTENT.into_response()
-}
-
-#[derive(Deserialize)]
-pub(crate) struct SourceChange {
-    source: String,
-    #[serde(flatten)]
-    edit: ac_core::obs::SourceEdit,
-}
-
-/// Changes a source's settings or one of its filters in OBS (the editor).
-pub(crate) async fn source_edit(
-    State(s): State<Arc<Shared>>,
-    Json(p): Json<SourceChange>,
-) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
-    let _ = s.commands.send(Command::EditSource {
-        source: p.source,
-        edit: p.edit,
-    });
-    StatusCode::NO_CONTENT.into_response()
-}
-
-#[derive(Deserialize)]
-pub(crate) struct ItemChange {
-    scene: String,
-    id: i64,
-    #[serde(flatten)]
-    edit: ac_core::obs::ItemEdit,
-}
-
-/// Changes a source of a scene in OBS: its place, lock, order, crop, name (the editor).
-pub(crate) async fn item(State(s): State<Arc<Shared>>, Json(p): Json<ItemChange>) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
-    let _ = s.commands.send(Command::EditItem {
-        scene: p.scene,
-        id: p.id,
-        edit: p.edit,
-    });
-    StatusCode::NO_CONTENT.into_response()
-}
-
-#[derive(Deserialize)]
-pub(crate) struct Mode {
-    /// `normal`, `brb` or `privacy`.
-    mode: String,
-}
-
-/// Puts the session in a mode for real (the editor's Normal, BRB and Privacy): the OBS scene
-/// switches and the overlays follow, so the video shows it.
-pub(crate) async fn mode(State(s): State<Arc<Shared>>, Json(m): Json<Mode>) -> Response {
-    let Some(r) = &s.rehearse else { return off() };
-    let (brb, privacy) = match m.mode.as_str() {
-        "normal" => (false, false),
-        "brb" => (true, false),
-        "privacy" => (false, true),
-        _ => return (StatusCode::BAD_REQUEST, "normal, brb or privacy").into_response(),
-    };
-    let f = r.feed.borrow().clone();
-    let by = ac_core::event::By::Tui;
-    // What is switching off goes first, so the scenes do not fight.
-    let mut cmds = Vec::new();
-    if f.brb && !brb {
-        cmds.push(Command::Brb {
-            on: Some(false),
-            by,
-        });
-    }
-    if f.privacy && !privacy {
-        cmds.push(Command::Privacy {
-            on: Some(false),
-            by,
-        });
-    }
-    if brb && !f.brb {
-        cmds.push(Command::Brb { on: Some(true), by });
-    }
-    if privacy && !f.privacy {
-        cmds.push(Command::Privacy { on: Some(true), by });
-    }
-    for c in cmds {
-        let _ = s.commands.send(c);
-    }
-    StatusCode::NO_CONTENT.into_response()
-}
-
-#[derive(Deserialize)]
-pub(crate) struct AddSource {
-    scene: String,
-    overlay: String,
-}
-
-/// Adds an overlay to an OBS scene as a Browser source (the editor's right-click menu).
-pub(crate) async fn add_source(State(s): State<Arc<Shared>>, Json(p): Json<AddSource>) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
-    let plugin = crate::plugins::scan(&s.plugins)
-        .iter()
-        .any(|q| q.id == p.overlay);
-    if !plugin && !crate::OVERLAYS.contains(&p.overlay.as_str()) {
-        return (StatusCode::BAD_REQUEST, "no such overlay").into_response();
-    }
-    let _ = s.commands.send(Command::AddOverlay {
-        scene: p.scene,
-        overlay: p.overlay,
-    });
-    StatusCode::NO_CONTENT.into_response()
 }
 
 #[derive(Deserialize)]
@@ -380,7 +53,9 @@ pub(crate) struct Typed {
 }
 
 pub(crate) async fn chat(State(s): State<Arc<Shared>>, Json(t): Json<Typed>) -> Response {
-    let Some(r) = &s.rehearse else { return off() };
+    let Some(chat) = &s.edit.chat else {
+        return (StatusCode::NOT_FOUND, "nothing is being rehearsed").into_response();
+    };
     let text = t.text.trim();
     let author = t.author.trim();
     if text.is_empty() || author.is_empty() {
@@ -408,7 +83,7 @@ pub(crate) async fn chat(State(s): State<Arc<Shared>>, Json(t): Json<Typed>) -> 
         .filter(|a| !a.is_empty());
     let now = s.clock.now_ts();
     let msg = ChatMessage {
-        id: format!("typed-{}", r.next_id.fetch_add(1, Ordering::Relaxed)),
+        id: format!("typed-{}", s.edit.next_id.fetch_add(1, Ordering::Relaxed)),
         t_received: now,
         t_published: Some(now),
         // Same name, same viewer: cooldowns and owner_accounts work per name.
@@ -429,7 +104,7 @@ pub(crate) async fn chat(State(s): State<Arc<Shared>>, Json(t): Json<Typed>) -> 
         text: text.to_owned(),
         amount,
     };
-    if r.chat.send(msg).is_err() {
+    if chat.send(msg).is_err() {
         return (StatusCode::SERVICE_UNAVAILABLE, "chat is not running").into_response();
     }
     StatusCode::NO_CONTENT.into_response()
@@ -438,9 +113,6 @@ pub(crate) async fn chat(State(s): State<Arc<Shared>>, Json(t): Json<Typed>) -> 
 /// Every overlay's frame as saved in `aftercast.toml`:
 /// `{ "keys": { "x", "y", "width", "height", "size", "rotate", "align", "bg", "opacity" } }`.
 pub(crate) async fn frames(State(s): State<Arc<Shared>>) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
     match Config::load(&s.config) {
         Ok(c) => {
             let mut frames: serde_json::Map<_, _> = c
@@ -602,9 +274,6 @@ pub(crate) struct Framed {
 /// reloads the config, which restyles the overlays in OBS and shows the new values in the
 /// TUI settings.
 pub(crate) async fn frame(State(s): State<Arc<Shared>>, Json(mut f): Json<Framed>) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
     let plugin = crate::plugins::scan(&s.plugins)
         .into_iter()
         .find(|p| p.id == f.name && !p.replaces());
@@ -748,9 +417,6 @@ pub(crate) async fn plugin_param(
     State(s): State<Arc<Shared>>,
     Json(p): Json<PluginParam>,
 ) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
     let Some(plugin) = crate::plugins::scan(&s.plugins)
         .into_iter()
         .find(|q| q.id == p.id)
@@ -824,9 +490,6 @@ pub(crate) async fn plugin_parts(
     State(s): State<Arc<Shared>>,
     Json(p): Json<PluginParts>,
 ) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
     let Some(plugin) = crate::plugins::scan(&s.plugins)
         .into_iter()
         .find(|q| q.id == p.id)
@@ -880,9 +543,6 @@ pub(crate) struct Order {
 /// Saves `[overlay] order` and reloads the config, which stacks the overlay sources in OBS
 /// the same way.
 pub(crate) async fn order(State(s): State<Arc<Shared>>, Json(o): Json<Order>) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
     // A name is a built-in overlay or an installed plugin.
     let installed = crate::plugins::scan(&s.plugins);
     if let Some(bad) = o
@@ -919,9 +579,6 @@ pub(crate) struct Options {
 /// Saves the status bar's options (`[overlay.bar]`) and the sound (`[overlay.sound]`):
 /// every field that is present, all or none.
 pub(crate) async fn options(State(s): State<Arc<Shared>>, Json(o): Json<Options>) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
     let int = |v: i64| Some(config::Value::Int(v));
     let fields = [
         (
@@ -1006,9 +663,6 @@ pub(crate) struct Pack {
 
 /// Saves the skin pack (`[overlay] skin`), worn by every overlay without its own skin.
 pub(crate) async fn pack(State(s): State<Arc<Shared>>, Json(p): Json<Pack>) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
     // A name that could not be a file is refused by the config check in set_value.
     let skin = Some(config::Value::Text(p.skin));
     if let Err(e) = config::set_value(&s.config, "overlay.skin", skin) {
@@ -1021,12 +675,9 @@ pub(crate) async fn pack(State(s): State<Arc<Shared>>, Json(p): Json<Pack>) -> R
 /// The editor's virtual folders and view settings can be this big, no more.
 const LAYERS_MAX: usize = 256 * 1024;
 
-/// `/rehearse/layers`: the layer panel's virtual folders (kept in aftercast, not in OBS), as
+/// `/edit/layers`: the layer panel's virtual folders (kept in aftercast, not in OBS), as
 /// saved in `<home>/overlays/layers.json` (`{}` before the first save).
 pub(crate) async fn layers(State(s): State<Arc<Shared>>) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
     let text = std::fs::read_to_string(s.dir.join("layers.json")).unwrap_or_else(|_| "{}".into());
     ([(header::CONTENT_TYPE, "application/json")], text).into_response()
 }
@@ -1035,9 +686,6 @@ pub(crate) async fn save_layers(
     State(s): State<Arc<Shared>>,
     Json(doc): Json<serde_json::Value>,
 ) -> Response {
-    if s.rehearse.is_none() {
-        return off();
-    }
     if !doc.is_object() {
         return (StatusCode::BAD_REQUEST, "an object is expected").into_response();
     }

@@ -1,4 +1,4 @@
-//! Going back in the recording from the rehearse page's player. OBS records fragmented mp4
+//! Going back in the recording from the app's player. OBS records fragmented mp4
 //! (a file that is playable while it grows: `ftyp`, `moov`, then a `moof` + `mdat` per few
 //! seconds). This reads that file's fragments into a time index and serves bytes of it with
 //! range requests; the page feeds them to a media source, from whichever fragment it needs.
@@ -7,15 +7,11 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
-
-use crate::Shared;
 
 /// The newest fragmented mp4 (`.mp4`, `.mov`) in the media folder.
 fn latest(dir: &Path) -> Option<PathBuf> {
@@ -173,18 +169,6 @@ pub fn scan(file: &mut File) -> std::io::Result<Index> {
     Ok(index)
 }
 
-fn media_dir(s: &Shared) -> Option<&Path> {
-    s.rehearse.as_ref()?.media()
-}
-
-/// `/rehearse/dvr/index.json`: the recording's fragments, or why there is nothing to scrub.
-pub(crate) async fn index(State(s): State<Arc<Shared>>) -> Response {
-    match media_dir(&s) {
-        Some(dir) => index_of(dir.to_path_buf()).await,
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
-}
-
 /// The index of the newest recording in `dir`.
 pub async fn index_of(dir: PathBuf) -> Response {
     let found = tokio::task::spawn_blocking(move || {
@@ -260,17 +244,9 @@ fn patch(buf: &mut [u8]) {
 /// How much of the file one answer carries, at least (whole boxes).
 const BUDGET: u64 = 6 << 20;
 
-/// `/rehearse/dvr/file`: the boxes of the recording from the byte in the `Range` header (a box
+/// The boxes of the newest recording in `dir`, from the byte in the `Range` header (a box
 /// boundary: the start, or a fragment from the index), as many whole ones as fit about 6 MB,
 /// made fit for a media source. `Content-Range` says what came.
-pub(crate) async fn file(State(s): State<Arc<Shared>>, headers: HeaderMap) -> Response {
-    match media_dir(&s) {
-        Some(dir) => file_of(dir.to_path_buf(), headers).await,
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
-}
-
-/// The boxes of the newest recording in `dir` that `headers` ask for.
 pub async fn file_of(dir: PathBuf, headers: HeaderMap) -> Response {
     let from = headers
         .get(header::RANGE)

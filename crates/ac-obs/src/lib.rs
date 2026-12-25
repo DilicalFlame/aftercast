@@ -77,7 +77,7 @@ pub enum Update {
         /// Its `monitor` index.
         index: Option<usize>,
     },
-    /// A scene's picture as a `data:image/jpeg;base64,...` address (the answer to [`Request::Shot`]).
+    /// A scene's picture as a `data:image/...;base64,...` address (the answer to [`Request::Shot`]).
     Shot(String),
     /// A source's settings and filters (the answer to [`Request::Source`]).
     Source(ac_core::obs::SourceDetail),
@@ -109,8 +109,6 @@ pub enum Request {
         prefixes: Vec<String>,
         order: Vec<String>,
     },
-    /// Starts OBS Virtual Camera unless it runs (a rehearse page shows it as the video).
-    StartVirtualCam,
     /// In the privacy scene (`on`): switch OBS to its Cut transition, remembering the one in
     /// use, so leaving the scene shows no stinger; off: put that one back. Does nothing when
     /// OBS already uses a cut (or has none).
@@ -145,9 +143,11 @@ pub enum Request {
         name: String,
         settings: serde_json::Value,
     },
-    /// A screenshot of a scene (a small JPEG); answered with [`Update::Shot`].
+    /// A picture of a scene or a source (a small JPEG, or with `clear` a PNG that keeps what is
+    /// see-through); answered with [`Update::Shot`].
     Shot {
         scene: String,
+        clear: bool,
     },
     /// Reads a source's settings and filters; answered with [`Update::Source`].
     Source {
@@ -360,7 +360,7 @@ impl RecordFolder {
         }
     }
 
-    /// Records fragmented mp4: the file plays while it grows, so the rehearse page's player can
+    /// Records fragmented mp4: the file plays while it grows, so the app's player can
     /// go back in it. Takes effect with the next recording.
     async fn fragment(&mut self, client: &obws::Client) {
         if self.format.is_some() {
@@ -504,14 +504,6 @@ async fn serve(
                         send(Update::Failed(format!("putting the {name:?} transition back: {}", error_chain(&e))));
                     }
                 }
-                Some(Request::StartVirtualCam) => {
-                    let cam = client.virtual_cam();
-                    if !cam.status().await.unwrap_or(false)
-                        && let Err(e) = cam.start().await
-                    {
-                        send(Update::Failed(format!("starting the virtual camera: {}", error_chain(&e))));
-                    }
-                }
                 Some(Request::StopVirtualCam) => {
                     let cam = client.virtual_cam();
                     if cam.status().await.unwrap_or(false)
@@ -566,13 +558,13 @@ async fn serve(
                         send(Update::Items(d));
                     }
                 }
-                Some(Request::Shot { scene }) => {
+                Some(Request::Shot { scene, clear }) => {
                     let shot = obws::requests::sources::TakeScreenshot {
                         source: scene.as_str().into(),
-                        format: "jpg",
+                        format: if clear { "png" } else { "jpg" },
                         width: Some(960),
                         height: None,
-                        compression_quality: Some(55),
+                        compression_quality: (!clear).then_some(55),
                     };
                     if let Ok(image) = client.sources().take_screenshot(shot).await {
                         send(Update::Shot(image));

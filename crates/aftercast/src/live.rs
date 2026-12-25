@@ -4,6 +4,7 @@
 mod captions;
 mod capture;
 mod chat;
+mod fake;
 mod latency;
 mod obs;
 pub mod page;
@@ -114,7 +115,7 @@ pub struct Options<'a> {
     /// `aftercast record`: OBS records into a session of the series; no YouTube at all. Such a
     /// session has no `video_id`.
     pub record: bool,
-    /// `aftercast overlay edit`: a rehearse whose page is the editor alone; OBS's overlay pages
+    /// `--serve overlay edit`: only for the app's overlay editor; OBS's overlay pages
     /// play their samples.
     pub samples: bool,
     /// Run for the desktop app, with no screen of its own.
@@ -334,34 +335,15 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         Renderer::for_series(&home.path(&config.paths.templates), Some(&series_ctx.slug));
     let (events_tx, events_rx) = broadcast::channel(4096);
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
-    // Rehearse page: the chat box feeds the simulated chat; the session feeds the page.
+    // A rehearsal's chat box feeds the simulated chat.
     let injector = if opts.rehearse {
         yt.chat_injector()
     } else {
         None
     };
-    let (feed_tx, page) = match injector {
-        Some(inject) => {
-            let (tx, rx) = watch::channel(ac_server::Feed::default());
-            (
-                Some(tx),
-                Some({
-                    let page =
-                        ac_server::Rehearse::new(rx, inject).with_media(session.dir.join("media"));
-                    if opts.samples {
-                        page.with_samples()
-                    } else {
-                        page
-                    }
-                }),
-            )
-        }
-        None => (None, None),
-    };
+    let edit = ac_server::Edit::new(injector, opts.samples);
     // The latest picture OBS gave of a scene, for whoever watches one.
-    let shot_slot = page
-        .as_ref()
-        .map_or_else(Arc::default, ac_server::Rehearse::shot_slot);
+    let shot_slot: Arc<std::sync::Mutex<String>> = Arc::default();
     let yt = Arc::new(yt);
     let begun_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let started = clock.now_ts();
@@ -479,7 +461,7 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         state_rx,
         &cmd_tx,
         &clock,
-        (page, desk),
+        (edit, desk),
     )
     .await;
 
@@ -604,7 +586,6 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         latency_run: None,
         latency_auto: None,
         chat_fast,
-        rehearse_feed: feed_tx,
         on_air,
         rehearse_live,
         title: broadcast.title.clone(),
@@ -622,6 +603,7 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         record_dir: None,
         resumed,
         rehearse: opts.rehearse,
+        samples: opts.samples,
         series,
         series_ctx,
         restart_series: None,
@@ -722,29 +704,8 @@ fn connect_obs(
             .iter()
             .map(|s| s.to_string())
             .collect();
-        // A mic, desktop audio and a camera in the main scene, for trying the controls.
-        let media = ac_core::obs::Media {
-            scenes: scenes.clone(),
-            audio: [
-                ("Mic/Aux", "wasapi_input_capture"),
-                ("Desktop Audio", "wasapi_output_capture"),
-            ]
-            .map(|(name, kind)| ac_core::obs::Audio {
-                name: name.into(),
-                kind: kind.into(),
-                muted: false,
-                volume_db: 0.0,
-            })
-            .to_vec(),
-            items: vec![ac_core::obs::Item {
-                scene: config.obs.scenes.main.clone(),
-                source: "Camera".into(),
-                id: 1,
-                enabled: true,
-                overlay: None,
-            }],
-            devices: Vec::new(),
-        };
+        let fake = fake::Fake::new(&config.obs.scenes, dir.to_path_buf());
+        let media = fake.media();
         let _ = msgs.send(Msg::Obs(ac_obs::Update::Connected(ac_obs::Snapshot {
             scene: Some(config.obs.scenes.main.clone()),
             scenes: scenes.clone(),
@@ -754,7 +715,7 @@ fn connect_obs(
         return (
             obs::ObsLink::Fake {
                 scenes,
-                shot: fs::read(dir.join("obs.jpg")).ok(),
+                obs: fake,
                 msgs: msgs.clone(),
             },
             None,
@@ -793,7 +754,7 @@ async fn serve(
     state: watch::Receiver<SessionState>,
     commands: &mpsc::UnboundedSender<Command>,
     clock: &Arc<Clock>,
-    (rehearse, more): (Option<ac_server::Rehearse>, axum::Router),
+    (edit, more): (ac_server::Edit, axum::Router),
 ) -> std::result::Result<SocketAddr, String> {
     let token_file = home.join("state/api-token");
     let token =
@@ -807,7 +768,7 @@ async fn serve(
         dir: home.join("overlays"),
         plugins: home.join("plugins"),
         config: config_path.to_path_buf(),
-        rehearse,
+        edit,
         more,
     };
     let port = config.overlay.port;
@@ -1106,7 +1067,8 @@ struct Controller {
     watch_source: Option<(String, Instant)>,
     /// OBS's picture of the scene the editor shows, and until when it keeps asking.
     shot_slot: Arc<std::sync::Mutex<String>>,
-    watch_shot: Option<(String, Instant)>,
+    /// Whose picture, whether what is see-through in it stays so, and until when.
+    watch_shot: Option<(String, bool, Instant)>,
     watch_scene: Option<(String, Instant)>,
     watch_tick: u8,
     /// `:end` is showing the end screen until then (`:end cancel` clears it).
@@ -1172,8 +1134,6 @@ struct Controller {
     latency_auto: Option<latency::Auto>,
     /// Tells the chat reader a latency measurement runs (reopen chat without waiting).
     chat_fast: watch::Sender<bool>,
-    /// `aftercast rehearse`: what the rehearse page shows.
-    rehearse_feed: Option<watch::Sender<ac_server::Feed>>,
     /// The broadcast title (as set at start or by `!title`).
     title: String,
     /// The description as last pushed to YouTube.
@@ -1208,6 +1168,8 @@ struct Controller {
     /// The session existed before this run.
     resumed: bool,
     rehearse: bool,
+    /// The overlay editor alone: nothing here is a rehearsal to begin.
+    samples: bool,
     series: ac_tui::SeriesInfo,
     /// The session's series for templates: names and `vars.toml`.
     series_ctx: ac_template::SeriesCtx,
@@ -1756,18 +1718,22 @@ impl Controller {
                     settings,
                 });
             }
-            Command::WatchShot { scene } => {
+            Command::WatchShot { scene, clear } => {
                 // Another scene: the last picture is of the old one, so it goes.
                 if self
                     .watch_shot
                     .as_ref()
-                    .is_none_or(|(old, _)| *old != scene)
+                    .is_none_or(|(old, ..)| *old != scene)
                     && let Ok(mut image) = self.shot_slot.lock()
                 {
                     image.clear();
                 }
-                self.watch_shot = Some((scene.clone(), Instant::now() + Duration::from_secs(10)));
-                self.obs_request(ac_obs::Request::Shot { scene });
+                self.watch_shot = Some((
+                    scene.clone(),
+                    clear,
+                    Instant::now() + Duration::from_secs(10),
+                ));
+                self.obs_request(ac_obs::Request::Shot { scene, clear });
             }
             Command::WatchSource { source } => {
                 self.watch_source =
@@ -1809,8 +1775,7 @@ impl Controller {
 
             Command::Reload => self.reload(),
             // Quitting from Home, before the session began: what aftercast started in OBS
-            // (the stream, the rehearse page's Virtual Camera) is stopped, and a recording too
-            // (a new draft keeps nothing: its file is deleted once OBS lets go of it).
+            // (the stream) is stopped, and a recording too (a new draft keeps nothing: its file is deleted once OBS lets go of it).
             Command::Quit if !self.begun => {
                 if self.resumed {
                     self.emit(
@@ -1830,9 +1795,7 @@ impl Controller {
                     self.state.obs_stream,
                     Some(OutputState::Started | OutputState::Reconnecting)
                 );
-                let camera = self.rehearse_feed.is_some();
-                if !matches!(self.obs, obs::ObsLink::Real(_)) || !(recording || streaming || camera)
-                {
+                if !matches!(self.obs, obs::ObsLink::Real(_)) || !(recording || streaming) {
                     self.done = true;
                     return;
                 }
@@ -1844,13 +1807,8 @@ impl Controller {
                 if streaming {
                     self.obs_request(ac_obs::Request::Stream(false));
                 }
-                if camera {
-                    self.obs_request(ac_obs::Request::StopVirtualCam);
-                }
-                // Waits for OBS to say the outputs stopped (quit_ready), but not for long; with
-                // only the camera to stop, just long enough for the request to leave.
-                let wait = if recording || streaming { 8_000 } else { 700 };
-                self.quit_by = Some(Instant::now() + Duration::from_millis(wait));
+                // Waits for OBS to say the outputs stopped (quit_ready), but not for long.
+                self.quit_by = Some(Instant::now() + Duration::from_secs(8));
                 self.notice = Some("stopping OBS, then quitting".into());
             }
             Command::Quit => {
@@ -2209,6 +2167,9 @@ impl Controller {
             begun: self.begun,
             fresh: !self.resumed,
             obs: self.obs_media.clone(),
+            obs_scene: self.obs_items.clone(),
+            obs_source: self.obs_source.clone(),
+            samples: self.samples,
             levels: self.obs_levels.clone(),
             meta: self.session.meta.clone(),
             state: self.state.clone(),
@@ -2515,22 +2476,6 @@ impl Controller {
     }
 
     fn publish(&mut self) {
-        if let Some(feed) = &self.rehearse_feed {
-            let rendered = self.description.as_ref().map(|d| d.text.clone());
-            feed.send_replace(ac_server::Feed {
-                title: self.title.clone(),
-                live_since: self.session.meta.anchors.yt_actual_start,
-                description: self.pushed_text.clone().unwrap_or_default(),
-                draft: rendered.filter(|r| Some(r) != self.pushed_text.as_ref()),
-                scene: self.state.scene.clone(),
-                chat: self.chat.clone(),
-                media: self.obs_media.clone(),
-                items: self.obs_items.clone(),
-                source: self.obs_source.clone(),
-                brb: self.state.brb,
-                privacy: self.state.privacy,
-            });
-        }
         let measuring = self.latency_run.is_some();
         self.chat_fast.send_if_modified(|fast| {
             let changed = *fast != measuring;

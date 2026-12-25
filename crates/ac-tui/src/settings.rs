@@ -1432,8 +1432,8 @@ pub fn all() -> Vec<Setting> {
     settings
 }
 
-/// One overlay's frame (`[overlay.<name>]`) in a group "<Title> overlay". The rehearse
-/// page's overlay editor changes the same values with the mouse.
+/// One overlay's frame (`[overlay.<name>]`) in a group "<Title> overlay". The
+/// app's overlay editor changes the same values with the mouse.
 macro_rules! frame {
     ($section:expr, $title:literal, $name:ident) => {{
         let int = |field, label, help, min, max, step, get| Setting {
@@ -1450,7 +1450,7 @@ macro_rules! frame {
             int(
                 concat!("overlay.", stringify!($name), ".x"),
                 concat!($title, " x"),
-                "Left edge of the frame on the 1920x1080 canvas. Drag it on the rehearse page.",
+                "Left edge of the frame on the 1920x1080 canvas. Drag it in the app: aftercast overlay edit.",
                 -1920,
                 3840,
                 10,

@@ -101,12 +101,13 @@ impl Engine {
         }))
     }
 
-    /// Starts a session (`kind`: live, record or rehearse, in `series`), after the one that is
+    /// Starts a session (`kind`: live, record or rehearse, in `series`; or
+    /// overlays, only to change those), after the one that is
     /// there ended if it never began. `kind: "none"` only ends it.
     pub async fn start(&self, ask: &Value) -> Response {
         let refuse = |why: &str| (StatusCode::CONFLICT, why.to_owned()).into_response();
         let kind = ask["kind"].as_str().unwrap_or("");
-        if !["live", "record", "rehearse", "none"].contains(&kind) {
+        if !["live", "record", "rehearse", "overlays", "none"].contains(&kind) {
             return StatusCode::BAD_REQUEST.into_response();
         }
         if self.answers() {
@@ -180,6 +181,9 @@ impl Engine {
                 if let Some(link) = ask["link"].as_str().filter(|l| !l.is_empty()) {
                     cmd.arg("--").arg(link);
                 }
+            }
+            "overlays" => {
+                cmd.args(["overlay", "edit"]);
             }
             kind => {
                 cmd.arg(kind);

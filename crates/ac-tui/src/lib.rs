@@ -78,6 +78,11 @@ pub struct View {
     pub fresh: bool,
     /// OBS scenes, audio inputs and scene sources (empty while OBS is down).
     pub obs: Arc<ac_core::obs::Media>,
+    /// The sources of the scene the app edits, with their places, and the one looked at.
+    pub obs_scene: Arc<ac_core::obs::SceneDetail>,
+    pub obs_source: Arc<ac_core::obs::SourceDetail>,
+    /// The overlay editor alone (`aftercast --serve overlay edit`), not a rehearsal.
+    pub samples: bool,
     /// Live audio peaks per input, filled while a page with meters is open.
     pub levels: ac_core::obs::Levels,
     pub meta: SessionMeta,
@@ -4065,6 +4070,9 @@ mod tests {
             begun: true,
             fresh: false,
             levels: ac_core::obs::Levels::default(),
+            obs_scene: Arc::default(),
+            obs_source: Arc::default(),
+            samples: false,
             obs: Arc::new(ac_core::obs::Media {
                 scenes: vec!["Code".into(), "BRB".into()],
                 audio: vec![ac_core::obs::Audio {

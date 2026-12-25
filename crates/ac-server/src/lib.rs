@@ -3,11 +3,11 @@
 //! [`OverlayMsg`]s, `GET /api/state` and token-protected `POST /api/command`.
 
 pub mod dvr;
+mod edit;
 mod media;
 pub mod plugins;
-mod rehearse;
 
-pub use rehearse::{Feed, Rehearse};
+pub use edit::Edit;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -39,7 +39,6 @@ pub const OVERLAYS: [&str; 11] = [
     "status", "alert",
 ];
 const SFX: &str = include_str!("../overlays/sfx.js");
-const DVR: &str = include_str!("../overlays/dvr.js");
 const SDK: &str = include_str!("../overlays/sdk.js");
 const AUDIO: &str = include_str!("../overlays/audio.js");
 const UI: &str = include_str!("../overlays/ui.js");
@@ -228,10 +227,9 @@ pub struct Shared {
     pub dir: PathBuf,
     /// `<home>/plugins`: one folder per installed overlay plugin.
     pub plugins: PathBuf,
-    /// `aftercast.toml`: the rehearse page saves overlay places into it.
+    /// `aftercast.toml`: the desktop app saves overlay places into it.
     pub config: PathBuf,
-    /// `aftercast rehearse`: serves the rehearse page at `/rehearse`.
-    pub rehearse: Option<Rehearse>,
+    pub edit: Edit,
     /// More routes, of whoever runs the session (the desktop app's view of it).
     pub more: Router,
 }
@@ -242,15 +240,27 @@ pub async fn bind(
     port: u16,
     shared: Shared,
 ) -> std::io::Result<(SocketAddr, impl Future<Output = std::io::Result<()>>)> {
+    let shared = Arc::new(shared);
     let (plugins_dir, config_file, rehearsing) = (
         shared.plugins.clone(),
         shared.config.clone(),
-        shared.rehearse.is_some(),
+        shared.edit.samples || shared.edit.chat.is_some(),
     );
     let watch_overlays = shared.overlays.clone();
     let more = shared.more.clone();
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
     let addr = listener.local_addr()?;
+    // The desktop app's: it hands them on with the token its page never sees.
+    let edits = Router::new()
+        .route("/rehearse/chat", post(edit::chat))
+        .route("/edit/frames", get(edit::frames).post(edit::frame))
+        .route("/edit/order", post(edit::order))
+        .route("/edit/layers", get(edit::layers).post(edit::save_layers))
+        .route("/edit/pack", post(edit::pack))
+        .route("/edit/options", post(edit::options))
+        .route("/edit/plugin", post(edit::plugin_param))
+        .route("/edit/plugin-parts", post(edit::plugin_parts))
+        .layer(axum::middleware::from_fn_with_state(shared.clone(), known));
     let app = Router::new()
         .route("/sdk/{file}", get(sdk))
         .route("/plugin/{id}/{*path}", get(plugin_file))
@@ -266,35 +276,8 @@ pub async fn bind(
         .route("/ws", get(ws))
         .route("/api/state", get(state))
         .route("/api/command", post(command))
-        .route("/rehearse", get(rehearse::page))
-        .route("/rehearse/feed", get(rehearse::feed))
-        .route("/rehearse/dvr/index.json", get(dvr::index))
-        .route("/rehearse/dvr/file", get(dvr::file))
-        .route("/rehearse/chat", post(rehearse::chat))
-        .route(
-            "/rehearse/frames",
-            get(rehearse::frames).post(rehearse::frame),
-        )
-        .route("/rehearse/order", post(rehearse::order))
-        .route(
-            "/rehearse/layers",
-            get(rehearse::layers).post(rehearse::save_layers),
-        )
-        .route("/rehearse/pack", post(rehearse::pack))
-        .route("/rehearse/options", post(rehearse::options))
-        .route("/rehearse/plugin", post(rehearse::plugin_param))
-        .route("/rehearse/plugin-parts", post(rehearse::plugin_parts))
-        .route("/rehearse/source", post(rehearse::source))
-        .route("/rehearse/obs/watch", post(rehearse::watch))
-        .route("/rehearse/obs/item", post(rehearse::item))
-        .route("/rehearse/obs/watch-source", post(rehearse::watch_source))
-        .route("/rehearse/obs/watch-shot", post(rehearse::watch_shot))
-        .route("/rehearse/obs/add", post(rehearse::add_obs_source))
-        .route("/rehearse/obs/shot", get(rehearse::shot))
-        .route("/rehearse/obs/source", post(rehearse::source_edit))
-        .route("/rehearse/add-source", post(rehearse::add_source))
-        .route("/rehearse/mode", post(rehearse::mode))
-        .with_state(Arc::new(shared))
+        .merge(edits)
+        .with_state(shared)
         .merge(more)
         .layer(axum::middleware::from_fn(read_cors));
     let tick_overlays = shared_overlays_for_tick(&watch_overlays);
@@ -831,7 +814,6 @@ async fn skin_css(
 async fn asset(State(s): State<Arc<Shared>>, UrlPath(name): UrlPath<String>) -> Response {
     let builtin = match name.as_str() {
         "sfx.js" => Some(SFX),
-        "dvr.js" => Some(DVR),
         _ => None,
     };
     let ext = name
@@ -918,7 +900,7 @@ fn visible_to(view: &Option<(String, Vec<String>)>, msg: &OverlayMsg) -> Option<
 
 /// Whether OBS's page of overlay `id` plays its sample (`aftercast overlay edit`).
 fn sample_for(s: &Shared, id: &str) -> bool {
-    s.rehearse.as_ref().is_some_and(|r| r.samples) && !matches!(id, "brb" | "starting")
+    s.edit.samples && !matches!(id, "brb" | "starting")
 }
 
 /// Sends the current overlay state, then every new message, until the page goes away.
@@ -1017,6 +999,15 @@ async fn state(State(s): State<Arc<Shared>>) -> Json<SessionState> {
     Json(s.state.borrow().clone())
 }
 
+/// Only who can read the token file may change things.
+async fn known(State(s): State<Arc<Shared>>, req: Request, next: Next) -> Response {
+    let given = req.headers().get(TOKEN_HEADER).map(|v| v.as_bytes());
+    if s.token.is_empty() || given != Some(s.token.as_bytes()) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    next.run(req).await
+}
+
 async fn command(
     State(s): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -1070,7 +1061,7 @@ mod tests {
             dir: dir.to_path_buf(),
             plugins: dir.join("plugins"),
             config: dir.join("aftercast.toml"),
-            rehearse: None,
+            edit: Edit::default(),
             more: Router::new(),
         };
         let (addr, server) = bind(0, shared).await.unwrap();
@@ -1391,7 +1382,7 @@ n = 9
 
     #[test]
     fn only_the_overlay_editor_plays_samples_in_obs_but_never_a_full_screen() {
-        let shared = |page: Option<Rehearse>| Shared {
+        let shared = |samples: bool| Shared {
             overlays: Overlays::default(),
             state: watch::channel(SessionState::default()).1,
             commands: mpsc::unbounded_channel().0,
@@ -1400,150 +1391,17 @@ n = 9
             dir: PathBuf::new(),
             plugins: PathBuf::new(),
             config: PathBuf::new(),
-            rehearse: page,
+            edit: Edit::new(None, samples),
             more: Router::new(),
         };
-        let page = || {
-            Rehearse::new(
-                watch::channel(Feed::default()).1,
-                mpsc::unbounded_channel().0,
-            )
-        };
-        let editor = shared(Some(page().with_samples()));
+        let editor = shared(true);
         assert!(sample_for(&editor, "keys") && sample_for(&editor, "status"));
         assert!(!sample_for(&editor, "brb") && !sample_for(&editor, "starting"));
-        assert!(!sample_for(&shared(Some(page())), "keys"));
-        assert!(!sample_for(&shared(None), "keys"));
+        assert!(!sample_for(&shared(false), "keys"));
     }
 
     #[tokio::test]
-    async fn the_editor_edits_obs_sources_through_commands() {
-        let dir = tempfile::tempdir().unwrap();
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        let (feed_tx, feed_rx) = watch::channel(Feed::default());
-        let shared = Shared {
-            overlays: Overlays::default(),
-            state: watch::channel(SessionState::default()).1,
-            commands: tx,
-            clock: Arc::new(Clock::new()),
-            token: "secret".into(),
-            dir: dir.path().to_path_buf(),
-            plugins: dir.path().join("plugins"),
-            config: dir.path().join("aftercast.toml"),
-            rehearse: Some(Rehearse::new(feed_rx, mpsc::unbounded_channel().0)),
-            more: Router::new(),
-        };
-        let (addr, server) = bind(0, shared).await.unwrap();
-        tokio::spawn(server);
-        let http = reqwest::Client::new();
-        let base = format!("http://{addr}/rehearse");
-        let watch_it = http
-            .post(format!("{base}/obs/watch"))
-            .json(&json!({ "scene": "Code" }))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(watch_it.status(), 204);
-        assert_eq!(
-            rx.recv().await,
-            Some(Command::WatchScene {
-                scene: "Code".into()
-            })
-        );
-        let edit = http
-            .post(format!("{base}/obs/item"))
-            .json(&json!({ "scene": "Code", "id": 7, "x": 12.5, "locked": true, "crop": [1, 2, 3, 4] }))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(edit.status(), 204);
-        let Some(Command::EditItem { scene, id, edit }) = rx.recv().await else {
-            panic!("an EditItem command");
-        };
-        assert_eq!((scene.as_str(), id), ("Code", 7));
-        assert_eq!(
-            (edit.x, edit.y, edit.locked, edit.crop),
-            (Some(12.5), None, Some(true), Some([1, 2, 3, 4]))
-        );
-        // A new source is added the same way.
-        let a = http
-            .post(format!("{base}/obs/add"))
-            .json(&json!({ "scene": "Code", "kind": "text_gdiplus_v3", "name": "Hello", "settings": { "text": "hi" } }))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(a.status(), 204);
-        let Some(Command::AddSource {
-            scene,
-            kind,
-            name,
-            settings,
-        }) = rx.recv().await
-        else {
-            panic!("an AddSource command");
-        };
-        assert_eq!(
-            (scene.as_str(), kind.as_str(), name.as_str()),
-            ("Code", "text_gdiplus_v3", "Hello")
-        );
-        assert_eq!(settings, json!({ "text": "hi" }));
-        // A source's settings and filters are watched and edited the same way.
-        let w = http
-            .post(format!("{base}/obs/watch-source"))
-            .json(&json!({ "source": "Cam" }))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(w.status(), 204);
-        assert_eq!(
-            rx.recv().await,
-            Some(Command::WatchSource {
-                source: "Cam".into()
-            })
-        );
-        let e = http
-            .post(format!("{base}/obs/source"))
-            .json(&json!({ "source": "Cam", "settings": { "active": false }, "filter": "Key", "filter_enabled": false }))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(e.status(), 204);
-        let Some(Command::EditSource { source, edit }) = rx.recv().await else {
-            panic!("an EditSource command");
-        };
-        assert_eq!(
-            (source.as_str(), edit.filter.as_str(), edit.filter_enabled),
-            ("Cam", "Key", Some(false))
-        );
-        assert_eq!(edit.settings, Some(json!({ "active": false })));
-        // The sources OBS listed come back in the feed.
-        feed_tx.send_replace(Feed {
-            items: Arc::new(ac_core::obs::SceneDetail {
-                scene: "Code".into(),
-                canvas: [2880.0, 1620.0],
-                items: vec![ac_core::obs::ItemDetail {
-                    id: 7,
-                    source: "Cam".into(),
-                    ..Default::default()
-                }],
-                input_kinds: vec![],
-            }),
-            ..Feed::default()
-        });
-        let feed: Value = http
-            .get(format!("{base}/feed"))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(feed["items"]["items"][0]["source"], "Cam");
-        assert_eq!(feed["items"]["canvas"], json!([2880.0, 1620.0]));
-    }
-
-    #[tokio::test]
-    async fn rehearse_saves_overlay_frames_and_reloads() {
+    async fn overlay_frames_are_saved_and_reloaded() {
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("aftercast.toml");
         fs::write(&config, "# mine\n").unwrap();
@@ -1557,16 +1415,19 @@ n = 9
             dir: dir.path().to_path_buf(),
             plugins: dir.path().join("plugins"),
             config: config.clone(),
-            rehearse: Some(Rehearse::new(
-                watch::channel(Feed::default()).1,
-                mpsc::unbounded_channel().0,
-            )),
+            edit: Edit::default(),
             more: Router::new(),
         };
         let (addr, server) = bind(0, shared).await.unwrap();
         tokio::spawn(server);
-        let url = format!("http://{addr}/rehearse/frames");
-        let http = reqwest::Client::new();
+        let url = format!("http://{addr}/edit/frames");
+        // Without the token nothing is told or changed.
+        assert_eq!(reqwest::get(&url).await.unwrap().status(), 401);
+        let token = [(TOKEN_HEADER.parse().unwrap(), "secret".parse().unwrap())];
+        let http = reqwest::Client::builder()
+            .default_headers(reqwest::header::HeaderMap::from_iter(token))
+            .build()
+            .unwrap();
         let post = |body: Value| http.post(&url).json(&body).send();
         let get = || async {
             let v: Value = http.get(&url).send().await.unwrap().json().await.unwrap();
@@ -1632,7 +1493,7 @@ n = 9
         assert_eq!(get().await["keys"]["x"], config::FRAMES[6].1);
 
         // Layer order: saved, reloaded, refused when it names an unknown overlay.
-        let order_url = format!("http://{addr}/rehearse/order");
+        let order_url = format!("http://{addr}/edit/order");
         let r = http
             .post(&order_url)
             .json(&json!({ "order": ["keys", "toast"] }))
@@ -1648,7 +1509,7 @@ n = 9
         assert_eq!(r.await.unwrap().status(), 400);
 
         // Layer folders: empty before the first save, kept in the home, only an object accepted.
-        let layers_url = format!("http://{addr}/rehearse/layers");
+        let layers_url = format!("http://{addr}/edit/layers");
         let got: Value = http
             .get(&layers_url)
             .send()
@@ -1678,7 +1539,7 @@ n = 9
         fs::create_dir_all(&skins).unwrap();
         fs::write(skins.join("neon.css"), ".key { color: lime; }").unwrap();
         fs::write(skins.join("Bad Name.css"), "").unwrap();
-        let pack_url = format!("http://{addr}/rehearse/pack");
+        let pack_url = format!("http://{addr}/edit/pack");
         let r = http
             .post(&pack_url)
             .json(&json!({ "skin": "clean" }))
@@ -1743,7 +1604,7 @@ n = 9
             assert_eq!(got.status(), 404, "{bad}");
         }
         let r = http
-            .post(format!("http://{addr}/rehearse/options"))
+            .post(format!("http://{addr}/edit/options"))
             .json(&json!({ "sound_skin": "mine" }))
             .send();
         assert_eq!(r.await.unwrap().status(), 204);

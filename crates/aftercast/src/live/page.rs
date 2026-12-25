@@ -195,7 +195,7 @@ fn shown(v: &View) -> Value {
         .map(|o| json!({ "name": o, "on": !v.overlays_off.contains(*o) }))
         .collect();
     json!({
-        "kind": if v.rehearse { "rehearse" } else if v.meta.is_recording() { "record" } else { "live" },
+        "kind": if v.samples { "overlays" } else if v.rehearse { "rehearse" } else if v.meta.is_recording() { "record" } else { "live" },
         "session": v.session,
         "begun": v.begun,
         "fresh": v.fresh,
@@ -211,6 +211,8 @@ fn shown(v: &View) -> Value {
         "starting_since": v.starting_since,
         "ending_at": v.ending_at,
         "obs": *v.obs,
+        "editing": { "scene": *v.obs_scene, "source": *v.obs_source },
+        "port": c.overlay.port,
         "scenes": {
             "main": c.obs.scenes.main, "brb": c.obs.scenes.brb, "privacy": c.obs.scenes.privacy,
             "starting": c.obs.scenes.starting, "ending": c.obs.scenes.ending,
@@ -262,9 +264,12 @@ async fn levels(State(desk): State<Arc<Desk>>) -> Json<Value> {
 #[derive(Deserialize)]
 struct Scene {
     scene: String,
+    /// What is see-through stays so (for a source that is laid over others).
+    #[serde(default)]
+    clear: bool,
 }
 
-/// OBS's picture of a scene. Asking keeps OBS making new ones for a few seconds.
+/// OBS's picture of a scene or a source. Asking keeps OBS making new ones for a few seconds.
 async fn shot(State(desk): State<Arc<Desk>>, Query(q): Query<Scene>) -> Response {
     let mut watched = desk.watched.lock().unwrap_or_else(PoisonError::into_inner);
     let told = watched
@@ -279,6 +284,7 @@ async fn shot(State(desk): State<Arc<Desk>>, Query(q): Query<Scene>) -> Response
         }
         let _ = desk.commands.send(Command::WatchShot {
             scene: q.scene.clone(),
+            clear: q.clear,
         });
         *watched = Some((q.scene, Instant::now()));
     }
