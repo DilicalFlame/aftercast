@@ -12,12 +12,14 @@
   import Series from "../sessions/Series.svelte";
   import Session from "../sessions/Session.svelte";
   import Sessions from "../sessions/Sessions.svelte";
+  import Air from "../live/Air.svelte";
+  import { follow } from "../live/live.svelte.js";
   import Editor from "./Editor.svelte";
   import Search from "./Search.svelte";
   import { shell, go, close, step, say } from "./shell.svelte.js";
   import { read } from "./places.js";
 
-  const PAGES = { home: Home, welcome: Welcome, sessions: Sessions, session: Session, series: Series, editor: Editor };
+  const PAGES = { home: Home, welcome: Welcome, sessions: Sessions, session: Session, series: Series, editor: Editor, live: Air, record: Air, rehearse: Air };
   const OVER = { new: NewProject, series: NewSeries, delete: DeleteProject, search: Search };
 
   async function asked(place) { // a link was followed: from the command line, the browser, another app
@@ -27,7 +29,7 @@
     if (q.unknown) say("That link leads nowhere in this version", true);
     go(q.unknown ? "home" : place);
   }
-  onMount(() => { window.asked = asked; asked(); });
+  onMount(() => { window.asked = asked; asked(); follow(); });
 
   function keys(e) {
     if (!e.ctrlKey || e.altKey) return;
@@ -51,7 +53,7 @@
       <div class="tab" class:on={t.id === shell.at} class:pin={t.id === "home"}>
         <button role="tab" aria-selected={t.id === shell.at} title={t.title} onclick={() => (shell.at = t.id)} onauxclick={e => e.button === 1 && close(t.id)}>
           {#if t.id === "home"}<Ring centre={t.id === shell.at ? "var(--marigold)" : "currentColor"} /><span class="sr">Home</span>
-          {:else}<Icon name={t.icon} size={17} /><span class="name">{t.title}</span>{/if}
+          {:else}{#if t.dot}<i class="dot" style:background={t.dot}></i>{:else}<Icon name={t.icon} size={17} />{/if}<span class="name">{t.title}</span>{/if}
         </button>
         {#if t.id !== "home"}<button class="x" title="Close" aria-label="Close {t.title}" onclick={() => close(t.id)}><Icon name="close" size={13} /></button>{/if}
         {#if t.busy != null}<i class="going" role="progressbar" aria-label="Working" aria-valuenow={Math.round(t.busy * 100)} style:width="{Math.max(4, t.busy * 100)}%"></i>{/if}
@@ -96,6 +98,7 @@
   .tab.pin { flex: none; }
   .tab.pin > button { padding: 0 16px; }
   .tab.pin.on { color: var(--marigold); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .x { width: 21px; height: 21px; margin-right: 6px; border-radius: 7px; display: grid; place-items: center; color: var(--faint); }
   .x:hover { background: var(--raised); color: var(--text); }
