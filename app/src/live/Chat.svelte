@@ -9,7 +9,7 @@
   let box = $state(), text = $state(""), only = $state(null), finding = $state(false), find = $state(""), stuck = $state(true);
   let all = $derived(v.chat.filter(m => (!only || m.author_channel_id === only.id) && (!find || (m.text + " " + m.author_name).toLowerCase().includes(find.toLowerCase()))));
   const COLOURS = ["sky", "rose", "moss", "marigold"];
-  const colour = m => m.is_owner ? "var(--dim)" : `var(--${COLOURS[[...m.author_channel_id].reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 7) & 3]}-text)`;
+  const colour = m => m.is_owner || shell.look.plain ? "var(--dim)" : `var(--${COLOURS[[...m.author_channel_id].reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 7) & 3]}-text)`;
   const who = m => m.is_owner ? "You" : m.author_name.replace(/^@/, "");
   // Follows the newest, unless you scrolled back to read.
   $effect(() => { all.length; if (untrack(() => stuck)) tick().then(() => box && (box.scrollTop = box.scrollHeight)); });

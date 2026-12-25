@@ -2,13 +2,18 @@
 // by a link or by the command line alike.
 import { KINDS, read, tabOf } from "./places.js";
 
+function kept(name) { try { return JSON.parse(localStorage[name]); } catch { return null; } }
+const HOME = { id: "home", place: "home", title: "Home" };
+// What goes on now is not begun again by opening the app.
+const again = () => (kept("look2")?.back && kept("tabs")?.filter(t => t.id !== "home" && !["live", "record", "rehearse", "player"].includes(t.id))) || [];
+
 class Shell {
-  tabs = $state([{ id: "home", place: "home", title: "Home" }]);
+  tabs = $state([HOME, ...again()]);
   at = $state("home");
   said = $state.raw(null); // { text, bad }
   over = $state.raw(null); // what is over the page: { kind, ... }
   changes = $state(0); // goes up when a project or a series was made, named or deleted
-  look = $state({ theme: document.documentElement.dataset.theme });
+  look = $state(kept("look2") ?? { theme: "graphite" }); // { theme, still, plain, back }
 }
 export const shell = new Shell();
 
@@ -42,7 +47,6 @@ export function say(text, bad = false) {
 export const changed = () => { shell.changes++; };
 export const fail = e => say(e.message || String(e), true);
 
-export function theme(name) {
-  shell.look.theme = document.documentElement.dataset.theme = name;
-  localStorage.look2 = JSON.stringify(shell.look);
-}
+// How the app looks and opens, kept on this computer: see public/look.js.
+export function tune(some) { Object.assign(shell.look, some); localStorage.look2 = JSON.stringify(shell.look); window.look(); }
+export const theme = name => tune({ theme: name });

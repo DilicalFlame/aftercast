@@ -6,13 +6,17 @@
   import Icon from "../ui/Icon.svelte";
   import Rename from "../ui/Rename.svelte";
   import Ring from "../ui/Ring.svelte";
+  import Broken from "../settings/Broken.svelte";
+  import { P, load } from "../settings/prefs.svelte.js";
   import { open, projectMenu } from "./project.js";
 
   let { on } = $props();
   let H = $state.raw(null), top = $state.raw(null), pick = $state(null), more = $state(false);
   let wide = $state(0), high = $state(0);
   // Asked again whenever Home is looked at: other tabs and the command line change it.
-  $effect(() => { shell.changes; if (on) api("/api/projects").then(got => (H = got), fail); });
+  $effect(() => { shell.changes; if (on) look(); });
+  // Without its settings file nothing can be shown: then that is what is said.
+  const look = () => api("/api/projects").then(got => { H = got; P.broken = ""; }, async e => { await load(); if (!P.broken) fail(e); });
 
   let series = $derived(seriesOf(H)), naming = $state(null);
   // A rehearsal is not something to edit; Past sessions has them.
@@ -59,7 +63,8 @@
 
 <svelte:window bind:innerWidth={wide} bind:innerHeight={high} />
 
-{#if H && !H.projects.length}
+{#if P.broken}<Broken fixed={look} />
+{:else if H && !H.projects.length}
 <div class="home none" role="presentation" ondrop={dropped}>
   <div class="head"><h1>What are you making?</h1></div>
   <button class="block red" onclick={() => go("live")}><span class="ring"><Ring size={490} /></span><Icon name="live" size={34} width={2} /><b>Go live</b><span>Your stream, the chat and your overlays in one place</span></button>

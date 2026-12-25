@@ -4,7 +4,7 @@
 @font-face { font-family: "JetBrains Mono"; src: url(/fonts/jetbrains-mono.woff2); font-weight: 100 800; }
 @font-face { font-family: "Anek Devanagari"; src: url(/fonts/anek-devanagari.woff2); font-weight: 100 800; unicode-range: U+0900-097F, U+1CD0-1CFF, U+200C-200D, U+25CC, U+A8E0-A8FF; }
 
-:root {
+:root, [data-theme="graphite"] {
   --ink: #101011; --page: #1a1a1c; --panel: #262629; --raised: #333337; --hover: #434348; --line: #3a3a3f;
   --text: #f6f5f2; --dim: #b9b8b5; --faint: #94938f;
   --marigold: #ffbf3f; --on-marigold: #2b1b00; --red: #ff5b3d; --on-red: #2b0800;
@@ -47,6 +47,7 @@ button:disabled { cursor: default; opacity: .45; }
 .btn.big { height: 48px; padding: 0 20px; border-radius: 15px; font-size: 17px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
+[data-still] *, [data-still] ::before, [data-still] ::after { transition: none !important; animation: none !important; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; } }
 
 /* Shared pieces. */

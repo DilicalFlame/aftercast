@@ -5,7 +5,7 @@ const WORDS = {
   "Templates found": { label: "Description is written", bad: "The description has a mistake" },
   "liveChatId present": { label: "Chat is connected", bad: "The chat is off", why: "Turn on live chat for this stream in YouTube Studio", fix: { say: "Open YouTube Studio", url: "https://studio.youtube.com" } },
   "OBS connected": { label: "OBS is connected", bad: "OBS is closed", why: "Nothing can be sent without it", fix: { say: "Open OBS", do: "obs" } },
-  "OBS scenes exist": { label: "The scenes are there", bad: "A scene is missing in OBS", fix: { say: "Choose the scenes", do: "settings/obs" } },
+  "OBS scenes exist": { label: "The scenes are there", bad: "A scene is missing in OBS", fix: { say: "Choose the scenes", do: "settings/streaming/main" } },
   "OBS recording": { label: "OBS is recording", bad: "OBS is not recording", why: "Your copy is what you edit later", fix: { say: "Start recording", do: "rec" } },
   "YouTube broadcast ready": { label: "YouTube is ready", bad: "YouTube is not ready", why: "Finish setting up this stream in YouTube Studio", fix: { say: "Open YouTube Studio", url: "https://studio.youtube.com" } },
   "YouTube receiving video": { label: "YouTube receives the video", bad: "YouTube receives nothing" },

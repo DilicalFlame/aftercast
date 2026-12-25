@@ -19,10 +19,11 @@
   import Library from "../library/Library.svelte";
   import Editor from "./Editor.svelte";
   import Search from "./Search.svelte";
+  import Settings from "../settings/Settings.svelte";
   import { shell, go, close, step, say } from "./shell.svelte.js";
   import { read } from "./places.js";
 
-  const PAGES = { home: Home, welcome: Welcome, sessions: Sessions, session: Session, series: Series, editor: Editor, live: Air, record: Air, rehearse: Air, player: Player, overlays: Overlays, library: Library };
+  const PAGES = { home: Home, welcome: Welcome, sessions: Sessions, session: Session, series: Series, editor: Editor, live: Air, record: Air, rehearse: Air, player: Player, overlays: Overlays, library: Library, settings: Settings, addons: Settings, update: Settings };
   const OVER = { new: NewProject, series: NewSeries, delete: DeleteProject, search: Search };
 
   async function asked(place) { // a link was followed: from the command line, the browser, another app
@@ -32,6 +33,7 @@
     if (q.unknown) say("That link leads nowhere in this version", true);
     go(q.unknown ? "home" : place);
   }
+  $effect(() => { localStorage.tabs = JSON.stringify(shell.tabs.map(({ id, place, title, icon }) => ({ id, place, title, icon }))); });
   onMount(() => { window.asked = asked; asked(); follow(); });
 
   function keys(e) {

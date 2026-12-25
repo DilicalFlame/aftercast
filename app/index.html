@@ -5,10 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
 <title>aftercast</title>
-<script>
-  // Before anything is drawn, so a light window never starts dark.
-  try { document.documentElement.dataset.theme = JSON.parse(localStorage.look2 || "{}").theme || "graphite"; } catch {}
-</script>
+<script src="/look.js"></script>
 </head>
 <body>
 <script type="module" src="/src/main.js"></script>
