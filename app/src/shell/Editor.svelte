@@ -6,7 +6,8 @@
 <script>
   import { onDestroy } from "svelte";
   import { read } from "./places.js";
-  import { go, name, shell } from "./shell.svelte.js";
+  import { api, pathsOf } from "../lib/api.js";
+  import { changed, close, fail, go, name, shell } from "./shell.svelte.js";
   let { id, place, on } = $props();
   let at = $derived(read(place));
   const project = read(place).rest[0];
@@ -17,6 +18,8 @@
     title: t => name(id, t),
     busy: part => { const t = shell.tabs.find(t => t.id === id); if (t) t.busy = part; }, // how far its work is, 0 to 1, or null
     key: e => window.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey })),
+    paths: pathsOf, // where the files of a drop are: only the app's own page can ask
+    move: slug => api("/api/projects/move", { name: project, series: slug }).then(({ name: now }) => { close(id); go(`editor/${now}/prepare`); changed(); }, fail),
   });
   onDestroy(() => open.delete(project));
   $effect(() => page?.asked(at.rest[1], at.q)); // a link into it: "editor/ep2/spelling?t=8"

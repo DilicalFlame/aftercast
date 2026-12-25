@@ -18,7 +18,7 @@
   const loaded = load().then(() => { poll(); if (app.P?.ready) loadVideos(); }, fail);
   onMount(() => tab.ready({
     asked: (part, q) => loaded.then(() => { // a link: "editor/<project>/spelling?t=8"
-      if (part) { if (["prepare", "edit", "videos", "motion"].includes(part)) open(part); else if (app.P?.ready) { open("edit"); openPanel(part); } }
+      if (part) { if (["prepare", "edit", "videos", "motion"].includes(part)) open(part); else if (app.P?.ready) { open("edit"); if (part === "export") ui.exporting = "full"; else openPanel(part); } }
       if (q.t && app.P?.ready) seekTo(+q.t);
     }),
     shown: on => { if (!on) audio.pause(); },

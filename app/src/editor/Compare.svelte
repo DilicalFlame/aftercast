@@ -22,7 +22,7 @@
 
   const bars = (cv, get) => { // the sound between two seconds, its cut part dim
     $effect(() => {
-      nr.rev; const { a, b, out, dim } = get(); if (!nr.peaks) return;
+      ui.rev; const { a, b, out, dim } = get(); if (!nr.peaks) return;
       const g = fit(cv), w = cv.width, h = cv.height, d = devicePixelRatio || 1, one = 6 * d, per = (b - a) / w;
       for (let x = 0; x < w; x += one) { const s = a + x * per, m = loudest(nr.peaks, s, s + one * per), hh = Math.max(4 * d, m * (h - 4 * d)); g.fillStyle = dim || (out && s >= out[0] && s < out[1]) ? C.faint : C.text; g.beginPath(); g.roundRect(x, (h - hh) / 2, 3 * d, hh, 1.5 * d); g.fill(); }
     });

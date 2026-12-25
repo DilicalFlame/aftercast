@@ -66,6 +66,7 @@ export const ui = $state({
   moving: false, // the picture in hand is moved about on the canvas
   join: "", // the clip whose way in is being chosen
   swap: null, // a picture or a sound is being chosen: { clip, sounds, done, first, at }
+  rev: 0, // goes up when the sound's shape was read again
   exported: "", // the kind of the export that has just ended
   compare: false, // what Check found is shown close up
   exporting: "", // the export box is open: "full", or the ids of the videos
@@ -455,6 +456,7 @@ export async function poll() {
       watching = false;
       const job = app.job, claude = job.kind === "assistant", first = job.kind === "prepare" && !job.error && !job.stopped && !app.P?.ready;
       if (job.stopped) toast(`${job.kind === "export" ? "Export stopped. The last file is kept." : claude ? "Stopped. The cuts so far are kept." : `Stopped while ${esc(doing(job).replace(/^./, x => x.toLowerCase()))}. What was done is kept.`}${again && !claude ? '<button class="tx go" data-again="1">Continue</button>' : ""}`, false, 12000);
+      else if (job.error && job.kind === "prepare" && ui.view === "prepare") {} // the page says it itself
       else if (job.error) toast(esc(job.error.split("\n")[0]), true);
       else if (["export", "video", "videos"].includes(job.kind) && !ui.next) {
         ui.exported = job.kind;
@@ -496,7 +498,7 @@ export async function setting(body) { try { app.S = await api("api/settings", bo
 /* ---- what the running job is at, in words: the server names its steps for itself ---- */
 const STEPS = {
   ingest: "Taking in the recording", vod: "Getting YouTube's copy", calibrate: "Measuring the delay", audio: "Reading the sound", clean: "Cleaning the voice",
-  vocab: "Gathering terms", transcribe: "Transcribing", correct: "Fixing terms", emotion: "Reading emotion", voice: "Reading tone of voice", silence: "Finding silences",
+  vocab: "Gathering terms", transcribe: "Writing the words", correct: "Fixing terms", emotion: "Reading emotion", voice: "Reading tone of voice", silence: "Finding silences",
   git: "Reading commits", frames: "Saving frames", ocr: "Reading the screen", activity: "Reading activity", segments: "Finding chapters", secrets: "Checking for secrets",
   index: "Indexing", library: "Adding to the library", pauses: "Finding pauses", chunks: "Finding lines", assistant: "Claude is editing",
   downloading: "Downloading", probe: "Reading files", scenes: "Finding scenes", thumbs: "Making thumbnails", caption: "Describing files", embed: "Making files findable",
@@ -608,7 +610,7 @@ export async function load() {
       // Against the recording's own loud parts (its 99th percentile), so speech fills the height.
       const sorted = Uint8Array.from(peaks).sort(), top = sorted[Math.floor(sorted.length * 0.99)] || 255;
       for (let i = 0; i < peaks.length; i++) peaks[i] = Math.min(255, (peaks[i] * 255) / top);
-      nr.peaks = peaks; nr.rev++;
+      nr.peaks = peaks; nr.rev++; ui.rev++;
     }
   }
 }
