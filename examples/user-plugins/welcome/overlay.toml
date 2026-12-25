@@ -1,0 +1,156 @@
+# Welcome: greets each viewer the first time they chat on a stream.
+[overlay]
+id = "welcome"
+name = "Welcome"
+version = "1.0.0"
+api = 1
+entry = "index.html"
+description = "A short welcome for each viewer's first message. Can dock in the status bar (centered)."
+author = "aftercast"
+license = "MIT"
+
+[frame]
+x = 460
+y = 900
+width = 1000
+height = 100
+align = "center"
+
+# Docks as a segment, in the middle of the bar.
+[dock]
+label = "Welcome"
+
+[[param]]
+key = "message"
+type = "text"
+label = "Message"
+default = "Welcome, {name}, thanks for joining!"
+group = "Message"
+help = "{name} is the viewer's name."
+
+[[param]]
+key = "returning"
+type = "select"
+label = "Someone who chatted on an earlier stream"
+default = "say welcome back"
+options = ["say welcome back", "welcome them like new", "don't welcome"]
+group = "Message"
+help = "aftercast remembers each viewer's channel id (state/chatters.txt in your home) to tell."
+
+[[param]]
+key = "message_back"
+type = "text"
+label = "Welcome back message"
+default = "Welcome back, {name}!"
+group = "Message"
+
+[[param]]
+key = "prefix"
+type = "text"
+label = "Text before"
+default = ""
+group = "Message"
+help = "An emoji or a word in front, e.g. a wave."
+
+[[param]]
+key = "name_case"
+type = "select"
+label = "Name"
+default = "as written"
+options = ["as written", "UPPER"]
+group = "Message"
+
+[[param]]
+key = "seconds"
+type = "number"
+label = "Seconds on screen"
+default = 6
+min = 2
+max = 30
+group = "Message"
+
+[[param]]
+key = "animation"
+type = "select"
+label = "Animation"
+default = "slide"
+options = ["slide", "fade", "pop", "none"]
+group = "Message"
+
+[[param]]
+key = "max_queue"
+type = "number"
+label = "Welcomes waiting at most"
+default = 5
+min = 1
+max = 20
+group = "Message"
+help = "When many people arrive at once the rest are dropped."
+
+[[param]]
+key = "skip_owner"
+type = "bool"
+label = "Not for the channel owner"
+default = true
+group = "Who"
+
+[[param]]
+key = "skip_mods"
+type = "bool"
+label = "Not for moderators"
+default = false
+group = "Who"
+
+[[param]]
+key = "skip_supporters"
+type = "bool"
+label = "Not for Super Chats and members (the alert greets them)"
+default = false
+group = "Who"
+
+[[param]]
+key = "ignore"
+type = "list"
+label = "Never welcome (one name per line)"
+default = []
+group = "Who"
+help = "Bots such as Nightbot."
+
+[[param]]
+key = "dock_label"
+type = "bool"
+label = "Show the word Welcome in the status bar"
+default = false
+group = "Status bar"
+
+[capabilities]
+reads = ["welcome"]
+audio = false
+network = []
+
+[[skin]]
+id = "nvim"
+name = "Neovim"
+
+[[skin]]
+id = "clean"
+name = "Clean"
+
+[[skin]]
+id = "broadcast"
+name = "Broadcast"
+
+[[skin]]
+id = "glass"
+name = "Glass"
+
+[[skin]]
+id = "minimal"
+name = "Minimal"
+
+[[scenario]]
+name = "Sample"
+[scenario.state.welcome]
+action = "show"
+[scenario.state.welcome.data]
+author = "viewer42"

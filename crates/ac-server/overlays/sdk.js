@@ -16,6 +16,8 @@ const query = new URLSearchParams(location.search);
 // A sample in the editor (?demo), or OBS's page while `aftercast overlay edit` runs.
 const demo = query.has("demo") || !!boot.sample;
 const thumb = demo && query.has("nodock");
+// A docked plugin's page as the status bar draws it: the value only, sized to its content.
+const seg = query.has("seg");
 const mode = thumb ? "thumb" : demo ? "demo" : "live";
 
 // A store whose value only the SDK sets.
@@ -137,9 +139,10 @@ const cssList = (name) => {
 const readTheme = () => {
   const r = rootStyle(), b = bodyStyle();
   // In the status bar instead of its own frame (a thumbnail shows the overlay alone).
-  const docked = !thumb && boot.id !== "status" && cssList("--docked").includes(boot.id);
+  const docked = !thumb && !seg && boot.id !== "status" && cssList("--docked").includes(boot.id);
   dockedStore._set(docked);
   document.documentElement.classList.toggle("ac-docked", docked);
+  document.documentElement.classList.toggle("ac-seg", seg);
   themeStore._set({
     bg: cssVar(r, "--bg"), accent: cssVar(r, "--accent"), fg: cssVar(r, "--fg"), muted: cssVar(r, "--muted"),
     fontMono: cssVar(r, "--font-mono"), fontSans: cssVar(r, "--font-sans"),
@@ -263,6 +266,8 @@ const ac = {
   docked: view(dockedStore),
   /** Hidden for now because an overlay it is set to hide for is on screen. */
   suppressed: view(suppressedStore),
+  /** `true` when the status bar shows this page as its segment (a docked plugin draws just its value). */
+  seg,
   /** The URL's query (?demo, ?nodock, ?only=...). */
   query,
   /** A CSS variable of the page (the editor and the host set some), as a string. */
@@ -330,6 +335,14 @@ if (partIds.length) {
 }
 const start = () => {
   readTheme();
+  // The bar sizes the segment's frame from this.
+  if (seg) {
+    const f = document.getElementById("ac-frame");
+    new ResizeObserver(() => {
+      const r = f.getBoundingClientRect();
+      parent.postMessage({ aftercast: "seg", id: boot.id, w: Math.ceil(r.width), h: Math.ceil(r.height) }, "*");
+    }).observe(f);
+  }
   schedulePlace();
   if (demo) applyScenario(query.get("scenario") || undefined);
   if (thumb) becomeReady();

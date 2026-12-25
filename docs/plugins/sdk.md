@@ -84,6 +84,7 @@ to `ac.on` listeners once and not stored.
 
 | | |
 |---|---|
+| `ac.seg` | `true` when the status bar shows this page as its segment (`?seg`; the manifest has `[dock]`): draw only the value, the bar draws the label. |
 | `ac.docked` | Store: `true` while this overlay sits in the status bar instead of its own frame. The page is hidden for you; read it if you want to stop work. |
 | `ac.suppressed` | Store: `true` while an overlay this one is set to hide for is on screen. The frame fades for you. |
 

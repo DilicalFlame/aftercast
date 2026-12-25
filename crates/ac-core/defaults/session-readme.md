@@ -12,6 +12,8 @@
 ## Questions answered
 {% for q in questions_answered %}- {{ q.ts }} {{ q.author }}: {{ q.text }}
 {% endfor %}{% endif %}
+{% include "partials/commands.md" %}
+
 {% include "partials/links.md" %}
 
 {% include "partials/support.md" %}

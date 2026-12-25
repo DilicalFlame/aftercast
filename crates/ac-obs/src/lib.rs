@@ -111,6 +111,12 @@ pub enum Request {
     },
     /// Starts OBS Virtual Camera unless it runs (a rehearse page shows it as the video).
     StartVirtualCam,
+    /// In the privacy scene (`on`): switch OBS to its Cut transition, remembering the one in
+    /// use, so leaving the scene shows no stinger; off: put that one back. Does nothing when
+    /// OBS already uses a cut (or has none).
+    PrivacyCut {
+        on: bool,
+    },
     /// Stops OBS Virtual Camera if it runs (`:end`).
     StopVirtualCam,
     Mute {
@@ -423,6 +429,8 @@ async fn serve(
     delay.apply(client, delay.ms, send).await;
     // A delayed scene switch waiting for its time; a newer switch replaces it.
     let mut pending_scene: Option<(tokio::time::Instant, String)> = None;
+    // The transition OBS used before `Request::PrivacyCut` switched it to a cut.
+    let mut saved_transition: Option<String> = None;
     // Levels arrive about 20 times a second; pass on at most 10.
     let mut last_levels = tokio::time::Instant::now();
     send(Update::Connected(
@@ -477,6 +485,23 @@ async fn serve(
                     pending_scene = None;
                     if let Err(e) = client.scenes().set_current_program_scene(name.as_str()).await {
                         send(Update::Failed(format!("switching to scene {name:?}: {}", error_chain(&e))));
+                    }
+                }
+                Some(Request::PrivacyCut { on }) => {
+                    let transitions = client.transitions();
+                    if on {
+                        if saved_transition.is_none()
+                            && let (Ok(now), Ok(all)) = (transitions.current().await, transitions.list().await)
+                            && now.kind != "cut_transition"
+                            && let Some(cut) = all.transitions.iter().find(|t| t.kind == "cut_transition")
+                            && transitions.set_current(&cut.id.name).await.is_ok()
+                        {
+                            saved_transition = Some(now.id.name);
+                        }
+                    } else if let Some(name) = saved_transition.take()
+                        && let Err(e) = transitions.set_current(&name).await
+                    {
+                        send(Update::Failed(format!("putting the {name:?} transition back: {}", error_chain(&e))));
                     }
                 }
                 Some(Request::StartVirtualCam) => {

@@ -34,6 +34,10 @@ Messages are delayed by `[stream] delay_ms` (so overlays stay with a delayed pic
 | `toast` | event | `{ text: string }`. A bot reply that did not fit in chat. |
 | `captions` | event | `{ text: string, final: boolean }`. A partial line Whisper is still revising (`final: false`), or a finished one. |
 | `keys` | event | One of `{ ch: string }` (typed text), `{ combo: string }` (a shortcut such as `"Ctrl+Shift+p"`), `{ ch, combo }` (Enter and Tab), `{ back: true }` (Backspace). Password boxes and denied apps never reach the stream. |
+| `system` | state | `{ boot_ms: number \| null, live_since_ms: number \| null }`. When this computer started, and when the stream went live (`null` while not live). Always shown. |
+| `command` | event | `{ name: string, author: string, moderator: bool }`. A custom chat command from `[bot.commands]` ran (after its cooldowns); `name` is without the prefix. |
+| `tally` | state | `{ counts: { [command]: number } }`. How many times each custom chat command ran since aftercast started. Always shown. |
+| `welcome` | event | `{ author: string, owner: bool, moderator: bool, member: bool, supporter: bool, returning: bool }`. The first message of each chatter on this stream (people who spoke before aftercast connected are not new). `returning` is true when that channel chatted on an earlier stream. |
 | `alert` | event | `{ author: string, amount: string, text: string, member: boolean }`. A Super Chat or membership. |
 
 Optional fields may be missing; treat every field defensively (`(m.data || {}).title || ""`).

@@ -483,8 +483,28 @@ impl Ctx<'_> {
                     },
                     Style::new().fg(INFO),
                 ),
+                // The series is what went wrong when a stream started in the wrong one: a loud
+                // block, with the way to change it right beside it.
                 Line::from(vec![
-                    Span::styled(view.series.name.clone(), Style::new().fg(MUTED).bold()),
+                    Span::styled(
+                        " SERIES ",
+                        Style::new()
+                            .fg(Color::Black)
+                            .bg(WARN)
+                            .add_modifier(Modifier::DIM),
+                    ),
+                    Span::styled(
+                        format!(" {} ", view.series.name.to_uppercase()),
+                        Style::new().fg(Color::Black).bg(WARN).bold(),
+                    ),
+                    Span::styled(
+                        if view.begun || view.series.all.len() < 2 {
+                            String::new()
+                        } else {
+                            "  c: change".into()
+                        },
+                        Style::new().fg(WARN).bold(),
+                    ),
                     Span::styled(
                         format!(
                             "  ·  {} episodes  ·  {} on air  ·  {}",
@@ -502,8 +522,12 @@ impl Ctx<'_> {
 
         // The buttons: as tall as the logo, each with its key under the label. Keys work
         // from anywhere on Home, so the buttons never take the focus.
-        let buttons: Vec<(&str, &str, Style)> = if view.begun {
-            vec![("Dashboard", "esc", Style::new().fg(Color::Black).bg(ACCENT))]
+        let buttons: Vec<(&str, String, Style)> = if view.begun {
+            vec![(
+                "Dashboard",
+                "esc".into(),
+                Style::new().fg(Color::Black).bg(ACCENT),
+            )]
         } else {
             let start = if go_live(view) {
                 "Go Live"
@@ -515,20 +539,29 @@ impl Ctx<'_> {
                 "Resume"
             };
             vec![
-                (start, "s", Style::new().fg(Color::Black).bg(ACCENT)),
-                ("Quit", "q", Style::new().fg(TEXT).bg(RAISED)),
+                // With several series the button says which one it starts in.
+                (
+                    start,
+                    if view.series.all.len() > 1 {
+                        format!("s · {}", view.series.short)
+                    } else {
+                        "s".into()
+                    },
+                    Style::new().fg(Color::Black).bg(ACCENT),
+                ),
+                ("Quit", "q".into(), Style::new().fg(TEXT).bg(RAISED)),
             ]
         };
         let mut x = right.x + right.width;
         for (label, key, style) in buttons.into_iter().rev() {
-            let width = (label.chars().count() as u16 + 8).max(12);
+            let width = (label.chars().count().max(key.chars().count()) as u16 + 8).max(12);
             x = x.saturating_sub(width);
             let area = Rect { x, width, ..right };
             frame.render_widget(
                 Paragraph::new(vec![
                     Line::raw(""),
                     Line::styled(label.to_owned(), style.bold()),
-                    Line::styled(key.to_owned(), style.add_modifier(Modifier::DIM)),
+                    Line::styled(key.clone(), style.add_modifier(Modifier::DIM)),
                     Line::raw(""),
                 ])
                 .alignment(Alignment::Center)
@@ -1247,6 +1280,7 @@ pub fn hints() -> Vec<(String, String)> {
         ("j/k", "move"),
         ("⏎", "do"),
         ("^j/k", "scene"),
+        ("c", "series"),
         ("v", "layout"),
         (",", "settings"),
         (":", "cmd"),

@@ -340,11 +340,16 @@ pub async fn bind(
 /// `--y` (top left), `--w`, `--h`, `--s` (scale), `--r` (rotation), `--align`,
 /// `--text-align` and `--bg` (with its opacity; `--bg-solid` without).
 pub fn theme(o: &config::Overlay) -> String {
-    theme_with(o, &[])
+    theme_with(o, &[], &[])
 }
 
-/// [`theme`] plus the frames of plugin overlays (by id).
-pub fn theme_with(o: &config::Overlay, plugin_frames: &[(String, config::Frame)]) -> String {
+/// [`theme`] plus the frames of plugin overlays (by id) and the plugins that can dock in the
+/// status bar (id, segment label).
+pub fn theme_with(
+    o: &config::Overlay,
+    plugin_frames: &[(String, config::Frame)],
+    docks: &[(String, String)],
+) -> String {
     let mut css = format!(
         ":root {{ --bg: {}; --bg-solid: {}; --accent: {}; --fg: {}; --muted: {}; --font-mono: \"{}\"; --font-sans: \"{}\"; }}",
         o.bg, o.bg, o.accent, o.fg, o.muted, o.font_mono, o.font_sans
@@ -370,12 +375,35 @@ pub fn theme_with(o: &config::Overlay, plugin_frames: &[(String, config::Frame)]
         o.sound.brb_fade,
         o.sound.brb_clip
     ));
-    // Each segment of the status bar wears its overlay's skin (the pack when it has none).
-    let looks: Vec<String> = o
+    // The overlays that can be segments of the status bar: the dockable built-in ones, and the
+    // plugins that ask for it.
+    let segments: Vec<(&str, &config::Frame)> = o
         .frames()
         .into_iter()
         .filter(|(n, _)| config::DOCKABLE.contains(n))
-        .map(|(n, f)| {
+        .chain(
+            plugin_frames
+                .iter()
+                .filter(|(n, _)| docks.iter().any(|d| d.0 == *n))
+                .map(|(n, f)| (n.as_str(), f)),
+        )
+        .collect();
+    css.push_str(&format!(
+        "\n:root {{ --dock-labels: {}; }}",
+        if docks.is_empty() {
+            "none".into()
+        } else {
+            docks
+                .iter()
+                .map(|(id, l)| format!("{id}={}", l.replace(' ', "_")))
+                .collect::<Vec<_>>()
+                .join(" ")
+        }
+    ));
+    // Each segment of the status bar wears its overlay's skin (the pack when it has none).
+    let looks: Vec<String> = segments
+        .iter()
+        .map(|&(n, f)| {
             let skin = if f.skin.is_empty() { &o.skin } else { &f.skin };
             let skin = if SKINS.contains(&skin.as_str()) {
                 skin.as_str()
@@ -388,11 +416,7 @@ pub fn theme_with(o: &config::Overlay, plugin_frames: &[(String, config::Frame)]
     css.push_str(&format!("\n:root {{ --seg-skins: {}; }}", looks.join(" ")));
     // Where each segment sits in the bar (its align) and how opaque it is.
     let (mut aligns, mut opacities, mut pins) = (Vec::new(), Vec::new(), Vec::new());
-    for (n, f) in o
-        .frames()
-        .into_iter()
-        .filter(|(n, _)| config::DOCKABLE.contains(n))
-    {
+    for &(n, f) in &segments {
         let skin = if f.skin.is_empty() { &o.skin } else { &f.skin };
         let f = f.for_skin(skin);
         aligns.push(format!("{n}={}", f.align.name()));
@@ -406,11 +430,10 @@ pub fn theme_with(o: &config::Overlay, plugin_frames: &[(String, config::Frame)]
         pins.join(" ")
     ));
     // The overlays shown in the status bar instead of their own frame.
-    let docked: Vec<&str> = o
-        .frames()
-        .into_iter()
+    let docked: Vec<&str> = segments
+        .iter()
         .filter(|(_, f)| f.dock)
-        .map(|(n, _)| n)
+        .map(|&(n, _)| n)
         .collect();
     css.push_str(&format!(
         "\n:root {{ --docked: {}; }}",
@@ -646,7 +669,11 @@ pub fn apply_theme(overlays: &Overlays, config: &config::Config, plugins_dir: &P
     );
     let found = plugins::scan(plugins_dir);
     overlays.set_theme(
-        theme_with(&config.overlay, &plugins::frames(config, &found)),
+        theme_with(
+            &config.overlay,
+            &plugins::frames(config, &found),
+            &plugins::docks(config, &found),
+        ),
         plugins::runtime(config, &found),
     );
 }

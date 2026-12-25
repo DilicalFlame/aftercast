@@ -10,7 +10,7 @@ episode_pad = 3
 # Title handling: "keep" = never touch the YouTube title;
 # "format" = set title from title_format at session start (costs one videos.update).
 title_mode = "keep"
-title_format = "{{ channel.short }} #{{ stream.episode_padded }} · {{ quest.title | default('Live coding') }}"
+title_format = "{{ channel.short }} #{{ stream.episode_padded }} · {% if quest is defined %}{{ quest.title }}{% else %}Live coding{% endif %}"
 
 [paths]
 sessions = "sessions"          # relative to home
@@ -46,6 +46,7 @@ require_recording = true        # pre-flight warns loudly if OBS is not recordin
 record_into_session = true      # OBS records into <session>/media while aftercast runs
 launch = true                   # start OBS (never in safe mode) when it is not running
 auto_stream = true              # OBS starts streaming by itself while the broadcast waits for Go Live
+privacy_cut = false             # leaving the privacy scene is a cut, not your transition (e.g. a stinger)
 path = ""                       # obs64.exe; empty finds it in Program Files
 
 [obs.facecam]

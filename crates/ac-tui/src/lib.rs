@@ -119,12 +119,23 @@ pub struct View {
 /// What Home shows about the session's series.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SeriesInfo {
+    pub slug: String,
     pub name: String,
     pub short: String,
+    /// Every series, for switching on Home (`c`).
+    pub all: Vec<SeriesChoice>,
     /// Episodes in the series, this one included.
     pub episodes: usize,
     /// Total length of the recorded episodes, in seconds.
     pub aired_s: f64,
+}
+
+/// A series Home can switch to.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SeriesChoice {
+    pub slug: String,
+    pub name: String,
+    pub short: String,
 }
 
 /// Key capture as shown in the status bar (privacy is shown from the session state).
@@ -299,6 +310,8 @@ enum Mode {
     Help,
     Preflight,
     ConfirmQuit,
+    /// Home, before a new session starts: choose the series (the row picked).
+    SeriesPick(usize),
     ConfirmDelete {
         cid: String,
         title: String,
@@ -1072,6 +1085,36 @@ impl App {
                 }
                 self.mode = Mode::Settings(page);
             }
+            Mode::SeriesPick(i) => {
+                let all = &view.series.all;
+                let n = all.len().max(1);
+                let digit = match key.code {
+                    KeyCode::Char(c @ '1'..='9') => Some(c as usize - '1' as usize),
+                    _ => None,
+                };
+                match key.code {
+                    KeyCode::Esc | KeyCode::Char('q' | 'c') => {}
+                    KeyCode::Char('j') | KeyCode::Down | KeyCode::Tab => {
+                        self.mode = Mode::SeriesPick((i + 1) % n)
+                    }
+                    KeyCode::Char('k') | KeyCode::Up | KeyCode::BackTab => {
+                        self.mode = Mode::SeriesPick((i + n - 1) % n)
+                    }
+                    KeyCode::Enter => match all.get(i) {
+                        Some(s) if s.slug != view.series.slug => {
+                            self.send(Command::Series {
+                                name: s.slug.clone(),
+                            });
+                            self.message = Some(format!("switching to {}...", s.name));
+                        }
+                        _ => {}
+                    },
+                    _ => match digit.filter(|d| *d < all.len()) {
+                        Some(d) => self.mode = Mode::SeriesPick(d),
+                        None => self.mode = Mode::SeriesPick(i),
+                    },
+                }
+            }
             Mode::ConfirmQuit => match key.code {
                 KeyCode::Char('y') => self.finish(Command::Quit),
                 KeyCode::Char('f') => self.finish(Command::Finalize),
@@ -1449,6 +1492,23 @@ impl App {
                         self.send(Command::Reload);
                     }
                     Err(e) => self.message = Some(e.to_string()),
+                }
+            }
+            // c: change the series (a new session only: it starts over in the other one).
+            KeyCode::Char('c') if !view.begun => {
+                if !view.fresh {
+                    self.message = Some("the series is fixed once a session is resumed".into());
+                } else if view.series.all.len() < 2 {
+                    self.message = Some("there is only one series (aftercast series new)".into());
+                } else {
+                    let here = view
+                        .series
+                        .all
+                        .iter()
+                        .position(|s| s.slug == view.series.slug)
+                        .unwrap_or(0);
+                    self.from_home = true; // Home stays underneath, and is where Esc returns
+                    self.mode = Mode::SeriesPick(here);
                 }
             }
             KeyCode::Esc | KeyCode::Char('0') if view.begun => self.mode = Mode::Normal,
@@ -2886,6 +2946,40 @@ impl App {
                 76,
                 5,
             ),
+            Mode::SeriesPick(i) => {
+                if self.from_home {
+                    self.draw_home(frame, view);
+                }
+                let mut lines: Vec<Line<'static>> = view
+                    .series
+                    .all
+                    .iter()
+                    .enumerate()
+                    .map(|(n, s)| {
+                        let here = s.slug == view.series.slug;
+                        let text = format!(
+                            " {} {}  {}{} ",
+                            n + 1,
+                            s.short,
+                            s.name,
+                            if here { "  (current)" } else { "" }
+                        );
+                        if n == *i {
+                            Line::styled(text, Style::new().fg(Color::Black).bg(theme::INFO).bold())
+                        } else {
+                            Line::styled(text, Style::new().fg(theme::TEXT))
+                        }
+                    })
+                    .collect();
+                lines.push(Line::raw(""));
+                lines.push(chips(&[
+                    ("j/k", "move"),
+                    ("enter", "switch"),
+                    ("esc", "cancel"),
+                ]));
+                let height = lines.len() as u16 + 2;
+                (" Change series ".into(), lines, 76, height)
+            }
             Mode::ConfirmDelete { title, .. } => (
                 " Delete chapter ".into(),
                 vec![
@@ -4036,6 +4130,19 @@ mod tests {
             rec: None,
             rec_s: 0.0,
             series: SeriesInfo {
+                slug: "idd".into(),
+                all: vec![
+                    SeriesChoice {
+                        slug: "idd".into(),
+                        name: "Insomnia Driven Development".into(),
+                        short: "IDD".into(),
+                    },
+                    SeriesChoice {
+                        slug: "sd".into(),
+                        name: "Saturday Diaries".into(),
+                        short: "SD".into(),
+                    },
+                ],
                 name: "Insomnia Driven Development".into(),
                 short: "IDD".into(),
                 episodes: 42,
@@ -5068,6 +5175,50 @@ mute Mic/Aux
         assert!(!on_starting(&view));
         let text = screen(&mut app, &view);
         assert!(text.contains("On air soon"), "{text}");
+    }
+
+    #[test]
+    fn home_shows_the_series_loudly_and_c_switches_it() {
+        let clock = Arc::new(Clock::new());
+        let mut view = sample_view(&clock);
+        view.begun = false;
+        view.fresh = true;
+        let (_tx, rx) = watch::channel(view.clone());
+        let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
+        let mut app = App::new(clock, rx, cmd_tx);
+        app.mode = Mode::Preflight;
+        let text = text_at(&mut app, &view, 130, 40);
+        assert!(
+            text.contains("SERIES") && text.contains("INSOMNIA DRIVEN DEVELOPMENT"),
+            "{text}"
+        );
+        assert!(
+            text.contains("c: change") && text.contains("s · IDD"),
+            "{text}"
+        );
+        // c opens the picker on the current series; j and Enter switch to the next one.
+        app.key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE), &view);
+        assert_eq!(app.mode, Mode::SeriesPick(0));
+        // Home stays under the list (not the dashboard), and Esc comes back to it.
+        let text = screen(&mut app, &view);
+        assert!(
+            text.contains("Saturday Diaries") && text.contains("Checks"),
+            "{text}"
+        );
+        app.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), &view);
+        assert_eq!(app.mode, Mode::Preflight);
+        app.key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE), &view);
+        app.key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE), &view);
+        app.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), &view);
+        assert_eq!(
+            cmd_rx.try_recv().unwrap(),
+            Command::Series { name: "sd".into() }
+        );
+        // A resumed session cannot change series.
+        view.fresh = false;
+        app.mode = Mode::Preflight;
+        app.key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE), &view);
+        assert_eq!(app.mode, Mode::Preflight);
     }
 
     #[test]

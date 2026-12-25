@@ -1,0 +1,107 @@
+# Duck: A rubber duck that quacks when a viewer uses its chat command.
+[overlay]
+id = "duck"
+name = "Duck"
+version = "1.0.0"
+api = 1
+entry = "index.html"
+description = "A rubber duck that quacks when a viewer uses its chat command. Can dock in the status bar."
+author = "aftercast"
+license = "MIT"
+
+[frame]
+x = 40
+y = 300
+width = 400
+height = 80
+align = "left"
+
+[dock]
+label = "Duck"
+
+[[param]]
+key = "command"
+type = "text"
+label = "Chat command (without the !)"
+default = "duck"
+group = "Command"
+help = "It must be in [bot.commands] of aftercast.toml, with no text so chat stays quiet: duck = { text = \"\", reply = \"overlay\" }"
+
+[[param]]
+key = "idle"
+type = "text"
+label = "The duck"
+default = "🦆"
+group = "Look"
+
+[[param]]
+key = "reaction"
+type = "text"
+label = "When someone uses the command"
+default = "quack!"
+group = "Look"
+help = "Short: it sits in the status bar."
+
+[[param]]
+key = "seconds"
+type = "number"
+label = "Seconds it quacks"
+default = 3
+min = 1
+max = 30
+group = "Look"
+
+[[param]]
+key = "animation"
+type = "select"
+label = "Animation"
+default = "hop"
+options = ["hop", "none"]
+group = "Look"
+
+[[param]]
+key = "show_count"
+type = "bool"
+label = "Show how many times it was used"
+default = false
+group = "Look"
+
+[[param]]
+key = "dock_label"
+type = "bool"
+label = "Show the word Duck in the status bar"
+default = false
+group = "Status bar"
+
+[capabilities]
+reads = ["command", "tally"]
+audio = false
+network = []
+
+[[skin]]
+id = "nvim"
+name = "Neovim"
+
+[[skin]]
+id = "clean"
+name = "Clean"
+
+[[skin]]
+id = "broadcast"
+name = "Broadcast"
+
+[[skin]]
+id = "glass"
+name = "Glass"
+
+[[skin]]
+id = "minimal"
+name = "Minimal"
+
+[[scenario]]
+name = "Sample"
+[scenario.state.command]
+action = "show"
+[scenario.state.command.data]
+name = "duck"
+author = "viewer42"

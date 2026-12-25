@@ -11,7 +11,18 @@ let redock = () => {};
   let bar = null, lane = null, pinL = null, pinR = null, flash = null, barKey = "";
   // Segments of the bar that are not overlays. The viewer count is a sample: nothing here
   // knows the real one yet.
-  const EXTRA = { viewers: "Viewers", clock: "Time" };
+  const EXTRA = { viewers: "Viewers" };
+  // Plugins that can dock (id -> label, from the manifests' [dock]): each draws its own
+  // segment, a page of its (?seg) in a frame sized from the page's messages.
+  const plugs = () => Object.fromEntries(ac.cssList("--dock-labels").map((x) => x.split("=")));
+  const plugSize = {};
+  addEventListener("message", (e) => {
+    const d = e.data;
+    if (!d || d.aftercast !== "seg") return;
+    plugSize[d.id] = [d.w, d.h];
+    for (const f of document.querySelectorAll("iframe.plug"))
+      if (f.contentWindow === e.source) { f.style.width = `${d.w}px`; f.style.height = `${d.h}px`; }
+  });
   let viewers = 90 + Math.floor(Math.random() * 60);
   setInterval(() => { viewers = Math.max(1, viewers + Math.round((Math.random() - 0.42) * 4)); }, 2500);
   // Docked overlays the scene hides (their source is switched off): left out. The editor sets
@@ -22,6 +33,7 @@ let redock = () => {};
     aligns: Object.fromEntries(ac.cssList("--seg-aligns").map((x) => x.split("="))),
     pins: Object.fromEntries(ac.cssList("--seg-pins").map((x) => x.split("="))),
     extras: ac.cssList("--bar-extras"),
+    labels: ac.cssList("--dock-labels"),
     opacities: Object.fromEntries(ac.cssList("--seg-opacities").map((x) => x.split("="))),
     hidden: ac.cssList("--bar-hidden"),
     order: ac.cssList("--bar-order"),
@@ -47,15 +59,22 @@ let redock = () => {};
     const seg = el("span", `seg ${n}`);
     seg.dataset.s = skin;
     const val = el("span", "val");
-    seg.append(el("span", "label", DOCK[n] || EXTRA[n]), val);
+    const plug = n in plugs();
+    const text = DOCK[n] || EXTRA[n] || plugs()[n].replace(/_/g, " ");
+    if (text) seg.append(el("span", "label", text));
+    seg.append(val);
     const timer = el("span", "timer");
     let tick = null;
-    if (n === "viewers") {
+    if (plug) {
+      const f = el("iframe", "plug");
+      f.src = `/overlay/${n}?seg${ac.mode === "live" ? "" : "&demo"}`;
+      const [w, h] = plugSize[n] || [0, 0];
+      f.style.width = `${w}px`;
+      f.style.height = `${h || 24}px`;
+      val.append(f);
+    } else if (n === "viewers") {
       val.classList.add("num");
       tick = () => (val.textContent = viewers.toLocaleString());
-    } else if (n === "clock") {
-      val.classList.add("num");
-      tick = () => (val.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
     } else if (n === "now") {
       val.append(el("span", "text", d.quest || ""), timer);
       if (d.live_since_ms) tick = () => (timer.textContent = clock((Date.now() - d.live_since_ms) / 1000));
@@ -148,7 +167,7 @@ let redock = () => {};
     ac.send("barfit", { overflow: need > have + 1, need: Math.round(need), have: Math.round(have) });
   };
   const statusPut = (n, action, d) => {
-    if (!DOCK[n]) return;
+    if (!DOCK[n] && !(n in plugs())) return;
     if (n === "latency" && d && d.mini) action = "hide"; // the automatic counter is for the stream, not the bar
     statusBar();
     const old = segs[n];
@@ -194,6 +213,7 @@ const refresh = () => {
 redock = () => {
   for (const n of Object.keys(segs)) statusPut(n, "hide");
   for (const n of docked) {
+    if (n in plugs()) { statusPut(n, "show", {}); continue; }
     if (ac.mode !== "live") { if (sample[n]) statusPut(n, "show", sample[n]); continue; }
     const m = ac.state(n).get();
     if (m && m.action === "show") statusPut(n, "show", m.data || {});
@@ -202,7 +222,7 @@ redock = () => {
 ac.onTheme(refresh);
 docked = dockedNow();
 statusBar();
-if (ac.mode !== "live") redock();
+redock(); // on stream too: a docked plugin has no message to wait for
 for (const n of Object.keys(DOCK)) {
   ac.on(n, (m) => { if (ac.mode === "live" && docked.includes(n)) statusPut(n, m.action, m.data || {}); });
 }

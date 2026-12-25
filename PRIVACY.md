@@ -31,6 +31,9 @@ It does not read your Google profile, email address, contacts or any other Googl
   except in requests to Google's own APIs.
 - **Session data** (events, chat messages, rendered descriptions, logs, recordings
   metadata) is written to the folder you choose as the aftercast home, on your own disk.
+- **Returning viewers**: the YouTube channel id of everyone who chats is added to
+  `state/chatters.txt` in your home (nothing else about them), so the `welcome` overlay can tell
+  a returning viewer from a new one. Delete the file to forget them.
 - **Key presses and shell commands** you type during a session are recorded into the
   session folder (`keys.jsonl.zst`, `shell.jsonl`) and never leave your computer; typed
   text is also shown live on the `keys` overlay if you add it to OBS. Nothing is kept in

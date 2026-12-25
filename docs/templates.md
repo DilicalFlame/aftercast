@@ -59,6 +59,7 @@ them). The result must be at most `readme.max_chars` (5000) characters.
 ```text
 <home>/templates/
   session-readme.md          the README every new session starts from
+  partials/commands.md       the chat commands viewers can use (list yours here)
   partials/links.md          pieces you {% include %}
   partials/support.md
   session/                   optional: files copied into every new session folder
@@ -159,7 +160,7 @@ Home, using `channel.title_format` (one line, at most 100 characters, same varia
 ```toml
 [channel]
 title_mode = "format"
-title_format = "{{ channel.short }} #{{ stream.episode_padded }} · {{ quest.title | default('Live coding') }}"
+title_format = "{{ channel.short }} #{{ stream.episode_padded }} · {% if quest is defined %}{{ quest.title }}{% else %}Live coding{% endif %}"
 ```
 
 It costs one YouTube API call. With `"keep"` (the default) the title you made in YouTube Studio

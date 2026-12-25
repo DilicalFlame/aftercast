@@ -142,9 +142,16 @@ Design for it:
 
 ## Docking in the status bar
 
-If the overlay is one of the status bar's segments, the user can dock it there (`now`, `brb`,
-`latency`, `chapters`, `toast`). A docked overlay's own page is hidden for you (`ac.docked`); the
-`status` plugin draws it as a segment. Plugins that are not one of those do not dock.
+The built-in `now`, `brb`, `latency`, `chapters` and `toast` can dock in the status bar. So can
+any plugin whose manifest has a [`[dock]`](manifest.md#dock) section; the editor then shows a
+"Show in the status bar" switch for it (saved as `[plugins.<id>] dock = true`, and `pin`).
+
+A docked overlay's own page is hidden for you (`ac.docked`). The status bar draws the segment
+itself: its label (from `[dock] label`) and, for a plugin, your page loaded with `?seg` in a
+frame. In that mode `ac.seg` is `true`: draw **only the value** (no card, no label) in
+`#ac-frame`; the page is sized to its content. See `examples/user-plugins/clock`. Keep the page
+cheap (it runs once for its own frame and once per bar copy when the bar scrolls) and do not play
+sound when `ac.seg` is true.
 
 ## Hiding while another overlay shows
 

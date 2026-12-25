@@ -82,6 +82,18 @@ choice is saved in `[plugins.<id>]` and wins over these.
 A plugin that replaces a system overlay uses that overlay's frame (`[overlay.<id>]` in
 `aftercast.toml`) instead; this table is then only the first-run default.
 
+## `[dock]`
+
+Optional. Its presence lets the user dock the overlay in the status bar as a segment.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `label` | the overlay's `name` | The segment's label. Up to 12 letters, digits, spaces and `-`. |
+
+A `bool` param named `dock_label` gives the user a switch for the label: off, the bar shows just
+the value (the clock has one). In the bar the page is loaded with `?seg` and `ac.seg` is `true`: draw only the value. Details in
+[Editor](editor.md#docking-in-the-status-bar).
+
 ## `[capabilities]`
 
 What the plugin needs. Shown at install, and **enforced** by the host
@@ -125,6 +137,7 @@ as `ac.params`.
 | `options` | For `select`: the allowed strings (at least one). |
 | `group` | A section title: consecutive params with the same group are shown together. |
 | `help` | A line of explanation under the control. |
+| `in_bar` | Default `true`. Set `false` for a setting that means nothing while the plugin sits in the status bar (a card's size, say): the editor greys that field out while docked. The rest stay usable. |
 
 Types:
 

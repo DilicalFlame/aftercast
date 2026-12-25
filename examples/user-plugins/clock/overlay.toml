@@ -1,0 +1,204 @@
+# Clock: the date and time (DD/MM/YYYY hh:mm:ss by default), with settings for every part of it.
+[overlay]
+id = "clock"
+name = "Clock"
+version = "1.0.0"
+api = 1
+entry = "index.html"
+description = "The date and time, updated every 5 seconds. Can dock in the status bar."
+author = "aftercast"
+license = "MIT"
+
+[frame]
+x = 1380
+y = 40
+width = 500
+height = 80
+align = "right"
+
+# Lets the user dock it in the status bar as a segment with this label.
+[dock]
+label = "Time"
+
+[[param]]
+key = "show_date"
+type = "bool"
+label = "Show the date"
+default = true
+group = "Date"
+
+[[param]]
+key = "date_order"
+type = "select"
+label = "Order"
+default = "DD MM YYYY"
+options = ["DD MM YYYY", "MM DD YYYY", "YYYY MM DD"]
+group = "Date"
+
+[[param]]
+key = "date_sep"
+type = "select"
+label = "Separator"
+default = "/"
+options = ["/", "-", ".", "space", "none"]
+group = "Date"
+help = "Not used when the month is a name (18 Dec 2026)."
+
+[[param]]
+key = "month_style"
+type = "select"
+label = "Month"
+default = "number"
+options = ["number", "short name", "full name"]
+group = "Date"
+
+[[param]]
+key = "year_style"
+type = "select"
+label = "Year"
+default = "4 digits"
+options = ["4 digits", "2 digits"]
+group = "Date"
+
+[[param]]
+key = "pad_date"
+type = "bool"
+label = "Leading zeros (05 instead of 5)"
+default = true
+group = "Date"
+
+[[param]]
+key = "weekday"
+type = "select"
+label = "Weekday"
+default = "none"
+options = ["none", "short", "full"]
+group = "Date"
+
+[[param]]
+key = "show_time"
+type = "bool"
+label = "Show the time"
+default = true
+group = "Time"
+
+[[param]]
+key = "show_seconds"
+type = "bool"
+label = "Show seconds"
+default = true
+group = "Time"
+
+[[param]]
+key = "hours"
+type = "select"
+label = "Hours"
+default = "24 hour"
+options = ["24 hour", "12 hour"]
+group = "Time"
+
+[[param]]
+key = "am_pm"
+type = "bool"
+label = "Show AM / PM (12 hour)"
+default = true
+group = "Time"
+
+[[param]]
+key = "pad_hour"
+type = "bool"
+label = "Leading zero on the hour"
+default = true
+group = "Time"
+
+[[param]]
+key = "time_sep"
+type = "select"
+label = "Separator"
+default = ":"
+options = [":", ".", "-", "space"]
+group = "Time"
+
+[[param]]
+key = "timezone"
+type = "text"
+label = "Time zone"
+default = ""
+group = "Layout"
+help = "A name like Asia/Kolkata or America/New_York. Empty: this computer's."
+
+[[param]]
+key = "show_tz"
+type = "bool"
+label = "Show the time zone (IST, EST ...)"
+default = false
+group = "Layout"
+
+[[param]]
+key = "time_first"
+type = "bool"
+label = "Time before the date"
+default = false
+group = "Layout"
+
+[[param]]
+key = "joiner"
+type = "select"
+label = "Between date and time"
+default = "space"
+options = ["space", "  |  ", "  ·  ", "  -  ", "new line"]
+group = "Layout"
+
+[[param]]
+key = "prefix"
+type = "text"
+label = "Text before"
+default = ""
+group = "Layout"
+
+[[param]]
+key = "suffix"
+type = "text"
+label = "Text after"
+default = ""
+group = "Layout"
+
+[[param]]
+key = "refresh"
+type = "select"
+label = "Redraw every"
+default = "5 seconds"
+options = ["1 second", "5 seconds", "10 seconds", "30 seconds", "1 minute"]
+group = "Layout"
+
+[[param]]
+key = "dock_label"
+type = "bool"
+label = "Show the word Time in the status bar"
+default = true
+group = "Status bar"
+
+[capabilities]
+reads = []
+audio = false
+network = []
+
+[[skin]]
+id = "nvim"
+name = "Neovim"
+
+[[skin]]
+id = "clean"
+name = "Clean"
+
+[[skin]]
+id = "broadcast"
+name = "Broadcast"
+
+[[skin]]
+id = "glass"
+name = "Glass"
+
+[[skin]]
+id = "minimal"
+name = "Minimal"

@@ -436,6 +436,8 @@ input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer
 .pnl-b { padding: 0 0 10px; }
 .pnl-b > .prop { padding: 6px 0; border-top: 0; }
 .pnl.off .pnl-b, .prop.off { opacity: .38; pointer-events: none; filter: grayscale(.5); }
+/* A plugin's setting that means nothing while it sits in the status bar (its `in_bar = false`). */
+.pform.docked .field[data-bar="0"] { opacity: .38; pointer-events: none; filter: grayscale(.5); }
 .stack { display: grid; gap: 10px; }
 .pform .group { margin-top: 6px; color: var(--faint); font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 .pform .field { display: grid; gap: 6px; padding: 0; border: 0; background: none; box-shadow: none; }
@@ -924,7 +926,7 @@ body.editing .skins { display: flex; flex-direction: column; gap: 14px; align-se
               <textarea class="txt" id="bLines" rows="3" spellcheck="false" placeholder="One line per row, e.g. buymeacoffee.com/you" aria-label="Custom texts"></textarea>
             </div>
           </section>
-          <section class="pnl" data-tab="content" data-title="Settings" id="pnlPlugin" data-frame>
+          <section class="pnl" data-tab="content" data-title="Settings" id="pnlPlugin">
             <div class="prop" id="pluginProp" hidden>
               <div class="stack pform" id="pluginForm"></div>
             </div>
@@ -956,7 +958,6 @@ body.editing .skins { display: flex; flex-direction: column; gap: 14px; align-se
                   <input type="range" id="barSpeed" min="10" max="300" step="10" aria-label="Ticker speed">
                   <label class="num"><input type="number" id="barSpeedNum" min="10" max="600"><i>px/s</i></label>
                 </div>
-                <label class="switch"><input type="checkbox" id="barClock"><span>Show the time</span></label>
                 <label class="switch"><input type="checkbox" id="barViewers"><span>Show viewers (sample count)</span></label>
               </div>
             </div>
@@ -1503,7 +1504,10 @@ const hidden = new Set();
 let scenes = [], scene = null;
 const hiddenBy = JSON.parse(store.get("hidden-by-scene", "{}"));
 const SHOWN = [null, ["brb"], [], ["starting"], ["starting"]];
-const DOCKABLE = ["now", "brb", "latency", "chapters", "toast"];
+const BUILT_IN_DOCK = ["now", "brb", "latency", "chapters", "toast"];
+// The built-in ones, and the plugins whose manifest has [dock] (set when the layers load).
+let DOCKABLE = BUILT_IN_DOCK;
+const dockPlugins = () => Object.values(PLUGINS).filter((p) => p.dock && !p.replaces);
 // Editing that means nothing for an overlay is left out: the starting screen and the alert draw
 // their own picture (no card color, no alignment), the bar fills its width.
 // Overlays that play sound (the alert's file, the BRB's music): each can be muted.
@@ -1626,6 +1630,7 @@ function syncDock() {
   const segSkins = DOCKABLE.map((n) => `${n}=${segSkin(n)}`).join(" ");
   const vars = {
     "--docked": docked, "--bar-hidden": hiddenDocked, "--seg-skins": segSkins,
+    "--dock-labels": dockPlugins().map((p) => `${p.id}=${p.params_in_effect.dock_label === false ? "" : p.dock.replace(/ /g, "_")}`).join(" ") || "none",
     "--bar-order": fullOrder().join(" "), "--bar-animate": +OPT.bar.animate,
     "--bar-marquee": +OPT.bar.marquee, "--bar-speed": OPT.bar.speed, "--sound": +OPT.sound.enabled,
     "--volume": OPT.sound.volume, "--sound-skin": OPT.sound.skin,
@@ -1656,6 +1661,7 @@ function pushParams(pl) {
 async function setParam(pl, key, value) {
   pl.params_in_effect[key] = value;
   pushParams(pl);
+  if (key === "dock_label") syncDock();
   await post("/rehearse/plugin", { id: pl.id, key, value });
 }
 function drawPlugin(pl) {
@@ -1676,6 +1682,7 @@ function drawPlugin(pl) {
   const h = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || "", textContent: text || "" });
   if (pl.scenarios.length) {
     const field = h("div", "field");
+    field.dataset.bar = "0";
     const sel = document.createElement("select");
     sel.append(...pl.scenarios.map((sc) => new Option(sc.name, sc.name)));
     sel.onchange = () => tell(pl.id, "scenario", { name: sel.value });
@@ -1684,6 +1691,7 @@ function drawPlugin(pl) {
   }
   if (pl.parts.length) {
     const field = h("div", "field");
+    field.dataset.bar = "0";
     const sw = h("label", "switch");
     const cb = Object.assign(document.createElement("input"), { type: "checkbox", checked: plMove() });
     cb.onchange = () => { store.set("pl-move", cb.checked ? "on" : "off"); plBoxes(); };
@@ -1701,6 +1709,7 @@ function drawPlugin(pl) {
   for (const p of pl.params) {
     if (p.group && p.group !== group) { group = p.group; add(h("div", "group", p.group)); }
     const field = h("div", "field");
+    if (p.in_bar === false) field.dataset.bar = "0";
     const v = pl.params_in_effect[p.key];
     const bind = (input, read) => {
       input.dataset.key = p.key;
@@ -1911,6 +1920,7 @@ function layoutPanels() {
   }
   for (const p of document.querySelectorAll(".pnl")) p.classList.toggle("other", p.dataset.tab !== curTab);
   $("dockedNote").hidden = !docked;
+  $("pluginForm").classList.toggle("docked", docked);
 }
 $("undock").onclick = () => { $("dock").checked = false; $("dock").dispatchEvent(new Event("change")); };
 // The status bar says when its segments do not fit: the ticker shows them all.
@@ -2052,11 +2062,12 @@ $("edSound").onclick = () => {
   liveSound();
 };
 
-// A click on any empty space (the top bar, the panels, around the video) deselects, sources and
-// browser sources alike. Controls, menus, layer rows and the canvas keep the selection.
+// A click on any empty space (the top bar, around the video) deselects, sources and browser
+// sources alike. Controls, menus, layer rows, the canvas and the right sidebar (it is all the
+// selection's own properties) keep the selection.
 document.addEventListener("pointerdown", (e) => {
   if (!editing || (selected === null && selItem === null)) return;
-  if (e.target.closest(".player, .ctx, .layer, .scene, select, input, textarea, button, label, a, .pnl, .ipnl, .skin, .note, .seg, .color, .num, .panel-head")) return;
+  if (e.target.closest(".player, .ctx, .layer, .scene, select, input, textarea, button, label, a, .pnl, .ipnl, .skin, .note, .seg, .color, .num, .panel-head, .inspector")) return;
   selectItem(null);
   select(null);
 });
@@ -2143,6 +2154,7 @@ async function load() {
   packs = r.packs;
   PLUGINS = Object.fromEntries((r.plugins || []).map((p) => [p.id, p]));
   for (const p of r.plugins || []) META[p.id] = META[p.id] || [p.name, "globe"];
+  DOCKABLE = [...BUILT_IN_DOCK, ...dockPlugins().map((p) => p.id)];
   for (const n of order) r.frames[n].skins = r.frames[n].skins || {};
   // `wearing` needs the overlay's frame already: give it the raw one first.
   for (const n of order) F[n] = r.frames[n];
@@ -2692,7 +2704,6 @@ function drawBarProps() {
   }));
   $("barAnimate").checked = OPT.bar.animate;
   $("barMarquee").checked = OPT.bar.marquee;
-  $("barClock").checked = OPT.bar.extras.includes("clock");
   $("barViewers").checked = OPT.bar.extras.includes("viewers");
   $("speedRow").hidden = !OPT.bar.marquee;
   $("barSpeed").value = $("barSpeedNum").value = OPT.bar.speed;
@@ -2709,7 +2720,6 @@ const setExtra = (name, on) => {
   setOpt("bar", "extras", on ? [...l, name] : l);
   post("/rehearse/options", { extras: OPT.bar.extras });
 };
-$("barClock").onchange = () => setExtra("clock", $("barClock").checked);
 $("barViewers").onchange = () => setExtra("viewers", $("barViewers").checked);
 $("pin").onchange = () => { F[selected].pin = $("pin").checked; apply(selected); commit(selected); drawBarProps(); };
 $("barMarquee").onchange = () => { setOpt("bar", "marquee", $("barMarquee").checked); post("/rehearse/options", { marquee: OPT.bar.marquee }); };

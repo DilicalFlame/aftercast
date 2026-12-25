@@ -49,7 +49,6 @@ body[data-overlay="status"] { --v: center; }
 .status .seg.brb .label { background: #e0af68; }
 .status .seg.toast .label { background: var(--fg); }
 .status .seg.viewers .label { background: #bb9af7; }
-.status .seg.clock .label { background: #7dcfff; }
 /* clean: a soft chip, a quiet label, a live dot before Now. */
 .status .seg[data-s="clean"] {
   align-self: center;
@@ -94,7 +93,6 @@ body[data-overlay="status"] { --v: center; }
   clip-path: polygon(0 0, 100% 0, calc(100% - 0.6em) 100%, 0 100%);
 }
 .status .seg.viewers[data-s="broadcast"] .label,
-.status .seg.clock[data-s="broadcast"] .label,
 .status .seg.latency[data-s="broadcast"] .label,
 .status .seg.chapters[data-s="broadcast"] .label,
 .status .seg.brb[data-s="broadcast"] .label,
@@ -159,3 +157,5 @@ body[data-overlay="status"] { --v: center; }
   background: linear-gradient(var(--accent), var(--accent)) 0 100% / 0 2px no-repeat;
   animation: underline 3.2s ease-in-out infinite;
 }
+/* A docked plugin's segment: its page in a frame, seamless. */
+.status iframe.plug { border: 0; background: transparent; color-scheme: normal; }

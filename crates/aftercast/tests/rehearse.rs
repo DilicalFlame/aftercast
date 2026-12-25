@@ -64,7 +64,9 @@ fn rehearse_is_isolated_from_real_sessions_and_quota() {
             "url = \"ws://127.0.0.1:4455\"",
             &format!("url = \"ws://127.0.0.1:{}\"", free_port()),
         )
-        .replace("password = \"keyring:obs\"", "password = \"\"");
+        .replace("password = \"keyring:obs\"", "password = \"\"")
+        // Not the real OBS: started from here, it holds the output pipe open and the test hangs.
+        .replace("launch = true", "launch = false");
     fs::write(&config, toml).unwrap();
 
     // The demo chat's first lines arrive after 3 and 8 s.
@@ -205,7 +207,9 @@ fn rehearse_page_serves_the_feed_and_takes_chat() {
             "url = \"ws://127.0.0.1:4455\"",
             &format!("url = \"ws://127.0.0.1:{}\"", free_port()),
         )
-        .replace("password = \"keyring:obs\"", "password = \"\"");
+        .replace("password = \"keyring:obs\"", "password = \"\"")
+        // Not the real OBS: started from here, it holds the output pipe open and the test hangs.
+        .replace("launch = true", "launch = false");
     fs::write(&config, toml).unwrap();
     // No demo chat: only what the page sends.
     fs::create_dir_all(home.join("rehearse")).unwrap();

@@ -92,6 +92,11 @@ pub struct PluginCfg {
     pub align: Option<Align>,
     pub bg: Option<String>,
     pub opacity: Option<u8>,
+    /// Shows in the status bar instead of its own frame (only for a plugin whose manifest has
+    /// `[dock]`).
+    pub dock: bool,
+    /// Docked: stays in its place while the others scroll like a ticker.
+    pub pin: bool,
     /// `[plugins.<id>.params]`: the values of the plugin's `[[param]]`s.
     pub params: toml::Table,
     /// `[plugins.<id>.parts.<skin>.<part>]`: where the user dragged the plugin's movable parts,
@@ -122,6 +127,8 @@ impl Default for PluginCfg {
             align: None,
             bg: None,
             opacity: None,
+            dock: false,
+            pin: false,
             params: toml::Table::new(),
             parts: BTreeMap::new(),
         }
@@ -391,7 +398,7 @@ impl Default for Channel {
             episode_prefix: "ep".into(),
             episode_pad: 3,
             title_mode: TitleMode::Keep,
-            title_format: "{{ channel.short }} #{{ stream.episode_padded }} · {{ quest.title | default('Live coding') }}".into(),
+            title_format: "{{ channel.short }} #{{ stream.episode_padded }} · {% if quest is defined %}{{ quest.title }}{% else %}Live coding{% endif %}".into(),
         }
     }
 }
@@ -485,6 +492,9 @@ pub struct Obs {
     /// While the broadcast waits for Go Live, OBS starts streaming by itself (YouTube sees the
     /// video, then Go Live takes the broadcast live at once). Tried once per session.
     pub auto_stream: bool,
+    /// Leaving the privacy scene is a cut, not your transition (a stinger): while the privacy
+    /// scene is on air OBS uses its Cut transition, and your own comes back afterwards.
+    pub privacy_cut: bool,
     /// `obs64.exe`; empty finds it in Program Files.
     pub path: PathBuf,
     pub scenes: ObsScenes,
@@ -558,6 +568,7 @@ impl Default for Obs {
             record_into_session: true,
             launch: true,
             auto_stream: true,
+            privacy_cut: false,
             path: PathBuf::new(),
             scenes: ObsScenes::default(),
             facecam: Facecam::default(),
@@ -905,7 +916,7 @@ pub struct Bar {
     pub marquee: bool,
     /// Ticker speed in pixels per second.
     pub speed: u16,
-    /// Extra segments at the right end, from `viewers` and `clock`.
+    /// Extra segments at the right end, from `viewers`.
     #[serde(deserialize_with = "bar_extras")]
     pub extras: Vec<String>,
 }
@@ -923,11 +934,14 @@ impl Default for Bar {
 }
 
 /// The segments the bar has besides docked overlays.
-pub const BAR_EXTRAS: [&str; 2] = ["viewers", "clock"];
+pub const BAR_EXTRAS: [&str; 1] = ["viewers"];
 
 fn bar_extras<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<String>, D::Error> {
     use serde::de::Error as _;
-    let list = Vec::<String>::deserialize(d)?;
+    let mut list = Vec::<String>::deserialize(d)?;
+    // The old built-in clock is a plugin now (examples/user-plugins/clock); configs that still
+    // name it keep loading.
+    list.retain(|n| n != "clock");
     match list.iter().find(|n| !BAR_EXTRAS.contains(&n.as_str())) {
         Some(bad) => Err(D::Error::custom(format!(
             "{bad:?} in the bar extras: only {}",
@@ -937,13 +951,17 @@ fn bar_extras<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<String
     }
 }
 
-/// `[overlay.bar] order`: names of dockable overlays only.
+/// `[overlay.bar] order`: names of dockable overlays, or of plugins (which may dock).
 fn bar_order<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<String>, D::Error> {
     use serde::de::Error as _;
     let order = Vec::<String>::deserialize(d)?;
-    if let Some(bad) = order.iter().find(|n| !DOCKABLE.contains(&n.as_str())) {
+    let bad = order.iter().find(|n| {
+        !DOCKABLE.contains(&n.as_str())
+            && (FRAMES.iter().any(|f| f.0 == n.as_str()) || !skin_name_ok(n))
+    });
+    if let Some(bad) = bad {
         return Err(D::Error::custom(format!(
-            "{bad:?} in the bar order: only {} can dock",
+            "{bad:?} in the bar order: only {} and plugins can dock",
             DOCKABLE.join(", ")
         )));
     }

@@ -1,0 +1,82 @@
+# Sleep: Counts how often viewers tell you to go to sleep (a chat command).
+[overlay]
+id = "sleep"
+name = "Sleep"
+version = "1.0.0"
+api = 1
+entry = "index.html"
+description = "Counts how often viewers tell you to go to sleep (a chat command). Can dock in the status bar."
+author = "aftercast"
+license = "MIT"
+
+[frame]
+x = 40
+y = 220
+width = 500
+height = 80
+align = "left"
+
+[dock]
+label = "Sleep"
+
+[[param]]
+key = "command"
+type = "text"
+label = "Chat command (without the !)"
+default = "sleep"
+group = "Command"
+help = "It must be in [bot.commands] of aftercast.toml, with no text so chat stays quiet: sleep = { text = \"\", reply = \"overlay\" }"
+
+[[param]]
+key = "text"
+type = "text"
+label = "Text when it has been used"
+default = "told {n}×"
+group = "Look"
+help = "{n} is how many times. Keep it short: it sits in the status bar."
+
+[[param]]
+key = "zero_text"
+type = "text"
+label = "Text before anyone has"
+default = "zzz"
+group = "Look"
+
+[[param]]
+key = "dock_label"
+type = "bool"
+label = "Show the word Sleep in the status bar"
+default = true
+group = "Status bar"
+
+[capabilities]
+reads = ["tally"]
+audio = false
+network = []
+
+[[skin]]
+id = "nvim"
+name = "Neovim"
+
+[[skin]]
+id = "clean"
+name = "Clean"
+
+[[skin]]
+id = "broadcast"
+name = "Broadcast"
+
+[[skin]]
+id = "glass"
+name = "Glass"
+
+[[skin]]
+id = "minimal"
+name = "Minimal"
+
+[[scenario]]
+name = "Sample"
+[scenario.state.tally]
+action = "show"
+[scenario.state.tally.data.counts]
+sleep = 5

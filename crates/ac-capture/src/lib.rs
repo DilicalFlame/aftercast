@@ -8,6 +8,7 @@ pub mod pointer;
 #[cfg(windows)]
 mod raw;
 pub mod shell;
+pub mod system;
 pub mod toast;
 
 use std::str::FromStr;

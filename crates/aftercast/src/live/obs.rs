@@ -423,6 +423,9 @@ impl Controller {
         let scenes = &self.config.obs.scenes;
         let (brb, privacy) = (scenes.brb.clone(), scenes.privacy.clone());
         let left = |name: &str| from.as_deref() == Some(name);
+        if self.config.obs.privacy_cut && (to == privacy || left(&privacy)) {
+            self.obs_request(Request::PrivacyCut { on: to == privacy });
+        }
         if to == brb && !self.state.brb {
             self.emit(
                 "obs",
@@ -687,7 +690,9 @@ impl Controller {
             );
             tokio::spawn(async move {
                 if let Err(e) = yt.transition(&id, "complete").await {
-                    let _ = tx.send(Msg::Notice(format!("YouTube did not end the broadcast: {e}")));
+                    let _ = tx.send(Msg::Notice(format!(
+                        "YouTube did not end the broadcast: {e}"
+                    )));
                 }
             });
         }

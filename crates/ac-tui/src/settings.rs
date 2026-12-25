@@ -1324,6 +1324,16 @@ pub fn all() -> Vec<Setting> {
         },
         Setting {
             section: 4,
+            group: "Scenes",
+            key: "obs.privacy_cut",
+            label: "Cut out of privacy",
+            help: "Leaving the privacy scene is a cut, not your transition (a stinger): OBS uses Cut while privacy is on air, then your transition comes back.",
+            kind: Kind::Bool,
+            when: When::Now,
+            get: |c| Value::Bool(c.obs.privacy_cut),
+        },
+        Setting {
+            section: 4,
             group: "Launch",
             key: "obs.path",
             label: "OBS program",

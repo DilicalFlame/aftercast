@@ -21,11 +21,15 @@ const DIRS: [&str; 6] = [
 ];
 
 /// Default files written by `init` (copies of specs/examples, embedded at build time).
-const DEFAULT_FILES: [(&str, &str); 4] = [
+const DEFAULT_FILES: [(&str, &str); 5] = [
     ("aftercast.toml", include_str!("../defaults/aftercast.toml")),
     (
         "templates/session-readme.md",
         include_str!("../defaults/session-readme.md"),
+    ),
+    (
+        "templates/partials/commands.md",
+        include_str!("../defaults/partials/commands.md"),
     ),
     (
         "templates/partials/links.md",

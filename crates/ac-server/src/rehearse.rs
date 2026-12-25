@@ -466,8 +466,9 @@ pub(crate) async fn frames(State(s): State<Arc<Shared>>) -> Response {
                     json!({ "x": f.x, "y": f.y, "width": f.width, "height": f.height,
                             "size": f.size, "rotate": f.rotate, "align": f.align.name(),
                             "bg": f.bg, "opacity": f.opacity, "skin": f.skin,
-                            "dock": false, "hide_when": [], "mute": false,
-                            "sound": "", "shuffle": true, "pin": false, "skins": {} }),
+                            "dock": f.dock, "dockable": p.dock.is_some(), "dock_label": p.dock,
+                            "hide_when": [], "mute": false,
+                            "sound": "", "shuffle": true, "pin": f.pin, "skins": {} }),
                 );
             }
             let mut order = c.overlay.order();
@@ -600,7 +601,7 @@ pub(crate) struct Framed {
 /// Saves one overlay's frame into `aftercast.toml` (comments kept; all fields or none) and
 /// reloads the config, which restyles the overlays in OBS and shows the new values in the
 /// TUI settings.
-pub(crate) async fn frame(State(s): State<Arc<Shared>>, Json(f): Json<Framed>) -> Response {
+pub(crate) async fn frame(State(s): State<Arc<Shared>>, Json(mut f): Json<Framed>) -> Response {
     if s.rehearse.is_none() {
         return off();
     }
@@ -610,7 +611,15 @@ pub(crate) async fn frame(State(s): State<Arc<Shared>>, Json(f): Json<Framed>) -
     if plugin.is_none() && !crate::OVERLAYS.contains(&f.name.as_str()) {
         return (StatusCode::BAD_REQUEST, "no such overlay").into_response();
     }
-    if plugin.is_some() {
+    if let Some(p) = &plugin {
+        if f.dock == Some(true) && p.dock.is_none() {
+            return (StatusCode::BAD_REQUEST, "this plugin cannot dock").into_response();
+        }
+        // The editor sends every field; only a plugin that can dock keeps these two.
+        if p.dock.is_none() {
+            f.dock = None;
+            f.pin = None;
+        }
         return plugin_frame(&s, f);
     }
     if f.for_skin
@@ -688,7 +697,7 @@ fn plugin_frame(s: &Shared, f: Framed) -> Response {
     let mut keys: Vec<(String, Option<config::Value>)> = Vec::new();
     if f.reset {
         for field in [
-            "x", "y", "width", "height", "size", "rotate", "opacity", "align", "bg",
+            "x", "y", "width", "height", "size", "rotate", "opacity", "align", "bg", "dock", "pin",
         ] {
             keys.push((key(field), None));
         }
@@ -704,6 +713,8 @@ fn plugin_frame(s: &Shared, f: Framed) -> Response {
             ("align", f.align.map(text)),
             ("bg", f.bg.map(text)),
             ("skin", f.skin.map(text)),
+            ("dock", f.dock.map(|v| Some(config::Value::Bool(v)))),
+            ("pin", f.pin.map(|v| Some(config::Value::Bool(v)))),
         ];
         keys.extend(
             fields

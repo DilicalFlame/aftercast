@@ -114,6 +114,21 @@ impl Controller {
         chat.push_back(msg.clone());
         // History YouTube sends on connect is shown, never executed.
         let fresh = msg.t_published.unwrap_or(msg.t_received) >= self.started;
+        // The `welcome` stream: the first message of each chatter, history included (someone who
+        // spoke before aftercast connected is not new).
+        let first = !matches!(msg.kind, ChatKind::Deleted | ChatKind::Other)
+            && self.chatters.insert(msg.author_channel_id.clone());
+        let returning = first && self.chatter_seen_before(&msg.author_channel_id);
+        if first && fresh && self.begun && !self.overlays_off.contains("welcome") {
+            self.overlays.send(OverlayMsg {
+                overlay: "welcome".into(),
+                action: Action::Update,
+                data: json!({ "author": msg.author_name, "owner": msg.is_owner,
+                              "moderator": msg.is_moderator, "member": msg.is_member,
+                              "returning": returning,
+                              "supporter": msg.support().is_some() }),
+            });
+        }
         if fresh && let Some(support) = msg.support() {
             return self.support_add(support, &msg);
         }
@@ -150,6 +165,17 @@ impl Controller {
         let moment = sent_at(msg).add_secs(-correction);
         let builtin = match p.cmd {
             Cmd::Custom { text, reply } => {
+                // Overlays can play along: each run is an event, and counted (a command with
+                // no text says nothing in chat and still counts).
+                *self.command_counts.entry(p.name.clone()).or_default() += 1;
+                if !self.overlays_off.contains("command") {
+                    self.overlays.send(OverlayMsg {
+                        overlay: "command".into(),
+                        action: Action::Update,
+                        data: json!({ "name": p.name, "author": msg.author_name,
+                                      "moderator": msg.is_moderator || msg.is_owner }),
+                    });
+                }
                 let text = self.render_reply(&p.name, &text);
                 return self.reply(&p.name, text, reply);
             }
@@ -336,6 +362,35 @@ impl Controller {
             },
         );
         self.toast(&format!("question received from {}", msg.author_name));
+    }
+
+    /// Whether this channel chatted on an earlier stream; remembers it for the next ones. Only
+    /// the channel id is kept, in `<home>/state/chatters.txt` (rehearse: `<home>/rehearse`).
+    fn chatter_seen_before(&mut self, id: &str) -> bool {
+        let file = self.home.join(if self.rehearse {
+            "rehearse/chatters.txt"
+        } else {
+            "state/chatters.txt"
+        });
+        let known = self.known_chatters.get_or_insert_with(|| {
+            std::fs::read_to_string(&file)
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_owned)
+                .collect()
+        });
+        if !known.insert(id.to_owned()) {
+            return true;
+        }
+        let saved = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&file)
+            .and_then(|mut f| writeln!(f, "{id}"));
+        if let Err(e) = saved {
+            tracing::error!("writing chatters.txt: {e}");
+        }
+        false
     }
 
     /// A Super Chat, Super Sticker or membership joins the inbox, pinned above the
@@ -725,7 +780,18 @@ impl Controller {
             .max_by_key(|c| c.pressed_at)
             .filter(|_| live)
             .map_or_else(hide, |c| (Action::Show, json!({ "title": c.title })));
+        // Facts overlays show about this computer and the stream (the awake counter's sources).
+        let system = (
+            Action::Show,
+            json!({
+                "boot_ms": ac_capture::system::boot_unix_ms(),
+                "live_since_ms": self.live_since().filter(|_| live).map(Timestamp::unix_ms),
+            }),
+        );
+        let tally = (Action::Show, json!({ "counts": self.command_counts }));
         for (name, (action, data)) in [
+            ("tally", tally),
+            ("system", system),
             ("now", now),
             ("question", question),
             ("brb", brb),

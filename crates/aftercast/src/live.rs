@@ -502,6 +502,16 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
             .filter_map(|m| m["duration_s"].as_f64())
             .sum();
         ac_tui::SeriesInfo {
+            slug: of.slug.clone(),
+            all: state
+                .series_list(&config)
+                .into_iter()
+                .map(|s| ac_tui::SeriesChoice {
+                    slug: s.slug,
+                    name: s.name,
+                    short: s.short,
+                })
+                .collect(),
             name: of.name,
             short: of.short,
             episodes: eps.len(),
@@ -571,6 +581,9 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         pushed_text,
         pending_title: None,
         overlays_off: BTreeSet::new(),
+        chatters: BTreeSet::new(),
+        known_chatters: None,
+        command_counts: BTreeMap::new(),
         overlay_sent: BTreeMap::new(),
         capture,
         captions,
@@ -1131,6 +1144,13 @@ struct Controller {
     pending_title: Option<String>,
     /// Overlays turned off with `:overlay <name> off`.
     overlays_off: BTreeSet<String>,
+    /// Channels that have chatted on this stream (the `welcome` stream greets each one once).
+    chatters: BTreeSet<String>,
+    /// Channels seen on any stream so far (`<home>/state/chatters.txt`, one id per line), read
+    /// when the first chatter arrives; tells a returning viewer from a new one.
+    known_chatters: Option<BTreeSet<String>>,
+    /// How many times each custom chat command ran on this run (the `tally` stream).
+    command_counts: BTreeMap<String, u64>,
     /// Last message sent per stateful overlay.
     overlay_sent: BTreeMap<&'static str, ac_server::OverlayMsg>,
     capture: capture::Capture,
@@ -1232,6 +1252,9 @@ impl Controller {
 
     /// Ends the run. A recording is stopped first and waited for: nothing else would end it.
     fn leave(&mut self) {
+        if self.config.obs.privacy_cut {
+            self.obs_request(ac_obs::Request::PrivacyCut { on: false }); // your transition back
+        }
         if self.local() {
             self.set_status(Status::Ended);
             if self.recording() {

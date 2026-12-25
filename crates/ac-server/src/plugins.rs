@@ -31,6 +31,8 @@ pub struct Plugin {
     /// The files of a plugin that ships inside aftercast (its `dir` is empty).
     pub built_in: Option<&'static [(&'static str, &'static [u8])]>,
     pub frame: ManifestFrame,
+    /// `[dock] label`: the plugin can sit in the status bar as a segment with this label.
+    pub dock: Option<String>,
     pub caps: Caps,
     pub skins: Vec<(String, String)>,
     pub params: Vec<Param>,
@@ -75,6 +77,8 @@ pub struct Param {
     pub options: Vec<String>,
     pub group: String,
     pub help: String,
+    /// Still means something while the plugin sits in the status bar (`in_bar`, default true).
+    pub in_bar: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -92,6 +96,7 @@ const PARAM_KINDS: [&str; 8] = [
 struct RawManifest {
     overlay: RawOverlay,
     frame: RawFrame,
+    dock: Option<RawDock>,
     capabilities: RawCaps,
     skin: Vec<RawSkin>,
     param: Vec<RawParam>,
@@ -128,6 +133,12 @@ struct RawOverlay {
     author: String,
     license: String,
     homepage: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RawDock {
+    label: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -171,6 +182,7 @@ struct RawParam {
     options: Vec<String>,
     group: String,
     help: String,
+    in_bar: Option<bool>,
 }
 
 #[derive(Deserialize, Default)]
@@ -324,6 +336,27 @@ impl Plugin {
         if frame.width == 0 || frame.height == 0 || !(10..=400).contains(&frame.size) {
             return Err("frame: width and height above 0, size 10 to 400".into());
         }
+        // The label goes into the theme's CSS: letters, digits, space and - only.
+        let dock = match raw.dock {
+            None => None,
+            Some(d) => {
+                let label = if d.label.is_empty() {
+                    o.name.clone()
+                } else {
+                    d.label
+                };
+                if label.chars().count() > 12
+                    || !label
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || c == ' ' || c == '-')
+                {
+                    return Err(format!(
+                        "dock.label {label:?}: up to 12 letters, digits, spaces and -"
+                    ));
+                }
+                Some(label)
+            }
+        };
         let mut skins = Vec::new();
         for s in raw.skin {
             if !config::skin_name_ok(&s.id) {
@@ -376,6 +409,7 @@ impl Plugin {
                 options: p.options,
                 group: p.group,
                 help: p.help,
+                in_bar: p.in_bar.unwrap_or(true),
             };
             if !value_fits(&param, &param.default) {
                 return Err(format!(
@@ -435,6 +469,7 @@ impl Plugin {
             dir: dir.to_path_buf(),
             built_in,
             frame,
+            dock,
             caps: Caps {
                 reads: c.reads,
                 audio: c.audio,
@@ -500,6 +535,8 @@ impl Plugin {
                     .unwrap_or_default();
             f.opacity = c.opacity.filter(|o| *o <= 100).unwrap_or(f.opacity);
             f.skin = c.skin.clone();
+            f.dock = c.dock && self.dock.is_some();
+            f.pin = c.pin;
         }
         f
     }
@@ -512,13 +549,13 @@ impl Plugin {
             .map(|p| {
                 json!({ "key": p.key, "type": p.kind, "label": p.label, "default": p.default,
                         "min": p.min, "max": p.max, "step": p.step, "options": p.options,
-                        "group": p.group, "help": p.help })
+                        "group": p.group, "help": p.help, "in_bar": p.in_bar })
             })
             .collect();
         json!({
             "id": self.id, "name": self.name, "version": self.version,
             "description": self.description, "author": self.author, "license": self.license,
-            "homepage": self.homepage, "replaces": self.replaces(),
+            "homepage": self.homepage, "replaces": self.replaces(), "dock": self.dock,
             "frame": { "x": self.frame.x, "y": self.frame.y, "width": self.frame.width,
                        "height": self.frame.height, "size": self.frame.size,
                        "align": self.frame.align.name() },
@@ -795,8 +832,14 @@ pub fn csp(plugin: &Plugin, host: &str) -> String {
         .filter(|h| host_ok(h))
         .map(|h| format!(" https://{h} wss://{h}"))
         .collect();
+    // The status bar shows docked plugins' pages (`?seg`) as segments.
+    let frames = if plugin.id == "status" {
+        format!(" frame-src http://{host};")
+    } else {
+        String::new()
+    };
     format!(
-        "sandbox allow-scripts; default-src 'none'; script-src http://{host} 'unsafe-inline'; style-src http://{host} 'unsafe-inline'{net}; img-src http://{host} data: blob:{net}; media-src http://{host} blob: data:{net}; font-src http://{host} data:{net}; connect-src http://{host} ws://{host}{net}; worker-src blob:"
+        "sandbox allow-scripts; default-src 'none';{frames} script-src http://{host} 'unsafe-inline'; style-src http://{host} 'unsafe-inline'{net}; img-src http://{host} data: blob:{net}; media-src http://{host} blob: data:{net}; font-src http://{host} data:{net}; connect-src http://{host} ws://{host}{net}; worker-src blob:"
     )
 }
 
@@ -806,6 +849,8 @@ const BASE_CSS: &str = "html, body { margin: 0; width: 1920px; height: 1080px; o
 #ac-frame { transition: opacity 250ms; }
 #ac-frame.suppressed { opacity: 0; }
 html.ac-docked #ac-frame { display: none; }
+html.ac-seg, html.ac-seg body { width: auto; height: auto; }
+html.ac-seg #ac-frame { position: static; display: inline-flex; width: auto; height: auto; overflow: visible; transform: none; white-space: nowrap; }
 #ac-frame { --halo: 3px 0 0 var(--bg-solid), -3px 0 0 var(--bg-solid), 0 3px 0 var(--bg-solid), 0 -3px 0 var(--bg-solid), 2px 2px 0 var(--bg-solid), -2px 2px 0 var(--bg-solid), 2px -2px 0 var(--bg-solid), -2px -2px 0 var(--bg-solid), 0 6px 16px rgb(0 0 0 / 55%); }";
 
 /// The page at `/overlay/<id>`: the entry with the host's tags added.
@@ -848,6 +893,20 @@ pub fn frames(config: &Config, plugins: &[Plugin]) -> Vec<(String, Frame)> {
         .iter()
         .filter(|p| !p.replaces())
         .map(|p| (p.id.clone(), p.frame_in_effect(config.plugins.get(&p.id))))
+        .collect()
+}
+
+/// The plugins that can dock in the status bar, with their segment labels. A plugin with a
+/// `bool` param `dock_label` set to false has no label (just its value in the bar).
+pub fn docks(config: &Config, plugins: &[Plugin]) -> Vec<(String, String)> {
+    plugins
+        .iter()
+        .filter(|p| !p.replaces())
+        .filter_map(|p| {
+            let label = p.dock.clone()?;
+            let shown = p.params_in_effect(config.plugins.get(&p.id))["dock_label"] != false;
+            Some((p.id.clone(), if shown { label } else { String::new() }))
+        })
         .collect()
 }
 
@@ -920,6 +979,35 @@ mod tests {
         ] {
             assert!(make(bad).1.is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_plugin_docks_only_when_its_manifest_says_so() {
+        let (_d, p) = make("[overlay]\nid='clk'\nname='Clock'\napi=1\n[dock]\nlabel='Time'\n");
+        let p = p.unwrap();
+        assert_eq!(p.dock.as_deref(), Some("Time"));
+        let cfg = PluginCfg {
+            dock: true,
+            ..Default::default()
+        };
+        assert!(p.frame_in_effect(Some(&cfg)).dock);
+        let (_d2, q) = make("[overlay]\nid='clk'\nname='Clock'\napi=1\n");
+        assert!(
+            !q.unwrap().frame_in_effect(Some(&cfg)).dock,
+            "no [dock]: stays a frame"
+        );
+        // The label lands in the theme's CSS: nothing that could close the rule.
+        assert!(
+            make("[overlay]\nid='clk'\nname='C'\napi=1\n[dock]\nlabel='a}b'\n")
+                .1
+                .is_err()
+        );
+        let theme = crate::theme_with(
+            &config::Overlay::default(),
+            &[("clk".into(), p.frame_in_effect(Some(&cfg)))],
+            &docks(&Config::default(), &[p]),
+        );
+        assert!(theme.contains("--dock-labels: clk=Time") && theme.contains("--docked: clk"));
     }
 
     #[test]

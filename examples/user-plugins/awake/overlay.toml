@@ -1,0 +1,134 @@
+# Awake: how long you have been awake (or the computer on, or the stream live).
+[overlay]
+id = "awake"
+name = "Awake"
+version = "1.0.0"
+api = 1
+entry = "index.html"
+description = "A counter: awake since a time you set, desktop uptime, or stream uptime. Can dock in the status bar."
+author = "aftercast"
+license = "MIT"
+
+[frame]
+x = 40
+y = 140
+width = 500
+height = 80
+align = "left"
+
+# Docks as a segment with this label.
+[dock]
+label = "Awake"
+
+[[param]]
+key = "source"
+type = "select"
+label = "What to count"
+default = "since a time I set"
+options = ["since a time I set", "desktop uptime", "stream uptime"]
+group = "Count from"
+help = "Desktop uptime is how long this computer has been on. Stream uptime counts from going live."
+
+[[param]]
+key = "since"
+type = "text"
+label = "Since (a time I set)"
+default = "07:00"
+group = "Count from"
+help = "07:30 means the last time the clock showed 07:30 (today or yesterday). Or a full date: 2026-12-18 07:30."
+
+[[param]]
+key = "not_live_text"
+type = "text"
+label = "Shown when the stream is not live"
+default = "not live"
+group = "Count from"
+
+[[param]]
+key = "format"
+type = "select"
+label = "Format"
+default = "19h 42m"
+options = ["19h 42m", "19h 42m 10s", "19:42", "19:42:10", "19 hours 42 minutes"]
+group = "Look"
+
+[[param]]
+key = "days"
+type = "bool"
+label = "Count days after 24 hours (1d 3h)"
+default = true
+group = "Look"
+
+[[param]]
+key = "prefix"
+type = "text"
+label = "Text before"
+default = ""
+group = "Look"
+
+[[param]]
+key = "suffix"
+type = "text"
+label = "Text after"
+default = ""
+group = "Look"
+help = "An emoji works well, e.g. a zombie."
+
+[[param]]
+key = "warn_after_hours"
+type = "number"
+label = "Turn red after this many hours (0: never)"
+default = 0
+min = 0
+max = 200
+group = "Look"
+
+[[param]]
+key = "refresh_s"
+type = "number"
+label = "Redraw every (seconds)"
+default = 5
+min = 1
+max = 600
+group = "Look"
+help = "1 to 600."
+
+[[param]]
+key = "dock_label"
+type = "bool"
+label = "Show the word Awake in the status bar"
+default = true
+group = "Status bar"
+
+[capabilities]
+reads = ["system"]
+audio = false
+network = []
+
+[[skin]]
+id = "nvim"
+name = "Neovim"
+
+[[skin]]
+id = "clean"
+name = "Clean"
+
+[[skin]]
+id = "broadcast"
+name = "Broadcast"
+
+[[skin]]
+id = "glass"
+name = "Glass"
+
+[[skin]]
+id = "minimal"
+name = "Minimal"
+
+[[scenario]]
+name = "Sample"
+[scenario.state.system]
+action = "show"
+[scenario.state.system.data]
+boot_ms = "$now-98000000"
+live_since_ms = "$now-5400000"

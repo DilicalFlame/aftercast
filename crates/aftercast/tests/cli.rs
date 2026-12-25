@@ -39,6 +39,7 @@ fn init_creates_tree_then_skips_existing() {
     for path in [
         "aftercast.toml",
         "templates/session-readme.md",
+        "templates/partials/commands.md",
         "templates/partials/links.md",
         "templates/partials/support.md",
         "state/state.toml",
@@ -51,7 +52,7 @@ fn init_creates_tree_then_skips_existing() {
 
     let out = aftercast(&home, &["init"]);
     assert_eq!(out.status.code(), Some(0));
-    assert_eq!(stdout(&out).matches("exists, skipped").count(), 5);
+    assert_eq!(stdout(&out).matches("exists, skipped").count(), 6);
 }
 
 #[test]
