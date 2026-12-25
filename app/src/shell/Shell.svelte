@@ -3,14 +3,23 @@
   import { api, win } from "../lib/api.js";
   import Icon from "../ui/Icon.svelte";
   import Ring from "../ui/Ring.svelte";
+  import Menu from "../ui/Menu.svelte";
+  import DeleteProject from "../home/DeleteProject.svelte";
   import Home from "../home/Home.svelte";
+  import NewProject from "../home/NewProject.svelte";
+  import NewSeries from "../home/NewSeries.svelte";
+  import Series from "../sessions/Series.svelte";
+  import Session from "../sessions/Session.svelte";
+  import Sessions from "../sessions/Sessions.svelte";
+  import Search from "./Search.svelte";
   import { shell, go, close, step, say } from "./shell.svelte.js";
   import { read } from "./places.js";
 
-  const PAGES = { home: Home, new: Home, search: Home, welcome: Home };
+  const PAGES = { home: Home, welcome: Home, sessions: Sessions, session: Session, series: Series };
+  const OVER = { new: NewProject, series: NewSeries, delete: DeleteProject, search: Search };
 
-  async function asked() { // a link was followed: from the command line, the browser, another app
-    const { place } = await api("/app/asked");
+  async function asked(place) { // a link was followed: from the command line, the browser, another app
+    place ??= (await api("/app/asked")).place;
     if (!place) return;
     const { q } = read(place);
     if (q.unknown) say("That link leads nowhere in this version", true);
@@ -62,6 +71,12 @@
   </main>
 {/each}
 
+{#if shell.over}
+  {@const Over = OVER[shell.over.kind]}
+  {#key shell.over}<Over {...shell.over} close={() => (shell.over = null)} />{/key}
+{/if}
+<Menu />
+
 {#if shell.said}<div class="said" class:bad={shell.said.bad} role="status">{shell.said.text}</div>{/if}
 
 <style>
@@ -78,8 +93,7 @@
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .x { width: 21px; height: 21px; margin-right: 6px; border-radius: 7px; display: grid; place-items: center; color: var(--faint); }
   .x:hover { background: var(--raised); color: var(--text); }
-  .tool { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; color: var(--dim); flex: none; }
-  .tool:hover { background: var(--raised); color: var(--text); }
+  .tool:hover { background: var(--raised); }
   .plus { width: 34px; height: 34px; border-radius: 10px; margin: 0 0 4px 2px; }
   .bye:hover { background: var(--red); color: var(--on-red); }
   .gap { width: 10px; }

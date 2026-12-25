@@ -3,6 +3,9 @@
 //! process: nothing listens on a port for it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod files;
+
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -72,7 +75,7 @@ fn main() {
                 }
             });
             let url = format!("{SCHEME}://localhost/").parse()?;
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol(url))
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol(url))
                 .title("aftercast")
                 .inner_size(1600.0, 900.0)
                 .min_inner_size(960.0, 600.0)
@@ -82,6 +85,8 @@ fn main() {
                 // Files are dropped on the page itself, which knows where they landed.
                 .disable_drag_drop_handler()
                 .build()?;
+            #[cfg(windows)]
+            files::tell_paths(&window)?;
             Ok(())
         })
         .run(tauri::generate_context!())

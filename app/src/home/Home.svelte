@@ -1,20 +1,22 @@
 <script>
   import { api, project } from "../lib/api.js";
+  import { seriesOf, stands, tint, title as called } from "../lib/projects.js";
   import { cap, clock, count, day } from "../lib/time.js";
-  import { go, fail } from "../shell/shell.svelte.js";
+  import { shell, go, fail, changed } from "../shell/shell.svelte.js";
   import Icon from "../ui/Icon.svelte";
+  import Rename from "../ui/Rename.svelte";
   import Ring from "../ui/Ring.svelte";
+  import { open, projectMenu } from "./project.js";
 
   let { on } = $props();
   let H = $state.raw(null), top = $state.raw(null), pick = $state(null), more = $state(false);
   let wide = $state(0), high = $state(0);
   // Asked again whenever Home is looked at: other tabs and the command line change it.
-  $effect(() => { if (on) api("/api/projects").then(got => (H = got), fail); });
+  $effect(() => { shell.changes; if (on) api("/api/projects").then(got => (H = got), fail); });
 
-  const COLOURS = ["sky", "rose", "moss"]; // a series keeps its colour
-  let series = $derived(new Map(H?.series.toSorted((a, b) => a.slug.localeCompare(b.slug)).map((s, i) => [s.slug, { ...s, colour: COLOURS[i % 3] }])));
+  let series = $derived(seriesOf(H)), naming = $state(null);
   // A rehearsal is not something to edit; Past sessions has them.
-  let recent = $derived(H?.projects.filter(p => p.series !== "rehearse").toSorted((a, b) => b.touched - a.touched) ?? []);
+  let recent = $derived(H?.projects.filter(p => !p.rehearsal).toSorted((a, b) => b.touched - a.touched) ?? []);
   let last = $derived(recent.find(p => p.lines && !p.live) ?? recent[0]);
   // As many as fill the window, the place to drop a file last; a series shows all of its own.
   let room = $derived(Math.max(1, Math.floor((wide - 80) / 276)) * Math.max(1, Math.floor((high - 600) / 268)) - 1);
@@ -30,23 +32,44 @@
     return `${clock(top.length)} kept from ${clock(top.duration)}.${n ? ` ${cap(count(n, "thing"))} to check.` : ""}`;
   });
 
-  const title = p => p.title || `${series.get(p.series)?.name ?? "Project"} ${String(p.episode).padStart(2, "0")}`;
+  const title = p => called(p, series);
+  async function rename(p, title) {
+    naming = null;
+    if (title) await api("/api/projects/rename", { name: p.name, title }).then(changed, fail);
+  }
+  const menuOf = (e, p, rename = true) => projectMenu(e, p, series, rename && { rename: () => (naming = p.name) });
+  function keys(e, p) {
+    if (e.key === "F2") naming = p.name;
+    else if (e.key === "Enter" && e.ctrlKey) open(p, true);
+    else if (e.key === "Delete") shell.over = { kind: "delete", p, name: title(p), colour: series.get(p.series)?.colour };
+    else return;
+    e.preventDefault();
+  }
+  // A recording dropped anywhere on Home starts a project with it.
+  const dropped = e => { if (e.dataTransfer?.files.length) { e.preventDefault(); shell.over = { kind: "new", files: [...e.dataTransfer.files], series: pick ?? undefined }; } };
   const under = p => {
     if (p.stream && p.seconds) return `Recorded ${day(p.created)}, ${clock(p.seconds)}`;
     const s = series.get(p.series)?.name ?? "";
     return p.clips && !p.cover ? `${s}, sound only` : `${s}, episode ${p.episode}`;
   };
-  const stands = p => p.live ? ["Live now", "red"] : !p.clips ? ["Add the recording"] : !p.lines ? ["Ready to edit", "next"]
-    : p.exported ? [p.shorts ? `Exported, with ${p.shorts} ${p.shorts === 1 ? "short" : "shorts"}` : "Exported"] : ["Being edited"];
-  const open = p => go(p.live ? "live" : `editor/${p.name}`);
+  const told = p => { const s = stands(p); return s.far === 3 ? [p.shorts ? `Exported, with ${p.shorts} ${p.shorts === 1 ? "short" : "shorts"}` : "Exported", ""] : [s.say, s.how === "next" && p.lines ? "" : s.how]; };
   // A sound's picture: bars that are always the same for the same project.
   const bars = name => { let h = 7; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return Array.from({ length: 41 }, (_, i) => { h = (h * 1103515245 + 12345) >>> 0; return 5 + Math.abs(Math.sin(i / 3.1)) * 22 + (h >>> 16) % 14; }); };
 </script>
 
 <svelte:window bind:innerWidth={wide} bind:innerHeight={high} />
 
-{#if H}
-<div class="home">
+{#if H && !H.projects.length}
+<div class="home none" role="presentation" ondrop={dropped}>
+  <div class="head"><h1>What are you making?</h1></div>
+  <button class="block red" onclick={() => go("live")}><span class="ring"><Ring size={490} /></span><Icon name="live" size={34} width={2} /><b>Go live</b><span>Your stream, the chat and your overlays in one place</span></button>
+  <button class="block marigold" onclick={() => go("record")}><span class="ring"><Ring size={490} /></span><Icon name="rec" size={34} width={2} /><b>Record</b><span>Record a lesson, a diary or your screen</span></button>
+  <button class="drop" onclick={() => go("new")}><Icon name="plus" size={30} /><b>Drop a recording here</b><small>Sound or video, any length</small></button>
+  <div class="first"><h2>Make a series first</h2><p>A series keeps its own name, episode numbers, colour, language and description. Every stream and recording goes in one.</p>
+    <button class="btn raised" onclick={() => (shell.over = { kind: "series" })}><Icon name="plus" />Make a series</button></div>
+</div>
+{:else if H}
+<div class="home" role="presentation" ondrop={dropped}>
   <div class="head">
     <h1>Pick up where you left off</h1>
     <button class="btn" onclick={() => go("sessions")}><Icon name="folder" />Past sessions</button>
@@ -56,7 +79,7 @@
 
   <div class="start">
     {#if last}
-      <section class="last" style:--c="var(--{series.get(last.series)?.colour})" style:--ring="var(--{series.get(last.series)?.colour}-ring)">
+      <section class="last" role="presentation" style={tint(series.get(last.series)?.colour)} oncontextmenu={e => menuOf(e, last, false)}>
         {#if last.cover}<img src="{project(last.name)}/media/cover?v={last.touched}" alt="">{:else}<div class="pic"><Ring size={420} /></div>{/if}
         <div class="fade"></div>
         <div class="words">
@@ -87,23 +110,24 @@
 
   <div class="series" role="group" aria-label="Series">
     {#each [[null, "Everything"], ...[...series.values()].filter(s => H.projects.some(p => p.series === s.slug)).map(s => [s.slug, s.name])] as [slug, name]}
-      <button aria-pressed={pick === slug} onclick={() => (pick = slug)}>{name}</button>
+      <button aria-pressed={pick === slug} onclick={() => (pick = slug)} ondblclick={() => slug && go("series/" + slug)}>{name}</button>
     {/each}
+    {#if pick}<button class="see" onclick={() => go("series/" + pick)}>See the series<Icon name="right" size={16} /></button>{/if}
   </div>
 
   <div class="cards">
     {#each rest as p (p.name)}
-      {@const colour = series.get(p.series)?.colour ?? "sky"}
-      {@const [state, how] = stands(p)}
-      <button class="card" onclick={() => open(p)}>
-        <span class="pic" style:background="var(--{colour})" style:color="var(--on-{colour})" style:--ring="var(--{colour}-ring)">
+      {@const [say, how] = told(p)}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div class="card" role="link" tabindex="0" onclick={e => open(p, e.ctrlKey)} onauxclick={e => e.button === 1 && open(p, true)} oncontextmenu={e => menuOf(e, p)} onkeydown={e => e.key === "Enter" && !e.ctrlKey ? open(p) : keys(e, p)}>
+        <span class="pic" style={tint(series.get(p.series)?.colour)}>
           {#if p.cover}<img src="{project(p.name)}/media/cover?v={p.touched}" alt="" loading="lazy">
           {:else}<span class="ring"><Ring size={p.clips ? 200 : 220} /></span><b class:up={p.clips}>{p.episode}</b>
             {#if p.clips}<span class="wave">{#each bars(p.name) as h}<i style:height="{h}px"></i>{/each}</span>{/if}
           {/if}
         </span>
-        <strong>{title(p)}</strong><small>{under(p)}</small><em class={how}>{state}</em>
-      </button>
+        <strong>{#if naming === p.name}<Rename value={title(p)} done={t => rename(p, t)} />{:else}{title(p)}{/if}</strong><small>{under(p)}</small><em class={how}>{say}</em>
+      </div>
     {/each}
     <button class="drop" onclick={() => go("new")}><Icon name="plus" size={30} /><b>Drop a recording here</b><small>Sound or video, any length</small></button>
   </div>
@@ -120,7 +144,7 @@
   .last { grid-row: 1 / 3; position: relative; overflow: hidden; border-radius: 30px; background: var(--panel); }
   .last > img, .last > .pic { position: absolute; left: 0; top: 0; width: 73.5%; height: 100%; object-fit: cover; }
   .last > .pic { background: var(--c); color: var(--ring); display: grid; place-items: center; overflow: hidden; padding-right: 220px; }
-  .fade { position: absolute; left: 15.7%; right: 26.5%; top: 0; bottom: 0; background: linear-gradient(90deg, transparent, var(--panel)); }
+  .fade { position: absolute; left: 15.7%; right: 26.4%; top: 0; bottom: 0; background: linear-gradient(90deg, transparent, var(--panel) 98%); }
   .words { position: absolute; left: 49.4%; right: 28px; bottom: 58px; }
   .of { color: var(--marigold-text); font-weight: 600; font-size: 16px; }
   .words h2 { font-size: 50px; font-weight: 800; margin: 3px 0 10px; letter-spacing: -.3px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
@@ -161,9 +185,9 @@
   .series button[aria-pressed="true"] { background: var(--text); color: var(--page); }
 
   .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
-  .card { text-align: left; background: var(--panel); border-radius: 24px; overflow: hidden; height: 252px; display: flex; flex-direction: column; min-width: 0; }
+  .card { cursor: pointer; text-align: left; background: var(--panel); border-radius: 24px; overflow: hidden; height: 252px; display: flex; flex-direction: column; min-width: 0; }
   .card:hover { background: var(--raised); }
-  .card .pic { position: relative; height: 142px; flex: none; overflow: hidden; display: block; margin-bottom: 14px; }
+  .card .pic { background: var(--c); color: var(--on); position: relative; height: 142px; flex: none; overflow: hidden; display: block; margin-bottom: 14px; }
   .card img { width: 100%; height: 100%; object-fit: cover; }
   .card .pic .ring { color: var(--ring); right: -42px; top: -30px; }
   .card .pic b { position: absolute; left: 20px; bottom: 12px; font: 800 52px/1.1 var(--head); }
@@ -174,7 +198,17 @@
   .card > *:not(.pic) { padding: 0 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
   .card small { color: var(--dim); font-size: 14px; margin: 4px 0 12px; }
   .card em { font-style: normal; font-weight: 600; font-size: 14px; }
-  .card em.next { color: var(--marigold-text); } .card em.red { background: none; color: var(--red); }
+  .card em.red { background: none; color: var(--red); }
+  .see { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+
+  .none { display: grid; grid-template: 54px 380px 260px / 1fr 1fr; gap: 16px; }
+  .none .head { grid-column: 1 / 3; height: 44px; }
+  .none .block { padding: 30px 31px 28px; justify-content: flex-end; } .none .block > :global(svg) { position: absolute; left: 32px; top: 30px; }
+  .none .block b { font-size: 56px; margin-bottom: 8px; } .none .block > span:last-child { font-size: 17px; }
+  .none .red .ring, .none .marigold .ring { right: -130px; top: 38px; }
+  .none .drop { height: 100%; border-radius: 30px; } .none .drop b { font: 700 26px var(--head); }
+  .first { background: var(--panel); border-radius: 30px; padding: 30px 32px; display: flex; flex-direction: column; align-items: flex-start; } .first h2 { font-size: 26px; margin-bottom: 8px; }
+  .first p { color: var(--dim); font-size: 16px; max-width: 580px; } .first .btn { margin-top: auto; }
   .drop { height: 252px; border-radius: 24px; border: 1.5px dashed var(--faint); display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--dim); }
   .drop :global(svg) { color: var(--marigold-text); margin-bottom: 8px; }
   .drop b { font-size: 18px; font-weight: 600; color: var(--text); margin-bottom: 6px; } .drop small { font-size: 14px; }

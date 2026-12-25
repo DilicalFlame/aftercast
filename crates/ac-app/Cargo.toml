@@ -25,3 +25,8 @@ tauri = "2"
 tauri-plugin-deep-link = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tracing.workspace = true
+
+# Where a file dropped on the page or picked in it is on the disk: only WebView2 can say.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"

@@ -48,3 +48,20 @@ button:disabled { cursor: default; opacity: .45; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; } }
+
+/* Shared pieces. */
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chips button { height: 38px; padding: 0 16px; border-radius: 19px; font-weight: 600; color: var(--dim); display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.chips button:hover { background: var(--raised); color: var(--text); }
+.chips button[aria-pressed="true"], .chips button[aria-checked="true"] { background: var(--text); color: var(--page); }
+.chips small { font-size: 14px; font-weight: 500; opacity: .85; }
+.label { font-size: 14px; font-weight: 500; color: var(--dim); display: block; margin-bottom: 7px; }
+.field { width: 100%; height: 54px; padding: 0 16px; border: 2px solid transparent; border-radius: 17px; background: var(--raised); font-weight: 600; font-size: 19px; outline: none; }
+.field:focus { border-color: var(--marigold); }
+.panel { background: var(--panel); border-radius: 26px; }
+.row { transition: background .1s; } .row:hover { background: var(--raised); }
+.tool { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; color: var(--dim); flex: none; }
+.tool:hover { background: var(--hover); color: var(--text); }
+/* How a project stands. */
+.next { color: var(--marigold-text); } .done { color: var(--moss-text); } .red { color: var(--red); } .dim { color: var(--dim); }
+.btn.stop { background: var(--red); color: var(--on-red); } .btn.stop:hover { background: var(--red-ring); }

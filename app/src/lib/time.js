@@ -15,3 +15,4 @@ export function day(when, now = new Date()) { // today, yesterday, Tuesday, 9 De
 const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
 export const count = (n, one, many = one + "s") => `${WORDS[n] ?? n} ${n === 1 ? one : many}`;
 export const cap = s => s && s[0].toUpperCase() + s.slice(1);
+export const short = when => cap(day(when)).replace(/^(\d+ \w{3})\w*/, "$1"); // Today, Tuesday, 9 Dec

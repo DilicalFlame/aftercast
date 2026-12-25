@@ -7,7 +7,7 @@ export function read(place) { // "editor/ep2/spelling?t=8" to its parts
 // What a tab is called and which icon it has, until its page knows better.
 export const KINDS = {
   home: ["Home"], new: ["Home"], search: ["Home"], welcome: ["Home"],
-  sessions: ["Past sessions", "folder"], session: ["Session", "folder"], series: ["Series", "folder"],
+  sessions: ["Past sessions", "folder"], session: ["Session", "film"], series: ["Series", "book"],
   editor: ["Project", "film"], live: ["Go live", "live"], record: ["Record", "rec"], rehearse: ["Rehearsal", "live"],
   player: ["Player", "play"], overlays: ["Overlays", "layers"], library: ["Library", "pic"],
   settings: ["Settings", "gear"], addons: ["Settings", "gear"], update: ["Settings", "gear"],

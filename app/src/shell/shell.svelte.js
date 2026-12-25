@@ -6,12 +6,16 @@ class Shell {
   tabs = $state([{ id: "home", place: "home", title: "Home" }]);
   at = $state("home");
   said = $state.raw(null); // { text, bad }
+  over = $state.raw(null); // what is over the page: { kind, ... }
+  changes = $state(0); // goes up when a project or a series was made, named or deleted
   look = $state({ theme: document.documentElement.dataset.theme });
 }
 export const shell = new Shell();
 
 export function go(place, { behind = false } = {}) {
-  const id = tabOf(place), { kind } = read(place);
+  const { kind, q } = read(place);
+  if (kind === "new" || kind === "search") { shell.over = { kind, ...q }; return; }
+  const id = tabOf(place);
   let tab = shell.tabs.find(t => t.id === id);
   if (!tab) {
     const [title, icon] = KINDS[kind];
@@ -35,6 +39,7 @@ let timer;
 export function say(text, bad = false) {
   shell.said = { text, bad }; clearTimeout(timer); timer = setTimeout(() => (shell.said = null), bad ? 9000 : 3500);
 }
+export const changed = () => { shell.changes++; };
 export const fail = e => say(e.message || String(e), true);
 
 export function theme(name) {
