@@ -1613,6 +1613,10 @@ pub struct SeriesPost {
     pub pause_speed: Option<f64>,
     pub loudness: Option<f64>,
     pub first_edit: Option<bool>,
+    /// Words its episodes are likely to have, for the transcriber.
+    pub words: Option<Vec<String>>,
+    /// The colour it has in the desktop app: `sky`, `rose`, `moss` or `marigold`.
+    pub colour: Option<String>,
 }
 
 impl SeriesPost {
@@ -1671,6 +1675,9 @@ impl SeriesPost {
         if let Some(model) = &self.groq_text_model {
             post.groq_text_model.clone_from(model);
         }
+        if let Some(words) = &self.words {
+            post.series_words.clone_from(words);
+        }
     }
 }
 
@@ -1700,6 +1707,9 @@ pub struct Post {
     pub ocr_parallel: u32,
     /// Words the transcriber should expect (names, tools, jargon), e.g. "Rust", "cargo".
     pub vocabulary: Vec<String>,
+    /// The words of the session's series ([`SeriesPost::words`]); not a key of this file.
+    #[serde(skip)]
+    pub series_words: Vec<String>,
     /// Let a local model replace misheard words with the stream's terms (stage `correct`).
     pub correct: bool,
     /// The correction model, `owner/repo/file.gguf` on Hugging Face.
@@ -1752,6 +1762,7 @@ impl Default for Post {
             ocr_engine: OcrEngine::GlmOcr,
             ocr_parallel: 4,
             vocabulary: Vec::new(),
+            series_words: Vec::new(),
             correct: false,
             correct_model: "unsloth/Qwen3.5-4B-GGUF/Qwen3.5-4B-Q4_K_M.gguf".into(),
             correct_below: 0.95,

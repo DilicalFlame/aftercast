@@ -48,6 +48,7 @@ mod assets;
 mod elements;
 mod motion;
 mod seq;
+mod shelf;
 mod versions;
 
 const PAGE: &str = include_str!("editor.html");
@@ -286,6 +287,21 @@ impl App {
         self.open.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Before the folder of project `name` goes or moves. Open in another tab: not while
+    /// something works on it, and its state goes with it.
+    fn let_go(&self, name: &str, dir: &Path) -> std::result::Result<(), (StatusCode, String)> {
+        let mut open = self.others();
+        if let Some(other) = open.get(name) {
+            other.idle()?;
+        }
+        open.remove(name);
+        drop(open);
+        if self.dir().ok().as_deref() == Some(dir) {
+            self.set_dir(None);
+        }
+        Ok(())
+    }
+
     fn dir(&self) -> std::result::Result<PathBuf, String> {
         let dir = self.dir.lock().unwrap_or_else(PoisonError::into_inner);
         dir.clone().ok_or_else(|| "no project is open".to_owned())
@@ -521,6 +537,7 @@ fn router(app: Arc<App>) -> Router {
         .merge(elements::routes())
         .merge(motion::routes())
         .merge(seq::routes())
+        .merge(shelf::routes())
         .merge(versions::routes())
         .layer(middleware::from_fn_with_state(app.clone(), remember))
         .layer(middleware::from_fn(guard))
@@ -2426,6 +2443,10 @@ async fn projects(State(app): State<Arc<App>>) -> Api {
                 "touched": touched(&s.dir),
                 "shorts": shorts(&s.dir),
                 "cover": cover(&s.dir).is_some(),
+                "prepared": s.dir.join("derived/index.md").exists(),
+                "found": shelf::found(&s.dir),
+                "failed": sessions_view::failed(&s.dir),
+                "rehearsal": s.meta.is_rehearse(),
             })
         })
         .collect();
@@ -2434,9 +2455,12 @@ async fn projects(State(app): State<Arc<App>>) -> Api {
     all.sort_by_key(|s| s.slug != current);
     let series: Vec<Value> = all
         .iter()
-        .map(
-            |s| json!({ "slug": s.slug, "name": s.name, "short": s.short, "next": s.next_episode }),
-        )
+        .map(|s| {
+            json!({
+                "slug": s.slug, "name": s.name, "short": s.short, "next": s.next_episode,
+                "colour": shelf::own(&app, &config, &s.slug).colour,
+            })
+        })
         .collect();
     let open = app
         .dir()
@@ -2638,17 +2662,7 @@ async fn delete_project(State(app): State<Arc<App>>, Json(req): Json<DeleteReq>)
     app.idle()?;
     let dir = project_dir(&app, &req.name)?;
     let config = Config::load(&app.config_path).map_err(refuse)?;
-    {
-        // Open in another tab: not while something works on it, and its state goes with it.
-        let mut open = app.others();
-        if let Some(other) = open.get(&req.name) {
-            other.idle()?;
-        }
-        open.remove(&req.name);
-    }
-    if app.dir().ok().as_ref() == Some(&dir) {
-        app.set_dir(None);
-    }
+    app.let_go(&req.name, &dir)?;
     Session::open(&dir)
         .and_then(|s| s.remove(&app.home, &config))
         .map_err(refuse)?;

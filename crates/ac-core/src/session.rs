@@ -391,6 +391,51 @@ impl Session {
         Ok(self)
     }
 
+    /// A copy of the session as the next episode of its series, to edit another way: a
+    /// project of its own, also when this is a stream. The clips are held once by both (they
+    /// are never written to); what was exported and the edit's history stay behind.
+    pub fn copy(&self, home: &Home, config: &Config) -> Result<Self> {
+        let mut title = self.meta.title_at_start.clone().unwrap_or_default();
+        title = format!("{} copy", title.trim()).trim().to_owned();
+        let mut copy = Self::create(
+            home,
+            config,
+            NewSession {
+                title: Some(title),
+                series: Some(self.meta.series.clone()).filter(|s| !s.is_empty()),
+                ..NewSession::default()
+            },
+            Timestamp::now(),
+        )?;
+        let skip = [
+            ".history",
+            ".render",
+            ".trash",
+            "out",
+            "session.toml",
+            "media/scrub.mp4",
+        ];
+        let done = copy_files(&self.dir, &copy.dir, "", &skip)
+            .and_then(|()| repath(&copy.dir, &self.name(), &copy.name()));
+        if let Err(e) = done {
+            // Nothing half copied stays behind.
+            let _ = copy.remove(home, config);
+            return Err(e);
+        }
+        copy.meta = SessionMeta {
+            platform: "local".into(),
+            video_id: String::new(),
+            live_chat_id: None,
+            language: self.meta.language.clone(),
+            whisper_model: self.meta.whisper_model.clone(),
+            status: Status::Ended,
+            anchors: self.meta.anchors.clone(),
+            ..copy.meta
+        };
+        copy.save()?;
+        Ok(copy)
+    }
+
     /// Sets a series' counters from the sessions it has on disk.
     fn recount(home: &Home, config: &Config, state: &mut State, mut series: Series) {
         let left = Self::of_series(home, config, state, &series.slug);
@@ -440,6 +485,27 @@ impl Session {
         let state = SessionState::from_events(&read_events(&path)?);
         Ok((state, EventLog::open(&path)?))
     }
+}
+
+/// Copies what is in `from` to `to`, but for `skip` (relative to the session's folder, `rel`
+/// being where these two are in it). Clips are linked, where the disk can.
+fn copy_files(from: &Path, to: &Path, rel: &str, skip: &[&str]) -> Result<()> {
+    fs::create_dir_all(to).map_err(Error::io(to))?;
+    for entry in fs::read_dir(from).map_err(Error::io(from))? {
+        let entry = entry.map_err(Error::io(from))?;
+        let (path, name) = (entry.path(), entry.file_name());
+        let inside = format!("{rel}{}", name.to_string_lossy());
+        if skip.contains(&inside.as_str()) {
+            continue;
+        }
+        let dest = to.join(&name);
+        if path.is_dir() {
+            copy_files(&path, &dest, &format!("{inside}/"), skip)?;
+        } else if rel != "media/clips/" || fs::hard_link(&path, &dest).is_err() {
+            fs::copy(&path, &dest).map_err(Error::io(&path))?;
+        }
+    }
+    Ok(())
 }
 
 /// Renames `old` to `new` in the records that hold full paths into the session folder

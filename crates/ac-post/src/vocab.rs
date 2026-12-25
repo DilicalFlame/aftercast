@@ -371,21 +371,23 @@ pub fn run(ctx: &mut Ctx) -> Result<()> {
     write_json(&ctx.derived("vocab.json"), &Vocab { terms })
 }
 
-/// This session's own terms (`vocab.json`), without `post.vocabulary`.
+/// The words of its series, then this session's own terms (`vocab.json`), without
+/// `post.vocabulary`.
 pub fn own(ctx: &Ctx) -> Vec<String> {
-    let auto: Vocab = crate::ctx::read_json(&ctx.derived("vocab.json")).unwrap_or_default();
-    auto.terms.into_iter().map(|t| t.term).collect()
+    joined(ctx, &[])
 }
 
-/// `post.vocabulary` first, then this stream's terms, without duplicates.
+/// `post.vocabulary` first, then what [`own`] gives.
 pub fn all(ctx: &Ctx) -> Vec<String> {
+    joined(ctx, &ctx.config.post.vocabulary)
+}
+
+fn joined(ctx: &Ctx, first: &[String]) -> Vec<String> {
     let auto: Vocab = crate::ctx::read_json(&ctx.derived("vocab.json")).unwrap_or_default();
     let mut out: Vec<String> = Vec::new();
-    for t in ctx
-        .config
-        .post
-        .vocabulary
+    for t in first
         .iter()
+        .chain(&ctx.config.post.series_words)
         .cloned()
         .chain(auto.terms.into_iter().map(|t| t.term))
     {

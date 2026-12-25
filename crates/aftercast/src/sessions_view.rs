@@ -131,11 +131,7 @@ fn info(
     date: String,
 ) -> SessionInfo {
     let dir = &s.dir;
-    let stages: BTreeMap<String, serde_json::Value> =
-        std::fs::read_to_string(dir.join("derived/.stages.json"))
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
+    let stages = stages(dir);
     SessionInfo {
         name: s.name(),
         dir: dir.clone(),
@@ -154,12 +150,24 @@ fn info(
             .values()
             .filter(|v| v["status"] == "done" || v["status"] == "skipped")
             .count(),
-        stage_failed: stages
-            .iter()
-            .find(|(_, v)| v["status"] == "failed")
-            .map(|(k, _)| k.clone()),
+        stage_failed: failed(dir),
         rehearse: s.meta.is_rehearse(),
     }
+}
+
+fn stages(dir: &Path) -> BTreeMap<String, serde_json::Value> {
+    std::fs::read_to_string(dir.join("derived/.stages.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+/// The first of the after-stream steps that failed.
+pub fn failed(dir: &Path) -> Option<String> {
+    stages(dir)
+        .into_iter()
+        .find(|(_, v)| v["status"] == "failed")
+        .map(|(k, _)| k)
 }
 
 pub fn duration(dir: &Path) -> Option<f64> {
