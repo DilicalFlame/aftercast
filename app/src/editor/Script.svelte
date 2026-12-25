@@ -32,7 +32,7 @@
     if (ui.rewrite !== c.n) return;
     const text = box.value.replace(/\s+/g, " ").trim();
     ui.rewrite = 0;
-    if (text && text !== c.t) await change("/api/line", { n: c.n, text });
+    if (text && text !== c.t) await change("api/line", { n: c.n, text });
     q("#script")?.focus();
   }
   function typing(e, c) {

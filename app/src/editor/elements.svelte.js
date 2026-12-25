@@ -9,7 +9,7 @@ const title = id => id.split("-").map(w => w[0].toUpperCase() + w.slice(1)).join
 const added = new Set();
 // The families there are: each file a face of its family, fetched when it is first drawn.
 export async function loadFonts() {
-  const got = await api("/api/fonts");
+  const got = await api("api/fonts");
   const inner = new Map(got.faces ?? []), families = new Set();
   // Fetched ones are named by their file; any other font put in the folder by what it says.
   const ours = /^(.+)-(\d+)-(latin|devanagari)\.(woff2|ttf)$/;
@@ -20,7 +20,7 @@ export async function loadFonts() {
     families.add(family);
     if (added.has(f)) continue;
     added.add(f);
-    document.fonts.add(new FontFace(family, `url("/font/${encodeURIComponent(f)}")`, m ? { weight: m[2], ...(m[3] === "devanagari" ? { unicodeRange: "U+0900-097F, U+1CD0-1CFF, U+200C-200D, U+25CC, U+A8E0-A8FF" } : {}) } : {}));
+    document.fonts.add(new FontFace(family, `url("font/${encodeURIComponent(f)}")`, m ? { weight: m[2], ...(m[3] === "devanagari" ? { unicodeRange: "U+0900-097F, U+1CD0-1CFF, U+200C-200D, U+25CC, U+A8E0-A8FF" } : {}) } : {}));
   }
   fonts.files = got.files; fonts.want = got.families;
   fonts.families = [...families].sort();
@@ -28,7 +28,7 @@ export async function loadFonts() {
   // Whether everything offered has been fetched in the form ffmpeg reads.
   fonts.fetched = new Set(got.files.map(f => f.match(ours)).filter(m => m?.[4] === "ttf").map(m => m[1])).size;
 }
-export const installFonts = () => start("/api/fonts/install", {});
+export const installFonts = () => start("api/fonts/install", {});
 
 const frame = () => app.Q?.seq.size ?? [1920, 1080];
 const WIDE = 1920; // the sizes below are of a frame this wide
@@ -98,7 +98,7 @@ function drawn(s) {
   paint(c, s);
   return { canvas: c, w: c.width, h: c.height };
 }
-const upload = (url, ext) => api("/api/element", { data: url.slice(url.indexOf(",") + 1), ext });
+const upload = (url, ext) => api("api/element", { data: url.slice(url.indexOf(",") + 1), ext });
 async function picture(style, text) {
   const p = style.kind === "text" ? await drawText(text || " ", style) : drawn(style);
   const { file } = await upload(p.canvas.toDataURL("image/png"), "png");
@@ -163,22 +163,22 @@ export async function addTemplate(name) {
 // The playhead past the way in, so that what was just put on is seen.
 const arrived = now => seekTo(un(Math.min(toEdit(app.P.duration), ax(now) + 0.6)));
 export const favorites = $state({ list: [] });
-export async function loadFavorites() { favorites.list = (await api("/api/favorites")).favorites; }
+export async function loadFavorites() { favorites.list = (await api("api/favorites")).favorites; }
 export async function saveFavorite() {
   const ids = picked(); if (!ids.length) return;
   const name = prompt("Name it (folder/name keeps it in a folder)", clipById(ids.at(-1))?.label || "");
   if (!name?.trim()) return;
-  try { await api("/api/favorite", { do: "save", name, ids }); await loadFavorites(); toast("Kept: it is in the Library, on every project."); } catch (e) { fail(e); }
+  try { await api("api/favorite", { do: "save", name, ids }); await loadFavorites(); toast("Kept: it is in the Library, on every project."); } catch (e) { fail(e); }
 }
 export async function addFavorite(name) {
   try {
-    const now = audio.currentTime, got = await api("/api/favorite", { do: "add", name, at: toEdit(now) });
+    const now = audio.currentTime, got = await api("api/favorite", { do: "add", name, at: toEdit(now) });
     await load(); tlx.sel = got.ids; tlx.clip = got.ids.at(-1) ?? null; arrived(now);
   } catch (e) { fail(e); }
 }
 export async function removeFavorite(name) {
   if (!confirm(`Forget the favourite "${name}"?`)) return;
-  try { await api("/api/favorite", { do: "remove", name }); await loadFavorites(); } catch (e) { fail(e); }
+  try { await api("api/favorite", { do: "remove", name }); await loadFavorites(); } catch (e) { fail(e); }
 }
 
 /* ---- on the timeline ---- */
@@ -248,7 +248,7 @@ export async function restyle(id, patch, text) {
 }
 
 /* ---- drawings: shapes merged, and outlines drawn with the pen (see `aftercast shape format`) ---- */
-const drawnFile = async drawing => (await api("/api/shape", { drawing })).file;
+const drawnFile = async drawing => (await api("api/shape", { drawing })).file;
 // Puts a drawing on as a clip, its middle at `where.point`: sizes are of a frame 1920 wide.
 export async function addDrawing(drawing, label, where = {}) {
   try {

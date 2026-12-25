@@ -83,8 +83,8 @@
         <div class="monitor" class:up={!!up && ui.pic === "ok"}>
           {#if up && ui.pic === "ok"}<canvas bind:this={upcv} width={W} height={H} title="The video as it will be" onclick={toggle}></canvas>{/if}
           {#if ui.pic === "ok"}<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <video disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback noplaybackrate" bind:this={mon} muted preload="auto" src="/media/video?v={encodeURIComponent(P.name)}" title="Click to play or pause, double click for {ui.monitor === 'large' ? 'small' : 'large'}" onclick={toggle} ondblclick={() => (ui.monitor = ui.monitor === "large" ? "small" : "large")}></video>
-          {#if ui.scrub}<video class="scrubpic" bind:this={smon} src="/media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture disableremoteplayback hidden={!scrub}></video>{/if}
+          <video disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback noplaybackrate" bind:this={mon} muted preload="auto" src="media/video?v={encodeURIComponent(P.name)}" title="Click to play or pause, double click for {ui.monitor === 'large' ? 'small' : 'large'}" onclick={toggle} ondblclick={() => (ui.monitor = ui.monitor === "large" ? "small" : "large")}></video>
+          {#if ui.scrub}<video class="scrubpic" bind:this={smon} src="media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture disableremoteplayback hidden={!scrub}></video>{/if}
           <button class="play" aria-label={ui.playing ? "Pause" : "Play"} onclick={toggle}><svg width="12" height="12" viewBox="0 0 18 18"><path d={ui.playing ? "M3 2h4v14H3zM11 2h4v14h-4z" : "M4 2l12 7-12 7z"} /></svg></button>
           {#if !up}<Stage base />{/if}
           {:else}<small>Getting the picture ready{app.job?.kind === "picture" && app.job.fraction ? " " + Math.round(app.job.fraction * 100) + "%" : ""}</small>{/if}

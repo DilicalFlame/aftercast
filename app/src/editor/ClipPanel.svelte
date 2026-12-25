@@ -63,7 +63,7 @@
     <p class="empty">Click a clip on the timeline to set it here, or to replace it with another.<br />Right click an empty track to add one.</p>
   {:else}
     <div class="cphead">
-      {#if video && c.asset && m?.thumb}<img src="/asset/thumb/{c.asset}" alt="" />{/if}
+      {#if video && c.asset && m?.thumb}<img src="asset/thumb/{c.asset}" alt="" />{/if}
       <div class="grow">
         <b>{c.label || m?.name || c.id}</b>
         <small class="mono">{t.name} · {clock(toEdit(c.start))} to {clock(toEdit(c.end))} · {(toEdit(c.end) - toEdit(c.start)).toFixed(1)} s{c.asset ? " · a" + c.asset : ""}</small>
@@ -91,7 +91,7 @@
             {#each alts as a (a.id)}
               <button class:on={trying?.id === a.id} title="{a.caption || a.title || 'a' + a.id}{a.len ? ' · ' + a.len.toFixed(1) + ' s' : ''} (click to try it, double click to use it)"
                 onclick={() => tryAsset(c, a)} ondblclick={() => { tryAsset(c, a); keepTry(); }}>
-                {#if video}<img loading="lazy" src="/asset/thumb/{a.id}" alt="" />{#if a.kind !== "image"}<small>{a.kind}{a.len ? " " + a.len.toFixed(0) + "s" : ""}</small>{/if}
+                {#if video}<img loading="lazy" src="asset/thumb/{a.id}" alt="" />{#if a.kind !== "image"}<small>{a.kind}{a.len ? " " + a.len.toFixed(0) + "s" : ""}</small>{/if}
                 {:else}<span class="pl">▶</span><span class="grow">{(a.title || a.caption || "a" + a.id).slice(0, 60)}</span><small>{a.len ? a.len.toFixed(1) + " s" : ""}</small>{/if}
               </button>
             {/each}

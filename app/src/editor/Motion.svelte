@@ -14,12 +14,12 @@
   let notes = $state([]), frame = $state(), box = $state({ w: 0, h: 0 });
   let job = $derived(app.job), busy = $derived(!!job?.running);
 
-  const load = async () => { try { list = await api("/api/motion"); } catch (e) { fail(e); } };
+  const load = async () => { try { list = await api("api/motion"); } catch (e) { fail(e); } };
   $effect(() => { if (!busy) load(); }); // a render or Claude's work ended: what it made shows
   $effect(() => { if (cur) { localStorage.setItem("motion", cur.name); notes = structuredClone(cur.notes ?? []); } });
   // A Blender scene has no page to play: its newest render shows.
   $effect(() => { if (cur && !cur.page && show === "page") show = cur.renders[0]?.file ?? "none"; });
-  let src = $derived(cur?.page && `/motion/${encodeURIComponent(cur.name)}/index.html?t=0&v=${cur.at}`);
+  let src = $derived(cur?.page && `motion/${encodeURIComponent(cur.name)}/index.html?t=0&v=${cur.at}`);
   $effect(() => { src; info = null; err = ""; t = 0; pause(); });
 
   const draw = at => frame?.contentWindow?.postMessage({ t: at }, "*");
@@ -35,7 +35,7 @@
     if (!info) return;
     if (t >= info.total - 0.01) t = 0;
     sounds = [cur.voice && "voice.m4a", cur.sound && `out/sound.wav?v=${cur.sound}`].filter(Boolean)
-      .map(s => Object.assign(new Audio(`/motion/${encodeURIComponent(cur.name)}/${s}`), { currentTime: t }));
+      .map(s => Object.assign(new Audio(`motion/${encodeURIComponent(cur.name)}/${s}`), { currentTime: t }));
     sounds.forEach(a => a.play().catch(() => {}));
     t0 = performance.now() - t * 1000; playing = true;
     const tick = () => {
@@ -57,7 +57,7 @@
   // The frame scaled to fit its place.
   let k = $derived(info ? Math.min(box.w / info.size[0], box.h / info.size[1]) || 0 : 0);
   let near = n => Math.abs(n.t - t) < 0.02;
-  const saveNotes = async () => { try { list = await api("/api/motion/notes", { name: cur.name, notes: $state.snapshot(notes) }); } catch (e) { fail(e); } };
+  const saveNotes = async () => { try { list = await api("api/motion/notes", { name: cur.name, notes: $state.snapshot(notes) }); } catch (e) { fail(e); } };
   function pin(e) {
     if (!info || playing) return;
     const r = e.currentTarget.getBoundingClientRect();
@@ -76,7 +76,7 @@
     notes = []; saveNotes(); side = "chat";
   }
   function approve() { sendAsk("The storyboard is approved. Build it, look at a sheet, then render a draft.", askName()); side = "chat"; }
-  const run = what => start("/api/motion/run", { name: cur.name, what });
+  const run = what => start("api/motion/run", { name: cur.name, what });
   const clock = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, "0")}`;
 </script>
 
@@ -86,7 +86,7 @@
     <div class="vrows">
       {#each list as m (m.name)}
         <button class="vrow" aria-current={m === cur} onclick={() => { name = m.name; show = "page"; }}>
-          {#if m.board}<img src="/motion/{encodeURIComponent(m.name)}/out/storyboard.jpg?v={m.board}" alt="">{:else}<span class="ph"></span>{/if}
+          {#if m.board}<img src="motion/{encodeURIComponent(m.name)}/out/storyboard.jpg?v={m.board}" alt="">{:else}<span class="ph"></span>{/if}
           <span><b>{m.name}</b><small>{m.renders.length ? m.renders.length + (m.renders.length > 1 ? " renders" : " render") : m.board ? "storyboard" : ""}{m.notes.length ? ` · ${m.notes.length} ${m.notes.length > 1 ? "notes" : "note"}` : ""}</small></span>
         </button>
       {:else}<div class="empty">None yet. Ask Claude for an animation.</div>{/each}
@@ -102,12 +102,12 @@
       </div>
       <div class="mview" bind:clientWidth={box.w} bind:clientHeight={box.h}>
         {#if show === "board"}
-          <img class="fit" src="/motion/{encodeURIComponent(cur.name)}/out/storyboard.jpg?v={cur.board}" alt="Storyboard">
+          <img class="fit" src="motion/{encodeURIComponent(cur.name)}/out/storyboard.jpg?v={cur.board}" alt="Storyboard">
         {:else if show === "none"}<div class="empty">Blender scene. Draft to see it move.</div>
-        {:else if show.endsWith(".mov")}<div class="empty">Transparent (ProRes 4444): browsers do not play it. <a href="/motion/{encodeURIComponent(cur.name)}/out/{encodeURIComponent(show)}" download>The file</a></div>
+        {:else if show.endsWith(".mov")}<div class="empty">Transparent (ProRes 4444): browsers do not play it. <a href="motion/{encodeURIComponent(cur.name)}/out/{encodeURIComponent(show)}" download>The file</a></div>
         {:else if show !== "page"}
           <!-- svelte-ignore a11y_media_has_caption -->
-          <video class="fit" controls src="/motion/{encodeURIComponent(cur.name)}/out/{encodeURIComponent(show)}?v={cur.renders.find(r => r.file === show)?.at}"></video>
+          <video class="fit" controls src="motion/{encodeURIComponent(cur.name)}/out/{encodeURIComponent(show)}?v={cur.renders.find(r => r.file === show)?.at}"></video>
         {/if}
         <div class="mframe" hidden={show !== "page"} style:width="{(info?.size[0] ?? 0) * k}px" style:height="{(info?.size[1] ?? 0) * k}px">
           <iframe bind:this={frame} {src} title="The animation" sandbox="allow-scripts" style:transform="scale({k})"

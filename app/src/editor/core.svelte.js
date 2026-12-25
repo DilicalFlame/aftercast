@@ -21,7 +21,7 @@ export const FONTS = [ // Hindi typefaces: the name, then its files and their we
   ["Nirmala UI", {}], // the one Windows has
 ];
 for (const [name, files] of FONTS) for (const [file, weight] of Object.entries(files)) // fetched when first drawn
-  document.fonts.add(new FontFace(name, `url(/font/${file}.woff2)`, { weight: String(weight), unicodeRange: "U+0900-097F, U+1CD0-1CFF, U+200C-200D, U+25CC, U+A8E0-A8FF" }));
+  document.fonts.add(new FontFace(name, `url(font/${file}.woff2)`, { weight: String(weight), unicodeRange: "U+0900-097F, U+1CD0-1CFF, U+200C-200D, U+25CC, U+A8E0-A8FF" }));
 export const ACCENTS = ["#ff5c5c", "#ff8f3f", "#f2649f", "#e0e3e8"];
 export const LOOK = { font: "Mukta", size: 16, gap: 1.8, accent: ACCENTS[0] };
 export const look = $state({ ...LOOK });
@@ -40,7 +40,7 @@ export function paintLook() {
 // What the server sent, each replaced whole when it changes: project, settings, assistant,
 // projects, job.
 class Store {
-  P = $state.raw(null); S = $state.raw(null); A = $state.raw(null); H = $state.raw(null);
+  P = $state.raw(null); S = $state.raw(null); A = $state.raw(null);
   V = $state.raw(null); // the videos cut from the recording
   Prompts = $state.raw([]); // the prompts kept for Claude
   Pub = $state.raw(null); // what the stream shows on YouTube: chapters, description
@@ -51,9 +51,7 @@ export const app = new Store();
 export const ui = $state({
   view: "edit", tab: "review", sel: 0, original: false, rate: 1, pick: null, loop: false, review: 0, spell: -1, checking: false,
   folder: null, draft: "", fresh: false, steps: -1, noScope: false, // the open project; the talk with Claude
-  series: null, // the series the list of projects shows; none: all of them
-  home: location.hash === "#library" ? "library" : "projects", // with no project open: the projects, or the library
-  playing: false, adding: false,
+  playing: false,
   pen: null, // the points of an outline being drawn on the canvas, with how: { points, smooth }
   scriptInVideo: false, // the line-by-line transcript is shown under the canvas
   shuttle: 0, // below 0: playing backwards, at that speed
@@ -94,10 +92,10 @@ export function toast(html, bad, ms = bad ? 9000 : 3000) {
 export const fail = e => toast(esc(e.message || e), true);
 export async function change(path, body) { try { apply(await api(path, body)); } catch (e) { fail(e); } }
 // One step back through the edit, or forward again.
-export async function stepBack(redo) { try { apply(await api("/api/history", { redo })); await loadSeq(); toast(redo ? "Redone" : "Undone", false, 1200); } catch (e) { toast(esc(e.message || e)); } }
+export async function stepBack(redo) { try { apply(await api("api/history", { redo })); await loadSeq(); toast(redo ? "Redone" : "Undone", false, 1200); } catch (e) { toast(esc(e.message || e)); } }
 
 /* ---- the timeline: clips on tracks over the edit, in recording seconds (ai/timeline.json) ---- */
-export async function loadSeq() { try { app.Q = await api("/api/seq"); syncVoice(); } catch (e) { fail(e); } }
+export async function loadSeq() { try { app.Q = await api("api/seq"); syncVoice(); } catch (e) { fail(e); } }
 // What plays after the recording ends is in the transcript: its lines move and go with their
 // clips, and what is new on the voiceover track is listened to.
 let voiced = "";
@@ -106,11 +104,11 @@ async function syncVoice() {
   const sig = app.P.name + JSON.stringify(app.Q.seq.clips.filter(c => c.track === "a1" || c.start >= app.P.duration - 0.05).map(c => [c.id, c.track, c.start, c.end, c.from]));
   if (sig === voiced) return;
   try {
-    const got = await api("/api/voice/sync", {});
+    const got = await api("api/voice/sync", {});
     if (got.busy) return;
     voiced = sig;
     if (got.hearing) { toast("Listening to the voiceover. Its words join the transcript."); poll(); }
-    else if (got.moved) apply(await api("/api/project"));
+    else if (got.moved) apply(await api("api/project"));
   } catch (e) { fail(e); }
 }
 let saving = Promise.resolve();
@@ -119,7 +117,7 @@ let saves = 0; // the saves asked for: only the last one's answer replaces what 
 export function saveSeq(seq) {
   app.Q = { ...app.Q, seq };
   const me = ++saves;
-  saving = saving.then(() => api("/api/seq", { seq })).then(got => { if (me === saves) { app.Q = got; syncVoice(); } }, fail);
+  saving = saving.then(() => api("api/seq", { seq })).then(got => { if (me === saves) { app.Q = got; syncVoice(); } }, fail);
   return saving;
 }
 
@@ -170,7 +168,6 @@ function gapInfo(g) { // one pause: how long it is, and how long it plays
 export function apply(p) {
   nr.rev++;
   app.P = p; // what follows is added before anything draws from it
-  if (p.open === false) { audio.pause(); ui.view = "home"; return; }
   if (ui.folder !== p.folder) { // another project: nothing of the last one carries over
     app.V = null; app.Pub = null; app.Q = null;
     Object.assign(ui, { folder: p.folder, video: null, pic: "", scrub: false, sel: 0, pick: null, review: 0, spell: -1, fresh: false, draft: "", steps: -1, next: null });
@@ -201,7 +198,7 @@ export function apply(p) {
   for (const c of p.chunks) { snaps.push(c.s, c.e); for (const w of c.w) snaps.push(w[1], w[2]); }
   p.snaps = Float64Array.from(snaps).sort();
   if (!tl.set) { tl.set = true; view(0, 30); } else view();
-  if (ui.view === "home" || (ui.view === "videos" && !p.videos)) ui.view = "edit";
+  if (ui.view === "videos" && !p.videos) ui.view = "edit";
 }
 export function show(v) {
   // A change of tab does not stop what plays: Videos takes it over, and hands it back.
@@ -210,7 +207,7 @@ export function show(v) {
   if (v === "videos") loadVideos();
   if (v === "edit") scope(); // what Videos changed of the open video shows
   if (v !== "prepare") return;
-  api("/api/settings").then(got => (app.S = got), fail); // what the edit changed since shows
+  api("api/settings").then(got => (app.S = got), fail); // what the edit changed since shows
 }
 
 /* ---- transcript ---- */
@@ -253,7 +250,7 @@ export function select(n, seek) {
   if (seek && app.P.chunks[n - 1]) seekTo(app.P.chunks[n - 1].s);
 }
 export function cutLines(first, last, restore) {
-  return change("/api/cut", { chunks: [[first, last]], why: restore ? "restore" : "cut", kind: restore ? "restore" : "cut" });
+  return change("api/cut", { chunks: [[first, last]], why: restore ? "restore" : "cut", kind: restore ? "restore" : "cut" });
 }
 // The line and the word being played, and the words of the selection, are marked on the
 // rows themselves: they change many times a second.
@@ -293,12 +290,12 @@ export function sendAsk(text, video) {
   const body = { prompt, fresh: ui.fresh, model: theModel(), ...(video ? (video.board ? { board: true } : video.motion ? { motion: video.motion } : { video }) : pickOn() && !ui.noScope ? { range: [...ui.pick] } : {}) };
   if (ui.fresh && app.A) app.A = { ...app.A, turns: [] };
   ui.fresh = false; ui.draft = ""; if (!video) ui.tab = "assistant";
-  start("/api/assistant", body);
+  start("api/assistant", body);
 }
 export function askAbout(a, b) { setPick(a, b); ui.noScope = false; ui.tab = "assistant"; tick().then(() => q("#askbox")?.focus()); }
 async function chatTick() { // while Claude works: what it did so far, and its cuts as they come
-  app.A = await api("/api/assistant");
-  if (app.P?.ready && app.A.ops !== app.P.ops.length) apply(await api("/api/project"));
+  app.A = await api("api/assistant");
+  if (app.P?.ready && app.A.ops !== app.P.ops.length) apply(await api("api/project"));
   if (ui.view === "videos") await loadVideos(); // what it does to a video shows as it goes
   if (ui.view === "edit" && app.Q) await loadSeq(); // and what it lays on the timeline
 }
@@ -311,7 +308,7 @@ export function reviewDo(what, it) {
   select(it.first); reveal(it.first, true);
   if (it.kind === "mark") {
     if (what === "play") playSpan(Math.max(0, it.at - 2), Math.min(it.at + 3, P.duration));
-    else if (what === "remove") change("/api/mark", { at: it.at, remove: true });
+    else if (what === "remove") change("api/mark", { at: it.at, remove: true });
     else seekTo(it.at);
     return;
   }
@@ -321,11 +318,11 @@ export function reviewDo(what, it) {
     skipped.add(it.key); localStorage.setItem("skipped:" + P.folder, JSON.stringify([...skipped]));
     app.P = { ...P, items: P.items.filter(x => x !== it) }; nr.rev++;
   }
-  else if (what === "cut") change("/api/cut", { chunks: [[it.first, it.last]], why: KIND[it.kind][2] });
-  else if (what === "split") start("/api/split", { chunk: it.first });
+  else if (what === "cut") change("api/cut", { chunks: [[it.first, it.last]], why: KIND[it.kind][2] });
+  else if (what === "split") start("api/split", { chunk: it.first });
   else seekTo(it.at);
 }
-export function mark(t = audio.currentTime) { const at = +t.toFixed(2); change("/api/mark", { at }); toast("Marked " + clock(toEdit(at))); }
+export function mark(t = audio.currentTime) { const at = +t.toFixed(2); change("api/mark", { at }); toast("Marked " + clock(toEdit(at))); }
 
 /* ---- the selection: a stretch of the source, picked on the waveform or over words ---- */
 export function setPick(a, b) {
@@ -335,7 +332,7 @@ export function setPick(a, b) {
 export const pickOn = () => !!ui.pick && ui.pick[1] - ui.pick[0] >= 0.05;
 export function pickDo(what) {
   if (!pickOn()) return;
-  const [a, b] = ui.pick, send = (kind, why) => { setPick(null); getSelection().removeAllRanges(); change("/api/cut", { ranges: [[a, b]], why, kind }); };
+  const [a, b] = ui.pick, send = (kind, why) => { setPick(null); getSelection().removeAllRanges(); change("api/cut", { ranges: [[a, b]], why, kind }); };
   if (what === "play") playSpan(a, b, { loop: ui.loop });
   else if (what === "loop") { ui.loop = !ui.loop; if (ui.loop) playSpan(a, b, { loop: true }); else if (nr.span) nr.span.loop = false; }
   else if (what === "preview") playSpan(un(Math.max(0, ax(a) - 1.5)), un(Math.min(total(), ax(b) + 1.5)), { hole: [a, b] });
@@ -394,7 +391,7 @@ export function setMode(orig) { // the waveform shows what plays: keep the playh
   ui.original = orig; nr.rev++; view(ax(t) - (f >= 0 && f <= 1 ? f : 0.3) * tl.span);
 }
 export function frame() { // every frame while the edit shows
-  const P = app.P; if (!P?.ready || (ui.view === "videos" && !ui.board) || ui.view === "home") return;
+  const P = app.P; if (!P?.ready || (ui.view === "videos" && !ui.board)) return;
   const t = audio.currentTime, sp = nr.span;
   if (!audio.paused && !audio.seeking) {
     if (sp?.hole && t >= sp.hole[0] && t < sp.hole[1]) audio.currentTime = sp.hole[1];
@@ -434,9 +431,9 @@ export async function poll() {
   if (polling) return; polling = true;
   try {
     for (;;) {
-      const job = await api("/api/job");
+      const job = await api("api/job");
       // A step of Prepare ended and the next began: where the steps stand is read again.
-      if (job.kind === "prepare" && job.label !== label && app.P?.open) { label = job.label; app.S = await api("/api/settings"); }
+      if (job.kind === "prepare" && job.label !== label && app.P?.open) { label = job.label; app.S = await api("api/settings"); }
       app.job = job;
       if (job.running && job.kind === "assistant") await chatTick();
       // Each video of an export shows as exported, and plays, once it is.
@@ -453,12 +450,12 @@ export async function poll() {
       const job = app.job, claude = job.kind === "assistant", first = job.kind === "prepare" && !job.error && !job.stopped && !app.P?.ready;
       if (job.stopped) toast(`${job.kind === "export" ? "Export stopped. The last file is kept." : claude ? "Stopped. The cuts so far are kept." : `Stopped while ${esc(doing(job).replace(/^./, x => x.toLowerCase()))}. What was done is kept.`}${again && !claude ? '<button class="tx go" data-again="1">Continue</button>' : ""}`, false, 12000);
       else if (job.error) toast(esc(job.error.split("\n")[0]), true);
-      else if (job.kind === "export") toast(`Exported. <a href="/media/out" target="_blank">Play the file</a>`);
+      else if (job.kind === "export") toast(`Exported. <a href="media/out" target="_blank">Play the file</a>`);
       else if (job.kind === "videos") toast("Exported.");
       else if (job.kind === "video") {
         // A recording of sound alone has its picture now: Videos cuts shorts from it.
         if (!app.P?.picture) { ui.pic = ""; ui.scrub = false; wantPicture(); }
-        toast(`Exported. <a href="/media/final" target="_blank">Play the file</a>${app.P?.picture ? "" : " Video can cut shorts from it now."}`);
+        toast(`Exported. <a href="media/final" target="_blank">Play the file</a>${app.P?.picture ? "" : " Video can cut shorts from it now."}`);
       }
       else if (job.kind === "preview") { toast("Preview ready."); if (!app.P?.picture) { ui.pic = ""; ui.scrub = false; wantPicture(); } }
       else if (job.kind !== "picture" && job.kind !== "calibrate") toast("Done.");
@@ -470,10 +467,10 @@ export async function poll() {
         if (!job.error && !job.stopped && app.P?.videos) show("videos");
       }
       // The storyboard found its pictures: the preview to watch is made next.
-      if (job.kind === "fill" && !job.error && !job.stopped && app.Q?.seq.clips.length) return start("/api/seq/render", { draft: true });
+      if (job.kind === "fill" && !job.error && !job.stopped && app.Q?.seq.clips.length) return start("api/seq/render", { draft: true });
       if (ui.next) { // an export asked for while the video was being made
         const ids = ui.next; ui.next = null;
-        if (!job.error && !job.stopped) return start("/api/videos/export", { ids });
+        if (!job.error && !job.stopped) return start("api/videos/export", { ids });
       }
       if (claude && app.V) await loadVideos();
       if (first && app.P.ready) { // prepared for the first time: on to the edit, by Claude first if asked
@@ -483,10 +480,10 @@ export async function poll() {
     }
   } catch (e) { fail(e); }
 }
-export const stop = () => api("/api/stop", {}).catch(fail);
+export const stop = () => api("api/stop", {}).catch(fail);
 // Whether the running job is an export: it is shown and stopped by the Export buttons.
 export const exporting = () => !!app.job?.running && ["export", "videos", "video"].includes(app.job.kind);
-export async function setting(body) { try { app.S = await api("/api/settings", body); } catch (e) { fail(e); } }
+export async function setting(body) { try { app.S = await api("api/settings", body); } catch (e) { fail(e); } }
 
 /* ---- what the running job is at, in words: the server names its steps for itself ---- */
 const STEPS = {
@@ -512,20 +509,9 @@ export function doing(job) {
   return (!own && STEPS[job.label]) || KINDS[job.kind] || "Working";
 }
 
-/* ---- the projects ---- */
-export const RECENT = 4; // series shown beside the list; the rest are found by name
-export function seriesByUse() { // the ones with the newest projects first, then the ones with none
-  const H = app.H, used = [...new Set(H.projects.map(p => p.series))].map(slug => H.series.find(x => x.slug === slug)).filter(Boolean);
-  return [...used, ...H.series.filter(x => !used.includes(x))];
-}
-export const projState = p => (p.live ? ["stale", "Live now"] : !p.clips ? ["stale", p.stream ? "No recording" : "No audio yet"] : !p.lines ? ["stale", "Not prepared"] : p.exported ? ["done", "Exported"] : p.cuts ? ["", p.cuts + (p.cuts > 1 ? " edits" : " edit")] : ["", "Ready to edit"]);
-export async function openProject(name) { try { audio.pause(); app.toast = null; await api("/api/open", { name }); await load(); } catch (e) { fail(e); } }
-export async function goSeries(slug) { // the list of projects, of one series or of all
-  if (app.P?.open !== false) {
-    if (app.job?.running) return toast("Wait for the running job, or stop it.");
-    ui.series = slug; await openProject(null);
-  } else ui.series = slug;
-}
+/* ---- the tab this project is in ---- */
+const project = new URLSearchParams(location.search).get("p");
+export const tab = parent.editors?.get(project) ?? { go() {}, ready() {}, title() {}, busy() {}, key() {} };
 
 /* ---- the panels beside the lines: which, in what order, in one row of tabs or two ---- */
 export const PANELS = { board: "Storyboard", review: "Review", pauses: "Pauses", spelling: "Spelling", history: "History", assistant: "Claude", chapters: "Chapters", description: "Description" };
@@ -561,39 +547,39 @@ export function movePanel(id, to, before) { // to: top, bottom or hidden; before
 export function setDock(change) { Object.assign(dock, change); tidy(); }
 
 /* ---- the prompts kept for Claude ---- */
-export async function prompts(body) { try { app.Prompts = await api("/api/prompts", body); return true; } catch (e) { fail(e); return false; } }
+export async function prompts(body) { try { app.Prompts = await api("api/prompts", body); return true; } catch (e) { fail(e); return false; } }
 export const keepPrompt = text => prompts({ save: { id: "", title: text.trim().split(/\s+/).slice(0, 6).join(" ").slice(0, 60), text: text.trim() } }).then(ok => ok && toast("Kept in Prompts."));
 prompts();
 
 /* ---- what the stream shows on YouTube ---- */
-export async function loadPublish() { try { app.Pub = await api("/api/publish"); } catch (e) { fail(e); } }
-export async function publish(path, body) { try { app.Pub = await api("/api/publish/" + path, body); return true; } catch (e) { fail(e); return false; } }
+export async function loadPublish() { try { app.Pub = await api("api/publish"); } catch (e) { fail(e); } }
+export async function publish(path, body) { try { app.Pub = await api("api/publish/" + path, body); return true; } catch (e) { fail(e); return false; } }
 export const readClock = text => String(text).trim().split(":").reduce((s, x) => s * 60 + parseFloat(x), 0); // 1:22:05.2, or 82:05
 
 /* ---- the picture: the recording itself, or a copy of it the page can jump about in ---- */
 // The small copy to drag the playhead through: asked for once the picture is there. Asking starts its making.
 async function wantScrub(name = app.P?.name) {
   if (ui.scrub || name !== app.P?.name) return;
-  const got = await fetch("/media/scrub", { headers: { Range: "bytes=0-0" } }).catch(() => null);
+  const got = await fetch("media/scrub", { headers: { Range: "bytes=0-0" } }).catch(() => null);
   if (got?.ok) ui.scrub = true;
   else if (got?.status === 409) setTimeout(() => wantScrub(name), 15000);
 }
 export async function wantPicture() {
   if (ui.pic || !app.P?.ready) return;
-  const got = await fetch("/media/video", { headers: { Range: "bytes=0-0" } }).catch(() => null);
+  const got = await fetch("media/video", { headers: { Range: "bytes=0-0" } }).catch(() => null);
   if (!got) return;
   if (got.ok) { ui.pic = "ok"; wantScrub(); }
   else if (got.status !== 409) ui.pic = "none";
-  else if (!app.job?.running) { ui.pic = "making"; start("/api/picture"); }
+  else if (!app.job?.running) { ui.pic = "making"; start("api/picture"); }
 }
 export const short = it => (it.kind === "short" && !it.vertical ? { ...it, vertical: { x: 0.5 } } : it); // shorts are upright
 
 /* ---- the videos cut from the recording ---- */
 // Audio is the open video's: its stretches are what is left, and a cut there is a cut in it.
 // The full video is the edit of the whole recording.
-export const scope = () => change("/api/scope", { id: ui.video });
-export async function loadVideos() { try { app.V = await api("/api/videos"); } catch (e) { fail(e); } }
-export async function keepVideo(item) { try { return (app.V = await api("/api/videos", { item })); } catch (e) { fail(e); } }
+export const scope = () => change("api/scope", { id: ui.video });
+export async function loadVideos() { try { app.V = await api("api/videos"); } catch (e) { fail(e); } }
+export async function keepVideo(item) { try { return (app.V = await api("api/videos", { item })); } catch (e) { fail(e); } }
 export async function videoFrom(a, b, into) { // the selection: a video of its own, or one more stretch of the open one
   const range = { start: +a.toFixed(2), end: +b.toFixed(2), speed: 1 };
   if (!app.V) await loadVideos();
@@ -607,17 +593,16 @@ export async function videoFrom(a, b, into) { // the selection: a video of its o
 }
 
 export async function load() {
-  const p = await api("/api/project");
-  if (!p.open) { apply(p); app.H = await api("/api/projects"); return; }
-  [app.S, app.A] = await Promise.all([api("/api/settings"), api("/api/assistant")]);
+  const p = await api("api/project");
+  [app.S, app.A] = await Promise.all([api("api/settings"), api("api/assistant")]);
   apply(p);
   if (p.ready && ui.view === "videos") loadVideos();
   if (p.ready) await loadSeq();
   if (p.ready) {
     const v = p.name + " " + (p.recorded ?? p.duration); // another project, or more audio in this one: the player loads it
     audio.span(app.P?.recorded ?? Infinity, app.P?.duration ?? 0);
-    if (nr.sound !== v) { nr.sound = v; audio.src = "/media/audio?v=" + encodeURIComponent(v); }
-    const r = await fetch("/api/peaks");
+    if (nr.sound !== v) { nr.sound = v; audio.src = "media/audio?v=" + encodeURIComponent(v); }
+    const r = await fetch("api/peaks");
     if (r.ok) {
       const peaks = new Uint8Array(await r.arrayBuffer());
       // Against the recording's own loud parts (its 99th percentile), so speech fills the height.

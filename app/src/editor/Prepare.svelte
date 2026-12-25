@@ -29,19 +29,19 @@
   $effect(() => { pmax = S.pauses.max_s ?? 0.6; pspeed = S.pauses.speed ?? 4; });
   async function pauses(mode = pm) {
     const body = { max_s: mode === "keep" ? null : +pmax, speed: mode === "fast" ? +pspeed : null };
-    try { apply(await api("/api/pauses", body)); app.S = { ...app.S, pauses: body }; } catch (e) { fail(e); }
+    try { apply(await api("api/pauses", body)); app.S = { ...app.S, pauses: body }; } catch (e) { fail(e); }
   }
   async function loudness() {
     const lufs = S.loudness == null ? -16 : null;
-    try { apply(await api("/api/loudness", { lufs })); app.S = { ...app.S, loudness: lufs }; } catch (e) { fail(e); }
+    try { apply(await api("api/loudness", { lufs })); app.S = { ...app.S, loudness: lufs }; } catch (e) { fail(e); }
   }
-  const keys = body => api("/api/keys", body).then(s => { app.S = s; newkey = ""; }, fail);
+  const keys = body => api("api/keys", body).then(s => { app.S = s; newkey = ""; }, fail);
   const online = on => setting({ online: on, ...(on && !S.online_models.includes(S.model) ? { model: S.online_models[0] } : {}) });
   async function addClips(files) { // each file goes into the project, after the clips it has
     for (const f of files) {
       toast("Adding " + esc(f.name), false, 600000);
       try {
-        const r = await fetch("/api/clips?name=" + encodeURIComponent(f.name), { method: "POST", headers: { "x-aftercast": "1" }, body: f });
+        const r = await fetch("api/clips?name=" + encodeURIComponent(f.name), { method: "POST", headers: { "x-aftercast": "1" }, body: f });
         if (!r.ok) throw new Error((await r.text()) || r.statusText);
         apply(await r.json()); toast("Added " + esc(f.name));
       } catch (e) { fail(e); break; }
@@ -49,10 +49,10 @@
   }
   // A step by itself: run again whatever its state, or kept as it stands though what it
   // read has changed (it ran before, and is not run at the next Begin).
-  const again = names => start("/api/prepare", { only: names });
-  const keepAs = names => api("/api/steps/keep", { names }).then(got => { app.S = got; }, fail);
+  const again = names => start("api/prepare", { only: names });
+  const keepAs = names => api("api/steps/keep", { names }).then(got => { app.S = got; }, fail);
   const keepable = names => names.some(n => where[n] === "stale") && !names.some(n => ["new", "failed"].includes(where[n]));
-  const begin = () => (job?.running ? stop() : halted && canContinue("/api/prepare") ? startAgain() : start("/api/prepare", {}));
+  const begin = () => (job?.running ? stop() : halted && canContinue("api/prepare") ? startAgain() : start("api/prepare", {}));
   let note = $derived(going ? doing(job) + " " + Math.round(job.fraction * 100) + "%" : halted ? `Stopped${job.label ? " at: " + doing(job) : ""}. What was done is kept.` : job?.error ? job.error.split("\n")[0] : "");
 </script>
 
@@ -86,7 +86,7 @@
     {/if}
     {#each clips as c, i}
       <div class="pclip"><span class="grow">{c.name}</span><span class="mono">{c.seconds == null ? "new" : clock(c.seconds, 0)}</span>
-        {#if !P.stream}<button class="tx" title="Take this clip out" aria-label="Take out {c.name}" onclick={() => change("/api/clips/remove", { index: i })}>×</button>{/if}</div>
+        {#if !P.stream}<button class="tx" title="Take this clip out" aria-label="Take out {c.name}" onclick={() => change("api/clips/remove", { index: i })}>×</button>{/if}</div>
     {/each}
     <input type="file" accept="audio/*,.m4a,.flac,.opus,.wav,.mp3,.ogg,.aac" multiple hidden bind:this={picker} onchange={e => addClips([...e.target.files])}>
     {@render bar(["ingest", "audio"])}
@@ -126,7 +126,7 @@
   </div>
 
   <div class="step"><div><h2 title="Splits the speech at every pause and hears each line on its own, so every take shows.">Find lines<span class="state {lines[0]}">{lines[1]}</span></h2></div>
-    <button class="btn small" id="redo" disabled={!!job?.running} onclick={() => start("/api/prepare", { redo: true })}>Find again</button>{@render bar(LINES)}</div>
+    <button class="btn small" id="redo" disabled={!!job?.running} onclick={() => start("api/prepare", { redo: true })}>Find again</button>{@render bar(LINES)}</div>
 
   <div class="step"><div><h2 title={{ keep: "Left as recorded.", short: "Whatever is beyond the longest pause is removed.", fast: "A pause plays as recorded for a moment, then faster." }[pm]}>Pauses</h2></div>
     <div class="seg">{#each [["keep", "As recorded"], ["short", "Shorten"], ["fast", "Speed up"]] as [v, t]}<button aria-pressed={pm === v} onclick={() => pauses(v)}>{t}</button>{/each}</div>

@@ -22,7 +22,7 @@
   const carry = (e, it) => e.dataTransfer.setData("application/x-element", JSON.stringify(it));
   const art = (c, s) => { c.width = 120; c.height = s.shape && s.shape !== "frame" ? (120 * SHAPES[s.shape][1]) / SHAPES[s.shape][0] : 68; paint(c, s); };
   const sticker = async (img, name) => {
-    const { data } = await api("/api/shape", { drawing: STICKERS[name], look: true });
+    const { data } = await api("api/shape", { drawing: STICKERS[name], look: true });
     img.src = "data:image/png;base64," + data;
   };
   const media = (e, audioToo) => pick(e, audioToo, a => {
@@ -31,29 +31,29 @@
   });
   /* ---- the project's own files: brought in, placed, and starred into the library ---- */
   let files = $state([]), bringing = $state("");
-  const reload = () => api("/api/import").then(got => (files = got.files), fail);
+  const reload = () => api("api/import").then(got => (files = got.files), fail);
   $effect(() => { if (tab === "media") reload(); });
   async function take(list) {
     for (const f of [...list]) {
       bringing = f.name;
       try {
-        const r = await fetch("/api/import?name=" + encodeURIComponent(f.name), { method: "POST", headers: { "x-aftercast": "1" }, body: f });
+        const r = await fetch("api/import?name=" + encodeURIComponent(f.name), { method: "POST", headers: { "x-aftercast": "1" }, body: f });
         if (!r.ok) throw new Error(await r.text());
       } catch (e) { fail(e); }
     }
     bringing = ""; reload();
   }
-  const src = f => "/media/import?name=" + encodeURIComponent(f.name);
-  const keep = f => api("/api/import/keep", { name: f.name }).then(() => toast("In your library, under favorites."), fail);
-  const forget = f => api("/api/import/remove", { name: f.name }).then(reload, fail);
+  const src = f => "media/import?name=" + encodeURIComponent(f.name);
+  const keep = f => api("api/import/keep", { name: f.name }).then(() => toast("In your library, under favorites."), fail);
+  const forget = f => api("api/import/remove", { name: f.name }).then(reload, fail);
   const lift = (e, f) => e.dataTransfer.setData("application/x-import", JSON.stringify(f));
   // Stickers brought in from Telegram: the library's own branch, looked at again after a job.
   let stickers = $state([]);
-  $effect(() => { if (tab === "stickers" && !app.job?.running) api("/api/assets").then(got => { forgetLibrary(); stickers = got.assets.filter(a => a.branch === "stickers").reverse(); }, fail); });
+  $effect(() => { if (tab === "stickers" && !app.job?.running) api("api/assets").then(got => { forgetLibrary(); stickers = got.assets.filter(a => a.branch === "stickers").reverse(); }, fail); });
   const read = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok({ name: f.name, data: r.result.split(",")[1] }); r.onerror = no; r.readAsDataURL(f); });
   async function bring(e) {
     const files = [...e.target.files]; e.target.value = "";
-    if (files.length) start("/api/assets/sticker", { files: await Promise.all(files.map(read)) });
+    if (files.length) start("api/assets/sticker", { files: await Promise.all(files.map(read)) });
   }
   function stick(a) { // over the picture, not in place of a scene
     const t = app.Q.seq.tracks.find(x => x.kind === "video" && x.id !== scenesTrack() && !x.lock) ?? app.Q.seq.tracks.find(x => x.kind === "video");
@@ -81,7 +81,7 @@
   {:else if tab === "stickers"}
     <div class="tiles">
       {#each Object.keys(STICKERS) as name}<button title={name} aria-label={name} onclick={() => addSticker(name)}><img alt="" use:sticker={name} /></button>{/each}
-      {#each stickers as a (a.id)}<button title={a.title} aria-label={a.title} onclick={() => stick(a)}><img loading="lazy" alt="" src="/asset/file/{a.id}" /></button>{/each}
+      {#each stickers as a (a.id)}<button title={a.title} aria-label={a.title} onclick={() => stick(a)}><img loading="lazy" alt="" src="asset/file/{a.id}" /></button>{/each}
     </div>
     <label class="btn" title="Animated (.tgs) and video (.webm) stickers from Telegram, kept in your library">Import Telegram stickers<input type="file" accept=".tgs,.webm" multiple hidden onchange={bring} /></label>
   {:else if tab === "overlays"}
@@ -100,7 +100,7 @@
       <div class="kept">
         {#each list as f (f.name)}
           <figure>
-            <button title="Put it on at the playhead" onclick={() => addFavorite(f.name)}>{#if f.preview}<img src="/api/favorite/preview?name={encodeURIComponent(f.name)}" alt="" />{:else}<Icon name="library" size={22} />{/if}<span>{f.name.split("/").at(-1)}{f.clips > 1 ? ` · ${f.clips}` : ""}</span></button>
+            <button title="Put it on at the playhead" onclick={() => addFavorite(f.name)}>{#if f.preview}<img src="api/favorite/preview?name={encodeURIComponent(f.name)}" alt="" />{:else}<Icon name="library" size={22} />{/if}<span>{f.name.split("/").at(-1)}{f.clips > 1 ? ` · ${f.clips}` : ""}</span></button>
             <button class="gone" aria-label="Forget {f.name}" title="Forget it" onclick={() => removeFavorite(f.name)}>✕</button>
           </figure>
         {/each}

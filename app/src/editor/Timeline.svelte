@@ -219,7 +219,7 @@
             {@const tr = t.id === scenesTrack() && !at_ ? trans(c.into) : null}
             <div class="clip" class:on={picked().includes(c.id)} class:title={!!c.text} class:held={held?.id === c.id} class:lost={m && !m.found} class:sound={t.kind === "audio"}
               style="{spot(r, at_)}" style:left="{x}px" style:width="{Math.max(2, w)}px" title={tip(c)}
-              style:background-image={t.kind === "video" && c.asset && m?.thumb ? `url(/asset/thumb/${c.asset})` : null}
+              style:background-image={t.kind === "video" && c.asset && m?.thumb ? `url(asset/thumb/${c.asset})` : null}
               onpointerdown={e => grab(e, c)} oncontextmenu={e => clipCtx(e, c)} ondblclick={() => showClip(c.id)}>
               {#if tr}<i class="tr" style:width="{Math.max(6, (tr.d / axis.span) * W)}px" title="in: {c.into}"></i>{/if}
               {#if w > 34}<span class="cl">{#if c.scene}<b>{c.scene}</b>{/if}{#if c.text}<b>T</b>{c.text.split("\n")[0]}{:else}{c.label || m?.name || ""}{/if}</span>{/if}

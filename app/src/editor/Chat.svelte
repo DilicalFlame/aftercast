@@ -7,8 +7,8 @@
   let { about } = $props();
   let view = $state("talk"); // in place of the talk: the kept prompts, or the earlier chats
   let chats = $state.raw([]);
-  const chatsDo = async body => { try { chats = await api("/api/chats", body); app.A = await api("/api/assistant"); return true; } catch (e) { fail(e); } };
-  const showChats = async () => { if (view === "chats") { view = "talk"; return; } try { chats = await api("/api/chats"); view = "chats"; } catch (e) { fail(e); } };
+  const chatsDo = async body => { try { chats = await api("api/chats", body); app.A = await api("api/assistant"); return true; } catch (e) { fail(e); } };
+  const showChats = async () => { if (view === "chats") { view = "talk"; return; } try { chats = await api("api/chats"); view = "chats"; } catch (e) { fail(e); } };
   const toChat = body => chatsDo(body).then(ok => { if (ok) view = "talk"; });
   const I = { plus: "M8 3v10M3 8h10", chats: "M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z", prompts: "M4.5 2.5h7v11l-3.5-2.6-3.5 2.6z", keep: "M4.5 2.5h7v11l-3.5-2.6-3.5 2.6zM8 5v4M6 7h4", send: "M8 13V3M4 7l4-4 4 4" };
   let box = $state(); // it is as tall as what is written, up to half the window
@@ -34,7 +34,7 @@
   {:else if !canAsk()}
     <div class="empty">No Claude Code on this computer, and no Groq key.</div>
   {:else if !A.turns.length || ui.fresh}
-    <div class="chips">{#each app.Prompts as p (p.id)}<button class="tx" title={p.text} onclick={() => ask(p.text)}>{p.title}</button>{/each}</div>
+    <div class="prompts">{#each app.Prompts as p (p.id)}<button class="tx" title={p.text} onclick={() => ask(p.text)}>{p.title}</button>{/each}</div>
   {:else}
     {#each A.turns as t, i}
       {@const live = A.running && i === A.turns.length - 1}
@@ -52,7 +52,7 @@
         {#if t.error}<div class="reply bad">{t.error.split("\n")[0]}</div>{:else if t.stopped}<div class="st">Stopped.</div>{/if}
         {#if t.ops.length}
           <div class="foot"><span class="grow">{left.length ? edits(left.length) : edits(t.ops.length) + ", undone"}</span>
-            {#if left.length}<button class="tx" onclick={() => change("/api/undo", { ids: t.ops })}>Undo {left.length > 1 ? "them" : "it"}</button>{/if}</div>
+            {#if left.length}<button class="tx" onclick={() => change("api/undo", { ids: t.ops })}>Undo {left.length > 1 ? "them" : "it"}</button>{/if}</div>
         {/if}
       </div>
     {/each}

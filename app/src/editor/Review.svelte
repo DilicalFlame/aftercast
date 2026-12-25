@@ -5,7 +5,7 @@
   let P = $derived(app.P);
   const act = (e, i, what) => { e.stopPropagation(); ui.review = i; reviewDo(what, P.items[i]); };
   const count = kind => P.items.filter(x => x.kind === kind).length;
-  const cutAll = kind => change("/api/cut", { chunks: P.items.filter(it => it.kind === kind).map(it => [it.first, it.last]), why: KIND[kind][2] });
+  const cutAll = kind => change("api/cut", { chunks: P.items.filter(it => it.kind === kind).map(it => [it.first, it.last]), why: KIND[kind][2] });
   function unskip() { skipped.clear(); localStorage.removeItem("skipped:" + P.folder); load(); }
 </script>
 
@@ -20,7 +20,7 @@
     {#if it.kind === "mark"}
       <div class="head"><span class="mono">{clock(toEdit(it.at))}</span><span>source {clock(it.at)}</span></div>
       <input type="text" value={it.note} placeholder="Note" aria-label="Note" onclick={e => act(e, i, "at")}
-        onchange={e => change("/api/mark", { at: it.at, note: e.target.value })} onkeydown={e => { if (e.key === "Enter") e.target.blur(); }}>
+        onchange={e => change("api/mark", { at: it.at, note: e.target.value })} onkeydown={e => { if (e.key === "Enter") e.target.blur(); }}>
       <div class="foot"><button class="tx" onclick={e => act(e, i, "play")}>Play</button><button class="tx" onclick={e => act(e, i, "remove")}>Remove</button></div>
     {:else}
       {@const run = kept(it.first, it.last)}

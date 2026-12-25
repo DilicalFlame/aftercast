@@ -12,11 +12,12 @@
   import Series from "../sessions/Series.svelte";
   import Session from "../sessions/Session.svelte";
   import Sessions from "../sessions/Sessions.svelte";
+  import Editor from "./Editor.svelte";
   import Search from "./Search.svelte";
   import { shell, go, close, step, say } from "./shell.svelte.js";
   import { read } from "./places.js";
 
-  const PAGES = { home: Home, welcome: Welcome, sessions: Sessions, session: Session, series: Series };
+  const PAGES = { home: Home, welcome: Welcome, sessions: Sessions, session: Session, series: Series, editor: Editor };
   const OVER = { new: NewProject, series: NewSeries, delete: DeleteProject, search: Search };
 
   async function asked(place) { // a link was followed: from the command line, the browser, another app

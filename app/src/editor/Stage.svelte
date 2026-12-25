@@ -262,7 +262,7 @@
 <svelte:window onkeydowncapture={penKey} onpointerdown={letDrop} />
 <div class="stage" class:base bind:this={stage} ondragover={e => e.preventDefault()} ondrop={drop}>
   {#if rendered}
-    <video class="pv" bind:this={pv} src="/media/preview?v={Q.preview.at}" muted preload="auto" disablepictureinpicture></video>
+    <video class="pv" bind:this={pv} src="media/preview?v={Q.preview.at}" muted preload="auto" disablepictureinpicture></video>
   {:else}
     <div class="pictures">
     {#each layers as l (l.key + l.role)}
@@ -270,10 +270,10 @@
       {@const an = anim(l)}
       {@const tried = tlx.try?.id === l.c.id ? tlx.try.asset : null}
       {@const m = tried ? { kind: tried.kind, from: tried.start || 0, found: true } : media(l.c)}
-      {@const src = tried ? `/asset/file/${tried.id}` : clipUrl(l.c)}
+      {@const src = tried ? `asset/file/${tried.id}` : clipUrl(l.c)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div class="layer" data-clip={l.role === "in" ? l.c.id : null} onpointerdown={e => grab(e, l.c.id, "move")} class:over={!l.scene} class:boxed={!!l.c.place?.[3]} class:text={!!l.c.text && !l.c.file} class:passive={l.c.style?.kind === "overlay"} style={place(l)} style:rotate={l.c.rotate ? l.c.rotate + "deg" : null} style:transform={s.outer + tiltOf(l)} style:opacity={s.op * an.op} style:translate={an.x || an.y ? `${an.x}px ${an.y}px` : null} style:scale={an.k === 1 ? null : an.k} style:clip-path={s.clip || null} style:filter={filters(l.c, s.blur)} ondblclick={() => showClip(l.c.id)}>
-        {#if l.c.fit === "contain" && m?.kind !== "audio"}<img class="bg" src={tried ? `/asset/thumb/${tried.id}` : src} alt="" />{/if}
+        {#if l.c.fit === "contain" && m?.kind !== "audio"}<img class="bg" src={tried ? `asset/thumb/${tried.id}` : src} alt="" />{/if}
         {#if l.c.text && !l.c.file}
           <div class="title">{#each l.c.text.trim().split("\n") as line}<p>{line}</p>{/each}</div>
         {:else if m?.kind === "video"}

@@ -16,7 +16,7 @@
   const picked = new SvelteSet(); // cards selected here
   const opened = new SvelteSet(); // branches unfolded in the tree
 
-  async function reload() { try { L = await api("/api/assets"); } catch (e) { fail(e); } }
+  async function reload() { try { L = await api("api/assets"); } catch (e) { fail(e); } }
   reload();
   // The library's folders are watched by the server: a job it starts by itself shows too.
   $effect(() => { poll(); const t = setInterval(poll, 5000); return () => clearInterval(t); });
@@ -55,18 +55,18 @@
   const isMine = path => mine.some(m => under(path, m));
   async function toggleMine(path) {
     const next = isMine(path) ? mine.filter(m => !under(m, path) && !under(path, m)) : [...mine.filter(m => !under(m, path)), path];
-    try { L = { ...L, project: (await api("/api/assets/branches", { branches: next })).project }; } catch (e) { fail(e); }
+    try { L = { ...L, project: (await api("api/assets/branches", { branches: next })).project }; } catch (e) { fail(e); }
   }
 
   async function meaning() {
     const q = words.trim(); if (!q) return (byMeaning = null);
     seeking = true;
-    try { byMeaning = (await api("/api/assets/find?q=" + encodeURIComponent(q))).ids; } catch (e) { fail(e); } finally { seeking = false; }
+    try { byMeaning = (await api("api/assets/find?q=" + encodeURIComponent(q))).ids; } catch (e) { fail(e); } finally { seeking = false; }
   }
 
   async function remove(ids) {
     try {
-      const { gone } = await api("/api/assets/delete", { ids });
+      const { gone } = await api("api/assets/delete", { ids });
       const set = new Set(gone); L = { ...L, assets: L.assets.filter(a => !set.has(a.id)) };
       for (const id of ids) picked.delete(id);
       toast(ids.length === 1 ? "Deleted (a whole file goes to .trash)." : `Deleted ${ids.length} (whole files go to .trash).`);
@@ -78,7 +78,7 @@
     editing = 0;
     if (text.trim() === (a.caption ?? "").trim()) return;
     try {
-      const { caption } = await api("/api/assets/caption", { id: a.id, caption: text });
+      const { caption } = await api("api/assets/caption", { id: a.id, caption: text });
       L = { ...L, assets: L.assets.map(x => (x.id === a.id ? { ...x, caption, _hay: undefined } : x)) };
       toast("Description kept.");
     } catch (e) { fail(e); }
@@ -96,7 +96,7 @@
     const id = +el.dataset.asset, a = L.assets.find(x => x.id === id); if (!a) return null;
     const copy = text => navigator.clipboard.writeText(text).then(() => toast("Copied."), fail);
     const ids = picked.has(id) && picked.size > 1 ? [...picked] : [id];
-    return [["Open the file", () => open("/asset/file/" + id)], a.page && ["Open its page", () => open(a.page)], "-",
+    return [["Open the file", () => open("asset/file/" + id)], a.page && ["Open its page", () => open(a.page)], "-",
       a.kind !== "audio" && ["Edit the description", () => (editing = id)],
       ["Copy its name", () => copy("a" + id)], a.credit && ["Copy the credit", () => copy(a.credit)],
       ["Show only its branch", () => (branch = a.branch)], "-",
@@ -112,7 +112,7 @@
     if (!on.q.trim() || on.busy) return;
     on.busy = true; const page = more ? on.page + 1 : 1;
     try {
-      const got = await api(`/api/assets/online?source=${on.source}&q=${encodeURIComponent(on.q.trim())}&page=${page}`);
+      const got = await api(`api/assets/online?source=${on.source}&q=${encodeURIComponent(on.q.trim())}&page=${page}`);
       on.items = more ? [...on.items, ...got.items] : got.items; on.page = page; on.more = got.items.length > 0;
       if (!more) { chosen.clear(); if (!into) into = branch || got.folder; }
     } catch (e) { fail(e); } finally { on.busy = false; }
@@ -120,7 +120,7 @@
   function download() {
     const b = into.trim(); if (!b) return toast("Name the branch they go to, like diaries/time.", true);
     const items = on.items.filter(x => chosen.has(x.item.id)).map(x => ({ branch: b, item: x.item }));
-    start("/api/assets/download", { source: on.source, items });
+    start("api/assets/download", { source: on.source, items });
     for (const x of on.items) if (chosen.has(x.item.id)) x.have = true;
     chosen.clear(); on.items = [...on.items];
   }
@@ -206,17 +206,17 @@
     {#if mode === "here"}
       <div class="lgrid">
         {#each shown.slice(0, limit) as a (a.id)}
-          <button class="acard" data-asset={a.id} class:on={picked.has(a.id)} onclick={e => clickCard(a, e)} ondblclick={() => open("/asset/file/" + a.id)}
+          <button class="acard" data-asset={a.id} class:on={picked.has(a.id)} onclick={e => clickCard(a, e)} ondblclick={() => open("asset/file/" + a.id)}
             title={about(a)} onpointerenter={() => enter(a.id)} onpointerleave={leave}>
             {#if a.kind === "audio"}
               <div class="thumb sound" class:playing={live === a.id}>{#each bars(a.id) as h}<i style:height="{h}%"></i>{/each}
-                {#if live === a.id && editing !== a.id}<audio src="/asset/file/{a.id}" autoplay></audio>{/if}</div>
+                {#if live === a.id && editing !== a.id}<audio src="asset/file/{a.id}" autoplay></audio>{/if}</div>
             {:else}
-              <div class="thumb" class:tiles={a.kind === "video" && a.len} style:background-image={a.thumb ? `url(/asset/thumb/${a.id})` : null}>
+              <div class="thumb" class:tiles={a.kind === "video" && a.len} style:background-image={a.thumb ? `url(asset/thumb/${a.id})` : null}>
                 {#if live === a.id && editing !== a.id}
-                  {#if a.kind === "video"}<video src="/asset/file/{a.id}" muted autoplay playsinline loop={a.start == null}
+                  {#if a.kind === "video"}<video src="asset/file/{a.id}" muted autoplay playsinline loop={a.start == null}
                       onloadedmetadata={e => scene(e.target, a)} ontimeupdate={e => scene(e.target, a)}></video>
-                  {:else}<img class="whole" src="/asset/file/{a.id}" alt="" />{/if}
+                  {:else}<img class="whole" src="asset/file/{a.id}" alt="" />{/if}
                 {/if}
               </div>
             {/if}

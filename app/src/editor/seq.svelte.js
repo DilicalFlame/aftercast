@@ -57,7 +57,7 @@ export const clipById = id => app.Q?.seq.clips.find(c => c.id === id);
 export const trackOf = c => app.Q?.seq.tracks.find(t => t.id === c.track);
 export const media = c => app.Q?.media[c.id];
 // What a clip plays. The address says which, so a replaced clip (or one put back) is loaded anew.
-export const clipUrl = c => `/media/clip/${encodeURIComponent(c.id)}?v=${encodeURIComponent(c.asset ?? c.file ?? "")}`;
+export const clipUrl = c => `media/clip/${encodeURIComponent(c.id)}?v=${encodeURIComponent(c.asset ?? c.file ?? "")}`;
 export const scenesTrack = () => [...(app.Q?.seq.tracks ?? [])].reverse().find(t => t.kind === "video" && !t.off)?.id;
 export const copy = () => JSON.parse(JSON.stringify(app.Q.seq));
 const newId = p => p + Date.now().toString(36) + Math.floor(Math.random() * 36).toString(36);
@@ -303,12 +303,12 @@ export async function pasteClip(at = ax(audio.currentTime)) {
     if (got.ranges) {
       const end = at >= total() - 0.2;
       toast("Pasting…");
-      app.Q = await api("/api/paste/part", { source: got.project, ranges: got.ranges, at: end ? null : +recAt(at).toFixed(3) });
+      app.Q = await api("api/paste/part", { source: got.project, ranges: got.ranges, at: end ? null : +recAt(at).toFixed(3) });
       await load(); await loadVideos(); view(0, Infinity);
       return toast("Pasted", false, 1200);
     }
     const files = got.clips.map(c => c.file).filter(Boolean);
-    if (got.project !== app.P.name && files.length) await api("/api/paste/files", { source: got.project, files });
+    if (got.project !== app.P.name && files.length) await api("api/paste/files", { source: got.project, files });
     paste(got.clips, at);
   } catch (e) { fail(e); }
 }
@@ -336,7 +336,7 @@ export function addImport(f, at = ax(audio.currentTime), track) {
   if (made.length > 1) { const g = newId("g"); for (const c of made) c.group = g; }
   tlx.clip = made[0].id; tlx.sel = made.map(c => c.id); saveGrown(s, at + len);
 }
-export const hearClip = id => { toast("Listening to it. Its words join the transcript."); start("/api/clip/hear", { id }); };
+export const hearClip = id => { toast("Listening to it. Its words join the transcript."); start("api/clip/hear", { id }); };
 export const canHear = c => ["audio", "video"].includes(media(c)?.kind);
 export function group(on) { // the clips in hand, picked and moved as one from here on
   const ids = picked(); if (on && ids.length < 2) return toast("Pick two or more first (Shift click).");
@@ -410,14 +410,14 @@ export function planBoard() {
     : "Add cutaways, memes, overlays and sounds where they make this video better to watch, and fill the timeline. The speaker stays on screen most of the time.", { board: true });
   openPanel("assistant");
 }
-export const fill = again => start("/api/board/fill", { again: !!again });
-export const preview = () => start("/api/seq/render", { draft: true });
-export const exportVideo = () => start("/api/seq/render", { draft: false });
+export const fill = again => start("api/board/fill", { again: !!again });
+export const preview = () => start("api/seq/render", { draft: true });
+export const exportVideo = () => start("api/seq/render", { draft: false });
 
 /* ---- the asset picker: pictures by likeness, sounds by their words ---- */
 let all = null; // the library, by id, once asked for
 export const forgetLibrary = () => (all = null); // something was put in it
-async function library() { if (!all) { const got = await api("/api/assets"); all = new Map(got.assets.map(a => [a.id, a])); } return all; }
+async function library() { if (!all) { const got = await api("api/assets"); all = new Map(got.assets.map(a => [a.id, a])); } return all; }
 export async function pick(e, sounds, done, first = "") {
   const el = float(`<input id="pickq" placeholder="${sounds ? "Sounds: whoosh, rain, piano" : "What is in the picture"}" autocomplete="off"><div class="found"></div>`, "picker", () => [e.clientX - 160, e.clientY - 330]);
   const box = el.querySelector(".found"), input = el.querySelector("input");
@@ -426,7 +426,7 @@ export async function pick(e, sounds, done, first = "") {
   const show = list => {
     box.innerHTML = list.length ? list.map(a => sounds
       ? `<button data-id="${a.id}" class="snd" title="${esc(a.title || "")}"><b>${esc((a.title || a.caption || "a" + a.id).slice(0, 60))}</b><small>${esc(a.branch)} · ${a.len ? a.len.toFixed(1) + " s" : ""}</small></button>`
-      : `<button data-id="${a.id}" title="${esc(a.caption || a.title || "")}"><img loading="lazy" src="/asset/thumb/${a.id}" alt=""><small>${a.kind}${a.len ? " " + a.len.toFixed(0) + "s" : ""}</small></button>`).join("")
+      : `<button data-id="${a.id}" title="${esc(a.caption || a.title || "")}"><img loading="lazy" src="asset/thumb/${a.id}" alt=""><small>${a.kind}${a.len ? " " + a.len.toFixed(0) + "s" : ""}</small></button>`).join("")
       : `<small class="none">Nothing found.</small>`;
   };
   const find = async () => {
@@ -437,7 +437,7 @@ export async function pick(e, sounds, done, first = "") {
       if (sounds) {
         const words = qy.toLowerCase().split(/\s+/);
         list = [...lib.values()].filter(a => a.kind === "audio").map(a => [a, words.filter(w => `${a.title} ${a.caption} ${a.tags} ${a.branch}`.toLowerCase().includes(w)).length]).filter(x => x[1]).sort((p, r) => r[1] - p[1]).slice(0, 40).map(x => x[0]);
-      } else list = (await api("/api/assets/find?q=" + encodeURIComponent(qy))).ids.slice(0, 48).map(id => lib.get(id)).filter(Boolean);
+      } else list = (await api("api/assets/find?q=" + encodeURIComponent(qy))).ids.slice(0, 48).map(id => lib.get(id)).filter(Boolean);
       if (me === n) show(list);
     } catch (err) { fail(err); }
   };
@@ -467,7 +467,7 @@ export async function alternatives(c, words = "", got = () => {}) {
     const hit = scored.filter(x => x[1]).sort((p, r) => r[1] - p[1]).map(x => x[0]);
     const out = (hit.length ? hit : scored.map(x => x[0])).slice(0, 80); got(out); return out;
   }
-  const ask = q => api("/api/assets/find?" + q).then(r => r.ids, () => []);
+  const ask = q => api("api/assets/find?" + q).then(r => r.ids, () => []);
   let like = [], said2 = [];
   // Taken in turns from the two lists: what looks like it, what its words say.
   const merge = () => {
@@ -487,7 +487,7 @@ export function tryAsset(c, a) {
   tlx.try = a ? { id: c.id, asset: a } : null;
   if (tryPlayer) { tryPlayer.pause(); tryPlayer = null; }
   if (!a) return;
-  if (a.kind === "audio") { tryPlayer = new Audio("/asset/file/" + a.id); tryPlayer.currentTime = a.start || 0; tryPlayer.volume = Math.min(1, (c.gain ?? 1)); tryPlayer.play().catch(() => {}); return; }
+  if (a.kind === "audio") { tryPlayer = new Audio("asset/file/" + a.id); tryPlayer.currentTime = a.start || 0; tryPlayer.volume = Math.min(1, (c.gain ?? 1)); tryPlayer.play().catch(() => {}); return; }
   if (audio.currentTime < c.start || audio.currentTime >= c.end) audio.currentTime = c.start + Math.min(0.6, (c.end - c.start) / 2); // the monitor at the clip
 }
 export function keepTry() { const t = tlx.try; if (!t) return; replaceAsset(t.id, t.asset); tryAsset(null, null); }
@@ -546,7 +546,7 @@ export function clipKey(e) { // the keys for the clip in hand; true when one was
 }
 export async function reverseClip(id) { // a video or sound clip plays backwards, or forwards again
   if (clipById(id)?.unreversed == null) toast("Turning it backwards…");
-  try { await api("/api/clip/reverse", { id }); await load(); } catch (e) { fail(e); }
+  try { await api("api/clip/reverse", { id }); await load(); } catch (e) { fail(e); }
 }
 export const showClip = id => { if (!picked().includes(id)) choose(id); openPanel("clip"); tick().then(() => q("#clippanel")?.scrollIntoView({ block: "nearest" })); };
 export { clock };

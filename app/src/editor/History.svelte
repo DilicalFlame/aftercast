@@ -8,11 +8,11 @@
 </script>
 
 <div class="item"><div class="grow">{rule}{#if p.own.length} <small>· {p.own.length} with their own rule</small>{/if}</div></div>
-{#if P.lines_before}<div class="item"><div class="grow">Lines found again or split</div><button class="tx" onclick={() => change("/api/lines/undo", {})}>Undo</button></div>{/if}
+{#if P.lines_before}<div class="item"><div class="grow">Lines found again or split</div><button class="tx" onclick={() => change("api/lines/undo", {})}>Undo</button></div>{/if}
 {#each [...P.ops].reverse() as o (o.id)}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="item"><div class="grow" data-seek={o.ranges[0][0]} onclick={() => go(o.ranges[0][0])}>{o.why} <small>· {o.ranges.length} {o.ranges.length > 1 ? "places" : "place"} · {secs(o.seconds)}</small></div>
-    <button class="tx" data-undo={o.id} onclick={() => change("/api/undo", { id: o.id })}>Undo</button></div>
+    <button class="tx" data-undo={o.id} onclick={() => change("api/undo", { id: o.id })}>Undo</button></div>
 {:else}
   <div class="empty">No cuts yet.</div>
 {/each}

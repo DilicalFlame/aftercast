@@ -235,7 +235,7 @@
   });
   $effect(() => { if (!app.job?.running) wantPicture(); });
   // The picture by when it was made: the full size one replaces the small one when it is done.
-  let src = $derived(ui.pic === "ok" ? "/media/video?v=" + encodeURIComponent(P.name) + "-" + (P.videos ?? "") : ui.pic === "none" ? "/media/audio" : undefined);
+  let src = $derived(ui.pic === "ok" ? "media/video?v=" + encodeURIComponent(P.name) + "-" + (P.videos ?? "") : ui.pic === "none" ? "media/audio" : undefined);
   let making = $derived(app.job?.running && app.job.kind === "preview" ? Math.round(app.job.fraction * 100) : -1);
   function loaded() {
     const cs = cuts();
@@ -442,8 +442,8 @@
     if (got) ui.video = got.items[got.items.length - 1].item.id;
   }
   const addRange = () => save({ ranges: [...sel.item.ranges, { start: +source.toFixed(2), end: +Math.min(source + 10, V.duration).toFixed(2), speed: 1 }] });
-  async function remove() { try { app.V = await api("/api/videos", { remove: sel.item.id }); } catch (e) { fail(e); } }
-  const exportThese = ids => { if (remaking) ui.next = ids; else start("/api/videos/export", { ids }); };
+  async function remove() { try { app.V = await api("api/videos", { remove: sel.item.id }); } catch (e) { fail(e); } }
+  const exportThese = ids => { if (remaking) ui.next = ids; else start("api/videos/export", { ids }); };
   const find = () => sendAsk(app.Prompts.find(p => p.id === "first0")?.text ?? "Find the shorts, clips and topic videos in this recording. Frame every short with layers.");
   // The words these videos show as captions are written over in place, with no box to open:
   // click and type. They are kept when the words are left (or at Enter); Escape puts them
@@ -455,7 +455,7 @@
     dirty = false;
     const now = lines.map(c => [c, tidy(linesEl.querySelector(`.ln[data-n="${c.n}"]`)?.textContent ?? "")]); // a line deleted whole may take its element with it
     const changed = now.filter(([c, t]) => t !== tidy(c.t)); // a line left with no words is no longer a line: nothing was said there
-    for (const [c, text] of changed) await change("/api/line", { n: c.n, text });
+    for (const [c, text] of changed) await change("api/line", { n: c.n, text });
     if (changed.length) await loadVideos(); // a video exported with the old words is now changed
     rev++;
   }
@@ -570,7 +570,7 @@
     const id = sel?.item.id; JSON.stringify(sel?.cuts); P.chunks;
     if (!id) { burn = null; return; }
     let live = true;
-    api("/api/videos/burned?id=" + encodeURIComponent(id)).then(b => { if (live) burn = b; }, () => {});
+    api("api/videos/burned?id=" + encodeURIComponent(id)).then(b => { if (live) burn = b; }, () => {});
     return () => { live = false; };
   });
   let cap = $derived(burn?.captions.find(c => pos >= c[0] && pos < c[1]));
@@ -682,7 +682,7 @@
       {#each shown as x (x.item.id)}
         {@const [cls, text] = stand(x)}
         <button class="vrow" data-video={x.item.id} aria-current={x.item.id === ui.video} onclick={() => (ui.video = x.item.id)}>
-          {#if x.thumb}<img src="/media/thumb/{x.item.id}?v={version(x)}" alt="">{:else}<span class="ph"></span>{/if}
+          {#if x.thumb}<img src="media/thumb/{x.item.id}?v={version(x)}" alt="">{:else}<span class="ph"></span>{/if}
           <span><b>{x.item.title}</b><small>{x.item.kind === "full" ? "full video" : x.item.kind} · {clock(x.length, 0)}</small><span class="state {cls}">{text}</span></span>
         </button>
       {:else}
@@ -718,7 +718,7 @@
       <div class="vscreen" class:two={!!up && !board} class:both={board && previewable && beside}>
         {#if board}
           <div class="canvas">
-            <Canvas size={app.Q.seq.size}>{#if P.picture}<video class="under" bind:this={under} src="/media/video?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture></video>{/if}<Stage live view="videos" />{@render burnt(false)}</Canvas>
+            <Canvas size={app.Q.seq.size}>{#if P.picture}<video class="under" bind:this={under} src="media/video?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture></video>{/if}<Stage live view="videos" />{@render burnt(false)}</Canvas>
           </div>
         {/if}
         <!-- svelte-ignore a11y_media_has_caption -->
@@ -727,7 +727,7 @@
         <div class="vframe" hidden={board && !(layers && !single)} style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9}>
           {#each [0, 1] as i}<video muted class:waits={i !== front} disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback noplaybackrate" bind:this={vids[i]} {src} preload="auto" onclick={toggle} onloadedmetadata={() => i === front && loaded()} onseeking={() => i === front && seeked()}></video>{/each}
           <audio bind:this={snd} src={audio.src} preload="auto"></audio>
-          {#if ui.scrub && ui.pic === "ok"}<video class="scrubpic" bind:this={sv} src="/media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture disableremoteplayback hidden={!scrub}></video>{/if}
+          {#if ui.scrub && ui.pic === "ok"}<video class="scrubpic" bind:this={sv} src="media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture disableremoteplayback hidden={!scrub}></video>{/if}
           {#if !up}{@render burnt(false)}{/if}
           {#if layers && ui.pic === "ok"}
             {#each layers as l, k}
@@ -851,7 +851,7 @@
       <button class="btn wide" class:primary={sel.state !== "exported"} class:going={!!mine} style:--p="{(mine?.fraction ?? 0) * 100}%" disabled={(busy && !remaking && !batching) || !!mine || !!sel.errors.length || !!ui.next} title={remaking ? "Exports when the video is made" : batching ? "Adds it to the export that is running" : sel.file ? sel.folder : "This video alone"} onclick={() => exportThese([it.id])}>{mine ? progress(mine) : ui.next ? `Queued, video ${made}%` : "Export"}</button>
       {@render halt("btn")}
       </div>
-      {#if sel.file}<a class="tx" href="/media/video/{it.id}?v={version(sel)}" target="_blank" rel="noreferrer">Play the exported file</a>{/if}
+      {#if sel.file}<a class="tx" href="media/video/{it.id}?v={version(sel)}" target="_blank" rel="noreferrer">Play the exported file</a>{/if}
       {#if app.Q}
         {@const q = app.Q.seq}
         <h4 title="How every export is made. A camera recording's shorts and clips keep its own size and frame rate.">Export as</h4>

@@ -9,7 +9,7 @@
   let mode = $derived(p.max_s == null ? "keep" : p.speed ? "fast" : "short");
   let max = $state(0.6), speed = $state(4), cv;
   $effect(() => { max = p.max_s ?? 0.6; speed = p.speed ?? 4; });
-  const set = (m = mode) => change("/api/pauses", { max_s: m === "keep" ? null : +max, speed: m === "fast" ? +speed : null });
+  const set = (m = mode) => change("api/pauses", { max_s: m === "keep" ? null : +max, speed: m === "fast" ? +speed : null });
   let over = $derived(P.pz.filter(x => x.quiet - max >= 0.1));
   let saved = $derived(over.reduce((s, x) => s + (x.quiet - max) * (mode === "fast" ? 1 - 1 / speed : 1), 0));
   let longest = $derived([...P.pz].sort((a, b) => b.quiet - a.quiet));

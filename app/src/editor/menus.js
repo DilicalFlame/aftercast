@@ -5,44 +5,23 @@ import { shuttle, stepFrame, toEdge,
   openPanel, panelShown,
   app, ui, nr, unfolded, audio, q, esc, api, fail, toast, change, stepBack, start, stop, show,
   overlap, inside, lineAt, total, ax, un, view, zoom, showTime, select, reveal, cutLines, scriptRows,
-  typingIn, letGo, askAbout, apply, loadSeq, videoFrom, reviewDo, mark, setPick, pickOn, pickDo, seekTo, play, playSpan, toggle, setMode, openProject,
+  typingIn, letGo, askAbout, apply, loadSeq, videoFrom, reviewDo, mark, setPick, pickOn, pickDo, seekTo, play, playSpan, toggle, setMode,
 } from "./core.svelte.js";
 import { float, pop, menu, closePop } from "./pop.js";
 import { wavePoint } from "./wave.js";
 import { group, clipCtrl, clipKey, copyPart, pasteClip, canPaste } from "./seq.svelte.js";
-import Palette from "./Palette.svelte";
 import { lib } from "./library.js";
 import Look from "./Look.svelte";
-import NewProject from "./NewProject.svelte";
 
 const mountPop = (Part, props, cls, where) =>
   float("", cls, where, el => { const part = mount(Part, { target: el, props }); flushSync(); return () => unmount(part); });
 
-export async function palette(pick = false) { // pick: only to choose the series the list shows
-  try { app.H = await api("/api/projects"); } catch (e) { return fail(e); }
-  mountPop(Palette, { pick }, "palette", box => [(innerWidth - box.offsetWidth) / 2, 76]);
-  q("#palq").focus();
-}
 export function lookBox() {
   const r = q("#look").getBoundingClientRect();
   mountPop(Look, {}, "look", el => [r.right - el.offsetWidth, r.bottom + 8]);
 }
-async function newBox(series) { // from inside a project: the form in a box under the button; its series is the open project's unless one is given
-  const r = q("#newhere").getBoundingClientRect();
-  try { app.H = await api("/api/projects"); } catch (e) { return fail(e); }
-  const pick = series ?? app.H.projects.find(p => p.name === app.P.name)?.series;
-  const el = mountPop(NewProject, { pick, boxed: true }, "form", () => [r.left, r.bottom + 8]);
-  el.addEventListener("keydown", e => { if (e.key === "Escape") closePop(); });
-  q("#ntitle", el).focus();
-}
-export function newProject(series) { // wherever the page is
-  if (app.P?.open !== false) return newBox(series);
-  if (series) ui.series = series;
-  ui.adding = true; tick().then(() => q("#newform #ntitle")?.focus());
-}
-
 export function hearItems([a, b]) { // a stretch heard again: as set up, or by another model for this once
-  const S = app.S, go = (model, online) => () => start("/api/hear", { range: [a, b], ...(model ? { model, online } : {}) });
+  const S = app.S, go = (model, online) => () => start("api/hear", { range: [a, b], ...(model ? { model, online } : {}) });
   const where = on => (on ? "Groq" : "this computer");
   const others = [...S.models.map(m => [m, false]), ...(S.keys.length ? S.online_models.map(m => [m, true]) : [])].filter(([m, on]) => !(m === S.model && on === S.online));
   return [[`As set up: ${S.model}, ${where(S.online)}`, go()], "-", ...others.map(([m, on]) => [`${m}, ${where(on)}`, go(m, on)])];
@@ -53,7 +32,7 @@ export function pausePop(btn) {
   const cur = !own ? "rest" : own.max_s == null ? "keep" : own.speed ? "fast" : own.max_s === 0 ? "drop" : "short";
   const row = (v, text) => `<button data-v="${v}" aria-current="${v === cur}">${text}</button>`;
   pop(btn, row("rest", "Like the rest") + row("keep", "Keep as recorded") + row("short", "Shorten to " + max + " s") + row("fast", "Speed up " + speed + "x") + row("drop", "Remove"), v => {
-    change("/api/pause", { gap, clear: v === "rest", max_s: v === "keep" ? null : v === "drop" ? 0 : max, speed: v === "fast" ? speed : null });
+    change("api/pause", { gap, clear: v === "rest", max_s: v === "keep" ? null : v === "drop" ? 0 : max, speed: v === "fast" ? speed : null });
   });
 }
 
@@ -62,14 +41,14 @@ export function spellDo(what, f, to) {
   if (what === "check") {
     if (ui.checking) return;
     ui.checking = true;
-    return change("/api/spell/check", {}).finally(() => (ui.checking = false));
+    return change("api/spell/check", {}).finally(() => (ui.checking = false));
   }
-  if (what === "unskip") return change("/api/spell", { unskip: true });
+  if (what === "unskip") return change("api/spell", { unskip: true });
   if (!f) return;
   ui.spell = f.id;
-  if (what === "fix") return change("/api/spell", { s: f.s, to });
-  if (what === "back") return change("/api/spell", { s: f.s });
-  if (what === "skip") return change("/api/spell", { skip: f.word });
+  if (what === "fix") return change("api/spell", { s: f.s, to });
+  if (what === "back") return change("api/spell", { s: f.s });
+  if (what === "skip") return change("api/spell", { skip: f.word });
   const c = app.P.chunks[f.n - 1];
   select(f.n); reveal(f.n, true); spellAt(f);
   if (what === "play") playSpan(c.s, c.e); else seekTo(f.s);
@@ -87,7 +66,7 @@ export function spellPop(w, f) { // a word with a squiggle: what it may be, or r
     if (e.key === "Escape") return closePop();
     if (e.key !== "Enter" || !e.target.matches("input")) return;
     const to = e.target.value.trim(); closePop();
-    if (to) change("/api/spell", { s: f.s, to });
+    if (to) change("api/spell", { s: f.s, to });
   });
   spellAt(f);
 }
@@ -115,15 +94,10 @@ export function menuFor(e) {
   if (t.matches("input[type=text], input[type=password], input[type=number], textarea")) return inputMenu(t);
   if (t.closest("#pill")) return [["Stop", stop]];
   if (t.closest("#library")) return lib.menu?.(t) ?? null;
-  const proj = t.closest("[data-open]");
-  if (proj) {
-    const name = proj.dataset.open, gone = () => api("/api/projects/delete", { name }).then(h => { app.H = h; toast("Deleted."); }, fail);
-    return [["Open", () => openProject(name)], "-", ["Delete", () => menu(nr.pointer, [[`Delete ${name} and all its files${app.H.projects.find(p => p.name === name)?.stream ? ", the recording too" : ""}`, gone], ["Keep it", () => {}]])]];
-  }
   if (!P?.ready || ui.view !== "edit") return null;
-  if (t.closest("#export")) return [["Export", () => start("/api/export")], P.out.exists && ["Play the exported file", () => open("/media/out")], ["Copy its path", () => copy(P.out.path)]];
+  if (t.closest("#export")) return [["Export", () => start("api/export")], P.out.exists && ["Play the exported file", () => open("media/out")], ["Copy its path", () => copy(P.out.path)]];
   const gap = t.closest("[data-gap]"); if (gap) { pausePop(gap); return null; }
-  const range = (a, b, kind, why) => change("/api/cut", { ranges: [[a, b]], kind, why });
+  const range = (a, b, kind, why) => change("api/cut", { ranges: [[a, b]], kind, why });
   const from = s => () => { seekTo(s); play(); };
   const line = t.closest(".line"), run = t.closest(".run"), card = t.closest(".card[data-i]"), row = t.closest(".item");
   if (line) {
@@ -140,7 +114,7 @@ export function menuFor(e) {
       inner && ["Cut the line from here on", () => range(s, c.e, "cut", "cut")],
       w && ["Silence this word", () => range(s, e2, "mute", "silence")], "-",
       ["Select the line", () => { setPick(c.s, c.e); showTime(c.s); }],
-      ["Split at its short pauses", () => start("/api/split", { chunk: c.n })],
+      ["Split at its short pauses", () => start("api/split", { chunk: c.n })],
       ["Hear this line again", () => menu(nr.pointer, hearItems([c.s, c.e]))],
       app.A?.claude && ["Ask Claude about this line", () => askAbout(c.s, c.e)],
       ["Make a video of this line", () => videoFrom(c.s, c.e)],
@@ -157,7 +131,7 @@ export function menuFor(e) {
   }
   if (row?.querySelector("[data-undo]")) {
     const id = +row.querySelector("[data-undo]").dataset.undo, seek = +row.querySelector("[data-seek]").dataset.seek;
-    return [["Undo this", () => change("/api/undo", { id })], ["Go to it", () => { seekTo(seek); reveal(lineAt(seek) || 1, true); }]];
+    return [["Undo this", () => change("api/undo", { id })], ["Go to it", () => { seekTo(seek); reveal(lineAt(seek) || 1, true); }]];
   }
   if (t.id === "overview") {
     const r = t.getBoundingClientRect(), s = ((e.clientX - r.left) / r.width) * P.duration;
@@ -172,7 +146,7 @@ export function menuFor(e) {
       [on ? "Select the line" : "Select the pause", () => (on ? setPick(c.s, c.e) : setPick(c ? c.e : 0, P.chunks[n] ? P.chunks[n].s : P.duration))],
       ["Mark here", () => mark(s), "M"],
       gone && ["Restore this cut", () => range(gone[0], gone[1], "restore", "restore")],
-      quiet && ["Sound back on here", () => change("/api/undo", { id: quiet.id })], "-",
+      quiet && ["Sound back on here", () => change("api/undo", { id: quiet.id })], "-",
       ["Zoom in", () => zoom(0.5, p.x / p.w), "+"], ["Zoom out", () => zoom(2, p.x / p.w), "-"], ["Show all", () => view(0, Infinity), "0"]];
   }
   return null;
@@ -204,7 +178,7 @@ export const helpPop = () => pop(q("#help"), `<div class="keys">${KEYS.map(([k, 
 export async function versionsPop(e) {
   const at = e.currentTarget;
   let got;
-  try { got = await api("/api/versions"); } catch (x) { return fail(x); }
+  try { got = await api("api/versions"); } catch (x) { return fail(x); }
   const now = Date.now(), when = t => {
     const s = Math.round((now - t) / 1000), d = new Date(t);
     return s < 60 ? "now" : s < 3600 ? `${Math.round(s / 60)} min ago` : d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -212,7 +186,7 @@ export async function versionsPop(e) {
   const rows = got.versions.map(v => `<button data-v="${v.at}"${v.now ? ' aria-current="true" disabled' : ""}><span>${esc(v.what)}</span><small>${v.now ? "current" : when(v.at)}</small></button>`);
   pop(at, `<div class="versions">${rows.join("") || "<p>Nothing changed yet.</p>"}</div>`, async v => {
     if (!v) return;
-    try { apply(await api("/api/versions", { at: +v })); await loadSeq(); toast("Restored. Ctrl Z takes it back.", false, 2500); } catch (x) { fail(x); }
+    try { apply(await api("api/versions", { at: +v })); await loadSeq(); toast("Restored. Ctrl Z takes it back.", false, 2500); } catch (x) { fail(x); }
   });
 }
 export function editKey(e) {

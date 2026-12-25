@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en" data-theme="graphite">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>aftercast</title>
+<script>
+  try { document.documentElement.dataset.theme = JSON.parse(localStorage.look2 || "{}").theme || "graphite"; } catch {}
+  // One project a page: "api/..." and "media/..." are that project's from here on.
+  {
+    const base = document.createElement("base");
+    base.href = "/p/" + encodeURIComponent(new URLSearchParams(location.search).get("p")) + "/";
+    document.head.append(base);
+  }
+</script>
+</head>
+<body>
+<script type="module" src="/src/editor/main.js"></script>
+</body>
+</html>

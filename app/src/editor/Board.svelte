@@ -33,7 +33,7 @@
     {@const at = i === 0 ? 0 : lineAt(s.line)?.s ?? 0}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="scene" class:on={c && tlx.clip === c.id} onclick={() => { seekTo(at); if (c) tlx.clip = c.id; }} ondblclick={() => c && showClip(c.id)}>
-      <div class="shot" style:background-image={c?.asset && Q.media[c.id]?.thumb ? `url(/asset/thumb/${c.asset})` : null}>{#if !c}<span>{i + 1}</span>{/if}</div>
+      <div class="shot" style:background-image={c?.asset && Q.media[c.id]?.thumb ? `url(asset/thumb/${c.asset})` : null}>{#if !c}<span>{i + 1}</span>{/if}</div>
       <div class="grow">
         <div class="srow"><b>{i + 1}</b><span class="mono">{clock(toEdit(at))}</span>{#if s.into}<span class="chip">{s.into}</span>{/if}{#if s.move && s.move !== "none"}<span class="chip">{s.move}</span>{/if}</div>
         <div class="slook">{s.look || s.find}</div>
