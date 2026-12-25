@@ -20,7 +20,7 @@
   let wanted = null; // a render was asked for: its file shows once it is made
   const load = async () => {
     try { list = await api("api/motion"); } catch (e) { return fail(e); }
-    const newest = cur?.name === wanted?.name && cur.renders[0];
+    const newest = cur && cur.name === wanted?.name && cur.renders[0];
     if (newest && newest.at >= wanted.since) { pause(); show = newest.file; }
     wanted = null;
   };
