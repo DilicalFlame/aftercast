@@ -49,6 +49,7 @@ mod elements;
 mod motion;
 mod seq;
 mod shelf;
+mod start;
 mod versions;
 
 const PAGE: &str = include_str!("editor.html");
@@ -252,6 +253,7 @@ fn busy(kind: &str) -> &'static str {
         "motion" => "An animation is still being made",
         "assets" => "The library is still being updated",
         "assistant" => "Claude is still working",
+        "setup" => "The listening tools are still being downloaded",
         _ => "Another task is still running",
     }
 }
@@ -538,6 +540,7 @@ fn router(app: Arc<App>) -> Router {
         .merge(motion::routes())
         .merge(seq::routes())
         .merge(shelf::routes())
+        .merge(start::routes())
         .merge(versions::routes())
         .layer(middleware::from_fn_with_state(app.clone(), remember))
         .layer(middleware::from_fn(guard))

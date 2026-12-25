@@ -5,6 +5,7 @@
 //! Tool output goes to `<home>/logs/setup.log`.
 
 use std::fs;
+use std::io::IsTerminal;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -36,25 +37,22 @@ pub fn run(home: &Home, config_path: &Path) -> Result<u8> {
         log.display()
     );
 
-    step(&log, "uv", Command::new("uv").arg("--version")).map_err(|_| {
-        AppError::Usage(
-            "uv not found on PATH; install it with `winget install astral-sh.uv` and rerun".into(),
-        )
-    })?;
+    if step(&log, "uv", uv().arg("--version")).is_err() {
+        get_uv(&log)?;
+    }
 
     let python = home.whisper_python();
     if !python.exists() {
         step(
             &log,
             "Python 3.12 venv",
-            Command::new("uv")
-                .args(["venv", "--python", "3.12"])
+            uv().args(["venv", "--python", "3.12"])
                 .arg(home.join("tools/whisper"))
                 .env("UV_PYTHON_INSTALL_DIR", home.join("tools/python")),
         )?;
     }
 
-    let mut install = Command::new("uv");
+    let mut install = uv();
     // Only the transcriber is upgraded: CUDA libraries that already fit stay (a newer cuDNN
     // is 666 MB on every run, and a flaky line stalls on it).
     install
@@ -122,23 +120,22 @@ pub fn run(home: &Home, config_path: &Path) -> Result<u8> {
         step(
             &log,
             "llama.cpp (correction model runtime)",
-            Command::new("uv")
-                .args([
-                    "pip",
-                    "install",
-                    "--upgrade-package",
-                    "llama-cpp-python",
-                    "--python",
-                ])
-                .arg(&python)
-                .args([
-                    "--only-binary",
-                    "llama-cpp-python",
-                    "--extra-index-url",
-                    "https://abetlen.github.io/llama-cpp-python/whl/cu124",
-                    "llama-cpp-python",
-                    "nvidia-cuda-runtime-cu12==12.*",
-                ]),
+            uv().args([
+                "pip",
+                "install",
+                "--upgrade-package",
+                "llama-cpp-python",
+                "--python",
+            ])
+            .arg(&python)
+            .args([
+                "--only-binary",
+                "llama-cpp-python",
+                "--extra-index-url",
+                "https://abetlen.github.io/llama-cpp-python/whl/cu124",
+                "llama-cpp-python",
+                "nvidia-cuda-runtime-cu12==12.*",
+            ]),
         )?;
         let model = &config.post.correct_model;
         step(
@@ -175,6 +172,33 @@ pub fn run(home: &Home, config_path: &Path) -> Result<u8> {
     Ok(exit::OK)
 }
 
+/// uv: the one winget put in its own folder, which a program that was running before does not
+/// have on its PATH yet, or the one on the PATH.
+fn uv() -> Command {
+    let linked = std::env::var_os("LOCALAPPDATA")
+        .map(|d| Path::new(&d).join(r"Microsoft\WinGet\Links\uv.exe"))
+        .filter(|p| p.is_file());
+    Command::new(linked.unwrap_or_else(|| "uv".into()))
+}
+
+/// Installs uv with winget, which comes with Windows.
+fn get_uv(log: &Path) -> Result<()> {
+    let missing = || {
+        let how = "https://docs.astral.sh/uv/getting-started/installation";
+        AppError::Usage(format!(
+            "uv is needed and not here: install it ({how}) and try again"
+        ))
+    };
+    if !cfg!(windows) {
+        return Err(missing());
+    }
+    let mut winget = Command::new("winget");
+    winget.args(["install", "--id", "astral-sh.uv", "--exact", "--silent"]);
+    winget.args(["--accept-package-agreements", "--accept-source-agreements"]);
+    step(log, "uv, with winget", &mut winget).map_err(|_| missing())?;
+    step(log, "uv", uv().arg("--version")).map_err(|_| missing())
+}
+
 /// The GPU venv: CUDA PyTorch (uv picks the build for this machine's driver), with FunASR and
 /// the emotion2vec+ model (`post.voice`) and audio-separator with the UVR models
 /// (`post.clean`). Its own venv, so PyTorch's CUDA libraries never meet the transcriber's.
@@ -184,8 +208,7 @@ fn gpu(home: &Home, log: &Path, helpers: &Path, post: &Post) -> Result<()> {
         step(
             log,
             "GPU venv",
-            Command::new("uv")
-                .args(["venv", "--python", "3.12"])
+            uv().args(["venv", "--python", "3.12"])
                 .arg(home.join("tools/voice"))
                 .env("UV_PYTHON_INSTALL_DIR", home.join("tools/python")),
         )?;
@@ -211,8 +234,7 @@ fn gpu(home: &Home, log: &Path, helpers: &Path, post: &Post) -> Result<()> {
     step(
         log,
         &format!("PyTorch (CUDA), {}", packages[2..].join(", ")),
-        Command::new("uv")
-            .args(["pip", "install", "--python"])
+        uv().args(["pip", "install", "--python"])
             .arg(&python)
             .args(["--torch-backend", "auto"])
             .args(&packages),
@@ -269,6 +291,9 @@ fn step(log: &Path, label: &str, cmd: &mut Command) -> Result<()> {
         .with_style(ProgressStyle::with_template("{spinner} {msg} {elapsed}").expect("template"))
         .with_message(label.to_owned());
     spinner.enable_steady_tick(Duration::from_millis(120));
+    if !std::io::stdout().is_terminal() {
+        println!("now   {label}"); // for the desktop app, which cannot see the spinner
+    }
     let file = fs::OpenOptions::new().append(true).open(log)?;
     let start = Instant::now();
     let status = cmd

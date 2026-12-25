@@ -18,6 +18,7 @@ use axum::http::{Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
+use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_deep_link::DeepLinkExt;
 
@@ -31,7 +32,37 @@ const PAGE_ENV: &str = "AFTERCAST_APP_PAGE";
 #[derive(Default)]
 struct Asked(Mutex<Option<String>>);
 
+/// The console every tool this app runs (ffmpeg, Python, the command line) shares, and which
+/// nobody sees. Without it Windows opens a black window for each of them. It is taken over
+/// from a program started for it: a console made by this one would show for a moment.
+#[cfg(windows)]
+fn share_hidden_console() {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    // Waits for a line, so its console is there until we have it too.
+    let made = Command::new("cmd")
+        .args(["/D", "/C", "set /p wait="])
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    if let Ok(mut other) = made {
+        // SAFETY: takes a process id and touches no memory of ours.
+        let shared = unsafe { windows_sys::Win32::System::Console::AttachConsole(other.id()) };
+        if shared == 0 {
+            // In a terminal already, or refused: tools open their own windows then.
+            tracing::debug!("no hidden console: {}", std::io::Error::last_os_error());
+        }
+        drop(other.stdin.take());
+        let _ = other.wait();
+    }
+}
+
 fn main() {
+    #[cfg(windows)]
+    share_hidden_console();
     let home = match ac_core::Home::resolve(None) {
         Ok(home) => home,
         Err(e) => {
@@ -39,11 +70,14 @@ fn main() {
             std::process::exit(1);
         }
     };
-    if home.root().is_dir() {
-        ac_core::logging::init(&home.logs_dir(), 0, false);
-    }
     let config =
         std::env::var_os("AFTERCAST_CONFIG").map_or_else(|| home.config_file(), PathBuf::from);
+    // The first start on this computer: a home, and the page that gets everything ready.
+    let first = !config.is_file();
+    if first && let Err(e) = home.init() {
+        eprintln!("error: {e}");
+    }
+    ac_core::logging::init(&home.logs_dir(), 0, false);
     tauri::Builder::default()
         // First, so a second start only hands its link over and ends.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _dir| {
@@ -66,6 +100,9 @@ fn main() {
         .setup(move |app| {
             app.manage(Desk::new(&home, &config));
             let handle = app.handle().clone();
+            if first {
+                go(&handle, "welcome");
+            }
             for url in app.deep_link().get_current()?.unwrap_or_default() {
                 go(&handle, url.as_str());
             }
@@ -84,6 +121,13 @@ fn main() {
                 .background_color(tauri::window::Color(0x1a, 0x1a, 0x1c, 0xff))
                 // Files are dropped on the page itself, which knows where they landed.
                 .disable_drag_drop_handler()
+                // A link out of the app belongs in the browser.
+                .on_new_window(|url, _| {
+                    if matches!(url.scheme(), "http" | "https") {
+                        let _ = open::that_detached(url.as_str());
+                    }
+                    NewWindowResponse::Deny
+                })
                 .build()?;
             #[cfg(windows)]
             files::tell_paths(&window)?;

@@ -8,6 +8,7 @@
 
   let { files = [], series: first, close } = $props();
   let H = $state.raw(null), of = $state(), title = $state(""), typed = false, language = $state(null), busy = $state(false);
+  // svelte-ignore state_referenced_locally
   let recs = $state.raw([...files]), over = $state(false), pickFile;
   let all = $derived(seriesOf(H));
   let mine = $derived(H?.series.filter(s => s.slug !== "rehearse") ?? []);

@@ -6,6 +6,7 @@
   import Menu from "../ui/Menu.svelte";
   import DeleteProject from "../home/DeleteProject.svelte";
   import Home from "../home/Home.svelte";
+  import Welcome from "../home/Welcome.svelte";
   import NewProject from "../home/NewProject.svelte";
   import NewSeries from "../home/NewSeries.svelte";
   import Series from "../sessions/Series.svelte";
@@ -15,7 +16,7 @@
   import { shell, go, close, step, say } from "./shell.svelte.js";
   import { read } from "./places.js";
 
-  const PAGES = { home: Home, welcome: Home, sessions: Sessions, session: Session, series: Series };
+  const PAGES = { home: Home, welcome: Welcome, sessions: Sessions, session: Session, series: Series };
   const OVER = { new: NewProject, series: NewSeries, delete: DeleteProject, search: Search };
 
   async function asked(place) { // a link was followed: from the command line, the browser, another app
@@ -65,9 +66,11 @@
 </header>
 
 {#each shell.tabs as t (t.id)}
-  {@const Page = PAGES[read(t.place).kind]}
   <main hidden={t.id !== shell.at}>
-    {#if Page}<Page id={t.id} place={t.place} on={t.id === shell.at} />{/if}
+    {#key PAGES[read(t.place).kind]}
+      {@const Page = PAGES[read(t.place).kind]}
+      {#if Page}<Page id={t.id} place={t.place} on={t.id === shell.at} />{/if}
+    {/key}
   </main>
 {/each}
 

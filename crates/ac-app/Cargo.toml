@@ -19,6 +19,7 @@ aftercast = { path = "../aftercast" }
 ac-core.workspace = true
 axum = { version = "0.8", default-features = false, features = ["json"] }
 http-body-util = "0.1"
+open = "5"
 serde.workspace = true
 serde_json.workspace = true
 tauri = "2"
@@ -30,3 +31,4 @@ tracing.workspace = true
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
 windows-core = "0.62"
+windows-sys = { version = "0.59", features = ["Win32_System_Console"] }

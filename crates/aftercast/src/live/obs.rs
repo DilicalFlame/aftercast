@@ -26,7 +26,7 @@ pub enum ObsLink {
 /// Never in safe mode (OBS asks after a crash and waits), and detached: it keeps running
 /// when aftercast exits, and Ctrl+C in aftercast's terminal does not reach it. The
 /// connection retries on its own until OBS is up.
-pub(super) fn launch(config: &ac_core::config::Obs) {
+pub(crate) fn launch(config: &ac_core::config::Obs) {
     if !config.launch || !is_local(&config.url) || running() {
         return;
     }
@@ -54,6 +54,19 @@ pub(super) fn launch(config: &ac_core::config::Obs) {
         Ok(_) => tracing::info!("started OBS: {}", exe.display()),
         Err(e) => tracing::warn!("starting OBS ({}): {e}", exe.display()),
     }
+}
+
+/// Starts OBS because somebody asked for it, whatever `[obs] launch` says.
+pub(crate) fn open_obs(config: ac_core::config::Obs) {
+    launch(&ac_core::config::Obs {
+        launch: true,
+        ..config
+    });
+}
+
+/// Whether OBS is on this computer.
+pub(crate) fn has_obs(config: &ac_core::config::Obs) -> bool {
+    exe(&config.path).is_some_and(|p| p.is_file())
 }
 
 /// The WebSocket is on this computer, so OBS would be too.

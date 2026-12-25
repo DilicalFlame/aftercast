@@ -7,6 +7,8 @@ mod chat;
 mod latency;
 mod obs;
 
+pub(crate) use obs::{has_obs, open_obs};
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
 use std::net::SocketAddr;
