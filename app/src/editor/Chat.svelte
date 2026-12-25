@@ -1,8 +1,10 @@
 <script>
   // Claude: the owner's own Claude Code, working through aftercast's commands.
+  import Icon from "../ui/Icon.svelte";
+  import Choose from "../ui/Choose.svelte";
   import Prompts from "./Prompts.svelte";
   import { md } from "./md.js";
-  import { app, ui, clock, ax, pickOn, sendAsk, change, keepPrompt, api, fail, theModel, groqModels, canAsk } from "./core.svelte.js";
+  import { app, ui, clock, ax, pickOn, sendAsk, change, keepPrompt, api, fail, stop, theModel, groqModels, canAsk, seekTo, reveal, play, lineAt, secs } from "./core.svelte.js";
 
   let { about } = $props();
   let view = $state("talk"); // in place of the talk: the kept prompts, or the earlier chats
@@ -10,71 +12,90 @@
   const chatsDo = async body => { try { chats = await api("api/chats", body); app.A = await api("api/assistant"); return true; } catch (e) { fail(e); } };
   const showChats = async () => { if (view === "chats") { view = "talk"; return; } try { chats = await api("api/chats"); view = "chats"; } catch (e) { fail(e); } };
   const toChat = body => chatsDo(body).then(ok => { if (ok) view = "talk"; });
-  const I = { plus: "M8 3v10M3 8h10", chats: "M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z", prompts: "M4.5 2.5h7v11l-3.5-2.6-3.5 2.6z", keep: "M4.5 2.5h7v11l-3.5-2.6-3.5 2.6zM8 5v4M6 7h4", send: "M8 13V3M4 7l4-4 4 4" };
   let box = $state(); // it is as tall as what is written, up to half the window
   $effect(() => { ui.draft; if (!box) return; box.style.height = "auto"; box.style.height = Math.min(box.scrollHeight + 2, innerHeight * 0.5) + "px"; }); // in Videos: what is open there, for Claude to know
   const ask = text => { view = "talk"; sendAsk(text, about?.()); };
   let A = $derived(app.A), P = $derived(app.P), job = $derived(app.job);
   const edits = n => n + (n > 1 ? " edits" : " edit");
   let scoped = $derived(pickOn() && !ui.noScope); // what the question is about: the selection when there is one
+  const models = () => [...(A?.claude ? [["sonnet", "Sonnet"], ["opus", "Opus"], ["haiku", "Haiku"]] : []), ...groqModels().map(m => ["groq:" + m, m.split("/").pop()])];
+  const showIt = ids => { const o = P.ops.find(o => ids.includes(o.id)); if (o) { seekTo(Math.max(0, o.ranges[0][0] - 1.5)); reveal(lineAt(o.ranges[0][0]) || 1, true); play(); } };
+  const done = o => (o.ranges.length > 1 ? o.ranges.length + " places" : clock(ax(o.ranges[0][0]), 0)) + ": " + o.why + ", " + secs(o.seconds);
   let log, end = true; // the talk stays at its end while it grows
   $effect.pre(() => { A; ui.steps; if (log) end = log.scrollHeight - log.scrollTop - log.clientHeight < 60; });
   $effect(() => { A; ui.steps; if (end) log.scrollTop = log.scrollHeight; });
 </script>
 
-{#snippet ic(d)}<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path {d} /></svg>{/snippet}
-<div id="chatlog" bind:this={log}>
+<div class="phead"><h2>Claude</h2>
+  <button class="tool" aria-label="Earlier chats" title="Earlier chats" aria-pressed={view === "chats"} disabled={!!job?.running} onclick={showChats}><Icon name="list" size={18} /></button>
+  <button class="tool" aria-label="New chat" title="A new chat. This one is kept among the earlier ones" disabled={!A?.turns.length || !!job?.running} onclick={() => toChat({ new: true })}><Icon name="plus" size={18} /></button></div>
+<div id="chatlog" class="pbox" bind:this={log}>
   {#if view === "prompts"}
     <Prompts {about} onchat={() => (view = "talk")} />
   {:else if view === "chats"}
     {#each chats as c (c.id)}
-      <div class="chatrow"><button class="grow" title={c.title} onclick={() => toChat({ open: c.id })}>{c.title}</button><small>{c.turns}</small>
-        <button class="tx" aria-label="Delete this chat" title="Delete" onclick={() => chatsDo({ remove: c.id })}>×</button></div>
-    {:else}<div class="empty">None yet.</div>{/each}
+      <div class="prow chat"><button class="grow" title={c.title} onclick={() => toChat({ open: c.id })}>{c.title}</button><small>{c.turns}</small>
+        <button class="tool" aria-label="Delete this chat" title="Delete" onclick={() => chatsDo({ remove: c.id })}><Icon name="trash" size={16} /></button></div>
+    {:else}<p class="none">No earlier chats.</p>{/each}
   {:else if !canAsk()}
-    <div class="empty">No Claude Code on this computer, and no Groq key.</div>
+    <p class="none">Claude works here through Claude Code, and it is not on this computer. A Groq key in Settings does for the small things.</p>
   {:else if !A.turns.length || ui.fresh}
-    <div class="prompts">{#each app.Prompts as p (p.id)}<button class="tx" title={p.text} onclick={() => ask(p.text)}>{p.title}</button>{/each}</div>
+    <div class="firsts">{#each app.Prompts as p (p.id)}<button title={p.text} onclick={() => ask(p.text)}>{p.title}</button>{/each}</div>
   {:else}
     {#each A.turns as t, i}
       {@const live = A.running && i === A.turns.length - 1}
       {@const all = ui.steps === i}
-      {@const left = t.ops.filter(id => P.ops.some(o => o.id === id))}
+      {@const mine = P.ops.filter(o => t.ops.includes(o.id))}
       <div class="turn">
-        <div class="ask"><button class="ib keepit" aria-label="Keep this prompt" title="Keep this prompt" onclick={() => keepPrompt(t.prompt)}>{@render ic(I.keep)}</button>{t.prompt}{#if t.range}<small class="mono">{clock(ax(t.range[0]))} to {clock(ax(t.range[1]))}</small>{/if}</div>
-        {#if t.steps.length}<button class="tx" aria-pressed={all} title="What it did" onclick={() => (ui.steps = all ? -1 : i)}>{t.steps.length} {t.steps.length > 1 ? "steps" : "step"}</button>{/if}
+        <div class="ask"><p>{t.prompt}</p>{#if t.range}<small>{clock(ax(t.range[0]), 0)} to {clock(ax(t.range[1]), 0)}</small>{/if}
+          <button class="keep tool" aria-label="Keep this prompt" title="Keep this prompt" onclick={() => keepPrompt(t.prompt)}><Icon name="flag" size={16} /></button></div>
         {#each all ? t.steps : live ? t.steps.slice(-4) : [] as x}
           {#if x.kind === "run"}<div class="st mono" title={x.text}>{x.text.replace(/ --session \S+/g, "")}</div>
-          {:else}<div class="st say md">{@html md(x.text)}</div>{/if}
+          {:else}<div class="md">{@html md(x.text)}</div>{/if}
         {/each}
-        {#if live}<div class="st">Working</div>{/if}
-        {#if t.reply && !t.error}<div class="reply md">{@html md(t.reply)}</div>{/if}
-        {#if t.error}<div class="reply bad">{t.error.split("\n")[0]}</div>{:else if t.stopped}<div class="st">Stopped.</div>{/if}
+        {#if live}<div class="st">Working on it</div>{/if}
+        {#if t.reply && !t.error}<div class="md">{@html md(t.reply)}</div>{/if}
+        {#if t.error}<div class="bad">{t.error.split("\n")[0]}</div>{:else if t.stopped}<div class="st">Stopped.</div>{/if}
         {#if t.ops.length}
-          <div class="foot"><span class="grow">{left.length ? edits(left.length) : edits(t.ops.length) + ", undone"}</span>
-            {#if left.length}<button class="tx" onclick={() => change("api/undo", { ids: t.ops })}>Undo {left.length > 1 ? "them" : "it"}</button>{/if}</div>
+          {#each mine.slice(0, 5) as o (o.id)}<div class="did"><Icon name="check" size={16} />{done(o)}</div>{/each}
+          {#if mine.length > 5}<div class="did"><Icon name="check" size={16} />and {mine.length - 5} more</div>{/if}
+          {#if mine.length}<div class="acts"><button class="btn small raised" onclick={() => showIt(t.ops)}><Icon name="play" size={18} />Show me</button><button class="quiet" onclick={() => change("api/undo", { ids: t.ops })}><Icon name="undo" size={16} />Undo all of it</button></div>
+          {:else}<div class="st">{edits(t.ops.length)}, undone</div>{/if}
         {/if}
+        {#if t.steps.length && !live}<button class="st" aria-pressed={all} onclick={() => (ui.steps = all ? -1 : i)}>{all ? "Hide what it did" : `What it did, ${t.steps.length} ${t.steps.length > 1 ? "steps" : "step"}`}</button>{/if}
       </div>
     {/each}
   {/if}
 </div>
 <div class="composer">
-  {#if about?.()?.motion}<div class="scope"><span>About <span class="mono">{about().motion}</span></span></div>
-  {:else if about?.()}<div class="scope"><span>About <span class="mono">{about().id}</span> at {about().at} s{about().layer ? ", layer " + about().layer : ""}</span></div>
+  {#if about?.()?.motion}<div class="scope">About {about().motion}</div>
+  {:else if about?.()}<div class="scope">About {about().id} at {about().at} s{about().layer ? ", layer " + about().layer : ""}</div>
   {:else if pickOn()}
-    <div class="scope"><button class="tx" aria-pressed={scoped} onclick={() => (ui.noScope = !ui.noScope)}>{scoped ? "About the selection" : "About all of it"}</button>
-      {#if scoped}<span class="mono">{clock(ax(ui.pick[0]))} to {clock(ax(ui.pick[1]))}</span>{/if}</div>
+    <button class="scope" onclick={() => (ui.noScope = !ui.noScope)}>{scoped ? `About ${clock(ax(ui.pick[0]))} to ${clock(ax(ui.pick[1]))}` : "About all of it"}{#if scoped}<Icon name="close" size={14} />{/if}</button>
   {/if}
-  <textarea id="askbox" bind:this={box} rows="2" placeholder="Ask" aria-label="Ask" disabled={!canAsk()} bind:value={ui.draft}
+  <textarea id="askbox" class="say" bind:this={box} rows="2" placeholder="Ask for a change" aria-label="Ask for a change" disabled={!canAsk()} bind:value={ui.draft}
     onkeydown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(); } }}></textarea>
   <div class="foot">
-    <button class="ib" aria-label="New chat" title="New chat. This one is kept among the chats." disabled={!A?.turns.length || !!job?.running} onclick={() => toChat({ new: true })}>{@render ic(I.plus)}</button>
-    <button class="ib" aria-label="Chats" title="Chats" aria-pressed={view === "chats"} disabled={!!job?.running} onclick={showChats}>{@render ic(I.chats)}</button>
-    <button class="ib" aria-label="Prompts" title="Prompts" aria-pressed={view === "prompts"} onclick={() => (view = view === "prompts" ? "talk" : "prompts")}>{@render ic(I.prompts)}</button>
-    <button class="ib" aria-label="Keep as a prompt" title="Keep what is written as a prompt" disabled={!ui.draft.trim()} onclick={() => keepPrompt(ui.draft)}>{@render ic(I.keep)}</button>
+    <button class="tool" aria-label="Kept prompts" title="Kept prompts" aria-pressed={view === "prompts"} onclick={() => (view = view === "prompts" ? "talk" : "prompts")}><Icon name="flag" size={18} /></button>
+    {#if ui.draft.trim()}<button class="tool" aria-label="Keep as a prompt" title="Keep what is written as a prompt" onclick={() => keepPrompt(ui.draft)}><Icon name="plus" size={18} /></button>{/if}
+    {#if models().length}<Choose value={theModel()} options={models()} pick={v => (ui.model = v)} label="Who answers" />{/if}
     <span class="grow"></span>
-    <select class="model" aria-label="Model" title="Who answers. Sonnet is quick and enough for most; Opus thinks harder and costs more. The Groq models need no Claude Code: weaker at a first edit and at finding shorts, and they cannot look at frames." value={theModel()} onchange={e => (ui.model = e.target.value)}>
-      {#if A?.claude}<option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option>{/if}
-      {#each groqModels() as m}<option value={"groq:" + m}>{m.split("/").pop()}</option>{/each}</select>
-    <button class="btn small primary ib" id="send" aria-label="Send" title="Send (Enter)" disabled={!canAsk() || !!job?.running} onclick={() => ask()}>{@render ic(I.send)}</button></div>
+    {#if A?.running}<button id="send" aria-label="Stop" title="Stop" onclick={stop}><Icon name="close" size={20} /></button>
+    {:else}<button id="send" aria-label="Send" title="Send (Enter)" disabled={!canAsk() || !!job?.running} onclick={() => ask()}><Icon name="send" size={20} /></button>{/if}</div>
 </div>
+
+<style>
+  .pbox { padding: 8px 12px 12px 18px; }
+  .chat button.grow { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } small { color: var(--dim); font-size: 13.5px; }
+  .firsts { display: grid; gap: 6px; } .firsts button { text-align: left; padding: 12px 14px; border-radius: 14px; background: var(--raised); font-weight: 500; } .firsts button:hover { background: var(--hover); }
+  .turn { display: grid; gap: 8px; margin-bottom: 22px; justify-items: start; line-height: 1.45; } .turn > :global(.md) { width: 100%; overflow-wrap: anywhere; }
+  .ask { justify-self: end; position: relative; max-width: 78%; padding: 10px 14px; border-radius: 18px; background: var(--raised); } .ask p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; } .keep { position: absolute; left: -40px; top: 2px; opacity: 0; } .ask:hover .keep, .keep:focus-visible { opacity: 1; }
+  .st { color: var(--faint); font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } button.st:hover { color: var(--text); } .st.mono { font-size: 12px; }
+  .did { display: flex; gap: 10px; color: var(--dim); } .did :global(svg) { color: var(--moss-text); margin-top: 2px; flex: none; }
+  .acts { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+  .composer { margin: 0 12px 12px; padding: 12px 8px 8px 14px; border-radius: 18px; background: var(--page); display: grid; gap: 4px; } .composer:focus-within { box-shadow: 0 0 0 2px var(--marigold); }
+  .scope { color: var(--sky-text); font-size: 14px; display: flex; align-items: center; gap: 6px; }
+  textarea { border: 0; background: none !important; resize: none; outline: none; width: 100%; padding: 0; line-height: 1.45; }
+  .foot { display: flex; align-items: center; gap: 2px; margin-left: -8px; }
+  #send { width: 38px; height: 38px; border-radius: 12px; background: var(--marigold); color: var(--on-marigold); display: grid; place-items: center; } #send:disabled { opacity: .45; }
+</style>

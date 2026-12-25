@@ -1,45 +1,48 @@
 <script>
-  // The storyboard beside the soundboard: a row a scene, what it shows and what is heard,
-  // the picture found for it. A click goes there, a double click opens its clip.
+  // The storyboard: a card a scene, what it shows and what is heard, the picture found for
+  // it. A click goes there and takes its picture in hand.
   import { app, clock, toEdit, seekTo } from "./core.svelte.js";
-  import { tlx, planBoard, fill, preview, exportVideo, showClip } from "./seq.svelte.js";
+  import { tlx, choose, planBoard, fill, media, clipUrl, wayOf, MOVED } from "./seq.svelte.js";
+  import Icon from "../ui/Icon.svelte";
 
-  let Q = $derived(app.Q), b = $derived(Q?.board ?? { scenes: [] });
-  let job = $derived(app.job);
+  let Q = $derived(app.Q), b = $derived(Q?.board ?? { scenes: [] }), busy = $derived(!!app.job?.running);
   let clipOf = $derived(new Map((Q?.seq.clips ?? []).filter(c => c.scene && c.track !== "a2" && c.track !== "a3").map(c => [c.scene, c])));
-  let soundsOf = $derived(Q?.seq.clips.filter(c => c.scene && (c.track === "a2")) ?? []);
-  const lineAt = n => app.P.chunks[n - 1];
+  let soundsOf = $derived(Q?.seq.clips.filter(c => c.scene && c.track === "a2") ?? []);
+  let missing = $derived(b.scenes.some((_, i) => !clipOf.has(i + 1)));
+  const start = (s, i) => (i === 0 ? 0 : app.P.chunks[s.line - 1]?.s ?? 0);
+  const face = c => (c?.asset && media(c)?.thumb ? `asset/thumb/${c.asset}` : c && media(c)?.kind === "image" ? clipUrl(c) : "");
 </script>
 
-<div class="board">
-  <div class="cprow">
-    <button class="btn small" class:primary={!b.scenes.length} disabled={job?.running} onclick={planBoard}>{b.scenes.length ? "Plan again" : "Plan with Claude"}</button>
-    {#if b.scenes.length}
-      <button class="btn small" disabled={job?.running} title="Find a picture and sounds for every scene that has none" onclick={() => fill()}>Find</button>
-      <button class="btn small" disabled={job?.running} title="Find every scene's picture again (clips you added stay)" onclick={() => fill(true)}>Find all again</button>
-    {/if}
-    <span class="grow"></span>
-    {#if Q?.seq.clips.length}
-      <button class="btn small" disabled={job?.running} onclick={preview}>Preview</button>
-      <button class="btn small primary" disabled={job?.running} title="Render it at full size into out/" onclick={exportVideo}>Export video</button>
-    {/if}
-  </div>
-  {#if b.style || b.music}<p class="bstyle">{b.style}{b.music ? " · music: " + b.music : ""}</p>{/if}
-  {#if !b.scenes.length}
-    <p class="empty">No storyboard yet. Claude plans one from the recording: a picture for every thought, transitions that move, a few sounds and music.</p>
-  {/if}
+<div class="phead"><h2>Storyboard</h2>
+  {#if b.scenes.length}
+    <button class="quiet" disabled={busy} title="Claude plans it from the recording again" onclick={planBoard}><Icon name="spark" size={16} />Plan again</button>
+    <button class="quiet strong" disabled={busy} title={missing ? "Find a picture and sounds for every scene that has none" : "Find every scene's picture again. What you added stays"} onclick={() => fill(!missing)}><Icon name="search" size={16} />{missing ? "Find pictures" : "Find others"}</button>
+  {/if}</div>
+<div class="pbox">
+  {#if b.style || b.music}<p class="style">{b.style}{b.music ? (b.style ? ". " : "") + "Music: " + b.music : ""}</p>{/if}
   {#each b.scenes as s, i}
     {@const c = clipOf.get(i + 1)}
-    {@const at = i === 0 ? 0 : lineAt(s.line)?.s ?? 0}
-    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="scene" class:on={c && tlx.clip === c.id} onclick={() => { seekTo(at); if (c) tlx.clip = c.id; }} ondblclick={() => c && showClip(c.id)}>
-      <div class="shot" style:background-image={c?.asset && Q.media[c.id]?.thumb ? `url(asset/thumb/${c.asset})` : null}>{#if !c}<span>{i + 1}</span>{/if}</div>
-      <div class="grow">
-        <div class="srow"><b>{i + 1}</b><span class="mono">{clock(toEdit(at))}</span>{#if s.into}<span class="chip">{s.into}</span>{/if}{#if s.move && s.move !== "none"}<span class="chip">{s.move}</span>{/if}</div>
-        <div class="slook">{s.look || s.find}</div>
-        {#each soundsOf.filter(x => x.scene === i + 1) as x}<span class="chip snd" title="A sound">♪ {x.label}</span>{/each}
-        {#each (s.sounds ?? []).filter(x => !soundsOf.some(y => y.scene === i + 1 && y.label === x.find)) as x}<span class="chip snd miss" title="Not found yet">♪ {x.find}</span>{/each}
-      </div>
-    </div>
+    {@const at = start(s, i)}
+    {@const src = face(c)}
+    <button class="scene" class:at={c && tlx.clip === c.id} onclick={() => { seekTo(at); if (c) choose(c.id); }}>
+      <span class="shot" style:background-image={src ? `url(${JSON.stringify(src)})` : null}>{#if !src}{i + 1}{/if}</span>
+      <span class="grow">
+        <span class="top"><time>{clock(toEdit(at), 0)}</time>{#if s.into}{wayOf(s.into)}{/if}{#if s.move && s.move !== "none"}{s.into ? ", " : ""}{(MOVED[s.move] ?? s.move).toLowerCase()}{/if}</span>
+        <b class="say">{s.look || s.find}</b>
+        {#each soundsOf.filter(x => x.scene === i + 1) as x}<small><Icon name="vol" size={14} />{x.label}</small>{/each}
+        {#each (s.sounds ?? []).filter(x => !soundsOf.some(y => y.scene === i + 1 && y.label === x.find)) as x}<small class="miss" title="Not found yet"><Icon name="vol" size={14} />{x.find}</small>{/each}
+      </span>
+    </button>
+  {:else}
+    <div class="none">A picture for every thought, the ways between them, a few sounds and music, planned from what you say.<br>
+      <button class="btn small next bare" disabled={busy || !app.A?.claude} title={app.A?.claude ? null : "Claude Code plans it, and it is not on this computer"} onclick={planBoard}>Plan it with Claude</button></div>
   {/each}
 </div>
+
+<style>
+  .style { color: var(--dim); margin: 2px 10px 10px; line-height: 1.4; }
+  .scene { display: flex; gap: 14px; width: 100%; padding: 8px; border-radius: 16px; text-align: left; } .scene:hover { background: color-mix(in srgb, var(--raised) 50%, transparent); } .scene.at { background: var(--raised); }
+  .shot { width: 116px; aspect-ratio: 16/9; border-radius: 10px; background: var(--page) center / cover; flex: none; display: grid; place-items: center; color: var(--faint); font: 700 20px var(--head); }
+  .top { font-size: 14px; color: var(--dim); display: block; } time { margin-right: 8px; font-variant-numeric: tabular-nums; } b { font-weight: 500; font-size: 15.5px; display: block; line-height: 1.35; margin: 1px 0; }
+  small { display: inline-flex; gap: 5px; align-items: center; color: var(--dim); font-size: 13.5px; margin-right: 10px; } .miss { opacity: .55; }
+</style>

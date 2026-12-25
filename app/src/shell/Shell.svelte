@@ -54,6 +54,7 @@
           {:else}<Icon name={t.icon} size={17} /><span class="name">{t.title}</span>{/if}
         </button>
         {#if t.id !== "home"}<button class="x" title="Close" aria-label="Close {t.title}" onclick={() => close(t.id)}><Icon name="close" size={13} /></button>{/if}
+        {#if t.busy != null}<i class="going" role="progressbar" aria-label="Working" aria-valuenow={Math.round(t.busy * 100)} style:width="{Math.max(4, t.busy * 100)}%"></i>{/if}
       </div>
     {/each}
     <button class="tool plus" title="New tab" aria-label="New tab" onclick={() => go("home")}><Icon name="plus" size={16} /></button>
@@ -86,7 +87,8 @@
 <style>
   header { height: 44px; background: var(--ink); display: flex; align-items: center; padding-right: 6px; }
   .tabs { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 2px; height: 100%; padding-left: 8px; }
-  .tab { height: 38px; display: flex; align-items: center; border-radius: 12px 12px 0 0; color: var(--dim); min-width: 0; flex: 0 1 auto; max-width: 240px; }
+  .going { position: absolute; left: 0; bottom: 0; height: 3px; border-radius: 2px; background: var(--marigold); transition: width .4s; }
+  .tab { position: relative; overflow: hidden; height: 38px; display: flex; align-items: center; border-radius: 12px 12px 0 0; color: var(--dim); min-width: 0; flex: 0 1 auto; max-width: 240px; }
   .tab:hover { background: color-mix(in srgb, var(--page) 55%, transparent); }
   .tab.on { background: var(--page); color: var(--text); }
   .tab > button:first-child { display: flex; align-items: center; gap: 9px; height: 100%; padding: 0 8px 0 14px; min-width: 0; font-size: 14px; font-weight: 500; }

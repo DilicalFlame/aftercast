@@ -1,6 +1,8 @@
+import { mount } from "svelte";
 import "../theme.css";
 import "./app.css";
-import { mount } from "svelte";
+import "./canvas.css";
+import "./old.css";
 import App from "./App.svelte";
 
 mount(App, { target: document.body });

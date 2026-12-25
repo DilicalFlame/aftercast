@@ -2,7 +2,7 @@
   import Animator from "./Animator.svelte";
   import Chat from "./Chat.svelte";
   import Icon from "./Icon.svelte";
-  import Script from "./Script.svelte";
+  import Script from "./Words.svelte";
   import { fonts, loadFonts } from "./elements.svelte.js";
   import Num from "./Num.svelte";
   import Transport from "./Transport.svelte";
@@ -670,7 +670,7 @@
 {#snippet halt(cls)}{#if exporting()}<button class={cls} title="Stop the export here. What is done is kept." onclick={stop}>Stop{batching ? "" : ` ${Math.round(app.job.fraction * 100)}%`}</button>{/if}{/snippet}
 {#snippet corners(k, which)}{#each ["nw", "ne", "sw", "se"] as c}<!-- svelte-ignore a11y_no_static_element_interactions --><i class={c} onpointerdown={e => grab(e, k, which, c)}></i>{/each}{/snippet}
 
-<section id="videos">
+<section class="old" id="videos">
   <nav class="vrail" aria-label="Tools">
     {#each SHELF as [k, name]}<button aria-current={shelf === k} disabled={k !== "videos" && !board} onclick={() => toShelf(k)}><Icon name={k === "saved" ? "library" : k} size={20} /><span>{name}</span></button>{/each}
   </nav>
@@ -785,7 +785,7 @@
         {#each items as x}{#each x.cuts as c}<i class:on={x === sel} style:left="{(c.start / V.duration) * 100}%" style:width="{((c.end - c.start) / V.duration) * 100}%"></i>{/each}{/each}
         <b style:left="{(source / V.duration) * 100}%"></b>
       </div>
-      {#if byLine}<Script />{/if}
+      {#if byLine}<Script head={false} />{/if}
       <div class="vwork" hidden={bottom === "timeline" || byLine}>
         {#if sel}
           {#each sel.errors as e}<p class="note bad">{e}</p>{/each}

@@ -11,30 +11,32 @@ export const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": 
 export const clock = (t, d = 1) => { t = Math.max(0, t); const m = Math.floor(t / 60); return m + ":" + (t % 60).toFixed(d).padStart(d ? 3 + d : 2, "0"); };
 export const secs = t => (t >= 60 ? clock(t, 0) : t.toFixed(1) + " s");
 
-/* ---- appearance: kept in this browser ---- */
+/* ---- the letters of the lines: kept on this computer ---- */
 export const FONTS = [ // Hindi typefaces: the name, then its files and their weights
+  ["Anek Devanagari", {}], // the app's own
   ["Mukta", { "Mukta-Regular": 400, "Mukta-SemiBold": 600 }],
   ["Hind", { "Hind-Regular": 400, "Hind-SemiBold": 600 }],
   ["Noto Sans Devanagari", { NotoSansDevanagari: "100 900" }],
-  ["Anek Devanagari", { AnekDevanagari: "100 800" }],
   ["Tiro Devanagari Hindi", { "TiroDevanagariHindi-Regular": 400 }],
   ["Nirmala UI", {}], // the one Windows has
 ];
 for (const [name, files] of FONTS) for (const [file, weight] of Object.entries(files)) // fetched when first drawn
   document.fonts.add(new FontFace(name, `url(font/${file}.woff2)`, { weight: String(weight), unicodeRange: "U+0900-097F, U+1CD0-1CFF, U+200C-200D, U+25CC, U+A8E0-A8FF" }));
-export const ACCENTS = ["#ff5c5c", "#ff8f3f", "#f2649f", "#e0e3e8"];
-export const LOOK = { font: "Mukta", size: 16, gap: 1.8, accent: ACCENTS[0] };
-export const look = $state({ ...LOOK });
-try { Object.assign(look, JSON.parse(localStorage.getItem("look"))); } catch {}
+export const LETTERS = { font: "Anek Devanagari", size: 17 };
+export const letters = $state({ ...LETTERS });
+try { Object.assign(letters, JSON.parse(localStorage.getItem("letters"))); } catch {}
+export function setLetters(change) {
+  Object.assign(letters, change); localStorage.setItem("letters", JSON.stringify(letters));
+  const s = document.documentElement.style;
+  s.setProperty("--hindi", JSON.stringify(letters.font)); s.setProperty("--script-size", letters.size + "px");
+}
 export const C = {}; // the theme's colours, for the canvases
 export function paintLook() {
-  const s = document.documentElement.style;
-  s.setProperty("--hindi", JSON.stringify(look.font)); s.setProperty("--script-size", look.size + "px");
-  s.setProperty("--script-gap", look.gap); s.setProperty("--accent", look.accent);
-  for (const k of ["bg", "panel", "line", "text", "dim", "faint", "accent", "blue", "amber", "violet", "teal", "green", "sans", "mono"])
+  for (const k of ["ink", "page", "panel", "raised", "hover", "line", "text", "dim", "faint", "marigold", "marigold-text", "red", "sky", "sky-text", "moss-text", "ui", "accent", "blue", "amber", "violet", "teal", "green", "bg", "sans", "mono"])
     C[k] = getComputedStyle(document.documentElement).getPropertyValue("--" + k).trim();
   nr.rev++;
 }
+new MutationObserver(paintLook).observe(document.documentElement, { attributeFilter: ["data-theme"] });
 
 /* ---- state ---- */
 // What the server sent, each replaced whole when it changes: project, settings, assistant,
@@ -49,7 +51,7 @@ class Store {
 }
 export const app = new Store();
 export const ui = $state({
-  view: "edit", tab: "review", sel: 0, original: false, rate: 1, pick: null, loop: false, review: 0, spell: -1, checking: false,
+  view: "edit", sel: 0, original: false, rate: 1, pick: null, loop: false, review: 0, spell: -1, checking: false,
   folder: null, draft: "", fresh: false, steps: -1, noScope: false, // the open project; the talk with Claude
   playing: false,
   pen: null, // the points of an outline being drawn on the canvas, with how: { points, smooth }
@@ -61,7 +63,12 @@ export const ui = $state({
   model: "sonnet", // which Claude is asked: Sonnet whenever the page opens
   scrub: false, // the small copy of the picture, for looking through it fast, is there
   pic: "", // the picture to look at: "" not asked yet, ok, making (its copy), none (sound only)
-  monitor: "small", // the picture beside the lines: "" hidden, small, large
+  moving: false, // the picture in hand is moved about on the canvas
+  join: "", // the clip whose way in is being chosen
+  swap: null, // a picture or a sound is being chosen: { clip, sounds, done, first, at }
+  exported: "", // the kind of the export that has just ended
+  compare: false, // what Check found is shown close up
+  exporting: "", // the export box is open: "full", or the ids of the videos
   carry: false, // Videos goes on playing from where Edit was
   rewrite: 0, // the line being written again by hand
 });
@@ -73,10 +80,10 @@ export const tl = { start: 0, span: 30, hold: 0, set: false }; // seconds of the
 export { audio } from "./player.js";
 audio.onchange = () => (ui.playing = !audio.paused);
 export const KIND = {
-  mark: ["Marks", "green", "mark"], retake: ["Retakes", "amber", "retake"], false_start: ["False starts", "violet", "false start"],
-  cue: ["Cue words", "teal", "cue"], mumble: ["Mumbles", "teal", "mumble"], slow: ["Slow lines", "dim", "slow"],
+  mark: ["Your marks", "green", "mark"], retake: ["Said twice", "amber", "said twice"], false_start: ["False starts", "violet", "false start"],
+  cue: ["Cue words", "teal", "cue"], mumble: ["Mumbled", "teal", "mumble"], slow: ["Said slowly", "dim", "slow"],
 };
-paintLook();
+setLetters({}); paintLook();
 
 export async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : {
@@ -205,7 +212,7 @@ export function show(v) {
   if (v === "videos" && ui.view !== "videos") { ui.carry = !audio.paused; audio.pause(); }
   ui.view = v;
   if (v === "videos") loadVideos();
-  if (v === "edit") scope(); // what Videos changed of the open video shows
+  if (v === "edit" && app.P?.scope) scope(); // the whole of it again
   if (v !== "prepare") return;
   api("api/settings").then(got => (app.S = got), fail); // what the edit changed since shows
 }
@@ -289,10 +296,10 @@ export function sendAsk(text, video) {
   if (!prompt || app.job?.running) return;
   const body = { prompt, fresh: ui.fresh, model: theModel(), ...(video ? (video.board ? { board: true } : video.motion ? { motion: video.motion } : { video }) : pickOn() && !ui.noScope ? { range: [...ui.pick] } : {}) };
   if (ui.fresh && app.A) app.A = { ...app.A, turns: [] };
-  ui.fresh = false; ui.draft = ""; if (!video) ui.tab = "assistant";
+  ui.fresh = false; ui.draft = ""; if (!video) openPanel("assistant");
   start("api/assistant", body);
 }
-export function askAbout(a, b) { setPick(a, b); ui.noScope = false; ui.tab = "assistant"; tick().then(() => q("#askbox")?.focus()); }
+export function askAbout(a, b) { setPick(a, b); ui.noScope = false; openPanel("assistant"); tick().then(() => q("#askbox")?.focus()); }
 async function chatTick() { // while Claude works: what it did so far, and its cuts as they come
   app.A = await api("api/assistant");
   if (app.P?.ready && app.A.ops !== app.P.ops.length) apply(await api("api/project"));
@@ -407,8 +414,7 @@ export function frame() { // every frame while the edit shows
     const a = ax(t);
     if (performance.now() > tl.hold && (a < tl.start || a > tl.start + tl.span * 0.97)) view(a - tl.span * 0.06);
   }
-  q("#now").textContent = clock(toEdit(t));
-  q("#src").textContent = "source " + clock(t);
+  const now = q("#now"), at = clock(ax(t), 0); if (now && now.textContent !== at) now.textContent = at;
   const n = lineAt(t), c = P.chunks[n - 1], here = c && t < c.e + 0.05 && !c.noise ? n : 0;
   if (here !== lastLine) {
     const was = rowOf(lastLine), row = rowOf(here);
@@ -450,15 +456,17 @@ export async function poll() {
       const job = app.job, claude = job.kind === "assistant", first = job.kind === "prepare" && !job.error && !job.stopped && !app.P?.ready;
       if (job.stopped) toast(`${job.kind === "export" ? "Export stopped. The last file is kept." : claude ? "Stopped. The cuts so far are kept." : `Stopped while ${esc(doing(job).replace(/^./, x => x.toLowerCase()))}. What was done is kept.`}${again && !claude ? '<button class="tx go" data-again="1">Continue</button>' : ""}`, false, 12000);
       else if (job.error) toast(esc(job.error.split("\n")[0]), true);
-      else if (job.kind === "export") toast(`Exported. <a href="media/out" target="_blank">Play the file</a>`);
-      else if (job.kind === "videos") toast("Exported.");
-      else if (job.kind === "video") {
+      else if (["export", "video", "videos"].includes(job.kind) && !ui.next) {
+        ui.exported = job.kind;
+        if (!ui.exporting) toast(`Exported.${ui.view === "edit" ? '<button class="tx" data-out="1">See it</button>' : ""}`, false, 9000);
+      }
+      if (job.kind === "video" && !job.error && !job.stopped) {
         // A recording of sound alone has its picture now: Videos cuts shorts from it.
         if (!app.P?.picture) { ui.pic = ""; ui.scrub = false; wantPicture(); }
-        toast(`Exported. <a href="media/final" target="_blank">Play the file</a>${app.P?.picture ? "" : " Video can cut shorts from it now."}`);
       }
+      if (job.stopped || job.error) {}
       else if (job.kind === "preview") { toast("Preview ready."); if (!app.P?.picture) { ui.pic = ""; ui.scrub = false; wantPicture(); } }
-      else if (job.kind !== "picture" && job.kind !== "calibrate") toast("Done.");
+      else if (!["picture", "calibrate", "export", "video", "videos"].includes(job.kind)) toast("Done.");
       if (job.kind === "calibrate") { await loadPublish(); if (!job.error && !job.stopped) toast(`Measured: the video runs ${(app.Pub.offset_ms / 1000).toFixed(1)} s behind. The chapters are moved.`); }
       if (job.kind === "picture") { ui.pic = job.error || job.stopped ? "" : "ok"; if (ui.pic) wantScrub(); }
       await load();
@@ -513,38 +521,29 @@ export function doing(job) {
 const project = new URLSearchParams(location.search).get("p");
 export const tab = parent.editors?.get(project) ?? { go() {}, ready() {}, title() {}, busy() {}, key() {} };
 
-/* ---- the panels beside the lines: which, in what order, in one row of tabs or two ---- */
-export const PANELS = { board: "Storyboard", review: "Review", pauses: "Pauses", spelling: "Spelling", history: "History", assistant: "Claude", chapters: "Chapters", description: "Description" };
-// open: the drawer beside the rail shows; mon: the monitor column's width (the inspector under it)
-export const dock = $state({ top: Object.keys(PANELS), bottom: [], hidden: [], at: { top: "review", bottom: "" }, width: 380, split: 0.55, open: true, mon: Math.round(Math.max(420, Math.min(980, innerWidth * 0.34))) });
-try { Object.assign(dock, JSON.parse(localStorage.getItem("dock"))); } catch {}
-function tidy() { // every panel in one place, and each row showing one of its own
-  const seen = new Set();
-  for (const k of ["top", "bottom", "hidden"]) dock[k] = (dock[k] || []).filter(id => id in PANELS && !seen.has(id) && seen.add(id));
-  for (const id in PANELS) if (!seen.has(id)) dock.top.push(id);
-  if (!dock.top.length && dock.bottom.length) { dock.top = dock.bottom; dock.bottom = []; dock.at.top = dock.at.bottom; }
-  for (const k of ["top", "bottom"]) if (!dock[k].includes(dock.at[k])) dock.at[k] = dock[k][0] || "";
-  localStorage.setItem("dock", JSON.stringify(dock));
+/* ---- the panels at the left: which, in what order, how wide ---- */
+export const PANELS = { add: "Add", words: "Words", review: "Check", pauses: "Pauses", spelling: "Spelling", board: "Board", layers: "Layers", chapters: "Chapters", assistant: "Claude", history: "History" };
+const ALIAS = { check: "review", claude: "assistant", storyboard: "board", description: "chapters" }; // as links name them
+export const dock = $state({ order: Object.keys(PANELS), hidden: [], at: "words", width: 434, open: true });
+try { Object.assign(dock, JSON.parse(localStorage.getItem("panels"))); } catch {}
+export function setDock(change) { // every panel is there once, in the order it was put
+  Object.assign(dock, change);
+  dock.order = [...new Set([...dock.order.filter(id => id in PANELS), ...Object.keys(PANELS)])];
+  if (!(dock.at in PANELS)) dock.at = "words";
+  localStorage.setItem("panels", JSON.stringify(dock));
 }
-tidy();
-export const rowOfPanel = id => (dock.bottom.includes(id) ? "bottom" : dock.top.includes(id) ? "top" : "hidden");
-export const panelShown = id => dock.at.top === id || dock.at.bottom === id;
-export function openPanel(id) { // wherever it lives; a hidden one comes back
-  if (id === "clip") { if (!ui.monitor) ui.monitor = "small"; return; } // the inspector, under the monitor
-  if (!(id in PANELS)) return;
-  dock.open = true;
-  if (rowOfPanel(id) === "hidden") { dock.hidden = dock.hidden.filter(x => x !== id); dock.top.push(id); }
-  dock.at[rowOfPanel(id)] = id; ui.tab = id; tidy();
+setDock({});
+export const panelShown = id => dock.open && dock.at === id;
+export function openPanel(id) {
+  id = ALIAS[id] ?? id;
+  if (id === "clip") { ui.join = ""; return; } // what is in hand, at the right
+  if (id in PANELS) setDock({ at: id, open: true, hidden: dock.hidden.filter(x => x !== id) });
 }
-export function movePanel(id, to, before) { // to: top, bottom or hidden; before: the panel it lands in front of
+export function movePanel(id, before) { // along the rail, in front of another
   if (id === before) return;
-  for (const k of ["top", "bottom", "hidden"]) dock[k] = dock[k].filter(x => x !== id);
-  const i = before ? dock[to].indexOf(before) : -1;
-  dock[to].splice(i < 0 ? dock[to].length : i, 0, id);
-  if (to !== "hidden") dock.at[to] = id;
-  tidy();
+  const order = dock.order.filter(x => x !== id); order.splice(order.indexOf(before), 0, id);
+  setDock({ order });
 }
-export function setDock(change) { Object.assign(dock, change); tidy(); }
 
 /* ---- the prompts kept for Claude ---- */
 export async function prompts(body) { try { app.Prompts = await api("api/prompts", body); return true; } catch (e) { fail(e); return false; } }
@@ -577,7 +576,8 @@ export const short = it => (it.kind === "short" && !it.vertical ? { ...it, verti
 /* ---- the videos cut from the recording ---- */
 // Audio is the open video's: its stretches are what is left, and a cut there is a cut in it.
 // The full video is the edit of the whole recording.
-export const scope = () => change("api/scope", { id: ui.video });
+export const scoped = () => (ui.view === "videos" ? ui.video ?? "full" : "full");
+export const scope = () => change("api/scope", { id: scoped() });
 export async function loadVideos() { try { app.V = await api("api/videos"); } catch (e) { fail(e); } }
 export async function keepVideo(item) { try { return (app.V = await api("api/videos", { item })); } catch (e) { fail(e); } }
 export async function videoFrom(a, b, into) { // the selection: a video of its own, or one more stretch of the open one

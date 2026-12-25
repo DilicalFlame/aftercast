@@ -1,12 +1,15 @@
 <script>
   import { onMount, untrack } from "svelte";
-  import { app, ui, nr, tab, clock, toast, fail, load, poll, start, startAgain, show, openPanel, seekTo, audio, onSelection, stepBack, loadVideos, scope, typingIn } from "./core.svelte.js";
-  import { menu, closePop, popOpen } from "./pop.js";
+  import { app, ui, nr, tab, clock, toast, fail, load, poll, start, startAgain, show, openPanel, seekTo, audio, onSelection, stepBack, loadVideos, scope, scoped, typingIn } from "./core.svelte.js";
+  import { menu } from "./pop.js";
   import { menuFor, editKey } from "./menus.js";
   import Prepare from "./Prepare.svelte";
   import Edit from "./Edit.svelte";
   import Videos from "./Videos.svelte";
   import Motion from "./Motion.svelte";
+  import Menu from "../ui/Menu.svelte";
+  import Export from "./Export.svelte";
+  import Job from "./Job.svelte";
 
   let P = $derived(app.P), job = $derived(app.job);
   let shorts = $derived(app.V?.items.filter(x => x.item.kind !== "full").length);
@@ -20,7 +23,7 @@
     }),
     shown: on => { if (!on) audio.pause(); },
   }));
-  $effect(() => { ui.video; ui.folder; untrack(() => { if (app.P?.ready && (app.P.scope?.id ?? "full") !== (ui.video ?? "full")) scope(); }); });
+  $effect(() => { ui.video; ui.folder; ui.view; untrack(() => { if (app.P?.ready && (app.P.scope?.id ?? "full") !== scoped()) scope(); }); });
 
   function open(v) {
     if (["edit", "videos"].includes(v) && !P?.ready) return toast("Get the project ready first");
@@ -46,7 +49,7 @@
   onpointerdowncapture={e => (nr.pointer = { clientX: e.clientX, clientY: e.clientY })}
   onselectionchange={onSelection} oncontextmenu={context} onkeydown={keys} />
 <!-- a file dropped beside the place for it does not replace the page -->
-<svelte:window onwheelcapture={() => popOpen("menu") && closePop()} ondragover={e => e.preventDefault()} ondrop={e => e.preventDefault()} />
+<svelte:window ondragover={e => e.preventDefault()} ondrop={e => e.preventDefault()} />
 
 <nav class="chips views" aria-label="Parts">
   <button aria-pressed={ui.view === "prepare"} onclick={() => open("prepare")}>Prepare{#if P?.lines_stale || P?.audio_stale}<i class="dot" title="The recording changed since"></i>{/if}</button>
@@ -62,7 +65,11 @@
   {#if app.S}<Prepare />{/if}
 {/if}
 
+<Job />
+{#if ui.exporting && app.Q}<Export />{/if}
+<Menu />
+
 {#if app.toast}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_element_interactions -->
-  <div id="toast" class:bad={app.toast.bad} role="status" onclick={e => { if (e.target.dataset.again) { app.toast = null; startAgain(); } }}>{@html app.toast.html}</div>
+  <div id="toast" class:bad={app.toast.bad} role="status" onclick={e => { if (e.target.dataset.out) { app.toast = null; ui.exporting = "full"; } else if (e.target.dataset.again) { app.toast = null; startAgain(); } }}>{@html app.toast.html}</div>
 {/if}

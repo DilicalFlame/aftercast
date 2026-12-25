@@ -1,19 +1,26 @@
 <script>
-  // The player's buttons, as a video editor has them.
-  import Icon from "./Icon.svelte";
-  import { ui, toggle, shuttle, stepFrame, toEdge } from "./core.svelte.js";
+  // The player's buttons. The keys do more: J and L backwards and faster, the comma and the
+  // full stop by one frame, the arrows up and down from cut to cut.
+  import Icon from "../ui/Icon.svelte";
+  import { menu } from "./pop.js";
+  import { ui, audio, toggle, toEdge, seekTo, un, ax, total } from "./core.svelte.js";
   let playing = $derived(ui.playing || ui.shuttle < 0);
+  const go = d => seekTo(un(Math.max(0, Math.min(total(), ax(audio.currentTime) + d))));
+  let speed = $derived(ui.shuttle < 0 ? ui.shuttle : ui.rate);
 </script>
 
-<div class="trbar" role="group" aria-label="Playback">
-  <button title="To the start (Home)" aria-label="To the start" onclick={() => toEdge(-Infinity)}><Icon name="start" size={15} /></button>
-  <button title="Back to the cut before (Up)" aria-label="Cut before" onclick={() => toEdge(-1)}><Icon name="back" size={15} /></button>
-  <button title="Play backwards; again for faster (J)" aria-label="Play backwards" aria-pressed={ui.shuttle < 0} onclick={() => shuttle(-1)}><Icon name="reverse" size={15} /></button>
-  <button title="One frame back (,)" aria-label="One frame back" class="fr" onclick={() => stepFrame(-1)}>‹</button>
-  <button class="go" title="Play or pause (Space, K)" aria-label={playing ? "Pause" : "Play"} onclick={toggle}><Icon name={playing ? "pause" : "play"} size={16} fill={!playing} /></button>
-  <button title="One frame on (.)" aria-label="One frame on" class="fr" onclick={() => stepFrame(1)}>›</button>
-  <button title="Play faster; again for faster still (L)" aria-label="Play faster" aria-pressed={ui.playing && ui.rate > 1} onclick={() => shuttle(1)}><Icon name="reverse" size={15} /></button>
-  <button title="On to the next cut (Down)" aria-label="Next cut" onclick={() => toEdge(1)}><Icon name="forward" size={15} /></button>
-  <button title="To the end (End)" aria-label="To the end" onclick={() => toEdge(Infinity)}><Icon name="end" size={15} /></button>
-  <select aria-label="Speed" title="Speed" value={ui.shuttle < 0 ? -ui.shuttle : ui.rate} onchange={e => (ui.rate = +e.target.value)}>{#each [0.25, 0.5, 1, 1.25, 1.5, 2, 4] as r}<option value={r}>{ui.shuttle < 0 ? "-" : ""}{r}x</option>{/each}</select>
+<div role="group" aria-label="Playback">
+  <button class="tool" title="To the start (Home)" aria-label="To the start" onclick={() => toEdge(-Infinity)}><Icon name="first" /></button>
+  <button class="tool" title="Back five seconds (Shift and the left arrow)" aria-label="Back five seconds" onclick={() => go(-5)}><Icon name="b10" /></button>
+  <button class="go" title="Play or pause (Space)" aria-label={playing ? "Pause" : "Play"} onclick={toggle}><Icon name={playing ? "pause" : "play"} size={22} /></button>
+  <button class="tool" title="On five seconds (Shift and the right arrow)" aria-label="On five seconds" onclick={() => go(5)}><Icon name="f10" /></button>
+  <button class="tool" title="To the end (End)" aria-label="To the end" onclick={() => toEdge(Infinity)}><Icon name="last" /></button>
+  <button class="speed" title="How fast it plays (L for faster, J backwards)" aria-label="Speed" onclick={e => menu(e, [0.5, 1, 1.25, 1.5, 2, 4].map(r => [r + "x", () => (ui.rate = r), null, r === ui.rate]), { under: e.currentTarget })}>{speed}x</button>
 </div>
+
+<style>
+  div { display: flex; align-items: center; gap: 4px; }
+  .go { width: 44px; height: 44px; border-radius: 50%; background: var(--text); color: var(--page); display: grid; place-items: center; margin: 0 2px; }
+  .go:hover { background: var(--dim); }
+  .speed { min-width: 36px; height: 36px; border-radius: 11px; font-weight: 500; color: var(--dim); } .speed:hover { background: var(--raised); color: var(--text); }
+</style>

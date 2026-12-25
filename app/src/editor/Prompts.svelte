@@ -14,29 +14,32 @@
 </script>
 
 {#snippet form()}
-  <div class="card" style="cursor:default">
-    <input type="text" placeholder="Name" maxlength="60" bind:value={title}>
-    <textarea rows="7" style="width:100%;margin-top:6px" placeholder="What Claude is asked" bind:value={text}></textarea>
-    <div class="foot"><button class="tx" onclick={() => (open = "")}>Cancel</button><button class="tx go" disabled={!title.trim() || !text.trim()} onclick={keep}>Keep</button></div>
+  <div class="one">
+    <input class="txt" placeholder="Its name" maxlength="60" aria-label="Its name" bind:value={title}>
+    <textarea class="txt" rows="6" placeholder="What Claude is asked" aria-label="What Claude is asked" bind:value={text}></textarea>
+    <div class="foot"><button class="quiet" onclick={() => (open = "")}>Cancel</button><button class="btn small next bare" disabled={!title.trim() || !text.trim()} onclick={keep}>Keep</button></div>
   </div>
 {/snippet}
 
-{#if open === "new"}{@render form()}{:else}<p class="note"><button class="btn small" onclick={() => edit(null)}>New prompt</button></p>{/if}
+<div class="ghead"><small>Kept prompts, for every project</small>{#if open !== "new"}<button class="quiet strong" onclick={() => edit(null)}>New one</button>{/if}</div>
+{#if open === "new"}{@render form()}{/if}
 {#each app.Prompts as p (p.id)}
   {#if open === p.id}{@render form()}
   {:else}
-    <div class="card prompt" style="cursor:default" data-prompt={p.id}>
-      <div class="head"><b>{p.title}</b></div>
-      <p>{p.text}</p>
+    <div class="one" data-prompt={p.id}>
+      <b>{p.title}</b><p>{p.text}</p>
       <div class="foot">
-        <button class="tx" onclick={() => prompts({ remove: p.id })}>Delete</button>
-        <button class="tx" onclick={() => edit(p)}>Change</button>
-        <button class="tx" title="Put it in the box to add to it first" onclick={() => toBox(p)}>To the box</button>
-        <button class="tx go" disabled={busy} title="Ask Claude this now" onclick={() => { sendAsk(p.text, about?.()); onchat?.(); }}>Ask</button>
+        <button class="quiet" onclick={() => prompts({ remove: p.id })}>Delete</button><button class="quiet" onclick={() => edit(p)}>Change</button>
+        <button class="quiet" title="Put it in the box, to add to it first" onclick={() => toBox(p)}>To the box</button>
+        <button class="quiet strong" disabled={busy} onclick={() => { sendAsk(p.text, about?.()); onchat?.(); }}>Ask it</button>
       </div>
     </div>
   {/if}
-{:else}
-  <div class="empty">No prompts kept.</div>
-{/each}
-<p class="note" style="margin-top:12px"><button class="tx" title="In place of all that is kept here" onclick={() => prompts({ reset: true })}>The first ones again</button></p>
+{:else}<p class="none">No prompts kept.</p>{/each}
+<button class="quiet" title="In place of all that is kept here" onclick={() => prompts({ reset: true })}>The first ones again</button>
+
+<style>
+  .one { padding: 12px 14px 8px; border-radius: 16px; background: var(--page); margin-bottom: 8px; display: grid; gap: 6px; } b { font-weight: 600; }
+  p { margin: 0; color: var(--dim); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.4; } .none { display: block; }
+  .foot { display: flex; justify-content: flex-end; margin-right: -6px; }
+</style>

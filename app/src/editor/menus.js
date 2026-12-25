@@ -1,25 +1,17 @@
 // The menus and boxes over the page, and the keys: what can be done with the thing under the
 // pointer or at the playhead.
-import { mount, unmount, flushSync, tick } from "svelte";
+import { tick } from "svelte";
 import { shuttle, stepFrame, toEdge,
   openPanel, panelShown,
-  app, ui, nr, unfolded, audio, q, esc, api, fail, toast, change, stepBack, start, stop, show,
+  app, ui, nr, unfolded, audio, q, esc, fail, toast, change, stepBack, start,
   overlap, inside, lineAt, total, ax, un, view, zoom, showTime, select, reveal, cutLines, scriptRows,
-  typingIn, letGo, askAbout, apply, loadSeq, videoFrom, reviewDo, mark, setPick, pickOn, pickDo, seekTo, play, playSpan, toggle, setMode,
+  typingIn, letGo, askAbout, videoFrom, reviewDo, mark, setPick, pickOn, pickDo, seekTo, play, playSpan, toggle, setMode,
 } from "./core.svelte.js";
 import { float, pop, menu, closePop } from "./pop.js";
 import { wavePoint } from "./wave.js";
 import { group, clipCtrl, clipKey, copyPart, pasteClip, canPaste } from "./seq.svelte.js";
 import { lib } from "./library.js";
-import Look from "./Look.svelte";
 
-const mountPop = (Part, props, cls, where) =>
-  float("", cls, where, el => { const part = mount(Part, { target: el, props }); flushSync(); return () => unmount(part); });
-
-export function lookBox() {
-  const r = q("#look").getBoundingClientRect();
-  mountPop(Look, {}, "look", el => [r.right - el.offsetWidth, r.bottom + 8]);
-}
 export function hearItems([a, b]) { // a stretch heard again: as set up, or by another model for this once
   const S = app.S, go = (model, online) => () => start("api/hear", { range: [a, b], ...(model ? { model, online } : {}) });
   const where = on => (on ? "Groq" : "this computer");
@@ -53,7 +45,7 @@ export function spellDo(what, f, to) {
   select(f.n); reveal(f.n, true); spellAt(f);
   if (what === "play") playSpan(c.s, c.e); else seekTo(f.s);
 }
-function spellAt(f) { ui.spell = f.id; tick().then(() => q(".card.at")?.scrollIntoView({ block: "nearest" })); } // the word in the lines and its card, shown as the one at hand
+function spellAt(f) { ui.spell = f.id; tick().then(() => q("aside .at")?.scrollIntoView({ block: "nearest" })); } // the word in the lines and its card, shown as the one at hand
 export function spellPop(w, f) { // a word with a squiggle: what it may be, or right as it is
   if (!f) return;
   const r = w.getBoundingClientRect(), fixes = f.fixes.filter(x => x !== f.to);
@@ -74,10 +66,10 @@ export function spellPop(w, f) { // a word with a squiggle: what it may be, or r
 /* ---- right click: what can be done with the thing under the pointer ---- */
 function pickMenu() {
   return [["Play", () => pickDo("play"), "Space"], ["Loop", () => pickDo("loop"), "L"], ["Hear the join", () => pickDo("preview"), "V"], "-",
-    ["Copy", copyPart, "Ctrl C"], canPaste() && ["Paste at the playhead", () => pasteClip(), "Ctrl V"], ["Cut", () => pickDo("cut"), "Del"], ["Silence", () => pickDo("mute"), "Q"], overlap(...ui.pick, app.P.removed) >= 0.05 && ["Restore", () => pickDo("restore")], "-",
+    ["Copy", copyPart, "Ctrl C"], canPaste() && ["Paste at the playhead", () => pasteClip(), "Ctrl V"], ["Cut", () => pickDo("cut"), "Del"], ["Silence", () => pickDo("mute"), "Q"], overlap(...ui.pick, app.P.removed) >= 0.05 && ["Put back what was cut here", () => pickDo("restore")], "-",
     ["Hear it again", () => menu(nr.pointer, hearItems(ui.pick))], app.A?.claude && ["Ask Claude about it", () => askAbout(...ui.pick)],
-    ["Make a video of it", () => videoFrom(...ui.pick)], "-",
-    ["Zoom to it", () => pickDo("zoom"), "E"], ["Clear", () => pickDo("clear"), "Esc"]];
+    ["Make a short of it", () => videoFrom(...ui.pick)], "-",
+    ["Zoom to it", () => pickDo("zoom"), "E"], ["Let it go", () => pickDo("clear"), "Esc"]];
 }
 function inputMenu(el) {
   const some = el.selectionStart !== el.selectionEnd && el.type !== "password", run = c => { el.focus(); document.execCommand(c); };
@@ -92,45 +84,43 @@ function inputMenu(el) {
 export function menuFor(e) {
   const P = app.P, t = e.target, copy = text => navigator.clipboard.writeText(text).then(() => toast("Copied."), fail);
   if (t.matches("input[type=text], input[type=password], input[type=number], textarea")) return inputMenu(t);
-  if (t.closest("#pill")) return [["Stop", stop]];
   if (t.closest("#library")) return lib.menu?.(t) ?? null;
   if (!P?.ready || ui.view !== "edit") return null;
-  if (t.closest("#export")) return [["Export", () => start("api/export")], P.out.exists && ["Play the exported file", () => open("media/out")], ["Copy its path", () => copy(P.out.path)]];
   const gap = t.closest("[data-gap]"); if (gap) { pausePop(gap); return null; }
   const range = (a, b, kind, why) => change("api/cut", { ranges: [[a, b]], kind, why });
   const from = s => () => { seekTo(s); play(); };
-  const line = t.closest(".line"), run = t.closest(".run"), card = t.closest(".card[data-i]"), row = t.closest(".item");
+  const line = t.closest(".line"), run = t.closest(".run"), card = t.closest("[data-i]"), row = t.closest("[data-op]");
   if (line) {
     const c = P.chunks[+line.dataset.n - 1], w = t.closest(".w"), s = w ? +w.dataset.s : c.s, e2 = w ? +w.dataset.e : c.e;
     if (w && "pk" in w.dataset) return pickMenu();
     select(c.n);
-    if (c.cut) return [["Play this line", () => playSpan(c.s, c.e, { raw: true })], ["Restore the line", () => cutLines(c.n, c.n, true), "X"], "-", ["Copy the text", () => copy(c.t)]];
+    if (c.cut) return [["Play this line", () => playSpan(c.s, c.e, { raw: true })], ["Put the line back", () => cutLines(c.n, c.n, true), "X"], "-", ["Copy the text", () => copy(c.t)]];
     const inner = w && c.w.length > 1 && s > c.s + 0.01;
-    return [["Play from here", from(s)], ["Play this line", () => playSpan(c.s, c.e)], "-",
-      ["Rewrite the line", () => (ui.rewrite = c.n), "F2"],
+    return [["Play from here", from(s), "Enter"], ["Play this line", () => playSpan(c.s, c.e)], "-",
+      ["Write it again", () => (ui.rewrite = c.n), "F2"],
       ["Cut the line", () => cutLines(c.n, c.n, false), "X"],
       w && c.w.length > 1 && ["Cut this word", () => range(s, e2, "cut", "cut")],
-      inner && ["Cut the line up to here", () => range(c.s, s, "cut", "false start")],
-      inner && ["Cut the line from here on", () => range(s, c.e, "cut", "cut")],
+      inner && ["Cut up to here", () => range(c.s, s, "cut", "false start")],
+      inner && ["Cut from here on", () => range(s, c.e, "cut", "cut")],
       w && ["Silence this word", () => range(s, e2, "mute", "silence")], "-",
       ["Select the line", () => { setPick(c.s, c.e); showTime(c.s); }],
-      ["Split at its short pauses", () => start("api/split", { chunk: c.n })],
-      ["Hear this line again", () => menu(nr.pointer, hearItems([c.s, c.e]))],
+      ["Split it at its pauses", () => start("api/split", { chunk: c.n })],
+      ["Hear it again", () => menu(nr.pointer, hearItems([c.s, c.e]))],
       app.A?.claude && ["Ask Claude about this line", () => askAbout(c.s, c.e)],
-      ["Make a video of this line", () => videoFrom(c.s, c.e)],
+      ["Make a short of this line", () => videoFrom(c.s, c.e)],
       ["Mark here", () => mark(s), "M"], "-",
-      ["Copy the text", () => copy(c.t)]];
+      ["Copy the words", () => copy(c.t)]];
   }
   if (run) {
     const a = +run.dataset.first, b = +run.dataset.last;
-    return [["Restore", () => cutLines(a, b, true)], [unfolded.has(a) ? "Fold" : "Unfold", () => (unfolded.has(a) ? unfolded.delete(a) : unfolded.add(a))]];
+    return [["Put them back", () => cutLines(a, b, true)], [unfolded.has(a) ? "Fold" : "Unfold", () => (unfolded.has(a) ? unfolded.delete(a) : unfolded.add(a))]];
   }
   if (card) {
     const it = P.items[(ui.review = +card.dataset.i)], go = what => () => reviewDo(what, it);
-    return [["Play", go("play"), "P"], ...(it.kind === "mark" ? [["Remove", go("remove")]] : [["Skip", go("skip"), "S"], it.kind === "slow" ? ["Split", go("split"), "C"] : ["Cut", go("cut"), "C"]]), "-", ["Show in the transcript", go("show")]];
+    return [["Play", go("play"), "P"], ...(it.kind === "mark" ? [["Remove", go("remove")]] : [["Keep both", go("skip"), "S"], it.kind === "slow" ? ["Split", go("split"), "C"] : ["Cut", go("cut"), "C"]]), "-", ["Show it", go("show")]];
   }
-  if (row?.querySelector("[data-undo]")) {
-    const id = +row.querySelector("[data-undo]").dataset.undo, seek = +row.querySelector("[data-seek]").dataset.seek;
+  if (row) {
+    const id = +row.dataset.op, seek = +row.dataset.seek;
     return [["Undo this", () => change("api/undo", { id })], ["Go to it", () => { seekTo(seek); reveal(lineAt(seek) || 1, true); }]];
   }
   if (t.id === "overview") {
@@ -145,7 +135,7 @@ export function menuFor(e) {
     return [["Play from here", from(s)],
       [on ? "Select the line" : "Select the pause", () => (on ? setPick(c.s, c.e) : setPick(c ? c.e : 0, P.chunks[n] ? P.chunks[n].s : P.duration))],
       ["Mark here", () => mark(s), "M"],
-      gone && ["Restore this cut", () => range(gone[0], gone[1], "restore", "restore")],
+      gone && ["Put this cut back", () => range(gone[0], gone[1], "restore", "restore")],
       quiet && ["Sound back on here", () => change("api/undo", { id: quiet.id })], "-",
       ["Zoom in", () => zoom(0.5, p.x / p.w), "+"], ["Zoom out", () => zoom(2, p.x / p.w), "-"], ["Show all", () => view(0, Infinity), "0"]];
   }
@@ -153,42 +143,6 @@ export function menuFor(e) {
 }
 
 /* ---- keys ---- */
-const KEYS = [
-  ["Timeline", "Drag a clip to move it, its ends to trim; Alt: no snapping. Double click an empty track to add; right click for more"],
-  ["Clips", "Ctrl or Shift click picks more; they move together"],
-  ["B", "Split the clip in hand at the playhead"], ["Del", "Delete the clips picked (with no text selection)"], ["Shift Del", "Ripple delete: what follows on the track closes the gap"],
-  ["G", "A keyframe at the playhead on the overlay in hand: its place and opacity change between keys"],
-  ["F2", "Write the line again: fix a word, write one in"], ["Tabs", "Drag a tab to move it; right click for more"],
-  ["In Video", "Space or K plays; ← → move 1 s (Shift 5 s); , and . one frame; [ and ] set the start and end of the stretch"], ["Picture", "Click it to play or pause, double click for large"],
-  ["Space", "Play or pause; plays the selection"], ["Wheel", "Scroll the waveform"],
-  ["↑ ↓", "Line before, line after"], ["Ctrl Wheel", "Zoom the waveform"],
-  ["Enter", "Play from the line"], ["+ - 0", "Zoom in, out, show all"],
-  ["X", "Cut or restore the line"], ["[ ]", "Selection starts, ends here"],
-  ["← →", "Back, ahead 1 s (Shift: 5 s)"], ["Delete", "Cut the selection"],
-  ["Home End", "Start, end"], ["Q", "Silence the selection"],
-  ["O", "Hear the original"], ["V", "Hear the cut before making it"],
-  ["M", "Mark this spot"], ["L", "Loop the selection"],
-  ["J K", "Next, previous in Review"], ["E", "Zoom to the selection"],
-  ["C S P", "Cut, skip, play in Review"], ["Esc", "Clear the selection"],
-  ["Ctrl Z", "Undo"], ["Double click", "Select a line or a pause"],
-  ["Ctrl Shift Z", "Redo"], ["Right click", "What can be done with it"],
-  ["Ctrl K", "Go to a series, a project, a command"],
-];
-export const helpPop = () => pop(q("#help"), `<div class="keys">${KEYS.map(([k, t]) => `<kbd>${k}</kbd><span>${t}</span>`).join("")}</div>`);
-export async function versionsPop(e) {
-  const at = e.currentTarget;
-  let got;
-  try { got = await api("api/versions"); } catch (x) { return fail(x); }
-  const now = Date.now(), when = t => {
-    const s = Math.round((now - t) / 1000), d = new Date(t);
-    return s < 60 ? "now" : s < 3600 ? `${Math.round(s / 60)} min ago` : d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  };
-  const rows = got.versions.map(v => `<button data-v="${v.at}"${v.now ? ' aria-current="true" disabled' : ""}><span>${esc(v.what)}</span><small>${v.now ? "current" : when(v.at)}</small></button>`);
-  pop(at, `<div class="versions">${rows.join("") || "<p>Nothing changed yet.</p>"}</div>`, async v => {
-    if (!v) return;
-    try { apply(await api("api/versions", { at: +v })); await loadSeq(); toast("Restored. Ctrl Z takes it back.", false, 2500); } catch (x) { fail(x); }
-  });
-}
 export function editKey(e) {
   const P = app.P;
   const beside = ui.view === "videos" && ui.board && !ui.canvas; // the preview plays: the keys are the clip's alone
@@ -206,7 +160,7 @@ export function editKey(e) {
     const i = list.findIndex(c => c.n === (ui.sel || lineAt(t))), c = list[Math.max(0, Math.min(list.length - 1, i + d))];
     if (c) { select(c.n, true); reveal(c.n); }
   };
-  const review = d => { if (!P.items.length) return; openPanel("review"); ui.review = Math.max(0, Math.min(P.items.length - 1, ui.review + d)); reviewDo("show", P.items[ui.review]); tick().then(() => q(".card.at")?.scrollIntoView({ block: "nearest" })); };
+  const review = d => { if (!P.items.length) return; openPanel("review"); ui.compare = true; ui.review = Math.max(0, Math.min(P.items.length - 1, ui.review + d)); reviewDo("show", P.items[ui.review]); tick().then(() => q("aside .at")?.scrollIntoView({ block: "nearest" })); };
   const move = d => seekTo(un(Math.max(0, Math.min(total(), ax(t) + d * (e.shiftKey ? 5 : 1)))));
   if (e.ctrlKey || e.metaKey) {
     if (k === "z" || k === "y") { e.preventDefault(); stepBack(k === "y" || e.shiftKey); }

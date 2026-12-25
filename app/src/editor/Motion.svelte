@@ -81,7 +81,7 @@
 </script>
 
 <svelte:window onmessage={message} onkeydown={keys} />
-<section id="motion">
+<section class="old" id="motion">
   <div class="vlist">
     <div class="vrows">
       {#each list as m (m.name)}

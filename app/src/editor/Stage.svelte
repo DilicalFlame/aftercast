@@ -4,21 +4,17 @@
   // preview played in step with the edit. With nothing on the timeline of a voice recording:
   // an empty storyboard to start from.
   import { onMount } from "svelte";
-  import { app, ui, audio, toEdit, clock, doing } from "./core.svelte.js";
+  import { app, ui, audio, toEdit } from "./core.svelte.js";
   import { add, addFile, penDone, pathOf, reshape } from "./elements.svelte.js";
-  import { tlx, setMode, laid, lanes, scenesTrack, trans, moved, media, planBoard, fill, preview, showClip, keyed, clipUrl, mixer, sync, choose, transform, place as placeAll, picked, trackOf, saveNow, trySeq } from "./seq.svelte.js";
+  import { tlx, laid, lanes, scenesTrack, trans, moved, media, showClip, keyed, clipUrl, mixer, sync, choose, transform, place as placeAll, picked, trackOf, saveNow, trySeq } from "./seq.svelte.js";
 
-  // base: the recording's own picture shows under it. live: always drawn, with no bar to change
-  // that. view: the view it plays in.
-  let { base = false, live = false, view = "edit" } = $props();
-  let Q = $derived(app.Q), job = $derived(app.job);
-  let clips = $derived(Q?.seq.clips ?? []);
-  let scenes = $derived(Q?.board?.scenes ?? []);
+  // live: always drawn, never the rendered preview. view: the view it plays in.
+  let { live = false, view = "edit" } = $props();
+  let Q = $derived(app.Q);
   let te = $state(0); // the playhead, in seconds of the edit
   // The rendered preview only while it is the timeline as it stands: a change made since is
   // heard and seen live until it is rendered again.
-  let rendered = $derived(!live && !!Q?.preview.at && !Q.preview.stale && tlx.mode !== "live" && !tlx.try);
-  let busy = $derived(job?.running && ["assistant", "fill", "preview"].includes(job.kind) ? job : null);
+  let rendered = $derived(!live && !!Q?.preview.at && !Q.preview.stale && tlx.mode === "rendered" && !tlx.try);
 
   /* ---- what shows at the playhead ---- */
   let layers = $derived.by(() => {
@@ -119,11 +115,14 @@
     if (String(now) !== String(box)) box = now;
   }
   let held = $derived(box && layers.find(l => l.c.id === tlx.clip && l.role === "in"));
+  // A scene that fills the frame is only taken in hand by a click: Move takes it about.
+  const still = id => { const c = layers.find(l => l.c.id === id)?.c; return view === "edit" && !ui.moving && c?.track === scenesTrack() && !c.place; };
   function grab(e, id, what) { // what: move, size or turn
-    if (e.button || base) return;
+    if (e.button) return;
     e.stopPropagation(); e.preventDefault();
     if (what === "move" && (e.shiftKey || e.ctrlKey || e.metaKey)) return choose(id, true); // one more in hand
     if (!picked().includes(id)) choose(id); else tlx.clip = id;
+    if (still(id)) return;
     const l = layers.find(x => x.c.id === id && x.role === "in"); if (!l || trackOf(l.c)?.lock) return;
     measure(); if (!box) return;
     // Its own numbers where it has them: measured ones are whole pixels and drift.
@@ -138,7 +137,7 @@
     const marks = axis => [0, 0.5, 1, ...others.flatMap(o => [o.box[axis], o.box[axis] + o.box[axis + 2] / 2, o.box[axis] + o.box[axis + 2]])];
     const near = (v, size, axis, off) => { // the nearest of its edges or middle to a mark
       let best = null;
-      if (!off) for (const m of marks(axis)) for (const at of [0, 0.5, 1]) { const d = m - (v + size * at); if (Math.abs(d) < 0.01 && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, m }; }
+      if (!off && tlx.snap) for (const m of marks(axis)) for (const at of [0, 0.5, 1]) { const d = m - (v + size * at); if (Math.abs(d) < 0.01 && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, m }; }
       if (best) guides[axis].push(best.m);
       return v + (best?.d ?? 0);
     };
@@ -226,12 +225,12 @@
   // A press on the canvas or around it, off every element, lets go of what is in hand. The
   // panels and the timeline work on it, so a press there keeps it.
   function letDrop(e) {
-    if (!e.button && e.target.closest(".cfit, .monitor") && !e.target.closest("[data-clip], .handles, .pen, .zoombar")) choose(null);
+    if (!e.button && e.target.closest(".cfit") && !e.target.closest("[data-clip], .handles, .pen, .bar, .zoom, .burn")) { choose(null); ui.moving = false; }
   }
 
   // What is dragged from the side panel, or picture files, put where they are let go.
   function drop(e) {
-    if (base || rendered) return;
+    if (rendered) return;
     e.preventDefault();
     const r = stage.getBoundingClientRect(), where = { point: [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height] };
     const it = e.dataTransfer.getData("application/x-element");
@@ -260,7 +259,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <svelte:window onkeydowncapture={penKey} onpointerdown={letDrop} />
-<div class="stage" class:base bind:this={stage} ondragover={e => e.preventDefault()} ondrop={drop}>
+<div class="stage" bind:this={stage} ondragover={e => e.preventDefault()} ondrop={drop}>
   {#if rendered}
     <video class="pv" bind:this={pv} src="media/preview?v={Q.preview.at}" muted preload="auto" disablepictureinpicture></video>
   {:else}
@@ -272,7 +271,7 @@
       {@const m = tried ? { kind: tried.kind, from: tried.start || 0, found: true } : media(l.c)}
       {@const src = tried ? `asset/file/${tried.id}` : clipUrl(l.c)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="layer" data-clip={l.role === "in" ? l.c.id : null} onpointerdown={e => grab(e, l.c.id, "move")} class:over={!l.scene} class:boxed={!!l.c.place?.[3]} class:text={!!l.c.text && !l.c.file} class:passive={l.c.style?.kind === "overlay"} style={place(l)} style:rotate={l.c.rotate ? l.c.rotate + "deg" : null} style:transform={s.outer + tiltOf(l)} style:opacity={s.op * an.op} style:translate={an.x || an.y ? `${an.x}px ${an.y}px` : null} style:scale={an.k === 1 ? null : an.k} style:clip-path={s.clip || null} style:filter={filters(l.c, s.blur)} ondblclick={() => showClip(l.c.id)}>
+      <div class="layer" data-clip={l.role === "in" ? l.c.id : null} onpointerdown={e => grab(e, l.c.id, "move")} class:over={!l.scene} class:boxed={!!l.c.place?.[3]} class:text={!!l.c.text && !l.c.file} class:passive={l.c.style?.kind === "overlay"} class:still={still(l.c.id)} style={place(l)} style:rotate={l.c.rotate ? l.c.rotate + "deg" : null} style:transform={s.outer + tiltOf(l)} style:opacity={s.op * an.op} style:translate={an.x || an.y ? `${an.x}px ${an.y}px` : null} style:scale={an.k === 1 ? null : an.k} style:clip-path={s.clip || null} style:filter={filters(l.c, s.blur)} ondblclick={() => showClip(l.c.id)}>
         {#if l.c.fit === "contain" && m?.kind !== "audio"}<img class="bg" src={tried ? `asset/thumb/${tried.id}` : src} alt="" />{/if}
         {#if l.c.text && !l.c.file}
           <div class="title">{#each l.c.text.trim().split("\n") as line}<p>{line}</p>{/each}</div>
@@ -285,7 +284,7 @@
     {/each}
     {#if flash}<div class="flash" style:background={flash.c} style:opacity={flash.a}></div>{/if}
     </div>
-    {#if ui.pen && live}
+    {#if ui.pen}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="pen" onpointerdown={penPoint} onpointermove={e => (pointer = spot(e))}>
         <svg viewBox="0 0 1 1" preserveAspectRatio="none"><polyline points={[...ui.pen.points, ...(pointer ? [pointer] : [])].join(" ")} /></svg>
@@ -294,10 +293,10 @@
     {/if}
     {#each guides[0] as g}<i class="guide v" style:left="{g * 100}%"></i>{/each}
     {#each guides[1] as g}<i class="guide h" style:top="{g * 100}%"></i>{/each}
-    {#each tlx.sel.length > 1 && !base ? layers.filter(l => l.role === "in" && l.c.id !== tlx.clip && tlx.sel.includes(l.c.id)) : [] as l (l.c.id)}
+    {#each tlx.sel.length > 1 ? layers.filter(l => l.role === "in" && l.c.id !== tlx.clip && tlx.sel.includes(l.c.id)) : [] as l (l.c.id)}
       <div class="handles also" style={place(l)} style:rotate="{l.c.rotate || 0}deg"></div>
     {/each}
-    {#if held && !base}
+    {#if held && !still(held.c.id)}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="handles" style:left="{box[0] * 100}%" style:top="{box[1] * 100}%" style:width="{box[2] * 100}%" style:height="{box[3] * 100}%" style:rotate="{held.c.rotate || 0}deg">
         {#each ["nw", "ne", "sw", "se"] as k}<i class={k} title="Drag to size it (Shift: any shape)" onpointerdown={e => grab(e, held.c.id, "size")}></i>{/each}
@@ -319,28 +318,4 @@
       </div>
     {/if}
   {/if}
-  {#if !clips.length && !base}
-    <div class="board0">
-      <div class="frames" aria-hidden="true">{#each Array(6) as _, i}<i class:on={scenes.length > i}></i>{/each}</div>
-      {#if busy}
-        <p>{busy.kind === "assistant" ? "Claude is planning the storyboard" : busy.kind === "fill" ? doing(busy) : "Rendering the preview"}</p>
-      {:else if scenes.length}
-        <button class="btn primary" onclick={() => fill()}>Find pictures for {scenes.length} scenes</button>
-        <button class="tx" onclick={planBoard}>Plan again</button>
-      {:else}
-        <button class="btn primary" title="Claude plans a scene for every thought, with transitions, sounds and music, and lays them on the timeline" onclick={planBoard}>Plan the storyboard</button>
-      {/if}
-    </div>
-  {/if}
 </div>
-{#if !live}<div class="stagebar">
-  <div class="seg" aria-label="What the monitor shows">
-    <button aria-pressed={!rendered} title="Drawn live from the timeline as you edit" onclick={() => setMode("live")}>Live</button>
-    <button aria-pressed={rendered} disabled={!Q?.preview.at} title={!Q?.preview.at ? "Render a preview first" : Q.preview.stale ? "The preview is older than the timeline: click to render it again" : "The rendered preview"} onclick={() => { setMode("rendered"); if (Q.preview.stale && !job?.running) preview(); }}>Rendered{#if Q?.preview.stale && Q?.preview.at}<i class="dot"></i>{/if}</button>
-  </div>
-  <span class="grow"></span>
-  {#if clips.length}
-    <button class="tx" disabled={job?.running} title="Render the timeline small and quick, to watch it as it will be" onclick={preview}>{Q?.preview.at ? "Render again" : "Render preview"}</button>
-  {/if}
-</div>
-{/if}

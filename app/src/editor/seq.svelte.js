@@ -2,20 +2,21 @@
 // moment, moving, trimming, splitting and adding them, and the boxes and menus for that.
 // Clips keep recording seconds (they stay with their words through cuts); the page draws
 // and plays them at the edit's own seconds.
-import { tick } from "svelte";
-import { app, ui, api, fail, toast, start, audio, ax, un, total, view, toEdit, clock, esc, saveSeq, load, loadVideos, sendAsk, openPanel, canAsk, q, lineAt } from "./core.svelte.js";
-import { float, closePop, menu } from "./pop.js";
+import { app, ui, api, fail, toast, start, audio, ax, un, total, view, toEdit, clock, saveSeq, load, loadVideos, sendAsk, openPanel, canAsk, lineAt } from "./core.svelte.js";
+import { menu } from "./pop.js";
 
 export const tlx = $state({
   dock: +(localStorage.getItem("vdock-h") || 330), // the height of what is under the canvas in Video
   clip: null, // the clip in hand, by id
   try: null, // { id, asset }: a replacement tried in a clip's place, not kept yet
   sel: [], // every clip picked (Ctrl or Shift click adds), the one in hand among them
-  mode: localStorage.getItem("monitor") || "auto", // the monitor: auto, live, rendered
-  height: +localStorage.getItem("tlh") || 300, // the timeline's height
+  mode: "live", // the picture: drawn live, or the rendered preview
+  snap: localStorage.getItem("snap") !== "off", // what is dragged lines up with what is near
+  height: +localStorage.getItem("tlh") || 304, // the timeline's height
 });
-export const setHeight = h => { tlx.height = Math.round(Math.max(170, Math.min(innerHeight - 260, h))); localStorage.setItem("tlh", tlx.height); };
-export const setMode = m => { tlx.mode = m; localStorage.setItem("monitor", m); };
+export const setHeight = h => { tlx.height = Math.round(Math.max(170, Math.min(innerHeight - 440, h))); localStorage.setItem("tlh", tlx.height); };
+export const setMode = m => { tlx.mode = m; };
+export const setSnap = on => { tlx.snap = on; localStorage.setItem("snap", on ? "on" : "off"); };
 
 /* ---- transitions and moves, as the render makes them ---- */
 const LEN = { whip: 0.3, push: 0.6, cover: 0.6, reveal: 0.6, wipe: 0.5, zoom: 0.5, flash: 0.4, dip: 0.6, iris: 0.6, blur: 0.5, slice: 0.5, dissolve: 0.6 };
@@ -57,7 +58,9 @@ export const clipById = id => app.Q?.seq.clips.find(c => c.id === id);
 export const trackOf = c => app.Q?.seq.tracks.find(t => t.id === c.track);
 export const media = c => app.Q?.media[c.id];
 // What a clip plays. The address says which, so a replaced clip (or one put back) is loaded anew.
-export const clipUrl = c => `media/clip/${encodeURIComponent(c.id)}?v=${encodeURIComponent(c.asset ?? c.file ?? "")}`;
+// A library file by its own address: a clip swapped a moment ago is not saved yet, and the
+// server would still give the old picture.
+export const clipUrl = c => c.asset != null ? `asset/file/${c.asset}` : `media/clip/${encodeURIComponent(c.id)}?v=${encodeURIComponent(c.file ?? "")}`;
 export const scenesTrack = () => [...(app.Q?.seq.tracks ?? [])].reverse().find(t => t.kind === "video" && !t.off)?.id;
 export const copy = () => JSON.parse(JSON.stringify(app.Q.seq));
 const newId = p => p + Date.now().toString(36) + Math.floor(Math.random() * 36).toString(36);
@@ -130,6 +133,7 @@ export function mixer() {
 // (A selection holds while the clip in hand is in it: a clip made or split is in hand alone.)
 export const picked = () => (tlx.sel.includes(tlx.clip) ? tlx.sel : tlx.clip ? [tlx.clip] : []).filter(id => clipById(id));
 export function choose(id, more) {
+  ui.join = ""; if (!id) ui.moving = false;
   const g = id && clipById(id)?.group, all = g ? app.Q.seq.clips.filter(c => c.group === g).map(c => c.id) : id ? [id] : [];
   if (!more) { tlx.clip = id; tlx.sel = all; return; }
   const have = picked();
@@ -414,43 +418,24 @@ export const fill = again => start("api/board/fill", { again: !!again });
 export const preview = () => start("api/seq/render", { draft: true });
 export const exportVideo = () => start("api/seq/render", { draft: false });
 
-/* ---- the asset picker: pictures by likeness, sounds by their words ---- */
+/* ---- choosing from the library: a page of its own (Swap.svelte) ---- */
 let all = null; // the library, by id, once asked for
 export const forgetLibrary = () => (all = null); // something was put in it
-async function library() { if (!all) { const got = await api("api/assets"); all = new Map(got.assets.map(a => [a.id, a])); } return all; }
-export async function pick(e, sounds, done, first = "") {
-  const el = float(`<input id="pickq" placeholder="${sounds ? "Sounds: whoosh, rain, piano" : "What is in the picture"}" autocomplete="off"><div class="found"></div>`, "picker", () => [e.clientX - 160, e.clientY - 330]);
-  const box = el.querySelector(".found"), input = el.querySelector("input");
-  input.focus();
-  let n = 0;
-  const show = list => {
-    box.innerHTML = list.length ? list.map(a => sounds
-      ? `<button data-id="${a.id}" class="snd" title="${esc(a.title || "")}"><b>${esc((a.title || a.caption || "a" + a.id).slice(0, 60))}</b><small>${esc(a.branch)} · ${a.len ? a.len.toFixed(1) + " s" : ""}</small></button>`
-      : `<button data-id="${a.id}" title="${esc(a.caption || a.title || "")}"><img loading="lazy" src="asset/thumb/${a.id}" alt=""><small>${a.kind}${a.len ? " " + a.len.toFixed(0) + "s" : ""}</small></button>`).join("")
-      : `<small class="none">Nothing found.</small>`;
-  };
-  const find = async () => {
-    const qy = input.value.trim(), me = ++n; if (!qy) return;
-    box.innerHTML = `<small class="none">Looking…</small>`;
-    try {
-      const lib = await library(); let list;
-      if (sounds) {
-        const words = qy.toLowerCase().split(/\s+/);
-        list = [...lib.values()].filter(a => a.kind === "audio").map(a => [a, words.filter(w => `${a.title} ${a.caption} ${a.tags} ${a.branch}`.toLowerCase().includes(w)).length]).filter(x => x[1]).sort((p, r) => r[1] - p[1]).slice(0, 40).map(x => x[0]);
-      } else list = (await api("api/assets/find?q=" + encodeURIComponent(qy))).ids.slice(0, 48).map(id => lib.get(id)).filter(Boolean);
-      if (me === n) show(list);
-    } catch (err) { fail(err); }
-  };
-  if (first) { input.value = first; find(); }
-  else library().then(lib => { // at once: the project's own, the newest first
-    if (input.value.trim()) return;
+export async function library() { if (!all) { const got = await api("api/assets"); all = new Map(got.assets.map(a => [a.id, a])); } return all; }
+// `done` is told what was chosen; `first` are the words looked for at once, `at` the second it is for.
+export const pick = (sounds, done, { first = "", at = audio.currentTime } = {}) => (ui.swap = { sounds, done, first, at });
+export const swap = c => (ui.swap = { clip: c.id, sounds: trackOf(c)?.kind === "audio", done: a => replaceAsset(c.id, a), first: "", at: c.start });
+// What the words find: sounds by their names, pictures by what is in them.
+export async function findIn(words, sounds) {
+  const lib = await library();
+  if (!words.trim()) { // the project's own, the newest first
     const mine = new Set(app.Q?.branches ?? []), all = [...lib.values()].filter(a => (sounds ? a.kind === "audio" : a.kind !== "audio"));
     const own = all.filter(a => [...mine].some(b => a.branch === b || a.branch.startsWith(b + "/")));
-    show((own.length ? own : all).slice(-60).reverse());
-  });
-  let timer; input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(find, sounds ? 150 : 450); });
-  input.addEventListener("keydown", ev => { if (ev.key === "Escape") closePop(); if (ev.key === "Enter") find(); });
-  box.addEventListener("click", async ev => { const b = ev.target.closest("button[data-id]"); if (!b) return; const a = (await library()).get(+b.dataset.id); closePop(); done(a); });
+    return (own.length ? own : all).slice(-90).reverse();
+  }
+  if (!sounds) return (await api("api/assets/find?q=" + encodeURIComponent(words))).ids.slice(0, 90).map(id => lib.get(id)).filter(a => a && a.kind !== "audio");
+  const ws = words.toLowerCase().split(/\s+/);
+  return [...lib.values()].filter(a => a.kind === "audio").map(a => [a, ws.filter(w => `${a.title} ${a.caption} ${a.tags} ${a.branch}`.toLowerCase().includes(w)).length]).filter(x => x[1]).sort((p, r) => r[1] - p[1]).slice(0, 60).map(x => x[0]);
 }
 
 // What could stand in for a clip, many of them: pictures that look like it and that match its
@@ -491,47 +476,48 @@ export function tryAsset(c, a) {
   if (audio.currentTime < c.start || audio.currentTime >= c.end) audio.currentTime = c.start + Math.min(0.6, (c.end - c.start) / 2); // the monitor at the clip
 }
 export function keepTry() { const t = tlx.try; if (!t) return; replaceAsset(t.id, t.asset); tryAsset(null, null); }
-// How a scene comes in, chosen from the transitions.
-export function transMenu(e, c) { // every way in, each shown doing it under the pointer
-  const now = trans(c.into)?.name ?? "cut";
-  const tile = n => { const t = trans(n); return `<button data-n="${n}" aria-current="${n === now}" class="tx-${t?.kind ?? n} d-${t?.dir || "left"}"><i><u></u><u></u></i><span>${n.replace("-", " ")}</span></button>`; };
-  const el = float(`<h5>How this scene comes in</h5><div>${app.Q.transitions.map(tile).join("")}</div>`, "transpick", () => [e.clientX - 200, e.clientY - 380]);
-  el.addEventListener("click", ev => { const b = ev.target.closest("button[data-n]"); if (!b) return; closePop(); change(c.id, x => { x.into = b.dataset.n === "cut" ? null : b.dataset.n; }); });
-}
+/* ---- names people use for what the renderer calls otherwise ---- */
+export const WAYS = { cut: "Cut", dissolve: "Dissolve", dip: "Dip", flash: "Flash", push: "Slide", whip: "Whip", zoom: "Zoom", match: "Match", blur: "Blur", cover: "Cover", reveal: "Uncover", wipe: "Wipe", iris: "Circle", slice: "Slices" };
+export const wayOf = into => WAYS[trans(into)?.kind ?? (into || "cut").split(/[- ]/)[0]] ?? into;
+export const MOVED = { none: "Stays still", in: "Slowly closer", out: "Slowly away", left: "To the left", right: "To the right", up: "Upwards", down: "Downwards" };
+export const LOOKS = [["As it is", null], ["Bright", { brightness: 1.12, saturation: 1.05 }], ["Strong", { contrast: 1.15, saturation: 1.25 }], ["Faded", { contrast: 0.85, saturation: 0.75, brightness: 1.05 }], ["Dark", { brightness: 0.75, contrast: 1.1 }], ["Black and white", { saturation: 0 }], ["Soft", { blur: 4 }]];
+export const lookOf = g => LOOKS.find(([, x]) => JSON.stringify(Object.entries(x ?? {}).sort()) === JSON.stringify(Object.entries(g ?? {}).sort()))?.[0] ?? "Your own";
+export const nameOf = c => (c.text ? c.text.split("\n")[0] : c.label || (media(c)?.name ?? c.id).split("/").pop());
 
 /* ---- menus ---- */
 export function clipMenu(e, c) {
   if (!picked().includes(c.id)) choose(c.id);
   const n = picked().length;
   const k = trackOf(c)?.kind, scene = trackOf(c)?.id === scenesTrack(), set = f => () => change(c.id, f);
-  const tr = c.into ? trans(c.into)?.name ?? "cut" : "cut";
+  
   return [
     ["Play from its start", () => { audio.currentTime = c.start; audio.play(); }],
-    ["Replace…", () => pick(e, k === "audio", a => replaceAsset(c.id, a))], "-",
-    scene && [`Transition in: ${tr}`, () => transMenu(e, c)],
-    k === "video" && [`Move: ${c.move || "none"}`, () => menu(e, MOVES.map(m => [m, set(x => { x.move = m === "none" ? undefined : m; })]))],
+    !c.text && !c.style && ["Swap it", () => swap(c)], "-",
+    scene && [`Comes in: ${wayOf(c.into)}`, () => { choose(c.id); ui.join = c.id; }],
+    k === "video" && [`Moves: ${MOVED[c.move ?? "none"]}`, () => menu(e, MOVES.map(m => [MOVED[m], set(x => { x.move = m === "none" ? undefined : m; }), null, (c.move ?? "none") === m]))],
     k === "video" && [c.fit === "contain" ? "Fill the frame" : "Show it whole", set(x => { x.fit = x.fit === "contain" ? undefined : "contain"; })],
-    k === "audio" && [c.duck ? "Do not duck under the voice" : "Duck under the voice", set(x => { x.duck = !x.duck; })],
-    k === "audio" && [c.loop ? "Play once" : "Loop", set(x => { x.loop = !x.loop; })],
-    k === "video" && !scene && ["Keyframe at the playhead", () => toggleKey(c), "G"], "-",
-    ["Split at the playhead", () => split(c.id), "B"],
-    canHear(c) && ["Add its words to the transcript", () => hearClip(c.id)],
+    k === "audio" && [c.duck ? "Stay as loud when you speak" : "Go down when you speak", set(x => { x.duck = !x.duck; })],
+    k === "audio" && [c.loop ? "Play once" : "Start again at its end", set(x => { x.loop = !x.loop; })],
+    k === "video" && !scene && ["A movement point here", () => toggleKey(c), "G"], "-",
+    ["Split here", () => split(c.id), "B"],
+    canHear(c) && ["Add its words to the lines", () => hearClip(c.id)],
     ["Copy", () => copyClips(), "Ctrl C"],
     ["Duplicate", () => duplicate(c.id)],
-    ["Settings", () => openPanel("clip")],
-    [n > 1 ? `Delete ${n} clips` : "Delete", () => removeClip(), "Del"],
-    [n > 1 ? `Ripple delete ${n} clips` : "Ripple delete", () => removeClip(picked(), true), "Shift Del"],
+    ["Save to the library", () => import("./elements.svelte.js").then(m => m.saveFavorite())],
+    ["video", "audio"].includes(media(c)?.kind) && [c.unreversed ? "Play it forwards" : "Play it backwards", () => reverseClip(c.id)], "-",
+    [n > 1 ? `Remove all ${n}` : "Remove", () => removeClip(), "Del"],
+    ["Remove and close the gap", () => removeClip(picked(), true), "Shift Del"],
   ];
 }
 export function laneMenu(e, track, at) {
   const t = app.Q.seq.tracks.find(x => x.id === track);
   return [
-    [t.kind === "audio" ? "Add a sound here…" : "Add a picture here…", () => pick(e, t.kind === "audio", a => addClip(track, at, a))],
+    [t.kind === "audio" ? "Add a sound here" : "Add a picture here", () => pick(t.kind === "audio", a => addClip(track, at, a), { at })],
     t.kind === "video" && ["Add a title here", () => addTitle(at, t.id === scenesTrack() ? undefined : track)],
     canPaste() && ["Paste here", () => pasteClip(ax(at)), "Ctrl V"],
-    "-", [t.off ? (t.kind === "audio" ? "Unmute the track" : "Show the track") : t.kind === "audio" ? "Mute the track" : "Hide the track", () => setTrack(track, { off: !t.off })],
-    [t.lock ? "Unlock the track" : "Lock the track", () => setTrack(track, { lock: !t.lock })],
-    ["Add a video track", () => addTrack("video")], ["Add a sound track", () => addTrack("audio")],
+    "-", [t.off ? (t.kind === "audio" ? "Sound back on" : "Show it") : t.kind === "audio" ? "Silence it" : "Hide it", () => setTrack(track, { off: !t.off })],
+    [t.lock ? "Unlock it" : "Lock it", () => setTrack(track, { lock: !t.lock })],
+    ["One more row of pictures", () => addTrack("video")], ["One more row of sound", () => addTrack("audio")],
   ];
 }
 export function clipKey(e) { // the keys for the clip in hand; true when one was used
@@ -548,5 +534,5 @@ export async function reverseClip(id) { // a video or sound clip plays backwards
   if (clipById(id)?.unreversed == null) toast("Turning it backwards…");
   try { await api("api/clip/reverse", { id }); await load(); } catch (e) { fail(e); }
 }
-export const showClip = id => { if (!picked().includes(id)) choose(id); openPanel("clip"); tick().then(() => q("#clippanel")?.scrollIntoView({ block: "nearest" })); };
+export const showClip = id => { if (!picked().includes(id)) choose(id); openPanel("clip"); };
 export { clock };

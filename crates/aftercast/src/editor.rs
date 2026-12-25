@@ -535,6 +535,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/media/audio", get(audio))
         .route("/media/cover", get(cover_file))
         .route("/media/out", get(out_file))
+        .route("/api/out", post(exported))
         .merge(assets::routes())
         .merge(elements::routes())
         .merge(motion::routes())
@@ -2399,6 +2400,46 @@ fn video_file(app: &App, id: &str, thumb: bool, headers: &HeaderMap) -> Response
         Some(path) => file(&path, headers),
         None => StatusCode::NOT_FOUND.into_response(),
     }
+}
+
+#[derive(Deserialize)]
+struct OutReq {
+    /// "sound", "video" (the whole one), or the id of a short.
+    what: String,
+    /// "play" opens it in the computer's own player, "folder" shows where it is.
+    open: Option<String>,
+}
+
+/// An exported file: where it is and how large, opened when asked.
+async fn exported(State(app): State<Arc<App>>, Json(req): Json<OutReq>) -> Api {
+    let ctx = app.ctx().map_err(refuse)?;
+    let made = |id: &str| {
+        let list = load_videos(&ctx);
+        let item = list.items.iter().find(|i| i.id == id)?;
+        rendered(&ac_render::out_dir(&ctx.dir, item)).map(|(_, file)| file)
+    };
+    let when = |p: &PathBuf| p.metadata().and_then(|m| m.modified()).ok();
+    let path = match req.what.as_str() {
+        "sound" => Some(edit::out_path(&ctx)),
+        // Made from the timeline, or cut from the recording: the later of the two.
+        "video" => [Some(ac_render::seq::out_path(&ctx)), made("full")]
+            .into_iter()
+            .flatten()
+            .filter(|p| p.is_file())
+            .max_by_key(when),
+        id => made(id),
+    }
+    .filter(|p| p.is_file())
+    .ok_or_else(|| refuse("It is not exported yet"))?;
+    match req.open.as_deref() {
+        Some("play") => open::that_detached(&path).map_err(refuse)?,
+        Some("folder") => {
+            open::that_detached(path.parent().unwrap_or(&ctx.dir)).map_err(refuse)?;
+        }
+        _ => {}
+    }
+    let bytes = path.metadata().map_or(0, |m| m.len());
+    Ok(Json(json!({ "path": path, "bytes": bytes })))
 }
 
 async fn video_out(

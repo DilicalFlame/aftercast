@@ -71,7 +71,7 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<section id="prepare" hidden={ui.view !== "prepare"} class:over
+<section class="old" id="prepare" hidden={ui.view !== "prepare"} class:over
   ondragover={e => { e.preventDefault(); over = true; }} ondragleave={() => (over = false)}
   ondrop={e => { e.preventDefault(); over = false; if (!job?.running) addClips([...e.dataTransfer.files]); }}>
 <div class="steps">

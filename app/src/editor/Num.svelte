@@ -4,7 +4,7 @@
   // With both ends known it fills to show how far along it is. `ontry` hears every value
   // on the way, `onchange` the one that is kept.
   import { tick } from "svelte";
-  let { value, min = -Infinity, max = Infinity, step = 1, unit = "", label = "", title = "", base, disabled = false, ontry, onchange } = $props();
+  let { value, min = -Infinity, max = Infinity, step = 1, unit = "", label = "", title = "", base, disabled = false, plain = false, ontry, onchange } = $props();
   let typing = $state(false), live = $state(null), box = $state();
   let ends = $derived(Number.isFinite(min) && Number.isFinite(max)), shown = $derived(live ?? value);
   const fit = (v, q = step) => +Math.min(max, Math.max(min, Math.round(v / q) * q)).toFixed(4);
@@ -45,7 +45,7 @@
   }
 </script>
 
-<span class="num" class:ends class:off={disabled} class:live={live != null} role="spinbutton" tabindex={disabled ? -1 : 0} data-num={label}
+<span class="num" class:plain class:ends class:off={disabled} class:live={live != null} role="spinbutton" tabindex={disabled ? -1 : 0} data-num={label}
   aria-label={label} aria-valuenow={shown} aria-disabled={disabled} title="{title || label}. Drag to change, click to type, Alt click to reset."
   style:--fill={ends ? `${((shown - min) / (max - min)) * 100}%` : null} onpointerdown={down} onkeydown={keys}>
   {#if typing}
