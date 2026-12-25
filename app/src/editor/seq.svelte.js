@@ -6,7 +6,6 @@ import { app, ui, api, fail, toast, start, audio, ax, un, total, view, toEdit, c
 import { menu } from "./pop.js";
 
 export const tlx = $state({
-  dock: +(localStorage.getItem("vdock-h") || 330), // the height of what is under the canvas in Video
   clip: null, // the clip in hand, by id
   try: null, // { id, asset }: a replacement tried in a clip's place, not kept yet
   sel: [], // every clip picked (Ctrl or Shift click adds), the one in hand among them

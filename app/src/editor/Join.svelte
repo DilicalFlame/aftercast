@@ -56,7 +56,7 @@
     const d = devicePixelRatio || 1, w = Math.round(cv.clientWidth * d), h = Math.round(cv.clientHeight * d);
     if (!w || !h) return;
     if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-    const g = cv.getContext("2d"), css = getComputedStyle(cv), dim = css.getPropertyValue("--dim"), red = css.getPropertyValue("--accent");
+    const g = cv.getContext("2d"), css = getComputedStyle(cv), dim = css.getPropertyValue("--dim"), red = css.getPropertyValue("--marigold");
     g.clearRect(0, 0, w, h);
     for (let x = 0; x < w; x++) {
       const t0 = T(x / w), t1 = T((x + 1) / w); let m = 0;
@@ -66,7 +66,7 @@
       g.globalAlpha = out ? 0.45 : 1; g.fillStyle = out ? red : dim; g.fillRect(x, (h - bar) / 2, 1, bar);
     }
     g.globalAlpha = 1;
-    const p = X(source); if (p >= 0) { g.fillStyle = "#fff"; g.fillRect(Math.round(p * w) - d / 2, 0, d, h); }
+    const p = X(source); if (p >= 0) { g.fillStyle = css.getPropertyValue("--text"); g.fillRect(Math.round(p * w) - d / 2, 0, d, h); }
   });
   function drag(e, j, which) {
     const box = cv.getBoundingClientRect(); e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault();
@@ -98,14 +98,14 @@
 <svelte:document onpointerdown={e => { if (part && !e.target.closest(".join")) { part = null; onloop(null); } }} />
 
 <div class="join">
-  <div class="jhead"><b>{label}</b><small class="mono">{(lb - la).toFixed(2)} s out</small><span class="grow"></span>
+  <div class="jhead"><b>{label}</b><small>{(lb - la).toFixed(2)} s goes out</small><span class="grow"></span>
     {#if part}
-      <small class="mono">{(part[1] - part[0]).toFixed(2)} s marked</small>
-      <button class="tx go" title="The cut becomes the marked part" onclick={cutPart}>Cut this</button>
+      <small>{(part[1] - part[0]).toFixed(2)} s marked</small>
+      <button class="tx strong" title="The cut becomes the marked part" onclick={cutPart}>Cut this</button>
     {/if}
     {#if win}<button class="tx" title="The view as it was: close on the cut" onclick={() => (win = null)}>Fit</button>{/if}
-    <button class="tx" title="Hear the join: a second before the cut, and a second after" onclick={() => { part = null; onloop(null); onplay(); }}>Play join</button>
-    <button class="tx" aria-label="Close" title="Close" onclick={onclose}>×</button></div>
+    <button class="tx" title="Hear the join: a second before the cut, and a second after" onclick={() => { part = null; onloop(null); onplay(); }}>Hear it</button>
+    <button class="tx" aria-label="Close" title="Close" onclick={onclose}>Done</button></div>
   <div class="jwave" bind:clientWidth={wide}>
     <canvas bind:this={cv} title="Click to play from there. Drag to mark a part. The wheel moves along, Ctrl and the wheel zoom." onpointerdown={mark} onwheel={wheel}></canvas>
     {#if part && X(part[0]) >= 0 && X(part[1]) >= 0}<i class="jsel" style:left="{X(part[0]) * 100}%" style:width="{(X(part[1]) - X(part[0])) * 100}%"></i>{/if}
@@ -117,3 +117,12 @@
   </div>
   <div class="jwords">{#each fits as [w, x]}<span class:out={gone((w[1] + w[2]) / 2, said)} style:left="{x * 100}%">{w[0]}</span>{/each}</div>
 </div>
+
+<style>
+  .join { border-radius: 16px; background: var(--raised); margin-bottom: 10px; overflow: hidden; padding: 4px 6px; }
+  .jhead { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 4px 0 10px; } .jhead b { font-weight: 600; } small { color: var(--dim); } .tx { height: 30px; padding: 0 10px; font-weight: 600; border-radius: 9px; } .tx:hover { background: var(--hover); } .strong { color: var(--marigold-text); }
+  .jwave { position: relative; height: 64px; border-radius: 11px; background: var(--page); overflow: hidden; } canvas { width: 100%; height: 100%; display: block; cursor: text; }
+  .jout { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--marigold) 14%, transparent); pointer-events: none; } .jsel { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--text) 18%, transparent); pointer-events: none; }
+  .jedge { position: absolute; top: 0; bottom: 0; width: 13px; margin-left: -6px; padding: 0; cursor: ew-resize; touch-action: none; } .jedge::before { content: ""; position: absolute; left: 5px; top: 0; bottom: 0; width: 3px; background: var(--marigold); } .jedge:not(.hand)::before { opacity: .5; }
+  .jwords { position: relative; height: 24px; font-size: 13.5px; overflow: hidden; } .jwords span { position: absolute; top: 3px; translate: -50% 0; white-space: nowrap; color: var(--dim); } .jwords .out { color: var(--faint); text-decoration: line-through; }
+</style>

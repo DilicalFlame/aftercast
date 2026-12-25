@@ -55,10 +55,7 @@ export const ui = $state({
   folder: null, draft: "", fresh: false, steps: -1, noScope: false, // the open project; the talk with Claude
   playing: false,
   pen: null, // the points of an outline being drawn on the canvas, with how: { points, smooth }
-  scriptInVideo: false, // the line-by-line transcript is shown under the canvas
   shuttle: 0, // below 0: playing backwards, at that speed
-  board: false, // Video shows a canvas and its timeline, whether or not the canvas is what plays
-  canvas: false, tlSlot: null, // Video shows the timeline and its monitor; where the timeline goes then
   video: null, // the video open in Videos
   model: "sonnet", // which Claude is asked: Sonnet whenever the page opens
   scrub: false, // the small copy of the picture, for looking through it fast, is there
@@ -399,7 +396,7 @@ export function setMode(orig) { // the waveform shows what plays: keep the playh
   ui.original = orig; nr.rev++; view(ax(t) - (f >= 0 && f <= 1 ? f : 0.3) * tl.span);
 }
 export function frame() { // every frame while the edit shows
-  const P = app.P; if (!P?.ready || (ui.view === "videos" && !ui.board)) return;
+  const P = app.P; if (!P?.ready || (ui.view === "videos")) return;
   const t = audio.currentTime, sp = nr.span;
   if (!audio.paused && !audio.seeking) {
     if (sp?.hole && t >= sp.hole[0] && t < sp.hole[1]) audio.currentTime = sp.hole[1];

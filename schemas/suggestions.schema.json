@@ -188,6 +188,12 @@
             "description": "Where burned-in captions sit; bottom when absent.",
             "enum": ["top", "middle", "bottom"]
           },
+          "caption_words": {
+            "description": "The most words a burned-in caption shows at once; as many as fit when absent. 1 to 4 suits shorts.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
           "caption_tune": {
             "description": "Burned-in captions moved, sized or set in another typeface by hand.",
             "type": "object",

@@ -1,32 +1,28 @@
 <script>
-  import Animator from "./Animator.svelte";
-  import Chat from "./Chat.svelte";
-  import Icon from "./Icon.svelte";
-  import Script from "./Words.svelte";
-  import { fonts, loadFonts } from "./elements.svelte.js";
-  import Num from "./Num.svelte";
-  import Transport from "./Transport.svelte";
-  import Join from "./Join.svelte";
-  import Stage from "./Stage.svelte";
-  import Add from "./Add.svelte";
-  import Canvas from "./Canvas.svelte";
-  import Layers from "./Layers.svelte";
-  import ClipPanel from "./ClipPanel.svelte";
-  import { exportVideo, sync, tlx, copy as seqCopy } from "./seq.svelte.js";
-  import { float } from "./pop.js";
-  import { preview, mixer } from "./seq.svelte.js";
-  import { lim, r3, pts, withPts, view, moving, shaped, paintUp, hidden } from "./layers.js";
-  // Videos: the shorts, clips and topic videos cut from the recording. Each is a title and
-  // stretches of the recording in order; it plays here straight from the recording, as it
-  // will be exported, and is exported on its own or with the rest.
+  // Shorts, clips and topic videos cut from the whole one. Each is a title and stretches of
+  // the recording in order; it plays here straight from the recording, as it will be
+  // exported, and is exported on its own or with the rest.
   import { onMount, untrack } from "svelte";
-  import { app, ui, audio, clock, api, fail, toast, start, show, change, sendAsk, loadVideos, keepVideo, wantPicture, short, canAsk, typingIn, letGo, seekTo, doing, saveSeq, stop, exporting } from "./core.svelte.js";
+  import { app, ui, nr, C, audio, clock, api, fail, toast, start, change, sendAsk, loadVideos, keepVideo, wantPicture, short, canAsk, typingIn, letGo, seekTo, saveSeq, stop, exporting, stepBack, show } from "./core.svelte.js";
+  import { copy as seqCopy, preview, mixer } from "./seq.svelte.js";
+  import { lim, r3, pts, withPts, view, moving, shaped, paintUp } from "./layers.js";
+  import { fonts, loadFonts } from "./elements.svelte.js";
+  import { fit, loudest } from "./wave.js";
+  import { menu } from "../ui/Menu.svelte";
+  import Icon from "../ui/Icon.svelte";
+  import Choose from "../ui/Choose.svelte";
+  import Switch from "../ui/Switch.svelte";
+  import Slide from "../ui/Slide.svelte";
+  import Animator from "./Animator.svelte";
+  import Burn from "./Burn.svelte";
+  import Chat from "./Chat.svelte";
+  import Join from "./Join.svelte";
 
   // The frames a video can be made in.
-  const SIZES = [["1920x1080", "1920 × 1080, wide"], ["1280x720", "1280 × 720, wide"], ["3840x2160", "3840 × 2160, 4K"], ["1080x1920", "1080 × 1920, upright"], ["1080x1080", "1080 × 1080, square"], ["1080x1350", "1080 × 1350, portrait"]];
+  const SIZES = [["1920x1080", "1920 by 1080"], ["1280x720", "1280 by 720"], ["3840x2160", "3840 by 2160"], ["1080x1920", "1080 by 1920"], ["1080x1080", "1080 by 1080"], ["1080x1350", "1080 by 1350"]];
   const setSeq = patch => saveSeq({ ...seqCopy(), ...patch });
   const KINDS = [["short", "Shorts"], ["clip", "Clips"], ["topic", "Topics"]];
-  const STATE = { new: ["stale", "not exported"], changed: ["stale", "changed"], exported: ["done", "exported"] };
+  const STATE = { new: ["dim", "Not exported"], changed: ["next", "Changed"], exported: ["done", "Exported"] };
   let V = $derived(app.V), P = $derived(app.P), busy = $derived(!!app.job?.running);
   // An export of videos: more can be added while it runs, several are made at once.
   let batching = $derived(!!app.job?.running && app.job.kind === "videos");
@@ -34,27 +30,22 @@
   const inBatch = id => (batching ? batch.find(e => e.id === id && ["waiting", "preparing", "making"].includes(e.state)) : undefined);
   const EXPORT_STATES = { waiting: "Waiting", done: "Done", failed: "Failed", stopped: "Stopped" };
   const progress = e => (e.state === "making" ? "Exporting " : e.state === "preparing" ? "Preparing " : "") + (["making", "preparing"].includes(e.state) ? Math.round(e.fraction * 100) + "%" : EXPORT_STATES[e.state]);
-  let hidden_batch = $state(0); // the job whose finished list was put away
-  let items = $derived(V?.items ?? []);
+  let items = $derived((V?.items ?? []).filter(x => x.item.kind !== "full")); // the whole one has a page of its own
   // What the list shows: the kinds and the states ticked in the filter; none ticked, all.
   const FILTERS = [["kind", KINDS], ["state", [["new", "Not exported"], ["changed", "Changed"], ["exported", "Exported"]]]];
   let only = $state(JSON.parse(localStorage.getItem("vfilter") || "[]"));
-  let shown = $derived(items.filter(x => x.item.kind === "full" || FILTERS.every(([key, list]) => {
+  let shown = $derived(items.filter(x => FILTERS.every(([key, list]) => {
     const on = list.filter(([k]) => only.includes(k)).map(([k]) => k);
     return !on.length || on.includes(key === "kind" ? x.item.kind : x.state);
   })));
-  function filterBox(e) {
-    const r = e.currentTarget.getBoundingClientRect();
-    float(FILTERS.map(([key, list]) => `<h5>${key === "kind" ? "Kind" : "State"}</h5>` + list.map(([k, name]) => `<label><input type="checkbox" value="${k}" ${only.includes(k) ? "checked" : ""}> ${name}</label>`).join("")).join(""), "filters", () => [r.left, r.bottom + 4], el =>
-      el.addEventListener("change", () => { only = [...el.querySelectorAll("input:checked")].map(i => i.value); localStorage.setItem("vfilter", JSON.stringify(only)); }));
-  }
+  const filterMenu = e => menu(e, FILTERS.flatMap(([, list], i) => [...(i ? [null] : []), ...list.map(([k, name]) => [name, () => { only = only.includes(k) ? only.filter(x => x !== k) : [...only, k]; localStorage.setItem("vfilter", JSON.stringify(only)); }, { on: only.includes(k) }])]), { under: e.currentTarget });
   let sel = $derived(items.find(x => x.item.id === ui.video) ?? null);
   $effect(() => { if (!sel && items.length) ui.video = items[0].item.id; });
+  $effect(() => { if (V?.ready && !items.length && ui.video !== "full") ui.video = "full"; });
   // While the video is being made an export can be asked for: it runs when that ends.
   let remaking = $derived(!!app.job?.running && ["video", "preview"].includes(app.job.kind));
-  let made = $derived(remaking ? Math.round(app.job.fraction * 100) : 0);
   let todo = $derived(items.filter(x => x.state !== "exported" && !x.errors.length && !inBatch(x.item.id)));
-  const stand = x => (x.errors.length ? ["failed", "cannot export"] : STATE[x.state]);
+  const stand = x => (x.errors.length ? ["red", "Cannot export"] : STATE[x.state]);
   const version = x => encodeURIComponent(x.item.slug + x.length + x.state);
 
   /* ---- the player: the recording, played through the video's stretches ---- */
@@ -62,52 +53,11 @@
   let round = $state(false); // at its end the video plays again
   let sv = $state(), scrub = $state(false); // the small copy of the picture, and whether it shows
   let vids = $state([]), front = $state(0), free = $state(false), playing = $state(false), pos = $state(0), source = $state(0);
-  // The full video of a recording of sound alone is a canvas: its timeline, drawn live as in
-  // Audio and played by the same player, with nothing to render.
-  // Every video is worked on over a canvas. Beside it, the preview: the video as it will be,
-  // switched off when not wanted. The full video of sound alone has none: its canvas is it.
-  let under = $state();
-  let board = $derived(!!sel && (!!P?.picture || !!app.Q?.seq.clips.length));
-  let previewable = $derived(!!sel && !!up && (sel.item.kind !== "full" || !!P?.picture));
-  let beside = $state(localStorage.getItem("vpreview") !== "off");
-  const showBeside = on => { beside = on; localStorage.setItem("vpreview", on ? "on" : "off"); };
-  // Whether the canvas is what plays (the recording's sound), else the preview's player does
-  // and the canvas goes where it is.
-  let canvas = $derived(board && sel.item.kind === "full" && !(previewable && beside));
-  $effect(() => { // the recording under the canvas, in step with the player
-    if (!board || !under) return;
-    let id; const step = () => { id = requestAnimationFrame(step); sync(under, audio.currentTime, canvas ? !audio.paused : playing); };
-    step(); return () => cancelAnimationFrame(id);
-  });
-  let mirrored = null; // where the canvas was last put by the preview
-  function mirror(t) {
-    if (!board) return;
-    if (mirrored != null && Math.abs(audio.currentTime - mirrored) > 0.1) seekSource(audio.currentTime); // moved on the timeline
-    else if (Math.abs(audio.currentTime - t) > 0.02) audio.currentTime = t;
-    mirrored = audio.currentTime;
-  }
-  let vid = $derived(canvas ? audio : vids[front]);
-  $effect(() => { ui.board = board; return () => (ui.board = false); });
-  $effect(() => { ui.canvas = canvas; if (canvas) for (const v of vids) v?.pause(); return () => { if (ui.canvas) audio.pause(); ui.canvas = false; }; });
-  let slot = $state();
-  let shelf = $state("videos"); // the left column: the videos, or what can be put on the canvas
-  const SHELF = [["videos", "Videos"], ["text", "Text"], ["shapes", "Shapes"], ["stickers", "Stickers"], ["overlays", "Overlays"], ["media", "Media"], ["saved", "Library"], ["layers", "Layers"]];
-  // Under the canvas: the timeline, the video's stretches, or its words.
-  const DOCK = [["timeline", "Timeline"], ["stretches", "Stretches"], ["transcript", "Transcript"]];
-  let under_tab = $state(DOCK.some(([k]) => k === localStorage.getItem("vdock")) ? localStorage.getItem("vdock") : "timeline");
-  let bottom = $derived(board || under_tab !== "timeline" ? under_tab : "stretches");
-  // The words as running text to cut and fix, or line by line as in Audio.
-  let reading = $state(localStorage.getItem("vreading") || "paragraph");
-  let byLine = $derived(bottom === "transcript" && reading === "lines");
-  $effect(() => { ui.scriptInVideo = byLine; return () => (ui.scriptInVideo = false); });
-  const toShelf = k => (shelf = k);
-  function dockSize(e) {
-    const y0 = e.clientY, h0 = tlx.dock;
-    const move = ev => { tlx.dock = Math.round(Math.max(150, Math.min(innerHeight - 300, h0 - (ev.clientY - y0)))); };
-    addEventListener("pointermove", move);
-    addEventListener("pointerup", () => { removeEventListener("pointermove", move); localStorage.setItem("vdock-h", tlx.dock); }, { once: true });
-  }
-  $effect(() => { ui.tlSlot = slot ?? null; return () => (ui.tlSlot = null); });
+  let vid = $derived(vids[front]);
+  const DOCK = [["timeline", "Timeline"], ["stretches", "Stretches"], ["animate", "Movement"], ["transcript", "Words"]];
+  let mid = $state(DOCK.some(([k]) => k === localStorage.getItem("vdock")) ? localStorage.getItem("vdock") : "timeline"); // what the panel below shows
+  let bottom = $derived(mid === "animate" && !(up && !up.fit) ? "timeline" : mid);
+  const dock = k => { mid = k; localStorage.setItem("vdock", k); if (k === "animate" && free) seekItem(pos); };
   let at = 0, cur = $state(0); // the stretch that plays, and the same for what draws from it
   const cuts = () => sel?.cuts ?? [];
   const span = c => (c.end - c.start) / c.speed;
@@ -188,14 +138,6 @@
     else if (Math.abs(next.currentTime - park) >= 0.05) next.currentTime = park;
   }
   function frame() {
-    if (canvas) { // the player skips what is cut by itself: only where it is is followed here
-      if (!snd?.paused) snd?.pause();
-      const t = audio.currentTime, cs = cuts(), i = cs.findIndex(c => t < c.end);
-      source = t; playing = !audio.paused; free = false;
-      at = cur = Math.max(0, i < 0 ? cs.length - 1 : i);
-      pos = cs.length ? before(at) + Math.max(0, Math.min(cs[at].end, t) - cs[at].start) / cs[at].speed : 0;
-      return;
-    }
     hear();
     if (!vid) return;
     if (cur !== at) cur = at;
@@ -205,7 +147,6 @@
     if (scrub !== lag) scrub = lag;
     paint(); ready();
     const cs = cuts(), t = vid.currentTime; source = t; playing = !vid.paused;
-    mirror(t);
     if (free || !cs.length) {
       if (vid.playbackRate !== pace) vid.playbackRate = pace;
       if (loopAt && !vid.paused && !vid.seeking && t >= loopAt[1]) vid.currentTime = loopAt[0];
@@ -261,7 +202,7 @@
   const slid = () => { if (drag != null) save({ vertical: { ...up, x: +drag.toFixed(3) } }).then(() => (drag = null)); };
   /* ---- upright, as it will be: the frame drawn from the picture, layer by layer ---- */
   const W = 540, H = 960;
-  let cv = $state(), work = $state(null), ly = $state(0), kp = $state(0), mid = $state("stretches"), peek = null; // ...; the key in hand; what the middle shows // the layers while one is dragged; the layer in hand
+  let cv = $state(), work = $state(null), ly = $state(0), kp = $state(0), peek = null; // ...; the key in hand; what the middle shows // the layers while one is dragged; the layer in hand
   let ownHere = $derived(!free && !up?.plain && !!sel?.item.ranges[cur]?.layers?.length); // this stretch has its own layers
   let layers = $derived(!up || up.plain ? null : work ?? (ownHere ? sel.item.ranges[cur].layers : up.layers?.length ? up.layers : null));
   function paint() {
@@ -286,7 +227,6 @@
     const only = sel.item.ranges.length > 1 && !up.plain;
     return only ? setRange(cur, { layers: list }) : save({ vertical: { ...up, plain: undefined, layers: list } });
   }
-  function animate() { under_tab = "stretches"; localStorage.setItem("vdock", under_tab); mid = "animate"; if (free) seekItem(pos); }
   let prog = $derived.by(() => { const c = !free && sel?.cuts[cur]; return c ? lim((source - c.start) / (c.end - c.start), 0, 1) : 0; }); // how far through the stretch
   let len = $derived(!free && sel?.cuts[cur] ? span(sel.cuts[cur]) : 0);
   const same = (l, from) => withPts(l, pts(l).map((p, i) => ({ ...p, r: i ? shaped(p.r, from) : from }))); // every point of its movement in the shape of the first
@@ -350,12 +290,12 @@
     e.stopPropagation(); e.preventDefault(); ly = k; if (which !== "to") kp = which;
     const el = e.currentTarget, box = el.closest(".vframe, .upframe").getBoundingClientRect();
     // A place taken in Animate is the place at the key in hand: the layer slides or grows to it.
-    const base = $state.snapshot(layers), P0 = pts(base[k]), pi = which === "to" ? (mid === "animate" ? Math.min(kp, P0.length - 1) : 0) : which;
+    const base = $state.snapshot(layers), P0 = pts(base[k]), pi = which === "to" ? (bottom === "animate" ? Math.min(kp, P0.length - 1) : 0) : which;
     const slides = P0.some(p => JSON.stringify(p.to) !== JSON.stringify(P0[0].to));
     const r0 = { ...(which === "to" ? P0[pi].to : P0[which].r) }, x0 = e.clientX, y0 = e.clientY;
     const west = corner?.includes("w"), north = corner?.includes("n"), right = r0.x + r0.w, bottom = r0.y + r0.h;
     const full = fills(base), first = which === 0; // the first cut gives the layer its shape
-    el.setPointerCapture(e.pointerId); work = base; peek = which === "to" && mid !== "animate" ? null : P0[pi].at;
+    el.setPointerCapture(e.pointerId); work = base; peek = which === "to" && bottom !== "animate" ? null : P0[pi].at;
     const move = ev => {
       const dx = ((ev.clientX - x0) / box.width) * (inside ? -r0.w : 1), dy = ((ev.clientY - y0) / box.height) * (inside ? -r0.h : 1);
       let r;
@@ -402,21 +342,10 @@
     ui.video;
     untrack(() => { at = 0; free = false; pos = 0; join = null; loopAt = null; if (vid) { vid.pause(); if (cuts().length) vid.currentTime = cuts()[0].start; } });
   });
-  let side = $state(localStorage.getItem("vside") || "video"); // which tab of the right pane
-  const PROPS = [["clip", "Clip"], ["video", "Video"], ["captions", "Captions"], ["keys", "Keys"], ["upright", "Upright"], ["details", "Details"], ["chat", "Chat"]];
-  let last = "video"; // the tab to go back to when the clip is let go
-  function pickSide(k) { side = k; if (k !== "clip") { last = k; localStorage.setItem("vside", k); } }
-  $effect(() => { if (tlx.clip && board) side = "clip"; else if (untrack(() => side) === "clip") side = last; });
-  function off(k) { // why a tab has nothing to offer, when it has not
-    if (k === "clip") return board && tlx.clip ? "" : "Pick something on the canvas or the timeline first";
-    if (k === "keys") return !V?.picture || (burn && !burn.keys.length) ? "No key presses were recorded in this video" : "";
-    if (k === "captions") return burn && !burn.words.length && !burn.captions.length ? "No words to caption" : "";
-    if (k === "upright") return V?.picture ? "" : "There is no camera or screen picture to frame";
-    return "";
-  }
-  let tabNow = $derived(!sel ? "chat" : off(side) ? "video" : side);
+  let chat = $state(false); // Claude in place of the settings
+  const about_words = () => (burn && !burn.words.length && !burn.captions.length ? "No words to caption" : "");
   function key(e) {
-    if (typingIn(e) || e.ctrlKey || e.metaKey || e.altKey || !vid || canvas) return; // on the canvas the keys are Audio's
+    if (typingIn(e) || e.ctrlKey || e.metaKey || e.altKey || !vid) return;
     const k = e.key.toLowerCase(), move = d => { vid.currentTime = Math.max(0, Math.min(V.duration, vid.currentTime + d)); };
     if (k === " " || k === "k") toggle();
     else if (k === "arrowleft" || k === "j") move(e.shiftKey ? -5 : -1);
@@ -438,11 +367,29 @@
   function typed(i, which, e) { const t = read(e.target.value); if (Number.isFinite(t)) setRange(i, { [which]: +t.toFixed(2) }); else e.target.value = clock(sel.item.ranges[i][which]); }
   async function fresh() {
     const t = vid?.currentTime || 0;
-    const got = await keepVideo({ id: "", kind: "clip", title: "Untitled", slug: "", ranges: [{ start: +t.toFixed(2), end: +Math.min(t + 30, V.duration).toFixed(2), speed: 1 }], keys_overlay: true, captions: true });
+    const got = await keepVideo({ id: "", kind: "short", vertical: { x: 0.5 }, title: "Untitled", slug: "", ranges: [{ start: +t.toFixed(2), end: +Math.min(t + 30, V.duration).toFixed(2), speed: 1 }], keys_overlay: true, captions: true });
     if (got) ui.video = got.items[got.items.length - 1].item.id;
   }
   const addRange = () => save({ ranges: [...sel.item.ranges, { start: +source.toFixed(2), end: +Math.min(source + 10, V.duration).toFixed(2), speed: 1 }] });
-  async function remove() { try { app.V = await api("api/videos", { remove: sel.item.id }); } catch (e) { fail(e); } }
+  async function remove() { try { app.V = await api("api/videos", { remove: sel.item.id }); toast("Taken away. Its exported files are in the trash."); } catch (e) { fail(e); } }
+  // What a row shows before its first export: a frame from its middle, cut as it will be.
+  let pics = $state({});
+  const picKey = x => `${x.item.id} ${x.cuts[0]?.start} ${x.item.vertical?.x ?? ""}`;
+  $effect(() => {
+    if (ui.pic !== "ok" || !src) return;
+    const todo = items.filter(x => !x.thumb && x.cuts.length && !untrack(() => pics[picKey(x)])); if (!todo.length) return;
+    const v = document.createElement("video"), c = document.createElement("canvas"); let i = 0, off = false;
+    const next = () => { if (off || i >= todo.length) return v.removeAttribute("src"); const r = todo[i].cuts[0]; v.currentTime = (r.start + r.end) / 2; };
+    c.width = 96; c.height = 164; v.muted = true; v.preload = "auto"; v.onloadeddata = next; v.src = src;
+    v.onseeked = () => {
+      if (off) return;
+      const w = Math.min(v.videoWidth, v.videoHeight * (96 / 164));
+      c.getContext("2d").drawImage(v, (v.videoWidth - w) * (todo[i].item.vertical?.x ?? 0.5), 0, w, v.videoHeight, 0, 0, 96, 164);
+      pics[picKey(todo[i])] = c.toDataURL("image/jpeg", 0.8); i++; next();
+    };
+    return () => { off = true; v.removeAttribute("src"); };
+  });
+  let mineOut = $derived(sel && inBatch(sel.item.id));
   const exportThese = ids => { if (remaking) ui.next = ids; else start("api/videos/export", { ids }); };
   const find = () => sendAsk(app.Prompts.find(p => p.id === "first0")?.text ?? "Find the shorts, clips and topic videos in this recording. Frame every short with layers.");
   // The words these videos show as captions are written over in place, with no box to open:
@@ -561,7 +508,7 @@
     save({ ranges: sel.item.ranges.flatMap((x, n) => (n === i ? [{ ...x, end: t }, { ...x, start: t }] : [x])) });
   }
   async function copy() {
-    const got = await keepVideo({ ...sel.item, id: "", slug: "", title: sel.item.title + " copy", kind: sel.item.kind === "full" ? "topic" : sel.item.kind }); // a copy of the full video is a work of its own
+    const got = await keepVideo({ ...sel.item, id: "", slug: "", title: sel.item.title + " copy", }); // a copy of the full video is a work of its own
     if (got) ui.video = got.items[got.items.length - 1].item.id;
   }
   /* ---- what is burned in: captions and the keys pressed, shown over the preview ---- */
@@ -573,9 +520,6 @@
     api("api/videos/burned?id=" + encodeURIComponent(id)).then(b => { if (live) burn = b; }, () => {});
     return () => { live = false; };
   });
-  let cap = $derived(burn?.captions.find(c => pos >= c[0] && pos < c[1]));
-  let capWords = $derived(cap ? burn.words.filter(w => w[0] >= cap[0] - 0.0005 && w[0] < cap[1]) : []); // the caption word by word
-  let saying = $derived(Math.max(0, capWords.findLastIndex(w => w[0] <= pos)));
   // An edge of a stretch dragged on the timeline: the picture shows where it is, and it is kept when let go.
   let trimmed = $state(null);
   let track = $state(), head = $state(0), scrubbing = false;
@@ -611,12 +555,10 @@
     };
     addEventListener("pointermove", move); addEventListener("pointerup", done);
   }
-  let pressed = $derived(burn?.keys.filter(l => pos >= l.start && pos < l.end) ?? []);
   // How captions look: a skin, how the word being said stands out, and where they sit.
-  const SKINS = [["plain", "Plain"], ["box", "Boxed"], ["big", "Big"], ["yellow", "Yellow"]];
-  const LIGHTS = [["", "Off"], ["colour", "Colour"], ["box", "Back"], ["pop", "Pop"], ["underline", "Line"]];
-  const PLACES = [["top", "Top"], ["middle", "Middle"], ["bottom", "Bottom"]];
-  const KSKINS = [["boxed", "Boxed"], ["plain", "Plain"], ["big", "Big"]];
+  const SKINS = ["plain", "box", "big", "yellow"];
+  const LIGHTS = [["", "Like the rest"], ["colour", "Coloured"], ["box", "In a box"], ["pop", "Larger"], ["underline", "Underlined"]];
+  const KSKINS = [["boxed", "In a box"], ["plain", "Plain"], ["big", "Big"]];
   const CORNERS = ["top-left", "top", "top-right", "left", "middle", "right", "bottom-left", "bottom", "bottom-right"];
   const skinOf = it => (it.caption_skin === "words" ? "big" : it.caption_skin ?? "plain"); // "words" is the old name of big with a highlight
   const lightOf = it => it.caption_highlight ?? (it.caption_skin === "words" ? "colour" : "");
@@ -624,333 +566,242 @@
   onMount(() => { loadFonts().catch(() => {}); });
   // Captions and keys moved, sized and set in another face by hand (see ac-render's `Tune`).
   const FACES = ["Segoe UI", "Arial", "Arial Black", "Bahnschrift", "Calibri", "Comic Sans MS", "Consolas", "Georgia", "Impact", "Nirmala UI", "Trebuchet MS", "Verdana"];
-  let held_tune = $state(null); // { key, t } while it is dragged
-  const tuneOf = key => (held_tune?.key === key ? held_tune.t : sel?.item[key]) ?? {};
-  const tuneStyle = t => `${t.at ? `left:${t.at[0] * 100}%;top:${t.at[1] * 100}%;` : ""}--k:${t.scale ?? 1};${t.font ? `font-family:'${t.font}'` : ""}`;
   function setTune(key, patch) {
     const t = { ...sel.item[key], ...patch };
     for (const k of Object.keys(t)) if (t[k] === undefined || t[k] === "" || (k === "scale" && t[k] === 1)) delete t[k];
     return save({ [key]: Object.keys(t).length ? t : undefined });
   }
-  function dragText(e, key) {
-    if (e.button) return; e.preventDefault(); e.stopPropagation();
-    const el = e.target.closest(".key, .cap"), frame = el.closest(".burn").getBoundingClientRect(), r = (key === "keys_tune" ? e.currentTarget.classList.contains("tuned") ? e.currentTarget : el : el).getBoundingClientRect();
-    const mx = r.left + r.width / 2, my = r.top + r.height / 2, x0 = e.clientX, y0 = e.clientY;
-    const near = v => (Math.abs(v - 0.5) < 0.012 ? 0.5 : +Math.max(0, Math.min(1, v)).toFixed(3));
-    const move = ev => { held_tune = { key, t: { ...sel.item[key], at: [near((mx + ev.clientX - x0 - frame.left) / frame.width), near((my + ev.clientY - y0 - frame.top) / frame.height)] } }; };
-    addEventListener("pointermove", move);
-    addEventListener("pointerup", () => { removeEventListener("pointermove", move); if (held_tune) setTune(key, held_tune.t).then(() => (held_tune = null)); }, { once: true });
+  const PLACE = { top: 88, middle: 50, bottom: 12 };
+  let sample = $derived.by(() => { // two words said in it that fit a tile, the second one lit
+    const said = (burn?.words ?? []).slice(0, 60).map(w => w[1].trim().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, ""));
+    const i = said.findIndex((w, i) => w.length > 2 && said[i + 1]?.length > 3 && w.length + said[i + 1].length < 13);
+    return i < 0 ? ["your", "words"] : [said[i], said[i + 1]];
+  });
+  const wave = (cv, get) => { $effect(() => { // a stretch's sound
+    ui.rev; bottom; const c = get(); if (!nr.peaks || !cv.clientWidth) return;
+    const g = fit(cv), d = devicePixelRatio || 1, n = Math.floor(cv.width / (5 * d)), len = c.end - c.start; g.fillStyle = C.dim;
+    for (let i = 0; i < n; i++) { const h = Math.max(3 * d, loudest(nr.peaks, c.start + (i / n) * len, c.start + ((i + 1) / n) * len) * cv.height); g.beginPath(); g.roundRect(i * 5 * d, (cv.height - h) / 2, 2.5 * d, h, 1.2 * d); g.fill(); }
+  }); };
+  const out = how => api("api/out", { what: sel.item.id, open: how }).catch(fail);
+  const step = d => seekItem(Math.max(0, Math.min(sel.length, pos + d)));
+  function more(e) {
+    menu(e, [["Make a copy", copy], ...(sel.file ? [["Show the file", () => out("folder")]] : []), ...(canAsk() ? [["Ask Claude about it", () => (chat = true)]] : []), null, ["Take it away", remove, { bad: true }]], { under: e.currentTarget });
   }
-  function sizeText(e, key) { e.preventDefault(); setTune(key, { scale: +Math.max(0.4, Math.min(3, (sel.item[key]?.scale ?? 1) * (e.deltaY < 0 ? 1.08 : 1 / 1.08))).toFixed(2) }); }
   function toLine(c) { const i = cuts().findIndex(k => c.e > k.start && c.s < k.end); at = Math.max(0, i); free = false; vid.currentTime = Math.max(c.s, cuts()[at].start); }
 </script>
 
 <svelte:document onkeydown={key} onselectionchange={picked} />
 
-{#snippet burnt(upright)}
-  {#if burn && sel && !free}
-    {@const it = sel.item}
-    {@const hl = lightOf(it)}
-    <div class="burn k-{it.keys_place ?? 'bottom-left'}" class:up={upright}>
-      {#if it.keys_overlay && pressed.length}
-        {@const t = tuneOf("keys_tune")}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="keysbox" class:tuned={!!t.at} style={tuneStyle(t)} title="Drag to move; the wheel sizes it" onpointerdown={e => dragText(e, "keys_tune")} onwheel={e => sizeText(e, "keys_tune")}>
-          {#each pressed as l}<span class="key {it.keys_skin ?? 'boxed'}" class:chip={l.style === "Chip"} style:--slot={l.slot}>{l.text}</span>{/each}
-        </div>
-      {/if}
-      {#if it.captions && cap}
-        {@const t = tuneOf("caption_tune")}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <span class="cap {skinOf(it)} at-{it.caption_place ?? 'bottom'} hl-{hl}" class:tuned={!!t.at} style={tuneStyle(t)} title="Drag to move; the wheel sizes it" onpointerdown={e => dragText(e, "caption_tune")} onwheel={e => sizeText(e, "caption_tune")}>{#if hl}{#each capWords as w, i}<i class:on={i === saying}>{w[1]}</i>{" "}{/each}{:else}{cap[2]}{/if}</span>{/if}
-    </div>
-  {/if}
-{/snippet}
-
-{#snippet halt(cls)}{#if exporting()}<button class={cls} title="Stop the export here. What is done is kept." onclick={stop}>Stop{batching ? "" : ` ${Math.round(app.job.fraction * 100)}%`}</button>{/if}{/snippet}
 {#snippet corners(k, which)}{#each ["nw", "ne", "sw", "se"] as c}<!-- svelte-ignore a11y_no_static_element_interactions --><i class={c} onpointerdown={e => grab(e, k, which, c)}></i>{/each}{/snippet}
 
-<section class="old" id="videos">
-  <nav class="vrail" aria-label="Tools">
-    {#each SHELF as [k, name]}<button aria-current={shelf === k} disabled={k !== "videos" && !board} onclick={() => toShelf(k)}><Icon name={k === "saved" ? "library" : k} size={20} /><span>{name}</span></button>{/each}
-  </nav>
-  <div class="vlist">
-    {#if board && shelf !== "videos"}<h3 class="shelfname">{SHELF.find(x => x[0] === shelf)[1]}</h3>{#if shelf === "layers"}<Layers />{:else}<Add tab={shelf} />{/if}{:else}
-    <div class="vhead"><h3>Videos <small>{shown.length}{shown.length < items.length ? ` of ${items.length}` : ""}</small></h3>
-      <button class="ib" class:on={only.length} aria-label="Filter" title="Filter the videos" onclick={filterBox}><Icon name="filter" size={16} /></button></div>
-    <div class="vrows">
-      {#each shown as x (x.item.id)}
-        {@const [cls, text] = stand(x)}
-        <button class="vrow" data-video={x.item.id} aria-current={x.item.id === ui.video} onclick={() => (ui.video = x.item.id)}>
-          {#if x.thumb}<img src="media/thumb/{x.item.id}?v={version(x)}" alt="">{:else}<span class="ph"></span>{/if}
-          <span><b>{x.item.title}</b><small>{x.item.kind === "full" ? "full video" : x.item.kind} · {clock(x.length, 0)}</small><span class="state {cls}">{text}</span></span>
-        </button>
-      {:else}
-        <div class="empty">{items.length ? "None of this kind." : "No videos yet."}</div>
-      {/each}
+<section class:none={!sel}>
+  <div class="list">
+    <header><h1>Shorts</h1>
+      <button class="tool" class:on={only.length} aria-label="Show only some" title="Show only some" onclick={filterMenu}><Icon name="filter" size={18} /></button>
+      <button class="tool" aria-label="A new one from where you are" title="A new one from where you are" disabled={!V?.ready} onclick={fresh}><Icon name="plus" size={18} /></button></header>
+    <div class="rows">
+      {#each shown as x (x.item.id)}{@const [cls, text] = stand(x)}{@const e = inBatch(x.item.id)}
+        <button class="one" data-video={x.item.id} aria-current={x.item.id === ui.video} title={x.item.title} onclick={() => (ui.video = x.item.id)}>
+          {#if x.thumb}<img src="media/thumb/{x.item.id}?v={version(x)}" alt="">{:else if pics[picKey(x)]}<img src={pics[picKey(x)]} alt="">{:else}<span class="ph"><Icon name={x.item.vertical && !x.item.vertical.off ? "phone" : "film"} /></span>{/if}
+          <span><b class="say">{x.item.title}</b><small>{clock(x.length, 0)} <em class={e ? "next" : cls}>{e ? progress(e) : text}</em></small></span>
+          {#if e}<i style:width="{e.fraction * 100}%"></i>{/if}</button>
+      {:else}<p class="none">{items.length ? "None of this kind." : "No shorts yet."}</p>{/each}
     </div>
-    {#if batch.length && (batching || (hidden_batch !== app.job.id && batch.some(e => e.state === "failed")))}
-      <div class="vbatch">
-        <div class="vbatchhead"><b>{batching ? "Exporting" : "Export finished"}</b><small>{batch.filter(e => e.state === "done").length} of {batch.length} done</small><span class="grow"></span>
-          {#if !batching}<button class="tx" onclick={() => (hidden_batch = app.job.id)}>Clear</button>{/if}</div>
-        {#each batch as e (e.id)}
-          <button class="vjob {e.state}" title={e.error ?? "Open this video"} onclick={() => (ui.video = e.id)}>
-            <span>{items.find(x => x.item.id === e.id)?.item.title ?? e.id}</span><small class="mono">{progress(e)}</small>
-            <i style:width="{["stopped", "failed"].includes(e.state) ? 0 : e.fraction * 100}%"></i>
-          </button>
-        {/each}
-      </div>
-    {/if}
-    <div class="vfoot">
-      <button class="btn small" disabled={!V?.ready} onclick={fresh}>New</button>
-      <button class="btn small" disabled={busy || !canAsk() || !V?.ready} title="Finds shorts, clips and topic videos in the recording" onclick={find}>Find</button>
-      <span class="grow"></span>
-      {@render halt("btn small")}
-      <button class="btn small" class:primary={todo.length} disabled={(busy && !remaking && !batching) || !todo.length || !!ui.next} title={remaking ? "Exports when the video is made" : batching ? "Adds them to the export that is running" : null} onclick={() => exportThese(todo.map(x => x.item.id))}>{ui.next ? `Queued ${made}%` : `Export ${todo.length || ""}`}</button>
-    </div>
-    {/if}
+    <footer>{#if canAsk()}<button class="btn bare" disabled={busy || !V?.ready} title="Claude looks through the recording for good ones" onclick={find}><Icon name="spark" size={18} />{items.length ? "Find more" : "Find some"}</button>{/if}
+      {#if exporting()}<button class="btn raised bare" onclick={stop}>Stop</button>{:else if todo.length}<button class="btn next bare" disabled={(busy && !remaking) || !!ui.next} onclick={() => exportThese(todo.map(x => x.item.id))}>Export {todo.length}</button>{/if}</footer>
   </div>
 
-  {#if V && !V.ready}
-    <div class="vstage"><div class="empty"><p>The recording has to be prepared before videos can be cut from it.</p><button class="btn" onclick={() => show("prepare")}>Prepare</button></div></div>
-  {:else if V}
-    <div class="vstage" class:oncanvas={board}>
-      <div class="vscreen" class:two={!!up && !board} class:both={board && previewable && beside}>
-        {#if board}
-          <div class="canvas">
-            <Canvas size={app.Q.seq.size}>{#if P.picture}<video class="under" bind:this={under} src="media/video?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture></video>{/if}<Stage live view="videos" />{@render burnt(false)}</Canvas>
-          </div>
-        {/if}
+  {#if sel}
+  <div class="mid">
+    <div class="stage" class:two={!!up}>
+      <div class="from">
+        {#if V.picture}<div class="chips dark">
+          <button aria-pressed={!!up && !up.fit && !(layers && !single)} onclick={() => { if (!up) save({ vertical: { ...(sel.item.vertical ?? { x: 0.5 }), off: undefined, fit: undefined, plain: sel.item.vertical?.layers?.length ? true : undefined } }); else if (!single || up.fit) save({ vertical: { ...up, fit: undefined, plain: up.layers?.length ? true : undefined } }); }}>A part</button>
+          <button aria-pressed={!!up?.fit && !(layers && !single)} title="The whole picture, small, over a blur of itself" onclick={() => save({ vertical: { ...(sel.item.vertical ?? { x: 0.5 }), off: undefined, fit: true, plain: sel.item.vertical?.layers?.length ? true : undefined } })}>All of it</button>
+          <button aria-pressed={!!layers && !single} title="Parts of the picture placed in the frame: the screen above and you below, say" onclick={() => { if (layers && !single) return; const v = sel.item.vertical ?? { x: 0.5 }; save({ vertical: { ...v, off: undefined, fit: undefined, plain: undefined, layers: v.layers?.length > 1 ? v.layers : firstLayers() } }); }}>Layers</button>
+          <button aria-pressed={!up} title="As wide as the recording" onclick={() => up && save({ vertical: { ...sel.item.vertical, off: true } })}>Wide</button>
+        </div>{/if}
+        {#if up && !up.fit}<p class="tip">{layers && !single ? "Drag what is taken from the picture" : "Drag the frame onto what matters"}</p>{/if}
+        <div class="fitted">
         <!-- svelte-ignore a11y_media_has_caption -->
-        <div class="preview" hidden={board && !(previewable && beside)}>
-        <!-- Beside the canvas the picture is there already; it shows here only to cut layers from. -->
-        <div class="vframe" hidden={board && !(layers && !single)} style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9}>
-          {#each [0, 1] as i}<video muted class:waits={i !== front} disablepictureinpicture disableremoteplayback controlslist="nodownload noremoteplayback noplaybackrate" bind:this={vids[i]} {src} preload="auto" onclick={toggle} onloadedmetadata={() => i === front && loaded()} onseeking={() => i === front && seeked()}></video>{/each}
+        <div class="vframe" style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9}>
+          {#each [0, 1] as i}<video muted class:waits={i !== front} disablepictureinpicture disableremoteplayback bind:this={vids[i]} {src} preload="auto" onclick={toggle} onloadedmetadata={() => i === front && loaded()} onseeking={() => i === front && seeked()}></video>{/each}
           <audio bind:this={snd} src={audio.src} preload="auto"></audio>
           {#if ui.scrub && ui.pic === "ok"}<video class="scrubpic" bind:this={sv} src="media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture disableremoteplayback hidden={!scrub}></video>{/if}
-          {#if !up}{@render burnt(false)}{/if}
+          {#if !up && !free}<Burn video={sel} {save} at={pos} />{/if}
           {#if layers && ui.pic === "ok"}
-            {#each layers as l, k}
-              {@const P = pts(l)}
-              {#each k === ly ? P : P.slice(0, 1) as p, i}
+            {#each layers as l, k}{@const Q = pts(l)}
+              {#each k === ly ? Q : Q.slice(0, 1) as p, i}
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
-                <div class="lay" class:away={!here(l)} class:on={k === ly && i === Math.min(kp, P.length - 1)} class:end={i > 0} style={pct(p.r)} title="{l.name || "part"}: what is cut from the picture{P.length > 1 ? (i ? " at " + clock(p.at * len, 1) : " as the stretch begins") : ""}. Drag it; drag a corner to resize." onpointerdown={e => grab(e, k, i)}>
-                  <small>{single ? "" : `${k + 1} `}{single ? "" : l.name}{k === ly && P.length > 1 ? " · " + (i ? clock(p.at * len, 1) : "start") : ""}</small>{#if !single}{@render corners(k, i)}{/if}</div>
+                <div class="lay" class:away={!here(l)} class:on={k === ly && i === Math.min(kp, Q.length - 1)} class:end={i > 0} style={pct(p.r)} title="What is taken from the picture{Q.length > 1 ? (i ? " at " + clock(p.at * len, 1) : " as the stretch begins") : ""}" onpointerdown={e => grab(e, k, i)}>
+                  {#if !single}<small>{l.name || "part"}</small>{@render corners(k, i)}{/if}</div>
               {/each}
               {#if k === ly && moving(l)}<i class="lay ghost" style={pct(view(l, prog).r)}></i>{/if}
             {/each}
           {:else if up && !up.fit && ui.pic === "ok"}
             <i class="shade" style:left="0" style:width="{left}%"></i><i class="shade" style:left="{left + win}%" style:right="0"></i>
             <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <div class="window" title="What the upright video shows. Drag it." style:left="{left}%" style:width="{win}%"
-              onpointerdown={e => { e.currentTarget.setPointerCapture(e.pointerId); slide(e); }} onpointermove={e => e.buttons && slide(e)} onpointerup={slid}></div>
+            <div class="window" title="What the upright video shows" style:left="{left}%" style:width="{win}%" onpointerdown={e => { e.currentTarget.setPointerCapture(e.pointerId); slide(e); }} onpointermove={e => e.buttons && slide(e)} onpointerup={slid}></div>
           {/if}
-          {#if P.videos_draft}<div class="small" title="An export makes what it uses at full size">{making >= 0 ? `Updating the small preview, ${making}%` : "Small preview"}</div>{/if}
-          {#if ui.pic === "making"}<div class="wait">Getting the picture ready{app.job?.kind === "picture" && app.job.fraction ? " " + Math.round(app.job.fraction * 100) + "%" : ""}. This happens once for a recording.</div>{/if}
-        </div>
-        {#if up}
-          <div class="upframe" title="The video as it will be">
-            <canvas bind:this={cv} width={W} height={H} onpointerdown={pan}></canvas>
-            {@render burnt(true)}
-            {#each layers ?? [] as l, k}
-              <!-- svelte-ignore a11y_no_static_element_interactions -->
-              <div class="lay" class:away={!here(l)} class:on={k === ly} style={pct(k === ly && mid === "animate" ? pts(l)[Math.min(kp, pts(l).length - 1)].to : view(l, prog).to)} title={single ? "Drag the picture to choose what shows" : `${l.name || "part"}: its place in the video${mid === "animate" ? " at the key in hand" : ""}. Drag it; drag a corner to resize.`} onpointerdown={e => (single ? grab(e, k, mid === "animate" ? Math.min(kp, pts(l).length - 1) : 0, undefined, true) : grab(e, k, "to"))}>
-                {#if !single}{@render corners(k, "to")}{/if}</div>
-            {/each}
-          </div>
-        {/if}
-        </div>
+          {#if ui.pic === "making"}<div class="wait">Getting the picture ready{app.job?.kind === "picture" && app.job.fraction ? " " + Math.round(app.job.fraction * 100) + "%" : ""}</div>{/if}
+        </div></div>
+        {#if P.videos_draft}<p class="tip">{making >= 0 ? `Updating the small preview, ${making}%` : "A small preview. An export is full size."}</p>{/if}
       </div>
-      <div class="vbar">
-        {#if canvas}<Transport />{:else}<button class="play" aria-label={playing ? "Pause" : "Play"} title="Play or pause (Space)" onclick={toggle}><svg width="14" height="14" viewBox="0 0 18 18"><path d={playing ? "M3 2h4v14H3zM11 2h4v14h-4z" : "M4 2l12 7-12 7z"} /></svg></button>{/if}
-        <div class="clock"><b class="mono">{clock(sel && !free ? pos : source)}</b><small>{sel && !free ? "of " + clock(sel.length) : "in the recording"}</small></div>
-        {#if sel}<input type="range" class="grow" min="0" max={sel.length} step="0.05" value={free ? 0 : pos} aria-label="Where in the video" oninput={e => seekItem(+e.target.value)}>{:else}<span class="grow"></span>{/if}
-        <button class="tx" aria-pressed={round} title="At its end the video plays again" onclick={() => (round = !round)}>Loop</button>
-        {#if board && previewable}<button class="tx" aria-pressed={beside} title="The video as it will be, beside the canvas" onclick={() => showBeside(!beside)}>Preview</button>{/if}
-        {#if P.picture && board && sel?.item.kind === "full"}<button class="tx" disabled={app.job?.running} title="The whole edit with what is on the canvas, at full size. The Export on the right leaves the canvas out of a camera recording." onclick={exportVideo}>Export with canvas</button>{/if}
-      </div>
-      <div class="vdock" style:height="{tlx.dock}px">
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="vdockgrip" title="Drag to resize" onpointerdown={dockSize}></div>
-        <div class="vdocktabs" role="tablist">
-          {#each DOCK as [k, name]}
-            <button role="tab" aria-selected={bottom === k} disabled={k === "timeline" && !board} onclick={() => { under_tab = k; localStorage.setItem("vdock", k); }}>{name}</button>
-          {/each}
-          <span class="grow"></span>
-          {#if bottom === "transcript"}<div class="seg">{#each [["paragraph", "Paragraph"], ["lines", "Lines"]] as [k, name]}<button aria-pressed={reading === k} onclick={() => { reading = k; localStorage.setItem("vreading", k); }}>{name}</button>{/each}</div>{/if}
-        </div>
-      <div class="vtimeline" bind:this={slot} hidden={bottom !== "timeline"}></div>
-      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="vstrip" hidden={bottom !== "stretches"} title="The whole recording. Click to look anywhere in it." onclick={e => { const r = e.currentTarget.getBoundingClientRect(); seekSource(((e.clientX - r.left) / r.width) * V.duration); }}>
-        {#each items as x}{#each x.cuts as c}<i class:on={x === sel} style:left="{(c.start / V.duration) * 100}%" style:width="{((c.end - c.start) / V.duration) * 100}%"></i>{/each}{/each}
-        <b style:left="{(source / V.duration) * 100}%"></b>
-      </div>
-      {#if byLine}<Script head={false} />{/if}
-      <div class="vwork" hidden={bottom === "timeline" || byLine}>
-        {#if sel}
-          {#each sel.errors as e}<p class="note bad">{e}</p>{/each}
-          {#if bottom === "stretches"}
-          <div class="vtl" title="The video's stretches in order">
+      {#if up}
+        <div class="upframe">
+          <canvas bind:this={cv} width={W} height={H} onpointerdown={pan}></canvas>
+          {#if !free}<Burn video={sel} {save} at={pos} upright />{/if}
+          {#each layers ?? [] as l, k}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <div class="track" bind:this={track} title="Press or drag along the stretches to move through the video" onpointerdown={scrubTrack}>{#each sel.cuts as c, i}<button class:on={i === cur && !free} style:flex-grow={span(c)} onclick={e => { if (!e.detail && !trimmed) seekItem(before(i)); }}>{i + 1}<small>{trimmed?.i === i ? clock(trimmed.t) : clock(span(c), 0) + (c.speed !== 1 ? " · " + c.speed + "x" : "")}</small>
-              <!-- svelte-ignore a11y_no_static_element_interactions -->
-              <i class="edge l" title="Drag to move where it starts" onpointerdown={e => trim(e, i, "start")}></i><!-- svelte-ignore a11y_no_static_element_interactions --><i class="edge r" title="Drag to move where it ends" onpointerdown={e => trim(e, i, "end")}></i></button>{/each}</div>
-            {#if !free && sel.length}<b style:left="{head}px"></b>{/if}
-          </div>
-          {#if up && !up.fit && !free}<div class="seg vmid"><button aria-pressed={mid === "stretches"} onclick={() => (mid = "stretches")}>Stretches</button><button aria-pressed={mid === "animate"} title="How the layers move while a stretch plays: zoom, pan, hold" onclick={() => (mid = "animate")}>Animate</button></div>{/if}
-          {#if mid === "animate" && up && !up.fit && !free && shot.length}
-          <Animator layers={shot} bind:ly={() => Math.max(0, shot.indexOf(layers?.[ly])), v => (ly = Math.max(0, (layers ?? shot).indexOf(shot[v])))} bind:kp {prog} length={len} stretch={cur + 1} own={false} canOwn={false} onown={() => ownLayers(!ownHere)} onseek={f => seekItem(before(cur) + lim(f, 0, 0.995) * len)} onkeep={list => keepShot(list).then(() => (work = null))} ontry={list => (work = merged(list))} />
-          {:else}
-          {#each sel.item.ranges as r, i}
-            {@const c = sel.cuts[i]}
-            <div class="vrange">
-              <span class="mono n">{i + 1}</span>
-              <input type="text" value={clock(r.start)} aria-label="Start" onchange={e => typed(i, "start", e)}>
-              <button class="tx" title="Start at the playhead" onclick={() => setRange(i, { start: +source.toFixed(2) })}>In</button>
-              <input type="text" value={clock(r.end)} aria-label="End" onchange={e => typed(i, "end", e)}>
-              <button class="tx" title="End at the playhead" onclick={() => setRange(i, { end: +source.toFixed(2) })}>Out</button>
-              <select aria-label="Speed" value={r.speed} onchange={e => setRange(i, { speed: +e.target.value })}>{#each [...new Set([1, 1.5, 2, 4, 8, r.speed])].sort((a, b) => a - b) as s}<option value={s}>{s}x</option>{/each}</select>
-              <span class="grow mono len">{c ? clock(span(c)) : ""}</span>
-              <button class="tx" disabled={!c} onclick={() => { seekItem(before(i)); vid.play(); }}>Play</button>
-              <button class="tx" aria-label="Take this stretch out" disabled={sel.item.ranges.length < 2} onclick={() => save({ ranges: sel.item.ranges.filter((_, n) => n !== i) })}>×</button>
-            </div>
+            <div class="lay" class:whole={single} class:away={!here(l)} class:on={k === ly && !single} style={pct(k === ly && bottom === "animate" ? pts(l)[Math.min(kp, pts(l).length - 1)].to : view(l, prog).to)} title={single ? "Drag the picture to choose what shows" : `${l.name || "part"}: its place in the video`} onpointerdown={e => (single ? grab(e, k, bottom === "animate" ? Math.min(kp, pts(l).length - 1) : 0, undefined, true) : grab(e, k, "to"))}>{#if !single}{@render corners(k, "to")}{/if}</div>
           {/each}
-          <div class="vrange"><button class="btn small" title="A stretch that starts at the playhead" onclick={addRange}>Add</button>
-            <button class="btn small" title="The stretch at the playhead becomes two (S)" disabled={free} onclick={split}>Split</button>
-            <span class="grow"></span>{#each sel.warnings as w}<small class="warn">{w}</small>{/each}</div>
-          {/if}
-          {:else}
-          {#if pick}<!-- svelte-ignore a11y_no_static_element_interactions --><div class="vpick" style:left="{pickAt[0]}px" style:top="{pickAt[1]}px" onmousedown={e => e.preventDefault()}>
-            {#if pickHas[1]}<button class="btn small" title="These words are in the video again. {clock(pick[0])} to {clock(pick[1])}" onclick={putBack}>Put back</button>{/if}
-            {#if pickHas[0]}<button class="btn small" title="These words go out of the video: the stretch is split around them. {clock(pick[0])} to {clock(pick[1])}" onclick={cutOut}>Cut</button>
-            <button class="tx" title="The video becomes these words alone" onclick={keepOnly}>Keep only</button>{/if}</div>{/if}
-          {#if joint}<Join {...joint} {source} label="{join + 1} | {join + 2}" onchange={trimJoin} onplay={hearJoin} onseek={joinSeek} onloop={joinLoop} onclose={() => { join = null; loopAt = null; }} />{/if}
+        </div>
+      {/if}
+    </div>
+    <div class="play">
+      <div class="time"><b>{clock(free ? source : pos, 0)}</b><small>{free ? "in the recording" : "of " + clock(sel.length, 0)}</small></div>
+      <div role="group" aria-label="Playback"><button class="tool" title="Back five seconds (Shift and the left arrow)" aria-label="Back five seconds" onclick={() => step(-5)}><Icon name="b10" /></button><button class="go" title="Play or pause (Space)" aria-label={playing ? "Pause" : "Play"} onclick={toggle}><Icon name={playing ? "pause" : "play"} size={22} /></button><button class="tool" title="On five seconds (Shift and the right arrow)" aria-label="On five seconds" onclick={() => step(5)}><Icon name="f10" /></button><button class="tool" class:lit={round} aria-pressed={round} title="Play it round and round" aria-label="Round and round" onclick={() => (round = !round)}><Icon name="loop" size={18} /></button></div>
+      <div class="end"><button class="tool" title="Undo (Ctrl Z)" aria-label="Undo" onclick={() => stepBack().then(loadVideos)}><Icon name="undo" /></button><button class="tool" title="Redo (Ctrl Y)" aria-label="Redo" onclick={() => stepBack(true).then(loadVideos)}><Icon name="redo" /></button>
+        <button class="btn next bare" disabled={(busy && !remaking && !batching) || !!mineOut || !!sel.errors.length || !!ui.next} title={sel.errors[0] ?? null} onclick={() => exportThese([sel.item.id])}>{mineOut ? progress(mineOut) : "Export"}</button></div>
+    </div>
+
+    <div class="dock">
+      <div class="chips">{#each DOCK as [k, name]}<button aria-pressed={bottom === k} disabled={k === "animate" && !(up && !up.fit)} title={k === "animate" && !(up && !up.fit) ? "Only a part of the picture, or layers, can move" : null} onclick={() => dock(k)}>{name}</button>{/each}</div>
+      {#if bottom === "timeline"}<div class="acts"><button class="tx" disabled={free} title="The stretch here becomes two (S)" onclick={split}><Icon name="split" size={16} />Split</button><button class="btn small raised" title="A stretch from where you are" onclick={addRange}><Icon name="plus" size={16} />Add a stretch</button></div>{/if}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="scroll" class:tall={bottom === "timeline"}><div class="track" bind:this={track} onpointerdown={scrubTrack}>{#each sel.cuts as c, i}<button class:on={i === cur && !free} style:flex-grow={span(c)} aria-label="Stretch {i + 1}" onclick={e => { if (!e.detail && !trimmed) seekItem(before(i)); }}><b>{i + 1}</b><small>{trimmed?.i === i ? clock(trimmed.t) : clock(span(c), 0) + (c.speed !== 1 ? ", " + c.speed + "x" : "")}</small>
+        {#if bottom === "timeline"}<canvas use:wave={() => sel.cuts[i] ?? c}></canvas><em class="say">{P.chunks.filter(l => !l.noise && l.e > c.start && l.s < c.end).map(l => l.t).join(" ")}</em>{/if}
+        <!-- svelte-ignore a11y_no_static_element_interactions --><i class="edge l" title="Drag to move where it starts" onpointerdown={e => trim(e, i, "start")}></i><!-- svelte-ignore a11y_no_static_element_interactions --><i class="edge r" title="Drag to move where it ends" onpointerdown={e => trim(e, i, "end")}></i></button>{/each}</div>
+        {#if !free && sel.length}<b class="head" style:left="{head}px"></b>{/if}</div>
+      {#each sel.errors as e}<p class="red">{e}</p>{/each}
+      {#if bottom === "timeline"}
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+        <div class="all" title="The whole recording: click to look anywhere in it" onclick={e => { const r = e.currentTarget.getBoundingClientRect(); seekSource(((e.clientX - r.left) / r.width) * V.duration); }}>
+          <canvas use:wave={() => ({ start: 0, end: V.duration })}></canvas>
+          {#each items as x}{#each x.cuts as c}<i class:on={x === sel} style:left="{(c.start / V.duration) * 100}%" style:width="{((c.end - c.start) / V.duration) * 100}%"></i>{/each}{/each}<b style:left="{(source / V.duration) * 100}%"></b></div>
+        {#each sel.warnings as w}<p class="tip">{w}</p>{/each}
+      {:else if bottom === "animate"}
+        <div class="work">{#if free}<p class="tip">Go back into the short to move the picture.</p>{:else if shot.length}
+          <Animator layers={shot} bind:ly={() => Math.max(0, shot.indexOf(layers?.[ly])), v => (ly = Math.max(0, (layers ?? shot).indexOf(shot[v])))} bind:kp {prog} length={len} onseek={f => seekItem(before(cur) + lim(f, 0, 0.995) * len)} onkeep={list => keepShot(list).then(() => (work = null))} ontry={list => (work = merged(list))} />{/if}</div>
+      {:else if bottom === "stretches"}
+        <div class="work">
+          {#each sel.item.ranges as r, i}{@const c = sel.cuts[i]}
+            <div class="range" class:on={i === cur && !free}><button class="num" title="Hear it" onclick={() => { seekItem(before(i)); vid.play(); }}>{i + 1}</button>
+              <input class="txt" type="text" value={clock(r.start)} aria-label="Starts at" onchange={e => typed(i, "start", e)}><button class="tx" title="Start where you are ([)" onclick={() => setRange(i, { start: +source.toFixed(2) })}>Here</button>
+              <span class="dim">to</span><input class="txt" type="text" value={clock(r.end)} aria-label="Ends at" onchange={e => typed(i, "end", e)}><button class="tx" title="End where you are (])" onclick={() => setRange(i, { end: +source.toFixed(2) })}>Here</button>
+              <Choose label="Speed" value={r.speed} options={[...new Set([1, 1.5, 2, 4, 8, r.speed])].sort((a, b) => a - b).map(s => [s, s + "x"])} pick={v => setRange(i, { speed: v })} />
+              <span class="grow"></span><small>{c ? clock(span(c)) : ""}</small>
+              <button class="tool" aria-label="Take this stretch out" title="Take it out" disabled={sel.item.ranges.length < 2} onclick={() => save({ ranges: sel.item.ranges.filter((_, n) => n !== i) })}><Icon name="trash" size={16} /></button></div>
+          {/each}
+        </div>
+      {:else}
+        <div class="work words">
+          {#if joint}<Join {...joint} {source} label="Between {join + 1} and {join + 2}" onchange={trimJoin} onplay={hearJoin} onseek={joinSeek} onloop={joinLoop} onclose={() => { join = null; loopAt = null; }} />{/if}
           {#key rev}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <div class="vlines" bind:this={linesEl} contenteditable="plaintext-only" spellcheck="false" role="textbox" tabindex="0" aria-multiline="true" aria-label="The words of the video"
-            title="Click a word to hear from it, a cut one to trim its cut. Type or delete to fix the words. Select words to cut them from the video." onbeforeinput={guard} onkeydown={wordsKey} onpointerdown={() => (fixing = false)} ondblclick={e => { const w = e.target.closest(".w"); if (w) getSelection().selectAllChildren(w); }} onblur={() => { fixing = false; keepWords(); }}>
+          <div class="lines say" bind:this={linesEl} contenteditable="plaintext-only" spellcheck="false" role="textbox" tabindex="0" aria-multiline="true" aria-label="What is said in it" title="Click a word to hear from it. Choose words to cut them. Type to correct them." onbeforeinput={guard} onkeydown={wordsKey} onpointerdown={() => (fixing = false)} ondblclick={e => { const w = e.target.closest(".w"); if (w) getSelection().selectAllChildren(w); }} onblur={() => { fixing = false; keepWords(); }}>
             {#each lines as c (c.n)}<span class="ln" data-n={c.n} class:now={source >= c.s && source < c.e}>{#each c.w?.length ? c.w : [[c.t, c.s, c.e]] as w}<span class="w" class:out={!inVideo(w[1], w[2])} data-s={w[1]} data-e={w[2]} onclick={() => { if (!getSelection().isCollapsed) return; const j = inVideo(w[1], w[2]) ? -1 : joinOf((w[1] + w[2]) / 2); if (j >= 0) join = j; else toLine({ s: w[1], e: w[2] }); }}>{w[0]}</span>{" "}{/each}</span>{/each}
           </div>
           {/key}
-          {/if}
-        {:else}
-          <div class="empty">No video open.</div>
-        {/if}
-      </div>
-      </div>
-    </div>
-
-    {#snippet pick1(list, now, set)}<div class="seg s">{#each list as [k, t]}<button class="grow" aria-pressed={now === k} onclick={() => set(k)}>{t}</button>{/each}</div>{/snippet}
-    {#snippet pVideo()}
-      {@const it = sel.item}
-      {@const [cls, text] = stand(sel)}
-      {@const mine = inBatch(it.id)}
-      <input type="text" aria-label="Title" value={it.title} maxlength="100" onchange={e => save({ title: e.target.value })}>
-      {#if it.kind !== "full"}{@render pick1(KINDS.map(([k]) => [k, k]), it.kind, k => save(short({ ...it, kind: k, vertical: it.vertical && { ...it.vertical, off: k === "short" ? undefined : true } })))}{/if}
-      <div class="row">
-      <button class="btn wide" class:primary={sel.state !== "exported"} class:going={!!mine} style:--p="{(mine?.fraction ?? 0) * 100}%" disabled={(busy && !remaking && !batching) || !!mine || !!sel.errors.length || !!ui.next} title={remaking ? "Exports when the video is made" : batching ? "Adds it to the export that is running" : sel.file ? sel.folder : "This video alone"} onclick={() => exportThese([it.id])}>{mine ? progress(mine) : ui.next ? `Queued, video ${made}%` : "Export"}</button>
-      {@render halt("btn")}
-      </div>
-      {#if sel.file}<a class="tx" href="media/video/{it.id}?v={version(sel)}" target="_blank" rel="noreferrer">Play the exported file</a>{/if}
-      {#if app.Q}
-        {@const q = app.Q.seq}
-        <h4 title="How every export is made. A camera recording's shorts and clips keep its own size and frame rate.">Export as</h4>
-        {#if it.vertical && !it.vertical.off}<div class="fv" title="What the upright preview shows is what is exported, whatever size the canvas is."><span>Size</span><span>Upright, 1080 × 1920</span></div>
-        {:else}<label class="fv"><span>Size</span><select value={q.size.join("x")} onchange={e => setSeq({ size: e.target.value.split("x").map(Number) })}>
-          {#if !SIZES.some(([v]) => v === q.size.join("x"))}<option value={q.size.join("x")}>{q.size.join(" × ")}</option>{/if}
-          {#each SIZES as [v, name]}<option value={v}>{name}</option>{/each}</select></label>{/if}
-        <label class="fv"><span>Frames a second</span><select value={q.fps} onchange={e => setSeq({ fps: +e.target.value })}>{#each [...new Set([24, 25, 30, 50, 60, q.fps])].sort((a, b) => a - b) as f}<option value={f}>{f}</option>{/each}</select></label>
-        <label class="fv"><span>Format</span><select value={q.format ?? "mp4"} onchange={e => setSeq({ format: e.target.value === "mp4" ? undefined : e.target.value })}>
-          <option value="mp4">MP4</option><option value="mov">MOV, and an MP4</option><option value="mkv">MKV, and an MP4</option><option value="webm">WebM, and an MP4</option><option value="gif">GIF, and an MP4</option></select></label>
-      {/if}
-      <div class="row"><span class="state {cls}" style="margin:0">{text}</span><span class="grow"></span><button class="tx" title="The same video once more, to try another cut of it" onclick={copy}>Duplicate</button>{#if sel.item.kind !== "full"}<button class="tx" onclick={remove}>Delete</button>{/if}</div>
-    {/snippet}
-    {#snippet tuneRows(key)}
-      {@const t = sel.item[key] ?? {}}
-      <label class="fv"><span>Typeface</span><select value={t.font ?? ""} onchange={e => setTune(key, { font: e.target.value })}><option value="">The theme's</option>{#each [...new Set([...fonts.burnable, ...FACES])] as f}<option value={f} style:font-family="'{f}'">{f}</option>{/each}</select></label>
-      <div class="f"><span>Size</span><Num value={Math.round((t.scale ?? 1) * 100)} min={40} max={300} step={5} unit="%" base={100} onchange={v => setTune(key, { scale: v / 100 })} /></div>
-      <p class="hint">Drag it on the picture to put it anywhere; the wheel over it sizes it.</p>
-      {#if t.at || t.scale || t.font}<button class="tx" onclick={() => save({ [key]: undefined })}>Back to how it was</button>{/if}
-    {/snippet}
-    {#snippet pCaptions()}
-      {@const it = sel.item}
-      <div class="f"><span>Look</span>{@render pick1(SKINS, skinOf(it), k => capLook({ skin: k }))}</div>
-      <div class="f"><span title="How the word being said stands out">Word</span>{@render pick1(LIGHTS, lightOf(it), k => capLook({ light: k }))}</div>
-      <div class="f"><span>Place</span>{@render pick1(PLACES, it.caption_place ?? "bottom", k => save({ caption_place: k === "bottom" ? undefined : k, caption_tune: it.caption_tune && { ...it.caption_tune, at: undefined } }))}</div>
-      {@render tuneRows("caption_tune")}
-    {/snippet}
-    {#snippet pKeys()}
-      {@const it = sel.item}
-      <div class="f"><span>Look</span>{@render pick1(KSKINS, it.keys_skin ?? "boxed", k => save({ keys_skin: k === "boxed" ? undefined : k }))}</div>
-      <div class="f"><span>Place</span><div class="corners" role="group" aria-label="Where the keys sit">{#each CORNERS as c}<button aria-pressed={(it.keys_place ?? "bottom-left") === c} aria-label={c} title={c} onclick={() => save({ keys_place: c === "bottom-left" ? undefined : c, keys_tune: it.keys_tune && { ...it.keys_tune, at: undefined } })}></button>{/each}</div></div>
-      {@render tuneRows("keys_tune")}
-    {/snippet}
-    {#snippet pFrame()}
-      {@const it = sel.item}
-      {@const kept = it.vertical.layers?.length ? true : undefined}
-      {@const many = !!kept && !up.plain && !single}
-      <div class="seg s" style="display:flex">
-        <button class="grow" aria-pressed={!many && !it.vertical.fit} title="A window of the picture, full height. Drag it on the picture." onclick={() => single || save({ vertical: { ...it.vertical, fit: undefined, plain: kept } })}>A part</button>
-        <button class="grow" aria-pressed={!many && !!it.vertical.fit} title="The whole picture, small, over a blur of itself" onclick={() => save({ vertical: { ...it.vertical, fit: true, plain: kept } })}>All of it</button>
-        <button class="grow" aria-pressed={many} title="Parts of the picture, each placed in the frame: the screen above and the camera below, say" onclick={() => many || save({ vertical: { ...it.vertical, plain: undefined, layers: kept && !single ? it.vertical.layers : firstLayers() } })}>Layers</button>
-      </div>
-      {#if !up.fit}<button class="btn small" title="Move the framing while it plays: zoom, pan, hold" onclick={animate}>Animate</button>{/if}
-      {#if layers && !single}
-        <div class="layers" title={ownHere ? `The layers of stretch ${cur + 1}` : "The layers of the whole video"}>
-        {#each layers.map((l, k) => [l, k]).reverse() as [l, k], d (k)}
-          {#if held?.slot === d}<i class="dropline"></i>{/if}
-          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <div class="layrow" class:away={!here(l)} class:on={k === ly} class:lifted={held?.k === k} style:transform={held?.k === k ? `translateY(${held.dy}px) rotate(-1.5deg)` : null} data-k={k} title="{here(l) ? "" : "Not in this stretch. "}Slide it up to bring it in front of the others, down to send it behind" onclick={() => { ly = k; kp = 0; }} onpointerdown={e => lift(e, k)}>
-            <span class="mono grip">{k + 1}</span><input type="text" aria-label="Layer name" value={l.name ?? ""} onchange={e => setLayer(k, { name: e.target.value })}>
-            {#if l.picked}<small class="mono instr" title="The stretches it shows in">{sel.item.ranges.map((r, i) => (r.with?.includes(l.id) ? i + 1 : 0)).filter(Boolean).join(" ")}</small>{/if}
-            <button class="tx icon" aria-pressed={!!l.only} aria-label="Hide in the other layers" title="Hide in the other layers: where another layer's cut covers this one's, it is painted over there. For the camera, so it is not seen twice." onclick={() => setLayer(k, { only: !l.only || undefined })}><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M1.5 8s2.4-4.2 6.5-4.2S14.5 8 14.5 8s-2.4 4.2-6.5 4.2S1.5 8 1.5 8z" /><circle cx="8" cy="8" r="1.9" /><path d="M2.5 13.5l11-11" /></svg></button>
-            <button class="tx icon" aria-label="Take this layer out" title="Take it out" disabled={layers.length < 2} onclick={() => keepLayers((fills(layers) ? filled : x => x)(layers.filter((_, i) => i !== k)))}>×</button>
-          </div>
-        {/each}
-        {#if held?.slot === layers.length}<i class="dropline"></i>{/if}
+          {#if pick}<!-- svelte-ignore a11y_no_static_element_interactions --><div class="pick" style:left="{pickAt[0]}px" style:top="{pickAt[1]}px" onmousedown={e => e.preventDefault()}>
+            {#if pickHas[1]}<button onclick={putBack}>Put back</button>{/if}{#if pickHas[0]}<button onclick={cutOut}><Icon name="cut" size={16} />Cut</button><button title="The short becomes these words alone" onclick={keepOnly}>Keep only these</button>{/if}</div>{/if}
         </div>
-        <div class="row"><button class="btn small" title="Add a layer" onclick={addLayer}>+ Layer</button>
-          {#if !fills(mine)}<button class="tx go" title="The layers leave some of the frame black. Each layer the full width, one under another; the cuts take the shapes of their places{layers.some(l => l.only) ? ', the hidden one keeping its own' : ''}" onclick={() => keepLayers(fillHere())}>Fill</button>{/if}
-          </div>
-        {#if sel.item.ranges.length > 1}
-          {#if layers[ly]}{@const l = layers[ly]}<div class="f"><span title="The stretches {l.name || 'the chosen layer'} shows in. In the others it is hidden.">Stretch</span><div class="seg s wrap">
-            <button aria-pressed={!l.picked} title="Every stretch, and any added later" onclick={() => showIn(null)}>A</button>
-            {#each sel.item.ranges as r, i}<button aria-pressed={!!l.picked && !!r.with?.includes(l.id)} class:at={i === cur && !free} title="Stretch {i + 1}" onclick={() => showIn(i)}>{i + 1}</button>{/each}</div></div>{/if}
-        {/if}
       {/if}
-    {/snippet}
-    {#snippet pText()}
-      {@const it = sel.item}
-      <label class="fv"><span title="What it opens on">Hook</span><input type="text" value={it.hook ?? ""} onchange={e => save({ hook: e.target.value || undefined })}></label>
-      <label class="fv"><span>Description</span><textarea rows="3" value={it.description ?? ""} onchange={e => save({ description: e.target.value || undefined })}></textarea></label>
-      <label class="fv"><span title="With commas between them">Tags</span><input type="text" value={it.tags?.join(", ") ?? ""} onchange={e => save({ tags: e.target.value.split(",").map(t => t.trim()).filter(Boolean) })}></label>
-      <label class="fv"><span title="For yourself: not sent anywhere">Notes</span><textarea rows="2" value={it.notes ?? ""} onchange={e => save({ notes: e.target.value || undefined })}></textarea></label>
-      {#if it.evidence?.length}<details class="why"><summary title="What it was picked for">Why{it.confidence != null ? ` · ${Math.round(it.confidence * 100)}%` : ""}</summary><ul>{#each it.evidence as e}<li>{e}</li>{/each}</ul></details>{/if}
-    {/snippet}
-    <div class="vright">
-      <nav class="ptabs" role="tablist" aria-label="Properties">
-        {#each PROPS as [k, name]}<button role="tab" aria-selected={tabNow === k} disabled={!!off(k)} title={off(k) || name} aria-label={name} onclick={() => pickSide(k)}><Icon name={k} size={18} /></button>{/each}
-      </nav>
-      <div class="pbody">
-        <header><h3>{PROPS.find(x => x[0] === tabNow)[1]}</h3>
-          {#if tabNow === "captions" && sel}<button class="switch" role="switch" aria-checked={!!sel.item.captions} aria-label="Captions" onclick={() => save({ captions: !sel.item.captions })}></button>{/if}
-          {#if tabNow === "keys" && sel}<button class="switch" role="switch" aria-checked={!!sel.item.keys_overlay} aria-label="Keys" onclick={() => save({ keys_overlay: !sel.item.keys_overlay })}></button>{/if}
-          {#if tabNow === "upright" && sel}<button class="switch" role="switch" aria-checked={!!up} aria-label="Upright" onclick={() => save({ vertical: sel.item.vertical ? { ...sel.item.vertical, off: up ? true : undefined } : { x: 0.5 } })}></button>{/if}
-        </header>
-        <div class="pane chat" class:away={tabNow !== "chat"}><Chat about={about} /></div>
-        {#if tabNow === "clip"}<div class="insp"><ClipPanel /></div>
-        {:else if tabNow !== "chat" && sel}
-          <div class="pnbody">
-            {#if tabNow === "video"}{@render pVideo()}
-            {:else if tabNow === "captions"}{#if sel.item.captions}{@render pCaptions()}{:else}<p class="hint">Captions are off for this video. Switch them on above to set how they look.</p>{/if}
-            {:else if tabNow === "keys"}{#if sel.item.keys_overlay}{@render pKeys()}{:else}<p class="hint">Pressed keys are not shown on this video. Switch them on above.</p>{/if}
-            {:else if tabNow === "upright"}{#if up}{@render pFrame()}{:else}<p class="hint">Switch on to frame this video 9:16 for Shorts and Reels.</p>{/if}
-            {:else}{@render pText()}{/if}
-          </div>
-        {/if}
-      </div>
     </div>
+  </div>
+
+  <aside>
+    {#if chat}<div class="ask"><header><h2>Claude</h2><button class="tool" aria-label="Back to its settings" title="Back to its settings" onclick={() => (chat = false)}><Icon name="close" size={18} /></button></header><Chat {about} /></div>
+    {:else}
+      {@const it = sel.item}
+      <div class="box">
+        {#if layers && !single}
+          <header><h2>Layers</h2><button class="tool" aria-label="Add a layer" title="Add a layer" onclick={addLayer}><Icon name="plus" size={18} /></button></header>
+          <div class="layers">
+            {#each layers.map((l, k) => [l, k]).reverse() as [l, k], d (k)}
+              {#if held?.slot === d}<i class="drop"></i>{/if}
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <div class="layrow" class:away={!here(l)} class:on={k === ly} class:lifted={held?.k === k} style:transform={held?.k === k ? `translateY(${held.dy}px)` : null} title="Slide it up to bring it to the front" onclick={() => { ly = k; kp = 0; }} onpointerdown={e => lift(e, k)}>
+                <input type="text" aria-label="Its name" value={l.name ?? ""} onchange={e => setLayer(k, { name: e.target.value })}>
+                <button class="tool" class:lit={l.only} aria-pressed={!!l.only} aria-label="Hide it in the other layers" title="Hide it in the other layers, so it is not seen twice" onclick={() => setLayer(k, { only: !l.only || undefined })}><Icon name="eyeoff" size={16} /></button>
+                <button class="tool" aria-label="Take this layer out" title="Take it out" disabled={layers.length < 2} onclick={() => keepLayers((fills(layers) ? filled : x => x)(layers.filter((_, i) => i !== k)))}><Icon name="trash" size={16} /></button></div>
+            {/each}
+            {#if held?.slot === layers.length}<i class="drop"></i>{/if}
+          </div>
+          {#if !fills(mine)}<button class="quiet" title="Some of the frame is black now" onclick={() => keepLayers(fillHere())}><Icon name="fit" size={16} />Fill the frame</button>{/if}
+          {#if it.ranges.length > 1 && layers[ly]}{@const l = layers[ly]}<div class="set"><span title="The stretches it shows in">Shows in</span><div class="chips small"><button aria-pressed={!l.picked} onclick={() => showIn(null)}>All</button>{#each it.ranges as r, i}<button aria-pressed={!!l.picked && !!r.with?.includes(l.id)} aria-label="Stretch {i + 1}" onclick={() => showIn(i)}>{i + 1}</button>{/each}</div></div>{/if}
+        {/if}
+
+        <header><h2>Captions</h2><Switch hidden label="Captions" title={about_words()} disabled={!!about_words()} on={!!it.captions} set={v => save({ captions: v })} /></header>
+        {#if it.captions}{@const t = it.caption_tune ?? {}}{@const high = t.at ? Math.round((1 - t.at[1]) * 100) : 100 - (it.caption_place === "top" ? 12 : it.caption_place === "middle" ? 50 : ["big", "yellow"].includes(skinOf(it)) && up ? 77 : 92)}
+          <div class="looks">{#each SKINS as s}<button aria-pressed={skinOf(it) === s} aria-label={s} style:font-family={t.font ? `'${t.font}'` : null} onclick={() => capLook({ skin: s })}><span class="{s} {lightOf(it)}">{sample[0]} <i>{sample[1]}</i></span></button>{/each}</div>
+          <div class="set"><span>The word said</span><Choose label="The word said" value={lightOf(it)} options={LIGHTS} pick={v => capLook({ light: v })} /></div>
+          <div class="set"><span>Letters</span><Choose label="Letters" value={t.font ?? ""} options={[["", "The theme's"], ...[...new Set([...fonts.burnable, ...FACES])].map(f => [f, f])]} pick={v => setTune("caption_tune", { font: v })} /></div>
+          <div class="set"><span>Words at once</span><Choose label="Words at once" value={it.caption_words ?? 0} options={[[0, "As many as fit"], ...[1, 2, 3, 4, 5, 6].map(n => [n, String(n)])]} pick={v => save({ caption_words: v || undefined })} /></div>
+          <Slide label="Size" value={Math.round((t.scale ?? 1) * 100)} min={40} max={300} step={5} say={v => v + "%"} onchange={v => setTune("caption_tune", { scale: v / 100 })} />
+          <Slide label="Height" value={high} min={4} max={96} say={v => v + "%"} onchange={v => setTune("caption_tune", { at: [t.at?.[0] ?? 0.5, +(1 - v / 100).toFixed(3)] })} />
+          {#if t.at || t.scale || t.font}<button class="quiet" onclick={() => save({ caption_tune: undefined })}>As it was</button>{/if}
+        {/if}
+
+        {#if burn?.keys.length}
+          <header><h2>Keys pressed</h2><Switch hidden label="Keys pressed" on={!!it.keys_overlay} set={v => save({ keys_overlay: v })} /></header>
+          {#if it.keys_overlay}
+            <div class="set"><span>Look</span><Choose label="Look" value={it.keys_skin ?? "boxed"} options={KSKINS} pick={v => save({ keys_skin: v === "boxed" ? undefined : v })} /></div>
+            <div class="set"><span>Place</span><div class="corners">{#each CORNERS as c}<button aria-pressed={(it.keys_place ?? "bottom-left") === c} aria-label={c} title={c.replace("-", " ")} onclick={() => save({ keys_place: c === "bottom-left" ? undefined : c, keys_tune: it.keys_tune && { ...it.keys_tune, at: undefined } })}></button>{/each}</div></div>
+          {/if}
+        {/if}
+
+        <header><h2>About this {it.kind === "topic" ? "video" : it.kind}</h2><button class="tool" aria-label="More to do with it" aria-haspopup="menu" onclick={more}><Icon name="more" size={18} /></button></header>
+        <input class="txt say" type="text" aria-label="Title" value={it.title} maxlength="100" onchange={e => save({ title: e.target.value })}>
+        <textarea class="txt say" rows="3" aria-label="Text under it" placeholder="Hashtags and text under it" value={it.description ?? ""} onchange={e => save({ description: e.target.value || undefined })}></textarea>
+        <input class="txt say" type="text" aria-label="Tags" placeholder="Tags, with commas between" value={it.tags?.join(", ") ?? ""} onchange={e => save({ tags: e.target.value.split(",").map(t => t.trim()).filter(Boolean) })}>
+        <input class="txt say" type="text" aria-label="Note" placeholder="A note for yourself" value={it.notes ?? ""} onchange={e => save({ notes: e.target.value || undefined })}>
+        <div class="set"><span>It is a</span><Choose label="It is a" value={it.kind} options={[["short", "Short"], ["clip", "Clip"], ["topic", "Video on a topic"]]} pick={k => save(short({ ...it, kind: k }))} /></div>
+        <div class="set"><span>Size</span>{#if up}<b>1080 by 1920</b>{:else}<Choose label="Size" value={app.Q.seq.size.join("x")} options={SIZES.some(([v]) => v === app.Q.seq.size.join("x")) ? SIZES : [[app.Q.seq.size.join("x"), app.Q.seq.size.join(" by ")], ...SIZES]} pick={v => setSeq({ size: v.split("x").map(Number) })} />{/if}</div>
+        <div class="set"><span title="For every export of this project">Frames a second</span><Choose label="Frames a second" value={app.Q.seq.fps} options={[...new Set([24, 25, 30, 50, 60, app.Q.seq.fps])].sort((a, b) => a - b).map(f => [f, String(f)])} pick={v => setSeq({ fps: v })} /></div>
+        {#if it.evidence?.length}<details><summary>Why it was picked</summary><ul>{#each it.evidence as e}<li>{e}</li>{/each}</ul></details>{/if}
+        {#if sel.file}<div class="made"><b>{sel.state === "exported" ? "It is exported" : "An older one is exported"}</b><button class="btn small" onclick={() => out("play")}><Icon name="play" size={16} />Play it</button><button class="btn small" onclick={() => out("folder")}>Show the file</button></div>{/if}
+      </div>
+    {/if}
+  </aside>
   {:else}
-    <div class="vstage"></div>
+    <div class="first"><Icon name="phone" size={56} />{#if V?.ready}<h1>Cut your first short</h1><p>{canAsk() ? "Claude looks through what you said for moments that stand on their own." : "Start one from anywhere in the recording."}</p>
+      <div>{#if canAsk()}<button class="btn big next bare" disabled={busy} onclick={find}>Find some</button>{/if}<button class="btn big raised" onclick={fresh}>Start one yourself</button></div>
+      {:else if V?.why}<h1>Not prepared yet</h1><p>Shorts need the recording listened to first.</p><div><button class="btn big raised" onclick={() => show("prepare")}>Prepare it</button></div>
+      {:else}<h1>Getting it ready</h1>{/if}</div>
   {/if}
 </section>
+
+<style>
+  section { position: absolute; inset: 0; display: grid; grid: minmax(0, 1fr) / 372px minmax(0, 1fr) 330px; gap: 12px; padding: 12px; } section.none { grid-template-columns: 372px minmax(0, 1fr); }
+  h1 { font: 700 25px var(--head); } h2 { font: 700 20px var(--head); } small { color: var(--dim); font-size: 14.5px; } em { font-style: normal; } header { display: flex; align-items: center; background: none; height: auto; padding: 0; } header h1, header h2 { flex: 1; } .lit { color: var(--marigold-text) !important; }
+  .list { margin-top: 50px; min-height: 0; border-radius: 24px; background: var(--panel); display: flex; flex-direction: column; } .list header { padding: 12px 12px 8px 18px; } .list header .on { color: var(--marigold-text); }
+  .rows { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px; scrollbar-width: thin; } .one { position: relative; overflow: hidden; display: flex; gap: 14px; width: 100%; padding: 8px; border-radius: 16px; text-align: left; margin-bottom: 4px; } .one:hover { background: color-mix(in srgb, var(--raised) 60%, transparent); } .one[aria-current="true"] { background: var(--raised); }
+  .one img, .ph { width: 48px; height: 82px; border-radius: 10px; object-fit: cover; background: var(--hover); flex: none; display: grid; place-items: center; color: var(--dim); } .one > span:not(.ph) { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; flex: 1; padding: 1px 0 3px; } .one b { font-weight: 500; font-size: 16px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .one[aria-current="true"] b { font-weight: 600; } .one em { font-weight: 500; margin-left: 8px; } .one > i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--marigold); }
+  .list footer { display: flex; gap: 6px; padding: 10px 12px 14px; } .list footer .btn { height: 42px; font-size: 16px; } .rows .none { padding: 14px 10px; color: var(--dim); }
+  .mid { min-width: 0; min-height: 0; display: grid; grid: minmax(0, 1fr) 66px 288px / minmax(0, 1fr); }
+  .stage { border-radius: 24px; background: #101011; color: #f6f5f2; padding: 14px 18px; display: grid; min-height: 0; grid: minmax(0, 1fr) / minmax(0, 1fr); gap: 32px; } .stage.two { grid-template-columns: minmax(0, 1fr) auto; padding-right: 32px; }
+  .from { display: flex; flex-direction: column; min-height: 0; min-width: 0; } .chips.dark button { color: #b5b4b0; } .chips.dark [aria-pressed="true"] { background: #f6f5f2; color: #101011; } .tip { color: var(--dim); font-size: 14.5px; margin: 8px 2px; } .stage .tip { color: #a3a29e; }
+  .fitted { flex: 1; min-height: 0; display: grid; place-items: start; container-type: size; } .stage:not(.two) .fitted { place-items: center; margin-top: 10px; } .vframe { position: relative; width: min(100cqw, 100cqh * var(--aspect)); aspect-ratio: var(--aspect); } .vframe video { width: 100%; height: 100%; display: block; border-radius: 14px; } .vframe .waits { position: absolute; inset: 0; opacity: 0; pointer-events: none; } .vframe .scrubpic { position: absolute; inset: 0; pointer-events: none; } .vframe [hidden] { display: none; }
+  .shade { position: absolute; top: 0; bottom: 0; background: rgb(0 0 0 / .6); pointer-events: none; } .window { position: absolute; top: 0; bottom: 0; border: 4px solid var(--marigold); border-radius: 8px; cursor: ew-resize; touch-action: none; } .wait { position: absolute; inset: 0; display: grid; place-items: center; color: #a3a29e; }
+  .upframe { position: relative; height: 100%; min-height: 0; aspect-ratio: 9/16; border-radius: 22px; overflow: hidden; background: #000; } .upframe canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+  .lay { position: absolute; border: 2px solid rgb(255 255 255 / .6); border-radius: 6px; cursor: move; touch-action: none; } .lay.on { border: 3px solid var(--marigold); z-index: 1; } .lay.whole { border-color: transparent; cursor: grab; } .lay.end { border-style: dashed; } .lay.ghost { border: 2px dotted #fff; pointer-events: none; } .lay.away { display: none; } .lay small { position: absolute; left: 7px; top: 4px; color: #fff; text-shadow: 0 0 4px #000; font-size: 13px; pointer-events: none; }
+  .lay i { position: absolute; width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 3px solid var(--marigold); display: none; } .lay.on i { display: block; } .nw { left: -8px; top: -8px; cursor: nwse-resize; } .se { right: -8px; bottom: -8px; cursor: nwse-resize; } .ne { right: -8px; top: -8px; cursor: nesw-resize; } .sw { left: -8px; bottom: -8px; cursor: nesw-resize; }
+  .play { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 2px; } .play > div { display: flex; align-items: center; gap: 4px; } .play .time { align-items: baseline; gap: 10px; } .time b { font: 800 28px var(--head); font-variant-numeric: tabular-nums; } .end { justify-content: flex-end; } .end .btn { height: 42px; font-size: 16px; margin-left: 8px; } .go { width: 44px; height: 44px; border-radius: 50%; background: var(--text); color: var(--page); display: grid; place-items: center; margin: 0 2px; } .go:hover { background: var(--dim); }
+  .dock { position: relative; border-radius: 24px; background: var(--panel); padding: 12px; display: flex; flex-direction: column; min-height: 0; } .acts { position: absolute; right: 12px; top: 13px; display: flex; gap: 6px; align-items: center; } .acts .tx { display: flex; align-items: center; gap: 6px; padding: 0 10px; height: 34px; color: var(--dim); font-weight: 500; }
+  .scroll { position: relative; overflow-x: auto; overflow-y: hidden; margin-top: 12px; flex: none; scrollbar-width: none; } .track { display: flex; gap: 4px; } .track button { position: relative; overflow: hidden; flex-basis: 0; min-width: 58px; height: 34px; border-radius: 9px; background: var(--raised); text-align: left; padding: 0 10px; white-space: nowrap; color: var(--dim); display: flex; align-items: center; gap: 8px; touch-action: none; } .track b { font-weight: 600; } .track small { font-size: 13px; } .track .on { background: var(--text); color: var(--page); } .track .on small { color: inherit; opacity: .7; }
+  .tall .track button { height: 122px; border-radius: 14px; background: var(--raised); color: var(--text); flex-direction: row; flex-wrap: wrap; align-content: flex-start; padding: 8px 12px; } .tall .track .on { box-shadow: inset 0 0 0 3px var(--text); } .tall canvas { width: 100%; height: 50px; flex: none; } .tall em { width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-size: 14.5px; } .tall .track .on small { color: var(--dim); opacity: 1; }
+  .edge { position: absolute; top: 0; bottom: 0; width: 9px; cursor: ew-resize; touch-action: none; } .edge.l { left: 0; } .edge.r { right: 0; } .edge:hover { background: var(--marigold); } .head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--marigold); pointer-events: none; }
+  .all { position: relative; height: 44px; margin-top: 12px; border-radius: 12px; background: var(--page); cursor: pointer; overflow: hidden; } .all canvas { position: absolute; inset: 8px 0; width: 100%; height: 28px; opacity: .5; } .all i { position: absolute; top: 0; bottom: 0; min-width: 3px; border-radius: 5px; background: color-mix(in srgb, var(--dim) 30%, transparent); } .all .on { background: color-mix(in srgb, var(--marigold) 42%, transparent); } .all b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--marigold); }
+  .work { flex: 1; min-height: 0; overflow: hidden auto; margin-top: 10px; scrollbar-width: thin; } .range { display: flex; align-items: center; gap: 6px; padding: 5px 4px 5px 6px; border-radius: 12px; } .range.on { background: var(--raised); } .range .txt { width: 104px; height: 34px; padding: 0 10px; font-size: 15px; font-variant-numeric: tabular-nums; } .range.on .txt { background: var(--hover); } .range .tx { color: var(--dim); padding: 0 8px; height: 30px; font-weight: 500; } .num { width: 30px; height: 30px; min-height: 0; border-radius: 50%; font-weight: 600; background: var(--hover); }
+  .lines { outline: none; font-size: 18px; line-height: 1.65; color: var(--dim); padding: 2px 8px 10px; caret-color: var(--marigold); } .w { cursor: pointer; border-radius: 4px; } .w:hover { color: var(--text); } .w.out { color: var(--faint); text-decoration: line-through; } .now .w:not(.out) { color: var(--text); } .lines::selection, .lines :global(*)::selection { background: var(--marigold); color: var(--on-marigold); }
+  .pick { position: fixed; z-index: 20; translate: 0 calc(-100% - 8px); display: flex; padding: 4px; border-radius: 14px; background: var(--text); color: var(--page); box-shadow: 0 8px 24px rgb(0 0 0 / .35); } .pick button { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 10px; font-weight: 600; } .pick button:hover { background: color-mix(in srgb, var(--page) 15%, transparent); }
+  aside { min-height: 0; border-radius: 24px; background: var(--panel); overflow: hidden; } .box { height: 100%; overflow-y: auto; padding: 14px 16px 18px; display: flex; flex-direction: column; gap: 4px; scrollbar-width: thin; } .box > * { flex: none; } .box header { min-height: 40px; } .box header:not(:first-child) { margin-top: 14px; } .box .txt { margin-bottom: 6px; } .box > :global(.set) { min-height: 38px; }
+  .looks { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; } .looks button { height: 78px; border-radius: 16px; background: #14151a; color: #fff; font: 700 19px Figtree, var(--hindi), sans-serif; overflow: hidden; } .looks [aria-pressed="true"] { box-shadow: 0 0 0 3px var(--marigold); } .looks span { padding: 1px 9px; border-radius: 8px; } .looks .plain { font-weight: 500; font-size: 16px; } .looks .box { display: inline; height: auto; background: rgb(255 255 255 / .16); font-size: 16px; font-weight: 500; } .looks i { font-style: normal; } .looks .yellow, .looks .colour i { color: #ffe600; } .looks .yellow.colour i { color: #fff; } .looks .underline i { text-decoration: underline; } .looks .pop i { font-size: 1.18em; }
+  .corners { display: grid; grid-template-columns: repeat(3, 20px); gap: 4px; } .corners button { height: 15px; min-height: 0; border-radius: 4px; background: var(--hover); } .corners [aria-pressed="true"] { background: var(--marigold); }
+  .layers { display: grid; gap: 4px; } .layrow { position: relative; display: flex; align-items: center; height: 42px; padding: 0 4px 0 6px; border-radius: 12px; background: var(--raised); cursor: grab; touch-action: none; } .layrow input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font-weight: 500; padding: 0 8px; } .layrow.on { box-shadow: inset 0 0 0 2px var(--marigold); } .layrow.away { opacity: .5; } .layrow.lifted { z-index: 5; pointer-events: none; box-shadow: 0 8px 22px rgb(0 0 0 / .45); } .drop { height: 3px; border-radius: 2px; background: var(--marigold); }
+  .set .chips { gap: 0; } .quiet { align-self: flex-start; margin-left: -8px; } details { color: var(--dim); margin-top: 6px; } summary { cursor: pointer; font-weight: 500; } details ul { margin: 6px 0; padding-left: 18px; }
+  .made { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; padding: 14px; border-radius: 18px; background: var(--moss); color: var(--on-moss); } .made b { width: 100%; font: 700 17px var(--head); } .made .btn { background: var(--on-moss); color: var(--moss); }
+  .ask { height: 100%; display: flex; flex-direction: column; } .ask header { padding: 14px 12px 4px 16px; }
+  .first { border-radius: 24px; background: var(--sky); color: var(--on-sky); display: grid; place-content: center; justify-items: center; gap: 10px; text-align: center; } .first h1 { font: 800 44px var(--head); margin-top: 10px; } .first p { font-size: 18px; max-width: 34ch; } .first div { display: flex; gap: 8px; margin-top: 16px; } .first .raised { background: var(--on-sky); color: var(--sky); }
+</style>

@@ -40,7 +40,7 @@
   const count = t => Math.max(1, ...lay[t.id].map(x => x.lane + 1));
   const tall = t => TALL[t.id === scenesTrack() ? "scenes" : t.kind] + (count(t) - 1) * MORE[t.kind];
   let fixed = $derived(RULER + tracks.reduce((s, t) => s + tall(t), 0));
-  let H = $derived(ui.board ? Math.max(tlx.dock - 40, fixed + 40) : Math.max(tlx.height, fixed + 52));
+  let H = $derived(Math.max(tlx.height, fixed + 52));
   let rows = $derived.by(() => { // every row's place: video tracks, the voice, sound tracks
     const voice = H - fixed; // a strip in Video, what is left in Audio
     let y = RULER; const out = [];

@@ -50,31 +50,40 @@ pub fn said(words: &[Word], cuts: &[Cut]) -> Vec<(f64, String)> {
 }
 
 /// Captions in output time (see `ac_post::subtitles`); a cut never shares a caption with
-/// another.
-pub fn captions(words: &[Word], cuts: &[Cut]) -> Vec<Cue> {
+/// another. `at_once`: at most so many words in one.
+pub fn captions(words: &[Word], cuts: &[Cut], at_once: Option<u8>) -> Vec<Cue> {
+    let most = usize::from(at_once.unwrap_or(0).max(u8::from(at_once.is_some())));
+    let (mut cut_was, mut said, mut group) = (usize::MAX, 0, 0);
     let timed: Vec<ac_post::subtitles::Timed> = out_words(words, cuts)
         .into_iter()
-        .map(|(cut, start, end, w)| ac_post::subtitles::Timed {
-            group: cut,
-            start,
-            end,
-            text: &w.w,
+        .map(|(cut, start, end, w)| {
+            if cut != cut_was || (most > 0 && said == most) {
+                (cut_was, said, group) = (cut, 0, group + 1);
+            }
+            said += 1;
+            ac_post::subtitles::Timed {
+                group,
+                start,
+                end,
+                text: &w.w,
+            }
         })
         .collect();
     ac_post::subtitles::cues(&timed)
 }
 
-/// `captions.ass`: the captions as they are burned in, in the look `(skin, highlight,
-/// place)`. Sizes are of a frame 288 high, as ffmpeg has them for an .srt. The editor's
+/// `captions.ass`: the captions as they are burned in, `at_once` words together, in the
+/// look `(skin, highlight, place)`. Sizes are of a frame 288 high, as ffmpeg has them for an .srt. The editor's
 /// preview draws the same looks: keep `.cap` in its `app.css` in step. `None` without words.
 pub fn captions_ass(
     words: &[Word],
     cuts: &[Cut],
     font: &str,
     upright: bool,
+    at_once: Option<u8>,
     (skin, highlight, place): (Skin, Option<Highlight>, Place),
 ) -> Option<String> {
-    let cues = captions(words, cuts);
+    let cues = captions(words, cuts, at_once);
     if cues.is_empty() {
         return None;
     }
@@ -577,15 +586,15 @@ mod tests {
             cut(20.0, 22.0, 2.0),
             cut(30.0, 40.0, 8.0),
         ];
-        let cues = captions(&words, &cuts);
+        let cues = captions(&words, &cuts, None);
         let texts: Vec<&str> = cues.iter().map(|c| c.text.as_str()).collect();
         // Word by word: a line for each word of a caption, that word lit.
         let look = (Skin::Big, Some(Highlight::Colour), Place::Top);
-        let ass = captions_ass(&words, &cuts, "Inter", false, look).unwrap();
+        let ass = captions_ass(&words, &cuts, "Inter", false, None, look).unwrap();
         assert!(ass.contains(",1,1.68,0,8,16,16,28,1\n"), "{ass}");
         // Boxed: one box behind the whole caption, not one for each line and colour.
         let boxed = (Skin::Box, Some(Highlight::Colour), Place::Bottom);
-        let boxed = captions_ass(&words, &cuts, "Inter", false, boxed).unwrap();
+        let boxed = captions_ass(&words, &cuts, "Inter", false, None, boxed).unwrap();
         assert!(boxed.contains(",4,0.00,3,2,16,16,10,1\n"), "{boxed}");
         // No word stands out: a line for each caption.
         let plain = captions_ass(
@@ -593,6 +602,7 @@ mod tests {
             &cuts,
             "Inter",
             false,
+            None,
             (Skin::Plain, None, Place::Bottom),
         )
         .unwrap();
@@ -606,6 +616,8 @@ mod tests {
         );
         // A 2.2 s gap splits; the 8x cut is muted, so no captions.
         assert_eq!(texts, ["one two", "three", "four"]);
+        let single = captions(&words, &cuts, Some(1));
+        assert_eq!(single.len(), 4, "a word at a time: {single:?}");
         // A short caption stays up 1 s.
         assert_eq!((cues[0].start, cues[0].end), (1.0, 2.0));
         // 21.0 is 1 s into a 2x cut that starts at output 6.0.

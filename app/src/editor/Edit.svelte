@@ -20,9 +20,6 @@
 
   let P = $derived(app.P), Q = $derived(app.Q);
   let detail = $state(), overview;
-  // There is one timeline: Shorts borrows it.
-  let tlhome = $state(), tlnode = $state();
-  $effect(() => { const to = ui.board && ui.tlSlot ? ui.tlSlot : tlhome; if (to && tlnode && tlnode.parentNode !== to) to.appendChild(tlnode); });
   onMount(() => {
     wire(detail, overview);
     let id; const loop = () => { id = requestAnimationFrame(loop); frame(); follow(); }; loop();
@@ -91,7 +88,7 @@
     {#if checking}<CheckSide />{:else}<ClipPanel />{/if}
     {#if ui.swap}{#key ui.swap}<Swap />{/key}{/if}
   </div>
-  <div bind:this={tlhome}><div bind:this={tlnode}><Timeline bind:detail /></div></div>
+  <div><Timeline bind:detail /></div>
 </section>
 
 <style>

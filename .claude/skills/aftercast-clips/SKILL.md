@@ -125,6 +125,7 @@ Clips and topics stay wide: no `vertical`.
 Captions are burned in when the owner exports from the editor. `"caption_skin"` on an item picks their look:
 `"plain"` (the default), `"box"` (on a dark box), `"big"` (large and bold, higher up) or `"yellow"`.
 `caption_highlight` makes the word being said stand out: `"colour"`, `"box"`, `"pop"` or `"underline"`.
+`caption_words` is the most words shown at once (1 to 4 suits a short).
 `caption_place` is `"bottom"` (the default), `"middle"` or `"top"`. For a short, `"big"` with `"colour"` reads best on a
 phone. The keys pressed have `keys_skin` (`"boxed"`, `"plain"`, `"big"`) and `keys_place` (`"bottom-left"`, `"bottom"`,
 `"bottom-right"`, `"top-left"`, `"top"`, `"top-right"`, `"left"`, `"middle"`, `"right"`): keep them clear of the captions.

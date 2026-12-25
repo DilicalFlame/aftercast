@@ -5,7 +5,7 @@
   import { menuFor, editKey } from "./menus.js";
   import Prepare from "./Prepare.svelte";
   import Edit from "./Edit.svelte";
-  import Videos from "./Videos.svelte";
+  import Shorts from "./Shorts.svelte";
   import Motion from "./Motion.svelte";
   import Menu from "../ui/Menu.svelte";
   import Export from "./Export.svelte";
@@ -18,7 +18,7 @@
   const loaded = load().then(() => { poll(); if (app.P?.ready) loadVideos(); }, fail);
   onMount(() => tab.ready({
     asked: (part, q) => loaded.then(() => { // a link: "editor/<project>/spelling?t=8"
-      if (part) { if (["prepare", "edit", "videos", "motion"].includes(part)) open(part); else if (app.P?.ready) { open("edit"); if (part === "export") ui.exporting = "full"; else openPanel(part); } }
+      if (part) { if (["prepare", "edit", "videos", "shorts", "motion"].includes(part)) open(part === "shorts" ? "videos" : part); else if (app.P?.ready) { open("edit"); if (part === "export") ui.exporting = "full"; else openPanel(part); } }
       if (q.t && app.P?.ready) seekTo(+q.t);
     }),
     shown: on => { if (!on) audio.pause(); },
@@ -53,7 +53,7 @@
 
 <nav class="chips views" aria-label="Parts">
   <button aria-pressed={ui.view === "prepare"} onclick={() => open("prepare")}>Prepare{#if P?.lines_stale || P?.audio_stale}<i class="dot" title="The recording changed since"></i>{/if}</button>
-  <button aria-pressed={ui.view === "edit"} disabled={!P?.ready} onclick={() => open("edit")}>{P && !P.picture && !app.Q?.seq.clips.length ? "Recording" : "Whole video"}{#if P?.ready}<small>{clock(P.length, 0)}</small>{/if}</button>
+  <button aria-pressed={ui.view === "edit"} disabled={!P?.ready} onclick={() => open("edit")}>{P && !P.picture && !app.Q?.seq.clips.length ? "Recording" : "Whole video"}{#if P?.ready && ui.view === "edit"}<small>{clock(P.length, 0)}</small>{/if}</button>
   <button aria-pressed={ui.view === "videos"} disabled={!P?.ready || (!P.videos && !app.Q?.seq.clips.length)} title={P?.ready && !P.videos ? "Shorts are cut from a picture: add some to this recording first" : null} onclick={() => open("videos")}>Shorts{#if shorts}<small>{shorts}</small>{/if}</button>
   <button aria-pressed={ui.view === "motion"} disabled={!P} onclick={() => open("motion")}>Motion</button>
 </nav>
@@ -61,7 +61,7 @@
 {#if P}
   {#if ui.view === "motion"}<Motion />{/if}
   {#if P.ready}<Edit />{/if}
-  {#if P.ready && ui.view === "videos"}<Videos />{/if}
+  {#if P.ready && ui.view === "videos"}<Shorts />{/if}
   {#if app.S}<Prepare />{/if}
 {/if}
 

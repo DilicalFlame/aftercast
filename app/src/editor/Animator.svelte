@@ -1,12 +1,14 @@
 <script>
-  // Animate: how each layer's view moves while a stretch plays. A row for each layer, a
-  // key where its view is set; between keys it glides. The key in hand is the box on the
+  // Movement: how each layer's view moves while a stretch plays. A row for each layer, a
+  // point where its view is set; between points it glides. The point in hand is the box on the
   // picture, and the numbers here.
   import { clock } from "./core.svelte.js";
   import Num from "./Num.svelte";
   import { lim, r3, round, pts, withPts, view, moving, differ, sized, EASES } from "./layers.js";
 
-  let { layers, ly = $bindable(), kp = $bindable(), prog, length, stretch, own, canOwn, onown, onseek, onkeep, ontry } = $props();
+  import Choose from "../ui/Choose.svelte";
+  import Icon from "../ui/Icon.svelte";
+  let { layers, ly = $bindable(), kp = $bindable(), prog, length, onseek, onkeep, ontry } = $props();
   let l = $derived(layers[Math.min(ly, layers.length - 1)]), P = $derived(pts(l)), ki = $derived(Math.min(kp, P.length - 1)), key = $derived(P[ki]);
   let held = $state(null); // a key being slid in time: {k, i, at}
   // A number being slid is tried on the picture at every step, and kept when it is let go.
@@ -76,62 +78,44 @@
   const setCentre = (side, len, v) => setRect({ ...key.r, [side]: r3(lim(v / 100 - key.r[len] / 2, 0, 1 - key.r[len])) });
 </script>
 
-<div class="animator">
-  <div class="abar">
-    <button class="btn small" title="A key for {l.name || 'this layer'} at the playhead: its view is set there" onclick={() => addKey()}>Add a key</button>
-    <span class="sep"></span>
-    <small>From this key on</small>
-    <button class="tx" onclick={() => glide("in")}>Zoom in</button><button class="tx" onclick={() => glide("out")}>Zoom out</button>
-    <button class="tx" onclick={() => glide("left")}>Pan left</button><button class="tx" onclick={() => glide("right")}>Pan right</button>
-    <button class="tx" title="The view stays as it is until the next key" onclick={() => glide("hold")}>Hold</button>
-    <span class="grow"></span>
-    {#if moving(l) || P.length > 1}<button class="tx" title="Take every key of this layer away: it stays still" onclick={still}>Keep it still</button>{/if}
-    {#if canOwn}<button class="tx" aria-pressed={own} title="This stretch animated in its own way, the others as the video" onclick={onown}>Only stretch {stretch}</button>{/if}
-  </div>
-
-  <div class="atl">
-    <div class="arow"><span class="aname"></span>
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="atrack ruler" title="Drag to move through the stretch" onpointerdown={e => scrub(e)}>
-        {#each { length: Math.floor(length / step) + 1 } as _, n}<i style:left="{((n * step) / length) * 100}%">{clock(n * step, 0)}</i>{/each}
-        <b style:left="{prog * 100}%"></b>
-      </div>
-    </div>
-    {#each layers.map((x, k) => [x, k]).reverse() as [x, k] (k)}
-      <div class="arow" class:on={k === ly}>
-        <button class="aname" onclick={() => { ly = k; kp = 0; }}>{k + 1} {x.name || "part"}</button>
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="atrack" title="Double click for a key here" onpointerdown={e => scrub(e, k)} ondblclick={e => addKey(k, frac(e))}>
-          {#each spans(x) as [a, b]}<i class="span" style:left="{a.at * 100}%" style:width="{(b.at - a.at) * 100}%"></i>{/each}
-          {#each pts(x) as p, i}
-            <button class="key" class:on={k === ly && i === ki} style:left="{at(k, i, p) * 100}%" aria-label="Key at {clock(p.at * length, 1)}" title="{i ? 'Drag to move it in time' : 'Where it begins'}" onpointerdown={e => hold(e, k, i)} ondblclick={e => e.stopPropagation()}></button>
-          {/each}
-          <b style:left="{prog * 100}%"></b>
-        </div>
-      </div>
-    {/each}
-  </div>
-
-  <div class="akey">
-    <b>{l.name || "part"}</b>
-    <span class="keynav"><button class="tx" aria-label="The key before" title="The key before" disabled={!ki} onclick={() => go(ki - 1)}>&lsaquo;</button><small>key {ki + 1} of {P.length}</small><button class="tx" aria-label="The next key" title="The next key" disabled={ki >= P.length - 1} onclick={() => go(ki + 1)}>&rsaquo;</button></span>
-    <Num label="At" unit=" s" step={0.1} min={0} max={+length.toFixed(1)} disabled={!ki} value={+(key.at * length).toFixed(2)} title="When, in seconds into the stretch" {...live(setTime)} />
-    <Num label="Zoom" unit="%" min={50} max={400} base={100} disabled={!ki} value={zoom} title="How close, against where the layer begins" {...live(z => setRect(sized(key.r, P[0].r.w / (z / 100))))} />
-    <Num label="X" unit="%" min={0} max={100} base={50} value={centre("x", "w")} title="The middle of the view, across the picture" {...live(v => setCentre("x", "w", v))} />
-    <Num label="Y" unit="%" min={0} max={100} base={50} value={centre("y", "h")} title="The middle of the view, down the picture" {...live(v => setCentre("y", "h", v))} />
-    <label title="How it comes here from the key before">Arrives<select disabled={!ki} value={key.ease ?? "smooth"} onchange={e => setProp("ease", e.target.value)}>{#each Object.keys(EASES) as e}<option value={e}>{NAMES[e]}</option>{/each}</select></label>
-    <span class="grow"></span>
-    <button class="tx" disabled={P.length < 2} title="Remove this key" onclick={removeKey}>Remove</button>
-  </div>
-  <div class="akey">
-    <small>At this key</small>
-    <Num label="Turn" unit="&deg;" min={-180} max={180} base={0} value={key.rotate} title="Turned, in degrees" {...live(v => setProp("rotate", v))} />
-    <Num label="Light" min={-100} max={100} base={0} value={Math.round(key.bright * 100)} title="Darker or lighter" {...live(v => setProp("bright", v / 100))} />
-    <Num label="Colour" unit="%" min={0} max={200} base={100} value={Math.round(key.sat * 100)} title="How much colour: none is grey" {...live(v => setProp("sat", v / 100))} />
-    <span class="sep"></span>
-    <small>The layer</small>
-    <Num label="Fade in" unit=" s" step={0.1} min={0} max={+length.toFixed(1)} base={0} value={l.fade_in ?? 0} title="Seconds over which it appears as the stretch begins" {...live(v => setOfLayer("fade_in", v))} />
-    <Num label="Fade out" unit=" s" step={0.1} min={0} max={+length.toFixed(1)} base={0} value={l.fade_out ?? 0} title="Seconds over which it goes as the stretch ends" {...live(v => setOfLayer("fade_out", v))} />
-    <Num label="Blur" min={0} max={80} base={0} value={l.blur ?? 0} title="Blurred: for a layer behind the others" {...live(v => setOfLayer("blur", v))} />
-  </div>
+<div class="bar">
+  {#each [["in", "Zoom in"], ["out", "Zoom out"], ["hold", "Hold"]] as [how, name]}<button class="tx" title={how === "hold" ? "It stays as it is until the next point" : "From this point on"} onclick={() => glide(how)}>{name}</button>{/each}
+  <button class="btn small raised" title="It is set as it is here" onclick={() => addKey()}><Icon name="plus" size={16} />Add a point</button>
 </div>
+<div class="rows">
+  {#each layers.map((x, k) => [x, k]).reverse() as [x, k] (k)}
+    <button class="name" class:on={k === ly} onclick={() => { ly = k; kp = 0; }}>{layers.length > 1 ? x.name || "part" : "Picture"}</button>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="lane" class:on={k === ly} title="Double click for a point here" onpointerdown={e => scrub(e, k)} ondblclick={e => addKey(k, frac(e))}>
+      {#each spans(x) as [a, b]}<i style:left="{a.at * 100}%" style:width="{(b.at - a.at) * 100}%"></i>{/each}
+      {#each pts(x) as p, i}<button class:on={k === ly && i === ki} style:left="{at(k, i, p) * 100}%" aria-label="Point at {clock(p.at * length, 1)}" title={i ? "Drag to move it in time" : "Where it begins"} onpointerdown={e => hold(e, k, i)} ondblclick={e => e.stopPropagation()}></button>{/each}
+      <b style:left="{prog * 100}%"></b></div>
+  {/each}
+</div>
+<div class="nums">
+  <span><button class="tool" aria-label="The point before" title="The point before" disabled={!ki} onclick={() => go(ki - 1)}><Icon name="left" size={16} /></button>Point {ki + 1} of {P.length}<button class="tool" aria-label="The next point" title="The next point" disabled={ki >= P.length - 1} onclick={() => go(ki + 1)}><Icon name="right" size={16} /></button></span>
+  <Num label="At" unit=" s" step={0.1} min={0} max={+length.toFixed(1)} disabled={!ki} value={+(key.at * length).toFixed(2)} {...live(setTime)} />
+  <Num label="Zoom" unit="%" min={50} max={400} base={100} disabled={!ki} value={zoom} title="How close, against where it begins" {...live(z => setRect(sized(key.r, P[0].r.w / (z / 100))))} />
+  <Num label="X" unit="%" min={0} max={100} base={50} value={centre("x", "w")} title="Across the picture" {...live(v => setCentre("x", "w", v))} />
+  <Num label="Y" unit="%" min={0} max={100} base={50} value={centre("y", "h")} title="Down the picture" {...live(v => setCentre("y", "h", v))} />
+  <Num label="Turn" unit="&deg;" min={-180} max={180} base={0} value={key.rotate} title="Turned, in degrees" {...live(v => setProp("rotate", v))} />
+  {#if ki}<label>Arrives <Choose label="Arrives" value={key.ease ?? "smooth"} options={Object.keys(EASES).map(e => [e, NAMES[e]])} pick={v => setProp("ease", v)} /></label>
+    <button class="tool" aria-label="Take this point away" title="Take this point away" onclick={removeKey}><Icon name="trash" size={16} /></button>{/if}
+</div>
+<div class="nums">
+  <Num label="Light" min={-100} max={100} base={0} value={Math.round(key.bright * 100)} title="Darker or lighter" {...live(v => setProp("bright", v / 100))} />
+  <Num label="Colour" unit="%" min={0} max={200} base={100} value={Math.round(key.sat * 100)} title="None is grey" {...live(v => setProp("sat", v / 100))} />
+  <Num label="Fades in" unit=" s" step={0.1} min={0} max={+length.toFixed(1)} base={0} value={l.fade_in ?? 0} {...live(v => setOfLayer("fade_in", v))} />
+  <Num label="Fades out" unit=" s" step={0.1} min={0} max={+length.toFixed(1)} base={0} value={l.fade_out ?? 0} {...live(v => setOfLayer("fade_out", v))} />
+  <Num label="Blur" min={0} max={80} base={0} value={l.blur ?? 0} title="For a layer behind the others" {...live(v => setOfLayer("blur", v))} />
+  <button class="tx" title="From this point on" onclick={() => glide("left")}>Pan left</button><button class="tx" title="From this point on" onclick={() => glide("right")}>Pan right</button>
+  {#if P.length > 1}<button class="tx" onclick={still}>Keep it still</button>{/if}
+</div>
+
+<style>
+  .bar { position: absolute; right: 12px; top: 13px; display: flex; align-items: center; gap: 2px; } .tx { height: 34px; padding: 0 10px; color: var(--dim); font-weight: 500; border-radius: 10px; } .tx:hover { background: var(--raised); color: var(--text); } .bar .btn { margin-left: 6px; }
+  .rows { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 6px 12px; user-select: none; } .name { text-align: left; padding: 0 4px; color: var(--dim); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .name.on { color: var(--text); }
+  .lane { position: relative; height: 34px; margin-right: 8px; border-radius: 10px; background: var(--page); cursor: pointer; touch-action: none; } .lane.on { background: var(--raised); } .lane i { position: absolute; top: 50%; height: 4px; margin-top: -2px; background: var(--faint); pointer-events: none; } .lane b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--marigold); pointer-events: none; }
+  .lane button { position: absolute; top: 50%; width: 15px; height: 15px; min-height: 0; margin: -7.5px 0 0 -7.5px; border-radius: 3px; rotate: 45deg; background: var(--dim); cursor: grab; } .lane button:hover { background: var(--text); } .lane button.on { background: var(--marigold); }
+  .nums { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; } .nums > span:first-child:not(:global(.num)) { display: flex; align-items: center; font-weight: 600; white-space: nowrap; } label { display: flex; align-items: center; color: var(--dim); }
+</style>

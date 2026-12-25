@@ -114,6 +114,9 @@ pub struct Item {
     /// Where burned-in captions sit; at the bottom when none is named.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caption_place: Option<Place>,
+    /// The most words a burned-in caption shows at once; as many as fit when none is named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_words: Option<u8>,
     /// Where burned-in captions were put by hand, their size and typeface.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caption_tune: Option<subs::Tune>,
@@ -237,7 +240,7 @@ pub struct Burned {
 
 /// The captions and keys of a checked video, as an export would burn them in.
 pub fn burned(ctx: &Ctx, c: &Checked, tl: &Timeline) -> Burned {
-    let captions = subs::captions(&tl.words, &c.cuts)
+    let captions = subs::captions(&tl.words, &c.cuts, c.item.caption_words)
         .into_iter()
         .map(|q| (q.start, q.end, q.text))
         .collect();
@@ -255,7 +258,7 @@ pub fn burned(ctx: &Ctx, c: &Checked, tl: &Timeline) -> Burned {
 
 /// The captions file an export of these cuts would write.
 pub fn captions_srt(tl: &Timeline, cuts: &[Cut]) -> String {
-    subs::srt(&subs::captions(&tl.words, cuts))
+    subs::srt(&subs::captions(&tl.words, cuts, None))
 }
 
 impl Item {
@@ -1431,7 +1434,7 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
     write(&dir.join(UPLOAD), &upload_text(item))?;
 
     let srt = (captions_mode != Captions::None)
-        .then(|| subs::srt(&subs::captions(&tl.words, &c.cuts)))
+        .then(|| subs::srt(&subs::captions(&tl.words, &c.cuts, None)))
         .filter(|s| !s.is_empty());
     if let Some(srt) = &srt {
         write(&dir.join("captions.srt"), srt)?;
@@ -1444,6 +1447,7 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
             &c.cuts,
             &theme.font_sans,
             item.upright().is_some(),
+            item.caption_words,
             (
                 item.caption_skin.unwrap_or(Skin::Plain),
                 item.caption_highlight,
@@ -2127,6 +2131,7 @@ Hashtags
             caption_skin: None,
             caption_highlight: None,
             caption_place: None,
+            caption_words: None,
             caption_tune: None,
             keys_tune: None,
             keys_skin: None,
