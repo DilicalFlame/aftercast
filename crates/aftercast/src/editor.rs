@@ -1,6 +1,7 @@
-//! `aftercast editor`: the edit of a project as a page on this computer.
+//! What the desktop app's page asks of a project and of the shelf they stand on.
 //!
-//! The page is one file (`editor.html`) and talks to this server only. Nothing here keeps
+//! The page is in `app/`; the app answers its requests from here (`Desk`), with no port open
+//! for it. Nothing here keeps
 //! state of its own: every answer is read from the project folder (`.trash/cuts.json`,
 //! `derived/chunks.json`), so the page, `aftercast edit` and a model working through the
 //! skill can take turns on the same edit. Cuts made here are not rendered until export:
@@ -32,7 +33,7 @@ use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, Query, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::middleware::{self, Next};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use http_body_util::BodyExt;
@@ -53,7 +54,6 @@ mod shelf;
 mod start;
 mod versions;
 
-const PAGE: &str = include_str!("editor.html");
 /// The Hindi typefaces the page offers, each under the SIL Open Font License (`fonts/*-OFL.txt`).
 const FONTS: [(&str, &[u8]); 7] = [
     (
@@ -85,9 +85,6 @@ const FONTS: [(&str, &[u8]); 7] = [
         include_bytes!("../fonts/TiroDevanagariHindi-Regular.woff2"),
     ),
 ];
-/// A file to serve as the page in place of the built-in one, read at every request (for
-/// working on the page without rebuilding).
-const PAGE_ENV: &str = "AFTERCAST_EDITOR_PAGE";
 /// Waveform points a second.
 const PEAKS_HZ: usize = 100;
 /// Whisper models offered; Groq hosts the first two.
@@ -483,7 +480,6 @@ fn claude_version() -> Option<String> {
 
 fn router(app: Arc<App>) -> Router {
     Router::new()
-        .route("/", get(page))
         .route("/api/projects", get(projects).post(new_project))
         .route("/api/projects/delete", post(delete_project))
         .route("/api/open", post(open_project))
@@ -577,10 +573,6 @@ impl Desk {
 
     /// Answers one request of the app's page.
     pub async fn call(&self, mut req: Request) -> Response {
-        // No address leads here, only the scheme of the app's own window, whose requests name
-        // no host: that part of `guard` is met. Its other part, for changes, holds as ever.
-        let local = header::HeaderValue::from_static("localhost");
-        req.headers_mut().insert(header::HOST, local);
         let uri = req.uri();
         let Some(rest) = uri.path().strip_prefix("/p/") else {
             return self.send(self.shelf.clone(), req).await;
@@ -649,59 +641,9 @@ impl Desk {
     }
 }
 
-/// Serves the editor until stopped: on the project `session` names, or with none on the
-/// list of projects.
-pub fn run(
-    home: &Home,
-    config_path: &Path,
-    session: Option<&str>,
-    port: u16,
-    open: bool,
-    // Where the page opens: `#library` for the library.
-    at: &str,
-) -> Result<u8> {
-    let config = Config::load(config_path)?;
-    let dir = match session {
-        Some(s) => Some(crate::session_dir(home, &config, Some(s))?),
-        None => None,
-    };
-    let place = dir.as_ref().map_or_else(
-        || "the projects".to_owned(),
-        |d: &PathBuf| d.display().to_string(),
-    );
-    let app = App::new(home, config_path, dir, claude_version(), Open::default());
-    seed_edit(&app);
-    follow_lines(&app);
-    assets::watch(&app);
-    let router = router(app);
-    tokio::runtime::Runtime::new()?.block_on(async {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
-            .await
-            .map_err(|e| AppError::Usage(format!("port {port}: {e} (try --port)")))?;
-        let url = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
-        println!("editor for {place}");
-        println!("{url}  (Ctrl+C stops it)");
-        if open && let Err(e) = open::that(format!("{url}/{at}")) {
-            println!("could not open a browser ({e}): open the address yourself");
-        }
-        axum::serve(listener, router).await?;
-        Ok(ac_core::exit::OK)
-    })
-}
-
-/// Only this computer's own pages may talk to the editor: the address must be local (a
-/// page elsewhere cannot rebind a name to it), and a change needs a header that a page
-/// from another site cannot send.
+/// A change needs a header that a page from another site, shown in a frame, cannot send.
 async fn guard(req: Request, next: Next) -> Response {
-    let host = req
-        .headers()
-        .get(header::HOST)
-        .and_then(|h| h.to_str().ok())
-        .unwrap_or("");
-    let name = host.rsplit_once(':').map_or(host, |(name, _)| name);
-    let local = matches!(name, "127.0.0.1" | "localhost");
-    let change = req.method() != Method::GET;
-    if !local || (change && !req.headers().contains_key("x-aftercast")) {
+    if req.method() != Method::GET && !req.headers().contains_key("x-aftercast") {
         return StatusCode::FORBIDDEN.into_response();
     }
     next.run(req).await
@@ -745,14 +687,6 @@ async fn history(State(app): State<Arc<App>>, Json(req): Json<HistoryReq>) -> Ap
     restore(&dir, &step).map_err(refuse)?;
     edit::transcript(&mut app.ctx().map_err(refuse)?).map_err(refuse)?;
     project(State(app)).await
-}
-
-async fn page() -> Html<String> {
-    Html(
-        std::env::var_os(PAGE_ENV)
-            .and_then(|p| fs::read_to_string(p).ok())
-            .unwrap_or_else(|| PAGE.to_owned()),
-    )
 }
 
 async fn font(

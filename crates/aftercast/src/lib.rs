@@ -158,11 +158,20 @@ fn run(cli: Cli) -> Result<u8> {
         Some(Command::Edit { session, action }) => {
             edit_cmd::run(&home, &config_path, session.as_deref(), action)
         }
-        Some(Command::Editor {
-            session,
-            port,
-            no_open,
-        }) => editor::run(&home, &config_path, session.as_deref(), port, !no_open, ""),
+        Some(Command::Editor { session }) => {
+            let place = match session.as_deref() {
+                Some(s) => {
+                    let dir = session_dir(&home, &ac_core::Config::load(&config_path)?, Some(s))?;
+                    editor_place(&dir)
+                }
+                None => "home".into(),
+            };
+            println!(
+                "{}",
+                links::open(&home, &place).map_err(error::AppError::Usage)?
+            );
+            Ok(exit::OK)
+        }
         Some(Command::Open { place, list }) => {
             if list {
                 for (place, what) in links::PLACES {
@@ -598,7 +607,12 @@ async fn live_session(
     }
     let then = ui.map_err(|e| error::AppError::Usage(format!("TUI task failed: {e}")))??;
     if then == ac_tui::Then::Editor {
-        return editor::run(home, config_path, Some(&last.session), 7979, true, "");
+        let dir = session_dir(home, &config, Some(&last.session))?;
+        println!(
+            "{}",
+            links::open(home, &editor_place(&dir)).map_err(error::AppError::Usage)?
+        );
+        return Ok(exit::OK);
     }
     if then == ac_tui::Then::Post {
         // The terminal is plain again: the pipeline's progress bars print here.
@@ -936,6 +950,12 @@ async fn overlay_editor(home: &Home, config_path: &std::path::Path, cli: &Cli) -
         handles.controller,
     )
     .await
+}
+
+/// The app's place for the project in `dir`.
+fn editor_place(dir: &std::path::Path) -> String {
+    let name = dir.file_name().unwrap_or_default();
+    format!("editor/{}", name.to_string_lossy())
 }
 
 /// The `aftercast` program itself: this one, or the one beside the desktop app when that is

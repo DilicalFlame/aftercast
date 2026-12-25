@@ -238,8 +238,8 @@ pub fn run(home: &Home, config_path: &Path, action: AssetsAction) -> Result<u8> 
             let gone = delete(home, &mut cat, id).map_err(usage)?;
             println!("removed {} row(s)", gone.len());
         }
-        AssetsAction::View { port, no_open } => {
-            return crate::editor::run(home, config_path, None, port, !no_open, "#library");
+        AssetsAction::View => {
+            println!("{}", crate::links::open(home, "library").map_err(usage)?);
         }
     }
     Ok(ac_core::exit::OK)

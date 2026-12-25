@@ -251,17 +251,11 @@ pub enum Command {
         #[command(subcommand)]
         action: EditAction,
     },
-    /// Open the editor in the browser: every line, pause and detection of a project, cut
-    /// by hand and heard at once
+    /// Open a project in the app's editor: every line, pause and detection, cut by hand and
+    /// heard at once
     Editor {
-        /// Project to open: folder, episode or `latest` (default: the list of projects, where
-        /// a new one can be made)
+        /// Project to open: folder, episode or `latest` (default: Home, with all of them)
         session: Option<String>,
-        #[arg(long, default_value_t = 7979)]
-        port: u16,
-        /// Only print the address
-        #[arg(long)]
-        no_open: bool,
     },
     /// Open the desktop app at a place: `editor/ep042/spelling`, `settings/obs`, `live`
     Open {
@@ -1010,14 +1004,8 @@ pub enum AssetsAction {
         #[arg(long)]
         kind: Option<String>,
     },
-    /// Open the library in the editor's page
-    View {
-        #[arg(long, default_value_t = 7979)]
-        port: u16,
-        /// Only print the address
-        #[arg(long)]
-        no_open: bool,
-    },
+    /// Open the library in the app
+    View,
     /// Store a site's API key (read from stdin) in the OS keyring
     Key {
         #[arg(value_enum)]
