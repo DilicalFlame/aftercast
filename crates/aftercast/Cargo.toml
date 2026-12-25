@@ -26,6 +26,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-std", "io-util", "net", "signal"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 http-body-util = "0.1"
+tower = { version = "0.5", default-features = false, features = ["util"] }
 open = "5"
 ulid.workspace = true
 httpdate.workspace = true

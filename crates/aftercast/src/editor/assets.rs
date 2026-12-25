@@ -453,7 +453,8 @@ pub fn watch(app: &Arc<App>) {
             // A copy of many files is many events: wait for them to settle.
             std::thread::sleep(Duration::from_secs(3));
             while rx.try_recv().is_ok() {}
-            if app.job().running {
+            let at_work = app.others().values().any(|a| a.job().running);
+            if at_work || app.job().running {
                 continue; // after it, again
             }
             due = false;

@@ -138,7 +138,7 @@ async fn run(State(app): State<Arc<App>>, Json(req): Json<RunReq>) -> Api {
         ("render", false) => &["blender"],
         _ => return Err(refuse("board, draft or render")),
     };
-    let exe = std::env::current_exe().map_err(refuse)?;
+    let exe = crate::cli_exe().map_err(refuse)?;
     let (home, config) = (app.home.root().to_owned(), app.config_path.clone());
     let label = match req.what.as_str() {
         "board" => "Storyboard",

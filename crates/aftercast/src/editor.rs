@@ -15,7 +15,7 @@
 //! Without Claude Code, a model at Groq can take its place (`agent`), with the same
 //! instructions and limits.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -39,6 +39,7 @@ use http_body_util::BodyExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
+use tower::ServiceExt;
 
 use crate::error::{AppError, Result};
 use crate::{agent, project_cmd, secret, sessions_view};
@@ -123,7 +124,12 @@ struct App {
     /// The video open in the page, by id: the edit shown and changed is that video's. None,
     /// or the full video: the edit of the whole recording.
     scope: Mutex<Option<String>>,
+    /// The projects open in the desktop app, each with a state of its own (see [`Desk`]).
+    open: Open,
 }
+
+/// Every open project's state, by the project's name.
+type Open = Arc<Mutex<HashMap<String, Arc<App>>>>;
 
 /// The files the edit lives in: cuts and pause rules, marks, the lines, the spelling
 /// findings. The transcript files are written from the lines, so they follow.
@@ -254,6 +260,32 @@ fn refuse(e: impl ToString) -> (StatusCode, String) {
 }
 
 impl App {
+    fn new(
+        home: &Home,
+        config_path: &Path,
+        dir: Option<PathBuf>,
+        claude: Option<String>,
+        open: Open,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            home: home.clone(),
+            config_path: config_path.to_path_buf(),
+            dir: Mutex::new(dir),
+            job: Mutex::new(Job::default()),
+            stop: Arc::new(AtomicBool::new(false)),
+            claude,
+            turn: Mutex::new(None),
+            history: Mutex::new(History::default()),
+            scope: Mutex::new(None),
+            open,
+        })
+    }
+
+    /// The states of the projects open in the desktop app.
+    fn others(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<App>>> {
+        self.open.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn dir(&self) -> std::result::Result<PathBuf, String> {
         let dir = self.dir.lock().unwrap_or_else(PoisonError::into_inner);
         dir.clone().ok_or_else(|| "no project is open".to_owned())
@@ -419,48 +451,19 @@ impl App {
     }
 }
 
-/// Serves the editor until stopped: on the project `session` names, or with none on the
-/// list of projects.
-pub fn run(
-    home: &Home,
-    config_path: &Path,
-    session: Option<&str>,
-    port: u16,
-    open: bool,
-    // Where the page opens: `#library` for the library.
-    at: &str,
-) -> Result<u8> {
-    let config = Config::load(config_path)?;
-    let dir = match session {
-        Some(s) => Some(crate::session_dir(home, &config, Some(s))?),
-        None => None,
-    };
-    let claude = std::process::Command::new("claude")
+/// What `claude --version` says; none without Claude Code.
+fn claude_version() -> Option<String> {
+    std::process::Command::new("claude")
         .arg("--version")
         .stdin(std::process::Stdio::null())
         .output()
         .ok()
         .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
-    let place = dir.as_ref().map_or_else(
-        || "the projects".to_owned(),
-        |d: &PathBuf| d.display().to_string(),
-    );
-    let app = Arc::new(App {
-        home: home.clone(),
-        config_path: config_path.to_path_buf(),
-        dir: Mutex::new(dir),
-        job: Mutex::new(Job::default()),
-        stop: Arc::new(AtomicBool::new(false)),
-        claude,
-        turn: Mutex::new(None),
-        history: Mutex::new(History::default()),
-        scope: Mutex::new(None),
-    });
-    seed_edit(&app);
-    follow_lines(&app);
-    assets::watch(&app);
-    let router = Router::new()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+}
+
+fn router(app: Arc<App>) -> Router {
+    Router::new()
         .route("/", get(page))
         .route("/api/projects", get(projects).post(new_project))
         .route("/api/projects/delete", post(delete_project))
@@ -520,7 +523,129 @@ pub fn run(
         .merge(versions::routes())
         .layer(middleware::from_fn_with_state(app.clone(), remember))
         .layer(middleware::from_fn(guard))
-        .with_state(app.clone());
+        .with_state(app)
+}
+
+/// The editor inside the desktop app: no port, and a state of its own for every project, so
+/// each tab has its job, its undo and its assistant. `/p/<project>/...` is that project's
+/// page and API; everything else is the shelf, which lists and makes projects.
+pub struct Desk {
+    home: Home,
+    config_path: PathBuf,
+    claude: Option<String>,
+    open: Open,
+    shelf: Router,
+}
+
+impl Desk {
+    pub fn new(home: &Home, config_path: &Path) -> Self {
+        let (claude, open) = (claude_version(), Open::default());
+        let shelf = App::new(home, config_path, None, claude.clone(), Arc::clone(&open));
+        assets::watch(&shelf);
+        Self {
+            home: home.clone(),
+            config_path: config_path.to_path_buf(),
+            claude,
+            open,
+            shelf: router(shelf),
+        }
+    }
+
+    /// Answers one request of the app's page.
+    pub async fn call(&self, mut req: Request) -> Response {
+        let uri = req.uri();
+        let Some(rest) = uri.path().strip_prefix("/p/") else {
+            return self.send(self.shelf.clone(), req).await;
+        };
+        let (name, path) = rest.split_once('/').unwrap_or((rest, ""));
+        let query = uri.query().map_or(String::new(), |q| format!("?{q}"));
+        // A project's state stays with that project: the shelf lists, makes and deletes.
+        if path == "api/open" || path.starts_with("api/projects") {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        let (name, target) = (name.to_owned(), format!("/{path}{query}"));
+        let app = match self.project(&name) {
+            Ok(app) => app,
+            Err(e) => return e.into_response(),
+        };
+        let Ok(target) = target.parse() else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        *req.uri_mut() = target;
+        // ponytail: the routes are laid out again for each request, some tens of microseconds;
+        // keep the router beside the state if that ever shows.
+        self.send(router(app), req).await
+    }
+
+    async fn send(&self, router: Router, req: Request) -> Response {
+        router
+            .oneshot(req)
+            .await
+            .unwrap_or_else(|never| match never {})
+    }
+
+    /// The state of project `name`, made when first asked for.
+    fn project(&self, name: &str) -> std::result::Result<Arc<App>, (StatusCode, String)> {
+        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(app) = open.get(name) {
+            return Ok(Arc::clone(app));
+        }
+        let dir = find_project(&self.home, &self.config_path, name)?;
+        let app = App::new(
+            &self.home,
+            &self.config_path,
+            Some(dir),
+            self.claude.clone(),
+            Arc::clone(&self.open),
+        );
+        seed_edit(&app);
+        follow_lines(&app);
+        open.insert(name.to_owned(), Arc::clone(&app));
+        Ok(app)
+    }
+
+    #[cfg(test)]
+    fn others_open(&self) -> Vec<String> {
+        self.open.lock().unwrap().keys().cloned().collect()
+    }
+
+    /// The projects with work running, and what it is: they hold up an update of the app.
+    pub fn busy(&self) -> Vec<(String, &'static str)> {
+        let open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        open.iter()
+            .filter_map(|(name, app)| {
+                let job = app.job();
+                job.running.then(|| (name.clone(), busy(&job.kind)))
+            })
+            .collect()
+    }
+}
+
+/// Serves the editor until stopped: on the project `session` names, or with none on the
+/// list of projects.
+pub fn run(
+    home: &Home,
+    config_path: &Path,
+    session: Option<&str>,
+    port: u16,
+    open: bool,
+    // Where the page opens: `#library` for the library.
+    at: &str,
+) -> Result<u8> {
+    let config = Config::load(config_path)?;
+    let dir = match session {
+        Some(s) => Some(crate::session_dir(home, &config, Some(s))?),
+        None => None,
+    };
+    let place = dir.as_ref().map_or_else(
+        || "the projects".to_owned(),
+        |d: &PathBuf| d.display().to_string(),
+    );
+    let app = App::new(home, config_path, dir, claude_version(), Open::default());
+    seed_edit(&app);
+    follow_lines(&app);
+    assets::watch(&app);
+    let router = router(app);
     tokio::runtime::Runtime::new()?.block_on(async {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
             .await
@@ -546,7 +671,7 @@ async fn guard(req: Request, next: Next) -> Response {
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
     let name = host.rsplit_once(':').map_or(host, |(name, _)| name);
-    let local = matches!(name, "127.0.0.1" | "localhost");
+    let local = matches!(name, "127.0.0.1" | "localhost" | "ac.localhost");
     let change = req.method() != Method::GET;
     if !local || (change && !req.headers().contains_key("x-aftercast")) {
         return StatusCode::FORBIDDEN.into_response();
@@ -2359,8 +2484,16 @@ async fn new_project(State(app): State<Arc<App>>, Json(req): Json<NewReq>) -> Ap
 
 /// A project's folder by its name, as [`projects`] lists it.
 fn project_dir(app: &App, name: &str) -> std::result::Result<PathBuf, (StatusCode, String)> {
-    let config = Config::load(&app.config_path).map_err(refuse)?;
-    let session = Session::list(&app.home, &config)
+    find_project(&app.home, &app.config_path, name)
+}
+
+fn find_project(
+    home: &Home,
+    config_path: &Path,
+    name: &str,
+) -> std::result::Result<PathBuf, (StatusCode, String)> {
+    let config = Config::load(config_path).map_err(refuse)?;
+    let session = Session::list(home, &config)
         .into_iter()
         .find(|s| s.name() == name)
         .ok_or_else(|| refuse(format!("no project {name}")))?;
@@ -2440,6 +2573,14 @@ async fn delete_project(State(app): State<Arc<App>>, Json(req): Json<DeleteReq>)
     app.idle()?;
     let dir = project_dir(&app, &req.name)?;
     let config = Config::load(&app.config_path).map_err(refuse)?;
+    {
+        // Open in another tab: not while something works on it, and its state goes with it.
+        let mut open = app.others();
+        if let Some(other) = open.get(&req.name) {
+            other.idle()?;
+        }
+        open.remove(&req.name);
+    }
     if app.dir().ok().as_ref() == Some(&dir) {
         app.set_dir(None);
     }
@@ -2955,7 +3096,7 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
         )
     };
     // The commands it runs are this very program, on this home and config.
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = crate::cli_exe().map_err(|e| e.to_string())?;
     let mut path = vec![exe.parent().unwrap_or(Path::new(".")).to_path_buf()];
     path.extend(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),
@@ -3473,6 +3614,76 @@ mod tests {
             wav.extend(s.to_le_bytes());
         }
         assert_eq!(wav_peaks(&wav, 2), [127, 254]);
+    }
+
+    #[test]
+    fn each_open_project_has_a_state_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::resolve(Some(dir.path().join("home"))).unwrap();
+        home.init().unwrap();
+        let desk = Desk::new(&home, &home.config_file());
+        let ask = async |method: &str, uri: &str, body: Value, ours: bool| {
+            let mut req = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::HOST, "ac.localhost")
+                .header(header::CONTENT_TYPE, "application/json");
+            if ours {
+                req = req.header("x-aftercast", "1");
+            }
+            let res = desk
+                .call(req.body(Body::from(body.to_string())).unwrap())
+                .await;
+            let status = res.status();
+            let bytes = res.into_body().collect().await.unwrap().to_bytes();
+            let value = serde_json::from_slice(&bytes)
+                .unwrap_or_else(|_| json!(String::from_utf8_lossy(&bytes)));
+            (status, value)
+        };
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            for title in ["One", "Two"] {
+                let new = json!({ "title": title });
+                let (status, said) = ask("POST", "/api/projects", new, true).await;
+                assert_eq!(status, 200, "{said}");
+            }
+            let (_, list) = ask("GET", "/api/projects", Value::Null, false).await;
+            let name = |i: usize| list["projects"][i]["name"].as_str().unwrap().to_owned();
+            let (two, one) = (name(0), name(1));
+
+            // Work in one leaves the other free.
+            let state = desk.project(&one).unwrap();
+            state.job().running = true;
+            state.job().kind = "export".into();
+            let job = async |p: &str| {
+                let (_, v) = ask("GET", &format!("/p/{p}/api/job"), Value::Null, false).await;
+                v["running"].clone()
+            };
+            assert_eq!(job(&one).await, true);
+            assert_eq!(job(&two).await, false);
+            assert_eq!(desk.busy(), [(one.clone(), busy("export"))]);
+
+            // Not from another site, not to another project, not one that is not there.
+            let undo = format!("/p/{two}/api/history");
+            assert_eq!(ask("POST", &undo, json!({}), false).await.0, 403);
+            let open = format!("/p/{two}/api/open");
+            let other = json!({ "name": one });
+            assert_eq!(ask("POST", &open, other.clone(), true).await.0, 404);
+            assert_eq!(
+                ask("GET", "/p/nope/api/job", Value::Null, false).await.0,
+                400
+            );
+
+            // Deleted only once its work is done, and then its state is gone too.
+            let gone = async || {
+                ask("POST", "/api/projects/delete", other.clone(), true)
+                    .await
+                    .0
+            };
+            assert_eq!(gone().await, 409);
+            state.job().running = false;
+            assert_eq!(gone().await, 200);
+            assert_eq!(desk.others_open(), [two]);
+        });
     }
 
     #[test]
