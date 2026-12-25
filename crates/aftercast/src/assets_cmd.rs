@@ -582,6 +582,71 @@ pub fn delete(home: &Home, cat: &mut Catalog, id: i64) -> Res<Vec<i64>> {
     Ok(ids)
 }
 
+/// A folder of the library as it is typed, or why it is none: `diaries/time`.
+pub fn branch_name(typed: &str) -> Res<String> {
+    let parts: Vec<&str> = typed.split(['/', '\\']).map(str::trim).collect();
+    let bad = |p: &&str| {
+        p.is_empty()
+            || p.starts_with('.')
+            || p.ends_with('.')
+            || p.contains(|c: char| c.is_control() || "<>:\"|?*".contains(c))
+    };
+    if parts.iter().any(bad) {
+        return Err(format!(
+            "{typed:?} cannot be a folder's name: name it like diaries/time"
+        ));
+    }
+    Ok(parts.join("/"))
+}
+
+/// Where `name` can go in `dir` without taking the place of another file.
+fn free_path(dir: &Path, name: &Path) -> PathBuf {
+    let stem = name.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = name.extension().unwrap_or_default().to_string_lossy();
+    (1..)
+        .map(|n| match n {
+            1 => dir.join(format!("{stem}.{ext}")),
+            n => dir.join(format!("{stem} {n}.{ext}")),
+        })
+        .find(|p| !p.exists())
+        .expect("one is free")
+}
+
+/// Puts an asset's file in another folder of the library; the projects that use it keep it.
+pub fn move_to(home: &Home, cat: &Catalog, id: i64, branch: &str) -> Res<()> {
+    let branch = branch_name(branch)?;
+    let a = cat.get(id)?.ok_or_else(|| format!("no asset a{id}"))?;
+    if a.branch == branch {
+        return Ok(());
+    }
+    let dir = library_dir(home).join(&branch);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let to = free_path(&dir, &a.path);
+    std::fs::rename(&a.path, &to).map_err(|e| format!("{}: {e}", a.path.display()))?;
+    if let Err(e) = cat.moved(&a.path, &to, &branch) {
+        let _ = std::fs::rename(&to, &a.path);
+        return Err(e.to_string());
+    }
+    Ok(())
+}
+
+/// Copies files of this computer into a folder of the library; returns how many it took.
+pub fn bring(home: &Home, cat: &Catalog, files: &[PathBuf], branch: &str) -> Res<usize> {
+    let dir = library_dir(home).join(branch_name(branch)?);
+    let good: Vec<&PathBuf> = files
+        .iter()
+        .filter(|f| f.is_file() && assets::kind_of(f).is_some())
+        .collect();
+    if good.is_empty() {
+        return Err("Only pictures, videos, GIFs and sounds go in the library".into());
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for f in &good {
+        std::fs::copy(f, free_path(&dir, f)).map_err(|e| format!("{}: {e}", f.display()))?;
+    }
+    scan(home, cat)
+}
+
 /// A project's branches of the library.
 pub fn project_branches(dir: &Path) -> Vec<String> {
     std::fs::read_to_string(dir.join(PROJECT_BRANCHES))
@@ -1201,6 +1266,29 @@ mod tests {
         assert!(project_branches(tmp.path()).is_empty());
         set_project_branches(tmp.path(), &["b".into(), "a".into(), "b".into()]).unwrap();
         assert_eq!(project_branches(tmp.path()), ["a", "b"]);
+    }
+
+    #[test]
+    fn files_come_in_and_change_folders() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = Home::new(tmp.path().join("home"));
+        std::fs::create_dir_all(library_dir(&home)).unwrap();
+        let mine = tmp.path().join("sea.jpg");
+        std::fs::write(&mine, b"1").unwrap();
+        let cat = open(&home).unwrap();
+        let files = [mine.clone(), tmp.path().join("none.txt")];
+        assert_eq!(bring(&home, &cat, &files, "nature/sea").unwrap(), 1);
+        assert_eq!(bring(&home, &cat, &files, "nature/sea").unwrap(), 1);
+        assert!(mine.is_file(), "it is copied, not taken");
+        let all = cat.list().unwrap();
+        assert_eq!(all.len(), 2, "the second one beside the first");
+        move_to(&home, &cat, all[0].id, "calm").unwrap();
+        let moved = cat.get(all[0].id).unwrap().unwrap();
+        assert!(moved.branch == "calm" && moved.path.is_file() && !all[0].path.exists());
+        for bad in ["", "..", "a/../b", "C:/x", "/x", "a//b"] {
+            assert!(branch_name(bad).is_err(), "{bad}");
+            assert!(move_to(&home, &cat, all[1].id, bad).is_err());
+        }
     }
 
     #[test]

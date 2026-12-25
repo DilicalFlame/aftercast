@@ -364,6 +364,18 @@ impl Catalog {
         Ok((ids, Some(a.path)))
     }
 
+    /// Notes that a file is somewhere else now, with all of its scenes. Its ids stay, so the
+    /// timelines that use it still find it.
+    pub fn moved(&self, from: &Path, to: &Path, branch: &str) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE assets SET path = ?1, branch = ?2 WHERE path = ?3",
+                [key(to).as_str(), branch, key(from).as_str()],
+            )
+            .map(drop)
+            .map_err(db)
+    }
+
     fn drop_path(&mut self, path: &Path) -> Result<Vec<i64>> {
         let path = key(path);
         let tx = self.conn.transaction().map_err(db)?;
@@ -687,6 +699,16 @@ mod tests {
             rain
         );
         assert!(c.has_source("openverse", "1"));
+        c.moved(Path::new("x/rain.jpg"), Path::new("y/rain.jpg"), "sky")
+            .unwrap();
+        assert_eq!(c.get(rain).unwrap().unwrap().branch, "sky");
+        assert!(c.has_path(Path::new("y/rain.jpg")) && !c.has_path(Path::new("x/rain.jpg")));
+        c.moved(
+            Path::new("y/rain.jpg"),
+            Path::new("x/rain.jpg"),
+            "weather/rain",
+        )
+        .unwrap();
         c.set_probe(film, Some(40.0), Some(640), Some(480)).unwrap();
         c.split(film, &[(0.0, 20.0), (20.0, 40.0)]).unwrap();
         assert!(

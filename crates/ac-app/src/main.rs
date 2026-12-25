@@ -186,7 +186,7 @@ async fn answer(app: &AppHandle, req: Request) -> Response {
     match first {
         "app" => own(app, req).await,
         "engine" => app.state::<Engine>().pass(req).await,
-        "api" | "media" | "font" | "p" => app.state::<Desk>().call(req).await,
+        "api" | "asset" | "media" | "font" | "p" => app.state::<Desk>().call(req).await,
         _ => page(app, &path),
     }
 }

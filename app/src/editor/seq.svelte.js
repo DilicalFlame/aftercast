@@ -388,6 +388,17 @@ export function addClip(track, at, a) {
   if (kind === "video" && track !== scenesTrack()) Object.assign(c, { place: [0.62, 0.06, 0.33, 0], fade_in: 0.25, fade_out: 0.25 });
   s.clips.push(c); tlx.clip = c.id; saveSeq(s);
 }
+// One from the library's own page: a sound under the voice, a picture as the scene where there
+// is none, else over it.
+export function putAsset(a) {
+  if (!app.Q?.seq) return toast("Prepare this project first.", true);
+  const sound = a.kind === "audio", ts = app.Q.seq.tracks.filter(t => t.kind === (sound ? "audio" : "video") && !t.lock);
+  const at = audio.currentTime, bare = !app.P.picture && !app.Q.seq.clips.some(c => c.track === scenesTrack() && c.start <= at && c.end > at);
+  const t = sound ? ts.filter(t => t.id !== "a1").at(-1) : ts.find(t => (t.id === scenesTrack()) === bare) ?? ts[0];
+  if (t) { addClip(t.id, at, a); toast("It is at the playhead."); }
+  else if (sound) toast("There is no free sound track in this project.", true);
+  else saveScene({ asset: a.id, label: (a.caption || a.title || "").slice(0, 80) });
+}
 // Sound alone: no picture of its own, and none laid over it yet.
 export const soundOnly = () => !!app.P && !app.P.picture && !app.Q?.seq.clips.some(c => trackOf(c)?.kind === "video");
 export function saveScene(what) { // one picture from beginning to end

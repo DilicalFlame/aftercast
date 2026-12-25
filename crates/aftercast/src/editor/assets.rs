@@ -34,6 +34,10 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/api/assets/find", get(find))
         .route("/api/assets/delete", post(delete))
         .route("/api/assets/caption", post(caption))
+        .route("/api/assets/move", post(move_to))
+        .route("/api/assets/add", post(add))
+        .route("/api/assets/used", get(used))
+        .route("/api/assets/open", post(open_file))
         .route("/api/assets/branches", post(set_branches))
         .route("/api/assets/online", get(online))
         .route("/api/assets/download", post(download))
@@ -213,6 +217,79 @@ async fn caption(State(app): State<Arc<App>>, Json(req): Json<CaptionReq>) -> Ap
 }
 
 #[derive(Deserialize)]
+struct MoveReq {
+    ids: Vec<i64>,
+    branch: String,
+}
+
+/// Assets into another folder of the library.
+async fn move_to(State(app): State<Arc<App>>, Json(req): Json<MoveReq>) -> Api {
+    let cat = assets_cmd::open(&app.home).map_err(refuse)?;
+    for id in req.ids {
+        assets_cmd::move_to(&app.home, &cat, id, &req.branch).map_err(refuse)?;
+    }
+    Ok(Json(json!({})))
+}
+
+#[derive(Deserialize)]
+struct AddReq {
+    paths: Vec<PathBuf>,
+    branch: String,
+}
+
+/// Files of this computer into the library, made findable as soon as nothing else runs.
+async fn add(State(app): State<Arc<App>>, Json(req): Json<AddReq>) -> Api {
+    let home = app.home.clone();
+    let new = tokio::task::spawn_blocking(move || -> Res<usize> {
+        let cat = assets_cmd::open(&home)?;
+        assets_cmd::bring(&home, &cat, &req.paths, &req.branch)
+    })
+    .await
+    .map_err(refuse)?
+    .map_err(refuse)?;
+    // Busy now: the watcher of the folders does it after.
+    let _ = process(State(app)).await;
+    Ok(Json(json!({ "new": new })))
+}
+
+#[derive(Deserialize)]
+struct IdReq {
+    id: i64,
+    /// Show it in its folder instead of opening it.
+    #[serde(default)]
+    folder: bool,
+}
+
+/// The projects with an asset on their timeline.
+async fn used(State(app): State<Arc<App>>, Query(req): Query<IdReq>) -> Api {
+    let config = config(&app).map_err(refuse)?;
+    let uses = |dir: &std::path::Path| {
+        fs::read_to_string(dir.join(ac_render::seq::FILE))
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| Some(v["clips"].as_array()?.iter().any(|c| c["asset"] == req.id)))
+            .unwrap_or(false)
+    };
+    let names: Vec<String> = ac_core::session::Session::list(&app.home, &config)
+        .into_iter()
+        .filter(|s| uses(&s.dir))
+        .map(|s| s.name())
+        .collect();
+    Ok(Json(json!({ "projects": names })))
+}
+
+/// Opens an asset's file in the computer's own program for it, or shows its folder.
+async fn open_file(State(app): State<Arc<App>>, Json(req): Json<IdReq>) -> Api {
+    let path = asset_path(&app, req.id).ok_or_else(|| refuse("It is not in the library"))?;
+    let what = match path.parent() {
+        Some(dir) if req.folder => dir,
+        _ => &path,
+    };
+    open::that_detached(what).map_err(refuse)?;
+    Ok(Json(json!({})))
+}
+
+#[derive(Deserialize)]
 struct BranchesReq {
     branches: Vec<String>,
 }
@@ -280,22 +357,13 @@ struct DownloadReq {
 
 /// Downloads what was picked, each into its branch, and makes it findable.
 async fn download(State(app): State<Arc<App>>, Json(req): Json<DownloadReq>) -> Api {
-    for p in &req.items {
-        let b = p.branch.trim();
-        if b.is_empty() || b.contains("..") || b.contains(':') || b.starts_with(['/', '\\']) {
-            return Err(refuse(format!(
-                "{b:?} is no branch: name it like diaries/time"
-            )));
-        }
+    let mut items = Vec::new();
+    for p in req.items {
+        items.push((assets_cmd::branch_name(&p.branch).map_err(refuse)?, p.item));
     }
     app.start_assets(move |app, r| {
         let config = config(app)?;
         let mut cat = assets_cmd::open(&app.home)?;
-        let items = req
-            .items
-            .into_iter()
-            .map(|p| (p.branch.trim().trim_matches('/').to_owned(), p.item))
-            .collect();
         assets_cmd::fetch_items(&app.home, &cat, req.source, items, r)?;
         assets_cmd::process(&app.home, &config, &mut cat, true, r)
     })

@@ -2,7 +2,7 @@
   import { onMount, untrack } from "svelte";
   import { app, ui, nr, tab, clock, toast, fail, load, poll, start, startAgain, show, openPanel, seekTo, audio, onSelection, stepBack, loadVideos, scope, scoped, typingIn } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { soundOnly } from "./seq.svelte.js";
+  import { putAsset, soundOnly } from "./seq.svelte.js";
   import { menuFor, editKey } from "./menus.js";
   import Prepare from "./Prepare.svelte";
   import Edit from "./Edit.svelte";
@@ -23,6 +23,7 @@
       if (part) { if (["prepare", "edit", "videos", "shorts", "motion"].includes(part)) open(part === "shorts" ? "videos" : part); else if (app.P?.ready) { open("edit"); if (part === "export") ui.exporting = "full"; else openPanel(part); } }
       if (q.t && app.P?.ready) seekTo(+q.t);
     }),
+    put: a => loaded.then(() => putAsset(a)),
     shown: on => { if (!on) audio.pause(); },
   }));
   $effect(() => { ui.video; ui.folder; ui.view; untrack(() => { if (app.P?.ready && (app.P.scope?.id ?? "full") !== scoped()) scope(); }); });

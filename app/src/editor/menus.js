@@ -10,7 +10,6 @@ import { shuttle, stepFrame, toEdge,
 import { float, pop, menu, closePop } from "./pop.js";
 import { wavePoint } from "./wave.js";
 import { group, clipCtrl, clipKey, copyPart, pasteClip, canPaste } from "./seq.svelte.js";
-import { lib } from "./library.js";
 
 export function hearItems([a, b]) { // a stretch heard again: as set up, or by another model for this once
   const S = app.S, go = (model, online) => () => start("api/hear", { range: [a, b], ...(model ? { model, online } : {}) });
@@ -84,7 +83,6 @@ function inputMenu(el) {
 export function menuFor(e) {
   const P = app.P, t = e.target, copy = text => navigator.clipboard.writeText(text).then(() => toast("Copied."), fail);
   if (t.matches("input[type=text], input[type=password], input[type=number], textarea")) return inputMenu(t);
-  if (t.closest("#library")) return lib.menu?.(t) ?? null;
   if (!P?.ready || ui.view !== "edit") return null;
   const gap = t.closest("[data-gap]"); if (gap) { pausePop(gap); return null; }
   const range = (a, b, kind, why) => change("api/cut", { ranges: [[a, b]], kind, why });

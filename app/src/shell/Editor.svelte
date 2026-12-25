@@ -12,9 +12,11 @@
   let at = $derived(read(place));
   const project = read(place).rest[0];
   let page = $state.raw(null); // { asked(part, q), shown(on) }, once it is there
+  const held = []; // put there before its page was
   open.set(project, {
     go,
-    ready: p => (page = p),
+    ready: p => { page = p; held.splice(0).forEach(p.put); },
+    put: a => (page ? page.put(a) : held.push(a)), // a file of the library, onto its timeline
     title: (t, icon) => name(id, t, icon),
     busy: part => { const t = shell.tabs.find(t => t.id === id); if (t) t.busy = part; }, // how far its work is, 0 to 1, or null
     key: e => window.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey })),
