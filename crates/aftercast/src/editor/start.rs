@@ -47,6 +47,7 @@ async fn obs(State(app): State<Arc<App>>) -> Api {
                 json!({
                     "ok": true,
                     "scenes": snap.scenes.len(),
+                    "names": snap.scenes,
                     "overlays": snap.media.items.iter().any(|i| i.overlay.is_some()),
                     "mic": device(false),
                     "camera": device(true),

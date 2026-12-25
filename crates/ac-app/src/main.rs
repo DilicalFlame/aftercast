@@ -22,7 +22,9 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 /// The scheme the page lives on: `http://ac.localhost` in the WebView of Windows.
@@ -92,6 +94,8 @@ fn main() {
             show(app);
         }))
         .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::Builder::new().build())
         // Where the window was, its size and whether it filled the screen: as it was left.
         .plugin(
             tauri_plugin_window_state::Builder::default()
@@ -227,6 +231,11 @@ async fn own(app: &AppHandle, req: Request) -> Response {
                 Json(json!({ "place": place })).into_response()
             }
             "/app/session" => app.state::<Engine>().stands().into_response(),
+            // Whether it opens when Windows starts.
+            "/app/starts" => {
+                let on = app.autolaunch().is_enabled().unwrap_or(false);
+                Json(json!({ "on": on })).into_response()
+            }
             "/app/version" => Json(json!({ "version": env!("CARGO_PKG_VERSION") })).into_response(),
             _ => StatusCode::NOT_FOUND.into_response(),
         };
@@ -240,9 +249,27 @@ async fn own(app: &AppHandle, req: Request) -> Response {
     if path == "/app/session" {
         return app.state::<Engine>().start(&body).await;
     }
+    if path == "/app/starts" {
+        let on = body["on"].as_bool().unwrap_or(false);
+        let auto = app.autolaunch();
+        return match if on { auto.enable() } else { auto.disable() } {
+            Ok(()) => Json(json!({ "on": on })).into_response(),
+            Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+        };
+    }
     let Some(window) = app.get_webview_window("main") else {
         return StatusCode::GONE.into_response();
     };
+    // A folder of this computer, chosen in the system's own window; none when it is closed.
+    if path == "/app/folder" {
+        let (tell, told) = tokio::sync::oneshot::channel();
+        let ask = app.dialog().file().set_parent(&window);
+        ask.pick_folder(|folder| {
+            let _ = tell.send(folder);
+        });
+        let folder = told.await.ok().flatten().map(|f| f.to_string());
+        return Json(json!({ "path": folder })).into_response();
+    }
     let done = match (path.as_str(), body["do"].as_str().unwrap_or("")) {
         ("/app/window", "minimize") => window.minimize(),
         ("/app/window", "maximize") => match window.is_maximized() {

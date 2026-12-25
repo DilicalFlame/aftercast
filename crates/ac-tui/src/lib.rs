@@ -19,6 +19,7 @@ pub use pager::run as page;
 mod pick;
 pub use pick::pick;
 mod settings;
+pub use settings::{Kind as SettingKind, Setting, When, all as settings};
 mod starting;
 mod theme;
 

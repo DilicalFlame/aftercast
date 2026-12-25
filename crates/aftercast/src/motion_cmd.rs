@@ -861,7 +861,7 @@ fn loudness(config: &Config, file: &Path) -> Result<()> {
 /// Blender: `AFTERCAST_BLENDER`, then the usual places, then the Microsoft Store app's
 /// launcher (its blender.exe cannot be run directly; the launcher passes the arguments on,
 /// waits and gives back the exit code, but none of the output).
-fn blender_exe() -> Res<PathBuf> {
+pub fn blender_exe() -> Res<PathBuf> {
     if let Ok(p) = std::env::var("AFTERCAST_BLENDER") {
         return Ok(p.into());
     }

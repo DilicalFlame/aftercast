@@ -47,6 +47,7 @@ use crate::{agent, project_cmd, secret, sessions_view};
 mod assets;
 mod elements;
 mod motion;
+mod prefs;
 mod seq;
 mod shelf;
 mod start;
@@ -539,6 +540,7 @@ fn router(app: Arc<App>) -> Router {
         .merge(assets::routes())
         .merge(elements::routes())
         .merge(motion::routes())
+        .merge(prefs::routes())
         .merge(seq::routes())
         .merge(shelf::routes())
         .merge(start::routes())

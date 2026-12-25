@@ -12,7 +12,7 @@ use ac_core::config::{Config, Transcriber, is_secret_ref};
 use ac_core::{Home, exit};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Status {
+pub enum Status {
     Ok,
     Warn,
     /// Failed; carries the exit code this failure maps to.
@@ -20,10 +20,10 @@ enum Status {
 }
 
 #[derive(Debug)]
-struct Check {
-    name: String,
-    status: Status,
-    detail: String,
+pub struct Check {
+    pub name: String,
+    pub status: Status,
+    pub detail: String,
 }
 
 impl Check {
@@ -38,9 +38,15 @@ impl Check {
 
 /// Runs all checks, prints a table and returns the process exit code.
 pub fn run(home: &Home, config_path: Option<PathBuf>) -> u8 {
-    let path = config_path.unwrap_or_else(|| home.config_file());
+    let checks = checks(home, &config_path.unwrap_or_else(|| home.config_file()));
+    print_table(&checks);
+    exit_code(&checks)
+}
+
+/// Looks at everything Aftercast needs; takes some seconds.
+pub fn checks(home: &Home, path: &Path) -> Vec<Check> {
     let mut checks = Vec::new();
-    let config = match Config::load(&path) {
+    let config = match Config::load(path) {
         Ok(config) => {
             checks.push(Check::new("config", Status::Ok, path.display()));
             config
@@ -101,9 +107,7 @@ pub fn run(home: &Home, config_path: Option<PathBuf>) -> u8 {
     checks.push(clock());
     checks.push(keyring());
     checks.push(obs(&config));
-
-    print_table(&checks);
-    exit_code(&checks)
+    checks
 }
 
 /// OBS reachability and configured scenes. Only a warning: OBS may simply not be running.

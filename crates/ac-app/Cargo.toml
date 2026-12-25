@@ -24,10 +24,12 @@ reqwest = "0.13"
 serde.workspace = true
 serde_json.workspace = true
 tauri = "2"
+tauri-plugin-autostart = "2"
 tauri-plugin-deep-link = "2"
+tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-window-state = "2"
-tokio = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["sync", "time"] }
 tracing.workspace = true
 
 # Where a file dropped on the page or picked in it is on the disk: only WebView2 can say.

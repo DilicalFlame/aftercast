@@ -133,7 +133,7 @@ pub fn overlay_new(
         println!("  npm install && npm run build");
     }
     println!("  aftercast plugin add . --link    # use it in place while you edit");
-    println!("  aftercast rehearse               # see it in the editor, saves reload it");
+    println!("  aftercast open overlays          # see it in the app, saves reload it");
     Ok(exit::OK)
 }
 
@@ -298,6 +298,22 @@ fn order_with(config: &Config, id: &str) -> Vec<String> {
         .collect();
     order.insert(0, id.to_owned());
     order
+}
+
+/// The add-on in a folder or a zip on this computer, to show what it asks for before
+/// [`plugin_add`] takes it in.
+pub fn plugin_look(home: &Home, source: &str) -> Result<Plugin> {
+    let scratch = Scratch::new(home)?;
+    let dir = match classify(source)? {
+        Source::Folder(dir) => dir,
+        Source::Zip(zip) => {
+            let into = scratch.0.join("zip");
+            unzip(&zip, &into)?;
+            into
+        }
+        Source::Git(_) => return usage("choose a folder or a zip on this computer"),
+    };
+    Plugin::load(&manifest_root(&dir)?).map_err(AppError::Usage)
 }
 
 /// `aftercast plugin add <path | zip | git-url>`.
@@ -516,13 +532,7 @@ fn finish_add(
         plugin.id,
         if link { "linked" } else { "copied" }
     );
-    println!(
-        "Open `aftercast rehearse`: it is a layer next to the built-in overlays; right-click a"
-    );
-    println!(
-        "scene to add it to OBS as a Browser source (/overlay/{}).",
-        plugin.id
-    );
+    println!("It is a layer next to the built-in overlays now: `aftercast open overlays`.");
     Ok(exit::OK)
 }
 

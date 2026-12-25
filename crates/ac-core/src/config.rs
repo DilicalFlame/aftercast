@@ -301,15 +301,17 @@ fn set_in(
 ) -> std::result::Result<(), String> {
     let parts: Vec<&str> = key.split('.').collect();
     let (name, tables) = parts.split_last().expect("split yields one part");
-    let mut table = doc.as_table_mut();
+    // A table may be written inline: `links = { text = "..." }`.
+    let mut table: &mut dyn toml_edit::TableLike = doc.as_table_mut();
     for part in tables {
         if !table.contains_key(part) {
             let mut new = toml_edit::Table::new();
             new.set_implicit(false);
             table.insert(part, toml_edit::Item::Table(new));
         }
-        table = table[part]
-            .as_table_mut()
+        table = table
+            .get_mut(part)
+            .and_then(toml_edit::Item::as_table_like_mut)
             .ok_or_else(|| format!("{key}: {part} is not a table"))?;
     }
     match value {
@@ -326,8 +328,11 @@ fn set_in(
             };
             // Keep a trailing comment on the line, in the same column, if the key had one.
             let old = table.get(name).and_then(toml_edit::Item::as_value).cloned();
-            table[name] = value;
-            if let (Some(old), Some(v)) = (old, table[name].as_value_mut()) {
+            table.insert(name, value);
+            if let (Some(old), Some(v)) = (
+                old,
+                table.get_mut(name).and_then(toml_edit::Item::as_value_mut),
+            ) {
                 let width = |v: &toml_edit::Value| {
                     let mut v = v.clone();
                     v.decor_mut().clear();
