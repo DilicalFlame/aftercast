@@ -21,12 +21,18 @@ use serde_json::{Value, json};
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 /// The scheme the page lives on: `http://ac.localhost` in the WebView of Windows.
 const SCHEME: &str = "ac";
 /// A folder to serve the page from in place of the built-in one, read at every request (for
 /// working on the page without rebuilding the app).
 const PAGE_ENV: &str = "AFTERCAST_APP_PAGE";
+
+/// What is kept of the window from one start to the next.
+const KEPT: StateFlags = StateFlags::SIZE
+    .union(StateFlags::POSITION)
+    .union(StateFlags::MAXIMIZED);
 
 /// The place a link asked for before the page was there to show it.
 #[derive(Default)]
@@ -84,6 +90,12 @@ fn main() {
             show(app);
         }))
         .plugin(tauri_plugin_deep_link::init())
+        // Where the window was, its size and whether it filled the screen: as it was left.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(KEPT)
+                .build(),
+        )
         .manage(Asked::default())
         .register_asynchronous_uri_scheme_protocol(SCHEME, |ctx, request, responder| {
             let app = ctx.app_handle().clone();
@@ -114,10 +126,13 @@ fn main() {
             let url = format!("{SCHEME}://localhost/").parse()?;
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol(url))
                 .title("aftercast")
-                .inner_size(1600.0, 900.0)
+                // The size it goes to when it stops filling the screen.
+                .inner_size(1360.0, 800.0)
                 .min_inner_size(960.0, 600.0)
                 .center()
                 .decorations(false)
+                // Shown once it is where it was left, so it is not seen moving there.
+                .visible(false)
                 .background_color(tauri::window::Color(0x1a, 0x1a, 0x1c, 0xff))
                 // Files are dropped on the page itself, which knows where they landed.
                 .disable_drag_drop_handler()
@@ -131,6 +146,12 @@ fn main() {
                 .build()?;
             #[cfg(windows)]
             files::tell_paths(&window)?;
+            // The first time there is nothing to go back to: it fills the screen.
+            let kept = app.path().app_config_dir()?.join(app.handle().filename());
+            if !kept.is_file() {
+                window.maximize()?;
+            }
+            window.show()?;
             Ok(())
         })
         .run(tauri::generate_context!())
