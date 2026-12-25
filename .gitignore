@@ -6,3 +6,8 @@ python/__pycache__/
 # The editor page is built from crates/aftercast/editor into crates/aftercast/src/editor.html
 crates/aftercast/editor/node_modules/
 crates/aftercast/editor/dist/
+
+# The page of the desktop app is built from app/ into app/dist
+app/node_modules/
+app/dist/
+crates/ac-app/gen/

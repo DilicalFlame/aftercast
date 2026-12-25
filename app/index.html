@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en" data-theme="graphite">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>aftercast</title>
+<script>
+  // Before anything is drawn, so a light window never starts dark.
+  try { document.documentElement.dataset.theme = JSON.parse(localStorage.look2 || "{}").theme || "graphite"; } catch {}
+</script>
+</head>
+<body>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

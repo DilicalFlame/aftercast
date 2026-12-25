@@ -1,6 +1,22 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# The desktop app needs its page built first (app/README.md): `cargo build -p ac-app`.
+default-members = [
+  "crates/ac-bot",
+  "crates/ac-capture",
+  "crates/ac-core",
+  "crates/ac-library",
+  "crates/ac-mcp",
+  "crates/ac-obs",
+  "crates/ac-post",
+  "crates/ac-render",
+  "crates/ac-server",
+  "crates/ac-template",
+  "crates/ac-tui",
+  "crates/ac-youtube",
+  "crates/aftercast",
+]
 
 [workspace.package]
 version = "0.1.0"

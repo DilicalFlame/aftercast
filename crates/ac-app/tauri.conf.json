@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "aftercast",
+  "mainBinaryName": "aftercast-app",
+  "identifier": "io.github.dilicalflame.aftercast",
+  "build": { "frontendDist": "../../app/dist" },
+  "app": {
+    "windows": [],
+    "security": { "capabilities": ["main"] }
+  },
+  "bundle": {
+    "icon": ["../../assets/logo/logo-32.png", "../../assets/logo/logo-128.png", "../../assets/logo/logo-256.png", "../../assets/logo/favicon.ico"]
+  },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["aftercast"] } }
+  }
+}

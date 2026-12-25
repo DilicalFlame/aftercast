@@ -1,0 +1,181 @@
+//! The aftercast desktop app: a window around the page in `app/`, and the page's way to the
+//! engine. The page is served, and its requests are answered, through one scheme inside this
+//! process: nothing listens on a port for it.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use aftercast::editor::Desk;
+use aftercast::links;
+use axum::Json;
+use axum::body::Body;
+use axum::extract::Request;
+use axum::http::{Method, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use http_body_util::BodyExt;
+use serde_json::{Value, json};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_deep_link::DeepLinkExt;
+
+/// The scheme the page lives on: `http://ac.localhost` in the WebView of Windows.
+const SCHEME: &str = "ac";
+/// A folder to serve the page from in place of the built-in one, read at every request (for
+/// working on the page without rebuilding the app).
+const PAGE_ENV: &str = "AFTERCAST_APP_PAGE";
+
+/// The place a link asked for before the page was there to show it.
+#[derive(Default)]
+struct Asked(Mutex<Option<String>>);
+
+fn main() {
+    let home = match ac_core::Home::resolve(None) {
+        Ok(home) => home,
+        Err(e) => {
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        }
+    };
+    if home.root().is_dir() {
+        ac_core::logging::init(&home.logs_dir(), 0, false);
+    }
+    let config =
+        std::env::var_os("AFTERCAST_CONFIG").map_or_else(|| home.config_file(), PathBuf::from);
+    tauri::Builder::default()
+        // First, so a second start only hands its link over and ends.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _dir| {
+            show(app);
+        }))
+        .plugin(tauri_plugin_deep_link::init())
+        .manage(Asked::default())
+        .register_asynchronous_uri_scheme_protocol(SCHEME, |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let answer = answer(&app, request.map(Body::from)).await;
+                let (parts, body) = answer.into_parts();
+                let bytes = body.collect().await.map(|b| b.to_bytes().to_vec());
+                responder.respond(axum::http::Response::from_parts(
+                    parts,
+                    bytes.unwrap_or_default(),
+                ));
+            });
+        })
+        .setup(move |app| {
+            app.manage(Desk::new(&home, &config));
+            let handle = app.handle().clone();
+            for url in app.deep_link().get_current()?.unwrap_or_default() {
+                go(&handle, url.as_str());
+            }
+            app.deep_link().on_open_url(move |event| {
+                for url in event.urls() {
+                    go(&handle, url.as_str());
+                }
+            });
+            let url = format!("{SCHEME}://localhost/").parse()?;
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol(url))
+                .title("aftercast")
+                .inner_size(1600.0, 900.0)
+                .min_inner_size(960.0, 600.0)
+                .center()
+                .decorations(false)
+                .background_color(tauri::window::Color(0x1a, 0x1a, 0x1c, 0xff))
+                // Files are dropped on the page itself, which knows where they landed.
+                .disable_drag_drop_handler()
+                .build()?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("the app to start");
+}
+
+/// Brings the window to the front.
+fn show(app: &AppHandle) -> Option<WebviewWindow> {
+    let window = app.get_webview_window("main")?;
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+    Some(window)
+}
+
+/// Shows the place a link names. One that names none opens Home, which says so.
+fn go(app: &AppHandle, link: &str) {
+    let place = links::place(link).unwrap_or_else(|| "home?unknown=1".into());
+    *app.state::<Asked>().0.lock().expect("link lock") = Some(place);
+    if let Some(window) = show(app) {
+        // The page asks for it; before it is loaded there is nothing to tell.
+        let _ = window.eval("window.asked?.()");
+    }
+}
+
+/// One request of the page: the app's own, the engine's, or a file of the page.
+async fn answer(app: &AppHandle, req: Request) -> Response {
+    let path = req.uri().path().to_owned();
+    let first = path.split('/').nth(1).unwrap_or("");
+    match first {
+        "app" => own(app, req).await,
+        "api" | "media" | "font" | "p" => app.state::<Desk>().call(req).await,
+        _ => page(app, &path),
+    }
+}
+
+fn page(app: &AppHandle, path: &str) -> Response {
+    let file = match path.trim_start_matches('/') {
+        "" => "index.html",
+        file => file,
+    };
+    let found = match std::env::var_os(PAGE_ENV) {
+        Some(dir) if !file.contains("..") => std::fs::read(PathBuf::from(dir).join(file)).ok(),
+        _ => app.asset_resolver().get(file.into()).map(|a| a.bytes),
+    };
+    let kind = match file.rsplit_once('.').map_or("", |(_, x)| x) {
+        "html" => "text/html; charset=utf-8",
+        "js" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "woff2" => "font/woff2",
+        "png" => "image/png",
+        "jpg" => "image/jpeg",
+        "txt" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    };
+    match found {
+        Some(bytes) => ([(header::CONTENT_TYPE, kind)], bytes).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// What the page asks of the app itself.
+async fn own(app: &AppHandle, req: Request) -> Response {
+    let path = req.uri().path().to_owned();
+    if req.method() == Method::GET {
+        return match path.as_str() {
+            "/app/asked" => {
+                let place = app.state::<Asked>().0.lock().expect("link lock").take();
+                Json(json!({ "place": place })).into_response()
+            }
+            "/app/version" => Json(json!({ "version": env!("CARGO_PKG_VERSION") })).into_response(),
+            _ => StatusCode::NOT_FOUND.into_response(),
+        };
+    }
+    // As for the engine: a header no page from another site can send.
+    if !req.headers().contains_key("x-aftercast") {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let body = req.into_body().collect().await.map(|b| b.to_bytes());
+    let body: Value = serde_json::from_slice(&body.unwrap_or_default()).unwrap_or_default();
+    let Some(window) = app.get_webview_window("main") else {
+        return StatusCode::GONE.into_response();
+    };
+    let done = match (path.as_str(), body["do"].as_str().unwrap_or("")) {
+        ("/app/window", "minimize") => window.minimize(),
+        ("/app/window", "maximize") => match window.is_maximized() {
+            Ok(true) => window.unmaximize(),
+            _ => window.maximize(),
+        },
+        ("/app/window", "close") => window.close(),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    match done {
+        Ok(()) => Json(json!({})).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}

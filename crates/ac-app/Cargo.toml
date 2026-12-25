@@ -1,0 +1,27 @@
+[package]
+name = "ac-app"
+description = "The aftercast desktop app."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "aftercast-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+aftercast = { path = "../aftercast" }
+ac-core.workspace = true
+axum = { version = "0.8", default-features = false, features = ["json"] }
+http-body-util = "0.1"
+serde.workspace = true
+serde_json.workspace = true
+tauri = "2"
+tauri-plugin-deep-link = "2"
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+tracing.workspace = true
