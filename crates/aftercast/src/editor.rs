@@ -515,6 +515,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/media/thumb/{id}", get(video_thumb))
         .route("/font/{name}", get(font))
         .route("/media/audio", get(audio))
+        .route("/media/cover", get(cover_file))
         .route("/media/out", get(out_file))
         .merge(assets::routes())
         .merge(elements::routes())
@@ -553,6 +554,10 @@ impl Desk {
 
     /// Answers one request of the app's page.
     pub async fn call(&self, mut req: Request) -> Response {
+        // No address leads here, only the scheme of the app's own window, whose requests name
+        // no host: that part of `guard` is met. Its other part, for changes, holds as ever.
+        let local = header::HeaderValue::from_static("localhost");
+        req.headers_mut().insert(header::HOST, local);
         let uri = req.uri();
         let Some(rest) = uri.path().strip_prefix("/p/") else {
             return self.send(self.shelf.clone(), req).await;
@@ -671,7 +676,7 @@ async fn guard(req: Request, next: Next) -> Response {
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
     let name = host.rsplit_once(':').map_or(host, |(name, _)| name);
-    let local = matches!(name, "127.0.0.1" | "localhost" | "ac.localhost");
+    let local = matches!(name, "127.0.0.1" | "localhost");
     let change = req.method() != Method::GET;
     if !local || (change && !req.headers().contains_key("x-aftercast")) {
         return StatusCode::FORBIDDEN.into_response();
@@ -2417,6 +2422,10 @@ async fn projects(State(app): State<Arc<App>>) -> Api {
                 "exported": exported,
                 "stream": is_stream(&s),
                 "live": s.meta.status == Status::Live,
+                "recorded": s.meta.is_recording(),
+                "touched": touched(&s.dir),
+                "shorts": shorts(&s.dir),
+                "cover": cover(&s.dir).is_some(),
             })
         })
         .collect();
@@ -2425,7 +2434,9 @@ async fn projects(State(app): State<Arc<App>>) -> Api {
     all.sort_by_key(|s| s.slug != current);
     let series: Vec<Value> = all
         .iter()
-        .map(|s| json!({ "slug": s.slug, "name": s.name }))
+        .map(
+            |s| json!({ "slug": s.slug, "name": s.name, "short": s.short, "next": s.next_episode }),
+        )
         .collect();
     let open = app
         .dir()
@@ -2434,6 +2445,60 @@ async fn projects(State(app): State<Arc<App>>) -> Api {
     Ok(Json(
         json!({ "projects": list, "series": series, "open": open }),
     ))
+}
+
+/// When the edit of the project in `dir` last changed, in seconds since 1970.
+fn touched(dir: &Path) -> u64 {
+    EDIT_FILES
+        .iter()
+        .chain(&["session.toml"])
+        .filter_map(|f| dir.join(f).metadata().ok()?.modified().ok())
+        .filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .max()
+        .unwrap_or(0)
+}
+
+/// How many shorts were cut from the project in `dir` and exported.
+fn shorts(dir: &Path) -> usize {
+    fs::read_dir(dir.join("out/shorts")).map_or(0, |d| {
+        d.flatten()
+            .filter(|e| rendered(&e.path()).is_some())
+            .count()
+    })
+}
+
+/// A still picture that stands for the project in `dir`: the thumbnail of a video made from
+/// it, or what was on screen in the middle of the recording.
+fn cover(dir: &Path) -> Option<PathBuf> {
+    let folders = |p: &Path| -> Vec<PathBuf> {
+        let mut all: Vec<_> = fs::read_dir(p)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        all.sort();
+        all
+    };
+    let thumb = folders(&dir.join("out"))
+        .iter()
+        .flat_map(|kind| folders(kind))
+        .map(|video| video.join("thumb.jpg"))
+        .find(|t| t.is_file());
+    thumb.or_else(|| {
+        let mut frames = folders(&dir.join("derived/frames"));
+        frames.retain(|f| f.extension().is_some_and(|x| x == "jpg"));
+        (!frames.is_empty()).then(|| frames.swap_remove(frames.len() / 2))
+    })
+}
+
+/// `/media/cover`: the open project's [`cover`].
+async fn cover_file(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    match app.dir().ok().and_then(|d| cover(&d)) {
+        Some(path) => file(&path, &headers),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -3626,7 +3691,6 @@ mod tests {
             let mut req = Request::builder()
                 .method(method)
                 .uri(uri)
-                .header(header::HOST, "ac.localhost")
                 .header(header::CONTENT_TYPE, "application/json");
             if ours {
                 req = req.header("x-aftercast", "1");
