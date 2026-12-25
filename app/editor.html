@@ -6,6 +6,12 @@
 <link rel="icon" href="data:,">
 <title>aftercast</title>
 <script src="/look.js"></script>
+<script>
+  // One project a page: "api/..." and "media/..." are that project's from here on.
+  const base = document.createElement("base");
+  base.href = "/p/" + encodeURIComponent(new URLSearchParams(location.search).get("p")) + "/";
+  document.head.append(base);
+</script>
 </head>
 <body>
 <script type="module" src="/src/editor/main.js"></script>
