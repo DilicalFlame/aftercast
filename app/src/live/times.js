@@ -14,6 +14,12 @@ export function recorded(files, when) {
   }
   return null;
 }
+// The other way round: the moment `s` seconds into one file.
+export function when(file, s) {
+  let ms = Date.parse(file.start) + s * 1000;
+  for (const p of file.pauses ?? []) if (ms > Date.parse(p.from)) ms += Date.parse(p.to) - Date.parse(p.from);
+  return new Date(ms).toISOString();
+}
 // The planned chapters of outline.md: "Tokenizer (8 min)" a line.
 export const plan = text => (text ?? "").split("\n").map(l => l.trim().replace(/^[-*+]?\s*(\d+[.)])?\s*/, "")).filter(l => l && !l.startsWith("#"))
   .map(l => { const m = l.match(/^(.*?) \((\d+) min\)$/); return m ? { title: m[1], min: +m[2] } : { title: l, min: 0 }; });

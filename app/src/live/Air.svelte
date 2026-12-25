@@ -6,7 +6,7 @@
   import Dialog from "../ui/Dialog.svelte";
   import Icon from "../ui/Icon.svelte";
   import Ring from "../ui/Ring.svelte";
-  import { L, start, tell, leave, length, look, over, paused, since } from "./live.svelte.js";
+  import { L, already, start, tell, leave, length, look, over, paused, since } from "./live.svelte.js";
   import OnAir from "./OnAir.svelte";
   import Over from "./Over.svelte";
   import Ready from "./Ready.svelte";
@@ -37,7 +37,7 @@
   $effect(() => { if (t) t.dot = v?.begun && v.kind === kind && !over(v) ? { live: "var(--red)", record: "var(--marigold)", rehearse: "var(--sky)" }[kind] : null; });
 
   async function begin() {
-    if (kind !== "record") return tell("go_live");
+    if (kind !== "record") return tell(already(v) ? "begin" : "go_live");
     for (count = v.record.countdown_s; count > 0; count--) { await new Promise(r => setTimeout(r, 1000)); if (count === null) return; }
     count = null; tell("begin");
   }

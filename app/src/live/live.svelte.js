@@ -28,6 +28,7 @@ export async function follow() { // for as long as the app is open
         const v = await api("/engine/live/view?since=" + (L.v?.rev ?? ""));
         ahead = Date.parse(v.now) - Date.now(); got = Date.now(); L.now = Date.parse(v.now);
         if (v.notice && v.notice !== L.v?.notice && WRONG.test(v.notice)) say(v.notice[0].toUpperCase() + v.notice.slice(1));
+        if (v.session !== L.v?.session && loud) tell("meters", { on: true });
         L.v = v;
         await wait(120);
         continue;
@@ -73,13 +74,16 @@ export const length = v => v.kind === "record"
 export const at = (v, t) => v.kind === "record" ? recorded(v.anchors.recordings ?? [], t)
   : v.live_since ? Math.max(0, (Date.parse(t) - Date.parse(v.live_since)) / 1000) : null;
 
+// YouTube has it live already: aftercast was closed, or came late.
+export const already = v => v.kind === "live" && v.youtube?.life === "live";
+
 export const mic = v => v.obs.audio.find(a => a.kind.includes("input_capture"));
 export const overlay = (v, name) => v.overlays.find(o => o.name === name)?.on;
 
 // The meters: on while a page shows them.
 let watching = 0, loud = 0;
 export function meters() {
-  if (++watching === 1) {
+  if (++watching === 1 && !loud) {
     tell("meters", { on: true });
     loud = setInterval(async () => {
       if (!L.v || document.hidden) return;
@@ -89,7 +93,12 @@ export function meters() {
       take(m ? L.levels[m.name] ?? -60 : -60);
     }, 120);
   }
-  return () => { if (--watching === 0) { clearInterval(loud); if (L.v && !L.v.gone) tell("meters", { on: false }); } };
+  // A page that takes over from this one keeps them on.
+  return () => { watching--; setTimeout(() => {
+    if (watching || !loud) return;
+    clearInterval(loud); loud = 0;
+    if (L.v && !L.v.gone) tell("meters", { on: false });
+  }, 500); };
 }
 // How loud the voice was, second by second of the recording, for its picture.
 // ponytail: only what was heard while a page was open; read the file if gaps ever matter.

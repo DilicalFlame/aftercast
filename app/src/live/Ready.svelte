@@ -10,7 +10,7 @@
   import Rename from "../ui/Rename.svelte";
   import Ring from "../ui/Ring.svelte";
   import Switch from "../ui/Switch.svelte";
-  import { L, start, tell, mic } from "./live.svelte.js";
+  import { L, already, start, tell, mic } from "./live.svelte.js";
   import { checks } from "./checks.js";
   import { connected, parts } from "./scene.js";
   import Description from "./Description.svelte";
@@ -29,10 +29,10 @@
   let all = $derived(checks(v)), ok = $derived(all.filter(c => c.state === "ok").length), bad = $derived(all.filter(c => c.state === "fail"));
   let can = $derived(!all.some(c => c.state === "fail" && c.stops));
   const WORDS = { live: ["Go live", "live", "Starting soon shows first"], record: ["Record", "rec", ""], rehearse: ["Rehearse", "live", "Only you see it"] };
-  let words = $derived(WORDS[kind]);
+  let words = $derived(already(v) ? ["Go on", "live", "It is live on YouTube already"] : WORDS[kind]);
   let under = $derived(!can ? `First: ${bad.find(c => c.stops).label.toLowerCase().replace("obs", "OBS").replace("youtube", "YouTube")}`
     : rec ? (v.record.countdown_s ? `Counts down from ${v.record.countdown_s}, then rolls` : "Starts at once")
-    : kind === "live" && !v.starting_screen ? "Your main scene shows first" : words[2]);
+    : kind === "live" && !already(v) && !v.starting_screen ? "Your main scene shows first" : words[2]);
   $effect(() => { if (going) { const t = setTimeout(() => (going = false), 6000); return () => clearTimeout(t); } });
 
   async function openObs() {
@@ -43,6 +43,7 @@
   function fix(c) {
     if (c.fix.do === "obs") openObs();
     else if (c.fix.do === "mic") tell("mute", { input: mic(v).name, on: false });
+    else if (c.fix.do === "rec") tell("record", { action: "start" });
     else if (c.fix.do) go(c.fix.do);
     else if (c.fix.url) window.open(c.fix.url);
   }
