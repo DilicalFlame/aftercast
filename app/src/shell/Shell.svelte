@@ -15,12 +15,13 @@
   import Air from "../live/Air.svelte";
   import { follow } from "../live/live.svelte.js";
   import Player from "../live/Player.svelte";
+  import Overlays from "../overlays/Overlays.svelte";
   import Editor from "./Editor.svelte";
   import Search from "./Search.svelte";
   import { shell, go, close, step, say } from "./shell.svelte.js";
   import { read } from "./places.js";
 
-  const PAGES = { home: Home, welcome: Welcome, sessions: Sessions, session: Session, series: Series, editor: Editor, live: Air, record: Air, rehearse: Air, player: Player };
+  const PAGES = { home: Home, welcome: Welcome, sessions: Sessions, session: Session, series: Series, editor: Editor, live: Air, record: Air, rehearse: Air, player: Player, overlays: Overlays };
   const OVER = { new: NewProject, series: NewSeries, delete: DeleteProject, search: Search };
 
   async function asked(place) { // a link was followed: from the command line, the browser, another app

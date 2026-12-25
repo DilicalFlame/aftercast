@@ -65,3 +65,4 @@ button:disabled { cursor: default; opacity: .45; }
 /* How a project stands. */
 .next { color: var(--marigold-text); } .done { color: var(--moss-text); } .red { color: var(--red); } .dim { color: var(--dim); }
 .btn.stop { background: var(--red); color: var(--on-red); } .btn.stop:hover { background: var(--red-ring); }
+.txt { width: 100%; border: 2px solid transparent; border-radius: 13px; background: var(--raised); color: var(--text); padding: 9px 13px; outline: none; font: 500 14.5px var(--ui); user-select: text; } .txt:focus { border-color: var(--marigold); }

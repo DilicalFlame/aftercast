@@ -1,5 +1,5 @@
 <script module>
-  // items: [label, run, { key, bad, on }] and null for a line between.
+  // items: [label, run, { key, bad, on, icon }], a text for a heading and null for a line between.
   let at = $state.raw(null);
   export function menu(e, items, { under } = {}) {
     e.preventDefault(); e.stopPropagation();
@@ -9,6 +9,7 @@
 </script>
 
 <script>
+  import Icon from "./Icon.svelte";
   let box = $state();
   $effect(() => {
     if (!box) return;
@@ -34,9 +35,10 @@
     <!-- A popover, so that it is above a dialog too. -->
     <div class="menu" bind:this={box} popover="auto" role="menu" tabindex="-1" onkeydown={keys} ontoggle={e => { if (e.newState === "closed" && at) at = null; }}>
       {#each at.items as item}
-        {#if item}
+        {#if typeof item === "string"}<h3>{item}</h3>
+        {:else if item}
           {@const [label, run, o = {}] = item}
-          <button role="menuitem" class:bad={o.bad} class:on={o.on} onmouseenter={e => e.currentTarget.focus()} onclick={() => { shut(); run(); }}><span>{label}</span>{#if o.key}<small>{o.key}</small>{/if}</button>
+          <button role="menuitem" class:bad={o.bad} class:on={o.on} onmouseenter={e => e.currentTarget.focus()} onclick={() => { shut(); run(); }}>{#if o.icon}<Icon name={o.icon} size={17} />{/if}<span>{label}</span>{#if o.key}<small>{o.key}</small>{/if}</button>
         {:else}<hr>{/if}
       {/each}
     </div>
@@ -47,6 +49,7 @@
   .menu { position: fixed; inset: auto; margin: 0; border: 0; padding: 8px; min-width: 200px; max-height: 70vh; overflow: auto; border-radius: 18px; background: var(--raised); color: var(--text); box-shadow: 0 14px 44px #0008; }
   button { width: 100%; min-height: 36px; padding: 0 12px; border-radius: 11px; display: flex; align-items: center; gap: 28px; text-align: left; }
   button:focus { background: var(--hover); outline: none; }
+  h3 { font-size: 15px; padding: 8px 12px 6px; } button :global(svg) { margin-right: -14px; color: var(--dim); }
   span { flex: 1; } small { color: var(--dim); font-size: 13px; }
   .on span { font-weight: 700; color: var(--marigold-text); }
   .bad { color: var(--red); }

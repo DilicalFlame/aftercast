@@ -54,10 +54,11 @@ export async function start(kind, more = {}) {
 }
 export const leave = () => start("none").then(() => (L.stands = {}));
 
-export const tell = (cmd, more = {}) => api2("/engine/api/command", { cmd, ...more });
-const api2 = (path, body) => fetch(path, { method: "POST", headers: { "content-type": "application/json", "x-aftercast": "1" }, body: JSON.stringify(body) })
+export const tell = (cmd, more = {}) => send("/engine/api/command", { cmd, ...more });
+// Told, with nothing to wait for but whether it was taken.
+export const send = (path, body) => fetch(path, { method: "POST", headers: { "content-type": "application/json", "x-aftercast": "1" }, body: JSON.stringify(body) })
   .then(async r => { if (!r.ok) throw new Error((await r.text()) || r.statusText); }).catch(fail);
-export const viewer = (author, text, more = {}) => api2("/engine/rehearse/chat", { author, text, role: "viewer", ...more });
+export const viewer = (author, text, more = {}) => send("/engine/rehearse/chat", { author, text, role: "viewer", ...more });
 export const stamp = () => new Date(Date.now() + ahead).toISOString();
 export const by = { by: "tui" };
 
@@ -121,9 +122,11 @@ export function watch(scene) {
 }
 async function draw() {
   while (asked.length) {
-    const scene = asked.findLast(s => s())?.();
+    let want = null;
+    for (let i = asked.length; i-- && !want;) want = asked[i]();
+    const [scene, clear] = [want].flat(); // [name, true]: what is see-through stays so
     if (scene && !document.hidden && L.v && !L.v.gone) {
-      try { const r = await fetch("/engine/live/shot?scene=" + encodeURIComponent(scene)); const p = r.ok && (await r.text()); if (p) pics[scene] = p; } catch { /* the next one */ }
+      try { const r = await fetch("/engine/live/shot?scene=" + encodeURIComponent(scene) + (clear ? "&clear=true" : "")); const p = r.ok && (await r.text()); if (p) pics[scene] = p; } catch { /* the next one */ }
     }
     await new Promise(r => setTimeout(r, 300));
   }
