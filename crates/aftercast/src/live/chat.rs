@@ -672,6 +672,58 @@ impl Controller {
     }
 
     /// `!title`, confirmed in the TUI.
+    /// The title of the session; a stream's is set on YouTube first, so the two stay alike.
+    pub(super) async fn set_title(&mut self, title: String) {
+        let title: String = title.trim().chars().take(100).collect();
+        if title.is_empty() || title == self.title {
+            return;
+        }
+        if !self.local() && !self.rehearse {
+            let id = self.session.meta.video_id.clone();
+            if let Err(e) = self.yt.update_title(&id, &title).await {
+                self.notice = Some(format!("title not set: {e}"));
+                return;
+            }
+            self.emit(
+                "youtube",
+                EventKind::TitlePushed {
+                    title: title.clone(),
+                },
+            );
+        }
+        self.session.meta.title_at_start = Some(title.clone());
+        self.title = title;
+        self.save_session();
+        self.render();
+    }
+
+    /// Takes a message out of the chat, on YouTube and here.
+    pub(super) async fn remove_message(&mut self, id: String) {
+        if !self.rehearse
+            && let Err(e) = self.yt.delete_chat(&id).await
+        {
+            self.notice = Some(format!("the message is still there: {e}"));
+            return;
+        }
+        Arc::make_mut(&mut self.chat).retain(|m| m.id != id);
+    }
+
+    /// Keeps a viewer from chatting, and takes what they wrote away here (YouTube does there).
+    pub(super) async fn block(&mut self, channel_id: String, seconds: Option<u32>) {
+        let chat = self.session.meta.live_chat_id.clone().unwrap_or_default();
+        if !self.rehearse
+            && let Err(e) = self.yt.ban(&chat, &channel_id, seconds).await
+        {
+            self.notice = Some(format!("they can still chat: {e}"));
+            return;
+        }
+        Arc::make_mut(&mut self.chat).retain(|m| m.author_channel_id != channel_id);
+        self.notice = Some(match seconds {
+            Some(s) => format!("quiet for {} minutes", s.div_ceil(60)),
+            None => "blocked".into(),
+        });
+    }
+
     pub(super) async fn confirm_title(&mut self, ok: bool) {
         let Some(title) = self.pending_title.take() else {
             return;

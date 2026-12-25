@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 pub type Levels = Arc<Mutex<HashMap<String, f32>>>;
 
 /// The recording as OBS last reported it (`aftercast record` asks every few seconds).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
 pub struct RecStats {
     /// Free space where OBS records, in MB.
     pub disk_mb: f64,
@@ -34,7 +34,7 @@ pub fn db(mul: f32) -> f32 {
 }
 
 /// An input with audio: a mic, desktop audio, a media source.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Audio {
     pub name: String,
     /// OBS input kind, e.g. `wasapi_input_capture` for a mic.
@@ -51,7 +51,7 @@ impl Audio {
 }
 
 /// One source placed in a scene (a camera, a window capture, a nested scene).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Item {
     pub scene: String,
     pub source: String,
@@ -96,7 +96,7 @@ mod overlay_name_tests {
 }
 
 /// The hardware behind a capture input: the mic's or camera's device name.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Device {
     /// The OBS input using it.
     pub input: String,
@@ -107,7 +107,7 @@ pub struct Device {
 }
 
 /// Scenes, audio and sources, as listed after connecting or a change in OBS.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Media {
     /// In OBS's order.
     pub scenes: Vec<String>,

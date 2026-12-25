@@ -506,6 +506,7 @@ async fn live_session(
             // Headless runs start at once; the TUI starts the session from Home.
             begin: cli.no_tui && !cli.draft,
             samples: false,
+            serve: cli.serve,
         },
     )
     .await?;
@@ -519,11 +520,22 @@ async fn live_session(
         msgs,
         mut view,
         controller,
+        server,
         ..
     } = handles;
+    // The app looks at the session through the overlay server only.
+    if cli.serve
+        && let Err(e) = server
+    {
+        let _ = commands.send(ac_core::command::Command::Quit);
+        let _ = controller.await;
+        return Err(error::AppError::Usage(format!(
+            "the overlay server could not start: {e}"
+        )));
+    }
     let (external_tx, external) = std::sync::mpsc::channel();
     let config = ac_core::Config::load(config_path)?;
-    if rehearse {
+    if rehearse && !cli.serve {
         open_rehearse_page(config.overlay.port);
     }
     if let Err(e) = hotkeys(
@@ -552,6 +564,9 @@ async fn live_session(
         let _ = msgs.send(live::Msg::KeysHook(started));
     }
     drop(msgs);
+    if cli.serve {
+        return serve_app(clock, commands, view, external, controller).await;
+    }
     let ui_commands = commands.clone();
     let ui_view = view.clone();
     let ui =
@@ -592,6 +607,55 @@ async fn live_session(
         );
     }
     Ok(exit::OK)
+}
+
+/// Keeps a session going for the desktop app until it ends. One that never started, or is over,
+/// ends by itself once the app is gone.
+async fn serve_app(
+    clock: std::sync::Arc<Clock>,
+    commands: tokio::sync::mpsc::UnboundedSender<ac_core::command::Command>,
+    view: tokio::sync::watch::Receiver<ac_tui::View>,
+    external: std::sync::mpsc::Receiver<ac_tui::External>,
+    mut controller: tokio::task::JoinHandle<()>,
+) -> Result<u8> {
+    use ac_core::command::Command as C;
+    // The app reads this line, then asks the overlay server.
+    println!("session ready");
+    const GONE: std::time::Duration = std::time::Duration::from_secs(150);
+    let since = std::time::Instant::now();
+    let mut every = tokio::time::interval(std::time::Duration::from_millis(200));
+    loop {
+        tokio::select! {
+            done = &mut controller => {
+                done.map_err(|e| error::AppError::Usage(format!("session task failed: {e}")))?;
+                return Ok(exit::OK);
+            }
+            _ = every.tick() => {}
+        }
+        for asked in external.try_iter() {
+            match asked {
+                // Kept at once under a stand-in name; the app asks for the real one.
+                ac_tui::External::Checkpoint(pressed_at) => {
+                    let n = view.borrow().state.checkpoints.len() + 1;
+                    let _ = commands.send(C::Checkpoint {
+                        title: format!("Checkpoint {n}"),
+                        pressed_at: pressed_at.min(clock.now_ts()),
+                        by: ac_core::event::By::Hotkey,
+                    });
+                }
+                ac_tui::External::Message(text) => tracing::warn!("{text}"),
+            }
+        }
+        let over = {
+            let v = view.borrow();
+            let kept = v.meta.is_recording()
+                && v.state.obs_record == Some(ac_core::event::OutputState::Stopped);
+            !v.begun || v.state.ended || kept
+        };
+        if over && live::page::idle(since) > GONE {
+            let _ = commands.send(C::Quit);
+        }
+    }
 }
 
 /// Runs this same command line again in series `slug` (the TUI is closed and the draft gone).
@@ -856,6 +920,7 @@ async fn overlay_editor(
             record: false,
             begin: false,
             samples: true,
+            serve: false,
         },
     )
     .await?;

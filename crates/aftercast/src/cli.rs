@@ -51,6 +51,10 @@ pub struct Cli {
     #[arg(long, hide = true, requires = "no_tui")]
     pub draft: bool,
 
+    /// Run the session for the desktop app: no TUI, commands and the view over the local API
+    #[arg(long, hide = true, conflicts_with = "no_tui")]
+    pub serve: bool,
+
     #[command(subcommand)]
     pub command: Option<Command>,
 }

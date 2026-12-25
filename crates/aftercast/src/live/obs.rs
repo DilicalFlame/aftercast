@@ -19,6 +19,8 @@ pub enum ObsLink {
     Fake {
         scenes: Vec<String>,
         msgs: mpsc::UnboundedSender<Msg>,
+        /// What OBS shows: `obs.jpg` of the fixture folder.
+        shot: Option<Vec<u8>>,
     },
 }
 
@@ -227,9 +229,7 @@ impl Controller {
             Update::Items(detail) => self.obs_items = Arc::new(detail),
             Update::Source(detail) => self.obs_source = Arc::new(detail),
             Update::Shot(image) => {
-                if let Some(slot) = &self.shot_slot
-                    && let Ok(mut g) = slot.lock()
-                {
+                if let Ok(mut g) = self.shot_slot.lock() {
                     *g = image;
                 }
             }
@@ -622,6 +622,10 @@ impl Controller {
             self.notice = Some("OBS is not connected".into());
             return;
         }
+        if self.ending.is_some() && screen_s == 0 {
+            self.end_now(); // the rest of the end screen is skipped
+            return;
+        }
         if self.ending.is_some() {
             self.notice = Some("already ending; :end cancel stays live".into());
             return;
@@ -724,7 +728,7 @@ impl Controller {
         self.pending_scenes.push_back(name.clone());
         let sent = match &self.obs {
             ObsLink::Real(tx) => tx.send(Request::SetScene(name)).is_ok(),
-            ObsLink::Fake { scenes, msgs } => {
+            ObsLink::Fake { scenes, msgs, .. } => {
                 let update = if scenes.contains(&name) {
                     Update::Scene(name)
                 } else {
@@ -742,7 +746,7 @@ impl Controller {
     pub(super) fn obs_request(&mut self, request: Request) {
         let sent = match &self.obs {
             ObsLink::Real(tx) => tx.send(request).is_ok(),
-            ObsLink::Fake { msgs, .. } => {
+            ObsLink::Fake { msgs, shot, .. } => {
                 let echo = match request {
                     Request::Mute { input, muted } => Update::Mute { input, muted },
                     Request::Volume { input, db } => Update::Volume { input, db },
@@ -765,6 +769,12 @@ impl Controller {
                     } else {
                         OutputState::Stopped
                     }),
+                    Request::Shot { .. } => {
+                        use base64::Engine;
+                        let Some(jpg) = shot else { return };
+                        let text = base64::engine::general_purpose::STANDARD.encode(jpg);
+                        Update::Shot(format!("data:image/jpeg;base64,{text}"))
+                    }
                     // The fake OBS has no audio to measure.
                     _ => return,
                 };
@@ -837,6 +847,9 @@ impl Controller {
         }
         if let ObsLink::Real(tx) = &self.obs {
             let _ = tx.send(Request::Meters(on));
+        } else if on && let Ok(mut map) = self.obs_levels.lock() {
+            // The fake OBS: a voice and some sound.
+            map.extend([("Mic/Aux".into(), -14.0), ("Desktop Audio".into(), -26.0)]);
         }
     }
 

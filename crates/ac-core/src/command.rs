@@ -44,6 +44,20 @@ pub enum Command {
         pressed_at: Timestamp,
         by: By,
     },
+    /// The title of the session, and of its broadcast on YouTube.
+    Title {
+        title: String,
+    },
+    /// Takes one message out of the chat on YouTube.
+    RemoveMessage {
+        id: String,
+    },
+    /// Keeps a viewer from chatting: for `seconds`, or for good.
+    Block {
+        channel_id: String,
+        #[serde(default)]
+        seconds: Option<u32>,
+    },
     /// BRB on/off; `None` toggles.
     Brb {
         #[serde(default)]

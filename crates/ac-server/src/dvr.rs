@@ -179,9 +179,14 @@ fn media_dir(s: &Shared) -> Option<&Path> {
 
 /// `/rehearse/dvr/index.json`: the recording's fragments, or why there is nothing to scrub.
 pub(crate) async fn index(State(s): State<Arc<Shared>>) -> Response {
-    let Some(dir) = media_dir(&s).map(Path::to_path_buf) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
+    match media_dir(&s) {
+        Some(dir) => index_of(dir.to_path_buf()).await,
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// The index of the newest recording in `dir`.
+pub async fn index_of(dir: PathBuf) -> Response {
     let found = tokio::task::spawn_blocking(move || {
         let path = latest(&dir)?;
         let index = File::open(&path).and_then(|mut f| scan(&mut f)).ok()?;
@@ -259,9 +264,14 @@ const BUDGET: u64 = 6 << 20;
 /// boundary: the start, or a fragment from the index), as many whole ones as fit about 6 MB,
 /// made fit for a media source. `Content-Range` says what came.
 pub(crate) async fn file(State(s): State<Arc<Shared>>, headers: HeaderMap) -> Response {
-    let Some(dir) = media_dir(&s).map(Path::to_path_buf) else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
+    match media_dir(&s) {
+        Some(dir) => file_of(dir.to_path_buf(), headers).await,
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// The boxes of the newest recording in `dir` that `headers` ask for.
+pub async fn file_of(dir: PathBuf, headers: HeaderMap) -> Response {
     let from = headers
         .get(header::RANGE)
         .and_then(|v| v.to_str().ok())

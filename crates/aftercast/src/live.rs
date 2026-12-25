@@ -6,6 +6,7 @@ mod capture;
 mod chat;
 mod latency;
 mod obs;
+pub mod page;
 
 pub(crate) use obs::{has_obs, open_obs};
 
@@ -97,6 +98,8 @@ pub struct Handles {
     /// Subscribed before the first event, so no startup event is missed.
     pub events: broadcast::Receiver<Arc<Event>>,
     pub controller: tokio::task::JoinHandle<()>,
+    /// Where the overlay server answers, or why it does not.
+    pub server: std::result::Result<SocketAddr, String>,
 }
 
 pub struct Options<'a> {
@@ -114,6 +117,8 @@ pub struct Options<'a> {
     /// `aftercast overlay edit`: a rehearse whose page is the editor alone; OBS's overlay pages
     /// play their samples.
     pub samples: bool,
+    /// Run for the desktop app, with no screen of its own.
+    pub serve: bool,
     /// Start the session at once (headless, scripts). Otherwise the TUI's Home starts it;
     /// until then a new session is a draft that quitting deletes.
     pub begin: bool,
@@ -198,7 +203,10 @@ fn watch_overlays(
 
 /// Resolves the broadcast, opens or creates its session and starts the controller.
 pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result<Handles> {
-    let config = Config::load(config_path)?;
+    let mut config = Config::load(config_path)?;
+    // In the app OBS is opened when the streamer says so.
+    config.obs.launch &= !opts.serve;
+    let config = config;
     let clock = Arc::new(Clock::new());
     let (msg_tx, msg_rx) = mpsc::unbounded_channel();
     let rehearse_dir = home.join("rehearse");
@@ -253,10 +261,11 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
             chat_id: None,
             actual_start: None,
             actual_end: None,
+            viewers: None,
         }
     } else {
         let video_id = if video_id.is_empty() {
-            find_stream(&yt, home).await?
+            find_stream(&yt, home, !opts.serve).await?
         } else {
             video_id.clone()
         };
@@ -349,7 +358,10 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         }
         None => (None, None),
     };
-    let shot_slot = page.as_ref().map(ac_server::Rehearse::shot_slot);
+    // The latest picture OBS gave of a scene, for whoever watches one.
+    let shot_slot = page
+        .as_ref()
+        .map_or_else(Arc::default, ac_server::Rehearse::shot_slot);
     let yt = Arc::new(yt);
     let begun_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let started = clock.now_ts();
@@ -376,7 +388,7 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         }));
     }
 
-    let (obs, obs_task) = connect_obs(&config, opts.mock.is_some(), &msg_tx);
+    let (obs, obs_task) = connect_obs(&config, opts.mock, &msg_tx);
     // Sent even when 0: it undoes a delay a crashed run left in OBS.
     if let obs::ObsLink::Real(tx) = &obs {
         let _ = tx.send(ac_obs::Request::Delay(obs_delay(home, &config)));
@@ -449,6 +461,17 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
     let overlays = ac_server::Overlays::delayed(stream_delay_ms(&config));
     ac_server::apply_theme(&overlays, &config, &home.join("plugins"));
     let (state_tx, state_rx) = watch::channel(session_state.clone());
+    let (view_tx, view_rx) = watch::channel(None);
+    let desk = page::router(
+        home,
+        page::Desk::new(
+            view_rx,
+            cmd_tx.clone(),
+            clock.clone(),
+            shot_slot.clone(),
+            session.dir.join("media"),
+        ),
+    );
     let server = serve(
         home,
         (&config, config_path),
@@ -456,10 +479,11 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         state_rx,
         &cmd_tx,
         &clock,
-        page,
+        (page, desk),
     )
     .await;
 
+    let served = server.clone();
     let bot = config.bot.enabled.then(|| ac_bot::Bot::new(&config.bot));
     let capture = capture::Capture::new(home, &config, &session);
     if config.capture.shell {
@@ -530,7 +554,8 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         begun_flag,
         yt_status: None,
         going_live: false,
-        auto_streamed: false,
+        // The app's Go live starts the stream too.
+        auto_streamed: opts.serve,
         obs_items: Arc::default(),
         obs_source: Arc::default(),
         shot_slot,
@@ -546,6 +571,9 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         renderer,
         events: events_tx.clone(),
         view: None,
+        desk: None,
+        viewers: None,
+        most_viewers: 0,
         chapters: Vec::new(),
         description: None,
         render_error: None,
@@ -599,8 +627,9 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         restart_series: None,
         discard: false,
     };
-    let (view_tx, view_rx) = watch::channel(controller.snapshot());
-    controller.view = Some(view_tx);
+    let (ui_tx, ui_rx) = watch::channel(controller.snapshot());
+    controller.view = Some(ui_tx);
+    controller.desk = Some(view_tx);
 
     if !opts.record {
         controller.revive(&broadcast);
@@ -631,7 +660,8 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         clock,
         commands: cmd_tx,
         msgs: msg_tx,
-        view: view_rx,
+        view: ui_rx,
+        server: served,
         events: events_rx,
         controller: handle,
     })
@@ -681,10 +711,10 @@ pub(crate) fn client(
 /// folder back), or with `--mock` a fake OBS.
 fn connect_obs(
     config: &Config,
-    mock: bool,
+    mock: Option<&Path>,
     msgs: &mpsc::UnboundedSender<Msg>,
 ) -> (obs::ObsLink, Option<tokio::task::JoinHandle<()>>) {
-    if mock {
+    if let Some(dir) = mock {
         let scenes: Vec<String> = config
             .obs
             .scenes
@@ -724,6 +754,7 @@ fn connect_obs(
         return (
             obs::ObsLink::Fake {
                 scenes,
+                shot: fs::read(dir.join("obs.jpg")).ok(),
                 msgs: msgs.clone(),
             },
             None,
@@ -762,7 +793,7 @@ async fn serve(
     state: watch::Receiver<SessionState>,
     commands: &mpsc::UnboundedSender<Command>,
     clock: &Arc<Clock>,
-    rehearse: Option<ac_server::Rehearse>,
+    (rehearse, more): (Option<ac_server::Rehearse>, axum::Router),
 ) -> std::result::Result<SocketAddr, String> {
     let token_file = home.join("state/api-token");
     let token =
@@ -777,6 +808,7 @@ async fn serve(
         plugins: home.join("plugins"),
         config: config_path.to_path_buf(),
         rehearse,
+        more,
     };
     let port = config.overlay.port;
     let (addr, server) = ac_server::bind(port, shared)
@@ -824,7 +856,7 @@ fn watch_quest_file(
 /// No link given: take the channel's live or upcoming broadcast. With none ready, copy the
 /// Studio link to the clipboard and wait for one to appear. If YouTube can't be asked, fall
 /// back to resuming the last session.
-async fn find_stream(yt: &Client, home: &Home) -> Result<String> {
+async fn find_stream(yt: &Client, home: &Home, copy: bool) -> Result<String> {
     match yt.find_broadcast().await {
         Ok(Some(id)) => return Ok(id),
         Ok(None) => {}
@@ -834,7 +866,7 @@ async fn find_stream(yt: &Client, home: &Home) -> Result<String> {
         "https://studio.youtube.com/channel/{}/livestreaming",
         yt.my_channel().await?.id
     );
-    let copied = copy_to_clipboard(&studio);
+    let copied = copy && copy_to_clipboard(&studio);
     eprintln!(
         "No stream is ready to start. Create one in YouTube Studio:
   {studio}"
@@ -1073,7 +1105,7 @@ struct Controller {
     obs_source: Arc<ac_core::obs::SourceDetail>,
     watch_source: Option<(String, Instant)>,
     /// OBS's picture of the scene the editor shows, and until when it keeps asking.
-    shot_slot: Option<Arc<std::sync::Mutex<String>>>,
+    shot_slot: Arc<std::sync::Mutex<String>>,
     watch_shot: Option<(String, Instant)>,
     watch_scene: Option<(String, Instant)>,
     watch_tick: u8,
@@ -1087,6 +1119,10 @@ struct Controller {
     renderer: Renderer,
     events: broadcast::Sender<Arc<Event>>,
     view: Option<watch::Sender<View>>,
+    /// The same view, for the desktop app.
+    desk: Option<watch::Sender<Option<View>>>,
+    viewers: Option<u64>,
+    most_viewers: u64,
     chapters: Vec<Chapter>,
     description: Option<Description>,
     render_error: Option<String>,
@@ -1680,6 +1716,12 @@ impl Controller {
                 pressed_at,
                 by,
             } => self.retake(since_mark, pressed_at, by),
+            Command::Title { title } => self.set_title(title).await,
+            Command::RemoveMessage { id } => self.remove_message(id).await,
+            Command::Block {
+                channel_id,
+                seconds,
+            } => self.block(channel_id, seconds).await,
             Command::Brb { on, by } => self.brb(on, by),
             Command::Privacy { on, by } => self.privacy(on, by),
             Command::Scene { name } => {
@@ -1720,8 +1762,7 @@ impl Controller {
                     .watch_shot
                     .as_ref()
                     .is_none_or(|(old, _)| *old != scene)
-                    && let Some(slot) = &self.shot_slot
-                    && let Ok(mut image) = slot.lock()
+                    && let Ok(mut image) = self.shot_slot.lock()
                 {
                     image.clear();
                 }
@@ -2082,6 +2123,8 @@ impl Controller {
         };
         self.service_state("youtube", ServiceStatus::Ok);
         self.auto_stream();
+        self.viewers = broadcast.viewers;
+        self.most_viewers = self.most_viewers.max(broadcast.viewers.unwrap_or(0));
         let anchors = &mut self.session.meta.anchors;
         let mut changed = false;
         // actualStartTime never changes for a video; keep the first one seen.
@@ -2193,6 +2236,11 @@ impl Controller {
             restart_series: self.restart_series.clone(),
             rec: self.rec_stats,
             rec_s: self.recordings.recorded(self.clock.now_ts()),
+            rehearse: self.rehearse,
+            title: self.title.clone(),
+            viewers: self.viewers,
+            most_viewers: self.most_viewers,
+            overlays_off: self.overlays_off.clone(),
         }
     }
 
@@ -2493,6 +2541,9 @@ impl Controller {
         self.state_tx.send_replace(self.state.clone());
         if let Some(view) = &self.view {
             view.send_replace(self.snapshot());
+        }
+        if let Some(desk) = &self.desk {
+            desk.send_replace(Some(self.snapshot()));
         }
     }
 }

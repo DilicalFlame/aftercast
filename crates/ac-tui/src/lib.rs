@@ -114,6 +114,15 @@ pub struct View {
     pub rec: Option<ac_core::obs::RecStats>,
     /// Seconds recorded so far, pauses left out.
     pub rec_s: f64,
+    /// A rehearsal: YouTube and its viewers are pretend.
+    pub rehearse: bool,
+    /// The session's title, on YouTube too for a stream.
+    pub title: String,
+    /// Watching now, and the most there were (YouTube tells them once a minute).
+    pub viewers: Option<u64>,
+    pub most_viewers: u64,
+    /// Overlays turned off with `:overlay <name> off`.
+    pub overlays_off: std::collections::BTreeSet<String>,
 }
 
 /// What Home shows about the session's series.
@@ -238,6 +247,11 @@ fn outline(view: &View) -> Vec<String> {
                 .trim_start_matches(|c: char| c.is_ascii_digit())
                 .trim_start_matches(['.', ')'])
                 .trim()
+        })
+        // How long it is planned to take is for the app.
+        .map(|l| match l.rsplit_once(" (") {
+            Some((title, len)) if len.ends_with(" min)") => title,
+            _ => l,
         })
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .map(str::to_owned)
@@ -4129,6 +4143,11 @@ mod tests {
             restart_series: None,
             rec: None,
             rec_s: 0.0,
+            rehearse: false,
+            title: String::new(),
+            viewers: None,
+            most_viewers: 0,
+            overlays_off: Default::default(),
             series: SeriesInfo {
                 slug: "idd".into(),
                 all: vec![

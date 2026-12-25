@@ -3,6 +3,7 @@
 //! process: nothing listens on a port for it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod engine;
 #[cfg(windows)]
 mod files;
 
@@ -16,6 +17,7 @@ use axum::body::Body;
 use axum::extract::Request;
 use axum::http::{Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use engine::Engine;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use tauri::webview::NewWindowResponse;
@@ -111,6 +113,7 @@ fn main() {
         })
         .setup(move |app| {
             app.manage(Desk::new(&home, &config));
+            app.manage(Engine::new(&home, &config));
             let handle = app.handle().clone();
             if first {
                 go(&handle, "welcome");
@@ -182,6 +185,7 @@ async fn answer(app: &AppHandle, req: Request) -> Response {
     let first = path.split('/').nth(1).unwrap_or("");
     match first {
         "app" => own(app, req).await,
+        "engine" => app.state::<Engine>().pass(req).await,
         "api" | "media" | "font" | "p" => app.state::<Desk>().call(req).await,
         _ => page(app, &path),
     }
@@ -222,6 +226,7 @@ async fn own(app: &AppHandle, req: Request) -> Response {
                 let place = app.state::<Asked>().0.lock().expect("link lock").take();
                 Json(json!({ "place": place })).into_response()
             }
+            "/app/session" => app.state::<Engine>().stands().into_response(),
             "/app/version" => Json(json!({ "version": env!("CARGO_PKG_VERSION") })).into_response(),
             _ => StatusCode::NOT_FOUND.into_response(),
         };
@@ -232,6 +237,9 @@ async fn own(app: &AppHandle, req: Request) -> Response {
     }
     let body = req.into_body().collect().await.map(|b| b.to_bytes());
     let body: Value = serde_json::from_slice(&body.unwrap_or_default()).unwrap_or_default();
+    if path == "/app/session" {
+        return app.state::<Engine>().start(&body).await;
+    }
     let Some(window) = app.get_webview_window("main") else {
         return StatusCode::GONE.into_response();
     };

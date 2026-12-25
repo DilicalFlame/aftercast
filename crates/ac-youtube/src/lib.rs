@@ -108,6 +108,8 @@ pub struct Broadcast {
     pub chat_id: Option<String>,
     pub actual_start: Option<Timestamp>,
     pub actual_end: Option<Timestamp>,
+    /// Watching right now, while live (YouTube leaves it out when viewers are hidden).
+    pub viewers: Option<u64>,
 }
 
 impl Broadcast {
@@ -132,6 +134,9 @@ impl Broadcast {
             chat_id: text(&details["activeLiveChatId"]),
             actual_start: time(&details["actualStartTime"]),
             actual_end: time(&details["actualEndTime"]),
+            viewers: details["concurrentViewers"]
+                .as_str()
+                .and_then(|n| n.parse().ok()),
         })
     }
 }
@@ -148,6 +153,7 @@ enum Http {
     Get,
     Put,
     Post,
+    Delete,
 }
 
 #[derive(Debug, Clone)]
@@ -480,6 +486,46 @@ impl Client {
         Ok(())
     }
 
+    /// `liveChatMessages.delete`: takes a message out of the chat.
+    pub async fn delete_chat(&self, message: &str) -> Result<()> {
+        self.call(
+            Request {
+                method: Method::ChatDelete,
+                http: Http::Delete,
+                path: "liveChat/messages",
+                query: vec![("id", message.into())],
+                body: None,
+            },
+            false,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// `liveChatBans.insert`: keeps a viewer from chatting, for `seconds` or for good.
+    pub async fn ban(&self, chat_id: &str, channel_id: &str, seconds: Option<u32>) -> Result<()> {
+        let mut snippet = json!({
+            "liveChatId": chat_id,
+            "type": if seconds.is_some() { "temporary" } else { "permanent" },
+            "bannedUserDetails": { "channelId": channel_id },
+        });
+        if let Some(s) = seconds {
+            snippet["banDurationSeconds"] = s.into();
+        }
+        self.call(
+            Request {
+                method: Method::BansInsert,
+                http: Http::Post,
+                path: "liveChat/bans",
+                query: vec![("part", "snippet".into())],
+                body: Some(json!({ "snippet": snippet })),
+            },
+            false,
+        )
+        .await?;
+        Ok(())
+    }
+
     async fn call(&self, request: Request, critical: bool) -> Result<Value> {
         self.quota
             .check(request.method, critical, self.clock.now_ts())?;
@@ -518,6 +564,7 @@ async fn send(http: &reqwest::Client, auth: &Auth, request: &Request) -> Result<
         Http::Get => http.get(url),
         Http::Put => http.put(url),
         Http::Post => http.post(url),
+        Http::Delete => http.delete(url),
     };
     let mut builder = builder.bearer_auth(token).query(&request.query);
     if let Some(body) = &request.body {

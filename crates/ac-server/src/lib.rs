@@ -2,7 +2,7 @@
 //! `127.0.0.1` only. Overlay pages for OBS browser sources, a WebSocket that pushes
 //! [`OverlayMsg`]s, `GET /api/state` and token-protected `POST /api/command`.
 
-mod dvr;
+pub mod dvr;
 mod media;
 pub mod plugins;
 mod rehearse;
@@ -232,6 +232,8 @@ pub struct Shared {
     pub config: PathBuf,
     /// `aftercast rehearse`: serves the rehearse page at `/rehearse`.
     pub rehearse: Option<Rehearse>,
+    /// More routes, of whoever runs the session (the desktop app's view of it).
+    pub more: Router,
 }
 
 /// Binds `127.0.0.1:port` (0 picks a free port) and returns the address and the server
@@ -246,6 +248,7 @@ pub async fn bind(
         shared.rehearse.is_some(),
     );
     let watch_overlays = shared.overlays.clone();
+    let more = shared.more.clone();
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
     let addr = listener.local_addr()?;
     let app = Router::new()
@@ -292,6 +295,7 @@ pub async fn bind(
         .route("/rehearse/add-source", post(rehearse::add_source))
         .route("/rehearse/mode", post(rehearse::mode))
         .with_state(Arc::new(shared))
+        .merge(more)
         .layer(axum::middleware::from_fn(read_cors));
     let tick_overlays = shared_overlays_for_tick(&watch_overlays);
     tokio::spawn(async move {
@@ -1067,6 +1071,7 @@ mod tests {
             plugins: dir.join("plugins"),
             config: dir.join("aftercast.toml"),
             rehearse: None,
+            more: Router::new(),
         };
         let (addr, server) = bind(0, shared).await.unwrap();
         tokio::spawn(server);
@@ -1396,6 +1401,7 @@ n = 9
             plugins: PathBuf::new(),
             config: PathBuf::new(),
             rehearse: page,
+            more: Router::new(),
         };
         let page = || {
             Rehearse::new(
@@ -1425,6 +1431,7 @@ n = 9
             plugins: dir.path().join("plugins"),
             config: dir.path().join("aftercast.toml"),
             rehearse: Some(Rehearse::new(feed_rx, mpsc::unbounded_channel().0)),
+            more: Router::new(),
         };
         let (addr, server) = bind(0, shared).await.unwrap();
         tokio::spawn(server);
@@ -1554,6 +1561,7 @@ n = 9
                 watch::channel(Feed::default()).1,
                 mpsc::unbounded_channel().0,
             )),
+            more: Router::new(),
         };
         let (addr, server) = bind(0, shared).await.unwrap();
         tokio::spawn(server);
