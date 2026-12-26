@@ -47,33 +47,44 @@ struct Asked(Mutex<Option<String>>);
 /// nobody sees. Without it Windows opens a black window for each of them. It is taken over
 /// from a program started for it: a console made by this one would show for a moment.
 #[cfg(windows)]
-fn share_hidden_console() {
+fn share_hidden_console() -> std::io::Result<()> {
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const ACCESS_DENIED: i32 = 5;
     // Waits for a line, so its console is there until we have it too.
-    let made = Command::new("cmd")
+    let mut other = Command::new("cmd")
         .args(["/D", "/C", "set /p wait="])
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn();
-    if let Ok(mut other) = made {
+        .spawn()?;
+    let since = Instant::now();
+    // It has no console yet when it was only just started: asked at once, this always fails.
+    let shared = loop {
         // SAFETY: takes a process id and touches no memory of ours.
-        let shared = unsafe { windows_sys::Win32::System::Console::AttachConsole(other.id()) };
-        if shared == 0 {
-            // In a terminal already, or refused: tools open their own windows then.
-            tracing::debug!("no hidden console: {}", std::io::Error::last_os_error());
+        if unsafe { windows_sys::Win32::System::Console::AttachConsole(other.id()) } != 0 {
+            break Ok(());
         }
-        drop(other.stdin.take());
-        let _ = other.wait();
-    }
+        let e = std::io::Error::last_os_error();
+        if e.raw_os_error() == Some(ACCESS_DENIED) {
+            break Ok(()); // started in a terminal: the tools share that one
+        }
+        if since.elapsed() > Duration::from_secs(2) {
+            break Err(e);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    drop(other.stdin.take());
+    let _ = other.wait();
+    shared
 }
 
 fn main() {
     #[cfg(windows)]
-    share_hidden_console();
+    let console = share_hidden_console();
     let home = match ac_core::Home::resolve(None) {
         Ok(home) => home,
         Err(e) => {
@@ -89,6 +100,10 @@ fn main() {
         eprintln!("error: {e}");
     }
     ac_core::logging::init(&home.logs_dir(), 0, false);
+    #[cfg(windows)]
+    if let Err(e) = console {
+        tracing::warn!("no hidden console, tools will open windows: {e}");
+    }
     tauri::Builder::default()
         // First, so a second start only hands its link over and ends.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _dir| {
@@ -289,5 +304,36 @@ async fn own(app: &AppHandle, req: Request) -> Response {
     match done {
         Ok(()) => Json(json!({})).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    use windows_sys::Win32::System::Console::GetConsoleCP;
+
+    /// Runs itself again without a console, as the installed app starts.
+    #[test]
+    fn tools_get_a_hidden_console() {
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const AGAIN: &str = "AFTERCAST_TEST_NO_CONSOLE";
+        // 0 without a console.
+        let has_console = || unsafe { GetConsoleCP() } != 0;
+        if std::env::var_os(AGAIN).is_some() {
+            assert!(!has_console());
+            super::share_hidden_console().unwrap();
+            assert!(has_console());
+            return;
+        }
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::tools_get_a_hidden_console"])
+            .env(AGAIN, "1")
+            .creation_flags(DETACHED_PROCESS)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success() && said.contains("1 passed"), "{said}");
     }
 }
