@@ -186,6 +186,7 @@ impl Controller {
                 self.obs_scenes = Some(media.scenes.clone());
                 self.obs_media = Arc::new(media);
             }
+            Update::Camera(on) => Arc::make_mut(&mut self.obs_media).camera = on,
             Update::Mute { input, muted } => {
                 let media = Arc::make_mut(&mut self.obs_media);
                 if let Some(a) = media.audio.iter_mut().find(|a| a.name == input)
@@ -293,6 +294,10 @@ impl Controller {
         let now = self.output_now();
         // Overlay pages OBS loaded while aftercast was down show an error and never retry.
         self.refresh_overlays();
+        // The overlay editor shows what OBS shows through its Virtual Camera.
+        if self.samples || self.rehearse {
+            self.obs_request(Request::StartVirtualCam);
+        }
         if let Some(scene) = snap.scene {
             self.scene_changed(scene, true);
         }

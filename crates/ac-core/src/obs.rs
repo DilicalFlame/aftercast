@@ -115,6 +115,8 @@ pub struct Media {
     pub items: Vec<Item>,
     /// Mics and cameras with their device names.
     pub devices: Vec<Device>,
+    /// OBS Virtual Camera runs: the overlay editor shows the program scene through it.
+    pub camera: bool,
 }
 
 impl Media {

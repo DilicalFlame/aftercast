@@ -521,6 +521,7 @@ mod tests {
 
     fn world_media() -> Media {
         Media {
+            camera: false,
             scenes: vec!["Code".into(), "BRB".into(), "Chatting".into()],
             audio: vec![
                 Audio {

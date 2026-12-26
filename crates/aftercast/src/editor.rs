@@ -36,6 +36,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use base64::Engine as _;
 use http_body_util::BodyExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -582,7 +583,11 @@ fn router(app: Arc<App>) -> Router {
         )
         .route("/api/clips/remove", post(remove_clip))
         .route("/api/hear", post(hear_again))
-        .route("/api/assistant", get(chat).post(ask))
+        .route(
+            "/api/assistant",
+            get(chat).post(ask).layer(DefaultBodyLimit::max(64 << 20)),
+        )
+        .route("/media/chat/{name}", get(chat_picture))
         .route("/api/chats", get(chats).post(set_chats))
         .route("/api/project", get(project))
         .route("/api/project/whole", get(whole))
@@ -2954,6 +2959,8 @@ async fn hear_again(State(app): State<Arc<App>>, Json(req): Json<HearReq>) -> Ap
 
 /// The talk with the assistant: `ai/assistant.json`.
 const CHAT: &str = "ai/assistant.json";
+/// The pictures sent in the talks.
+const CHAT_PICTURES: &str = "ai/chat";
 /// The skills the assistant works by, the same text Claude Code loads.
 use crate::skills_cmd::{
     BOARD as BOARD_SKILL, CLIPS as CLIPS_SKILL, EDIT as SKILL, MOTION as MOTION_SKILL,
@@ -2976,6 +2983,9 @@ struct Chat {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Turn {
     prompt: String,
+    /// The pictures sent with it, by their names in [`CHAT_PICTURES`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pictures: Vec<String>,
     /// The stretch it was asked about, in source seconds.
     range: Option<[f64; 2]>,
     steps: Vec<Step>,
@@ -3178,7 +3188,7 @@ struct Here {
 /// front one first) and the ones picked.
 fn whereabouts(here: &Here, seq: &ac_render::seq::Sequence, lines: &[edit::Chunk]) -> String {
     let mut out = format!(
-        "The playhead is at {} of the recording (source second {:.2}), {} of the edit.",
+        "The playhead is at {{{{{}}}}} (source second {:.2}; the owner's player shows {}).",
         edit::clock(here.at),
         here.at,
         edit::clock(here.edit)
@@ -3234,6 +3244,13 @@ fn whereabouts(here: &Here, seq: &ac_render::seq::Sequence, lines: &[edit::Chunk
 #[derive(Deserialize)]
 struct AskReq {
     prompt: String,
+    /// The times written in it, each with the second of the recording it stands for: the
+    /// owner reads them off a player that shows the edited video.
+    #[serde(default)]
+    times: Vec<(String, f64)>,
+    /// Pictures put in the ask, in base64.
+    #[serde(default)]
+    pictures: Vec<String>,
     range: Option<[f64; 2]>,
     /// The playhead and what is picked, always sent.
     here: Option<Here>,
@@ -3257,6 +3274,9 @@ struct AskReq {
 async fn ask(State(app): State<Arc<App>>, Json(req): Json<AskReq>) -> Api {
     match req.model.as_deref().and_then(|m| m.strip_prefix("groq:")) {
         Some(m) if !AGENT_MODELS.contains(&m) => return Err(refuse("no such model")),
+        Some(_) if !req.pictures.is_empty() => {
+            return Err(refuse("a Groq model cannot see pictures: choose Claude"));
+        }
         Some(_) => {}
         None if app.claude.is_none() => {
             return Err(refuse(
@@ -3265,9 +3285,10 @@ async fn ask(State(app): State<Arc<App>>, Json(req): Json<AskReq>) -> Api {
         }
         None => {}
     }
-    if req.prompt.trim().is_empty() {
+    if req.prompt.trim().is_empty() && req.pictures.is_empty() {
         return Err(refuse("ask something"));
     }
+    let pictures = pictures_of(&req.pictures).map_err(refuse)?;
     let dir = app.dir().map_err(refuse)?;
     if !dir.join("derived/chunks.json").exists() {
         return Err(refuse(
@@ -3275,12 +3296,83 @@ async fn ask(State(app): State<Arc<App>>, Json(req): Json<AskReq>) -> Api {
         ));
     }
     let worker = Arc::clone(&app);
-    app.start("assistant", move |ctx| assistant(&worker, ctx, &req))
+    app.start("assistant", move |ctx| {
+        assistant(&worker, ctx, &req, &pictures)
+    })
 }
+
+/// The pictures sent with an ask, as bytes and the ending of their files.
+fn pictures_of(sent: &[String]) -> std::result::Result<Vec<(Vec<u8>, &'static str)>, String> {
+    if sent.len() > 8 {
+        return Err("at most 8 pictures at once".into());
+    }
+    let read = |data: &String| {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data)
+            .map_err(|_| "a picture could not be read")?;
+        let kind = match bytes.as_slice() {
+            [0x89, b'P', b'N', b'G', ..] => "png",
+            [0xff, 0xd8, 0xff, ..] => "jpg",
+            [b'G', b'I', b'F', b'8', ..] => "gif",
+            [
+                b'R',
+                b'I',
+                b'F',
+                b'F',
+                _,
+                _,
+                _,
+                _,
+                b'W',
+                b'E',
+                b'B',
+                b'P',
+                ..,
+            ] => "webp",
+            _ => return Err("only PNG, JPEG, GIF and WebP pictures can be sent"),
+        };
+        Ok((bytes, kind))
+    };
+    (sent
+        .iter()
+        .map(read)
+        .collect::<std::result::Result<_, &str>>())
+    .map_err(Into::into)
+}
+
+/// A picture of the talk, for the page to show.
+async fn chat_picture(
+    State(app): State<Arc<App>>,
+    axum::extract::Path(name): axum::extract::Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let plain = name
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
+    match app.dir() {
+        Ok(dir) if plain && !name.contains("..") => {
+            file(&dir.join(CHAT_PICTURES).join(name), &headers)
+        }
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// How the assistant writes a time, so that the page can show it as the player does.
+const TIMES: &str = "\n\nTimes: commands print and take times of the recording. The owner sees \
+    the edited video, where cuts make every time earlier, so a time of the recording means \
+    nothing to them. Write each time in your answer in double braces, as the time of the \
+    recording: `{{12:05.4}}` or, in seconds, `{{725.4}}`. The page turns it into the time the \
+    owner sees, and a press puts the playhead there. Never write a time of the recording \
+    without the braces, and never work out a time of the edit yourself.";
 
 /// One turn: Claude Code in the project folder until it answers. Its cuts are ordinary edits
 /// (it runs `aftercast edit`), so the page shows them and each can be undone.
-fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), String> {
+fn assistant(
+    app: &App,
+    ctx: &mut Ctx,
+    req: &AskReq,
+    pictures: &[(Vec<u8>, &'static str)],
+) -> std::result::Result<(), String> {
     let file = ctx.dir.join(CHAT);
     if req.fresh {
         shelve(&ctx.dir)?;
@@ -3294,7 +3386,7 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
     let mut prompt = String::new();
     if let Some([a, b]) = req.range {
         prompt = format!(
-            "The owner selected {} to {} of the recording (source seconds {a:.2} to {b:.2}). \
+            "The owner selected {{{{{}}}}} to {{{{{}}}}} (source seconds {a:.2} to {b:.2}). \
              This is about that stretch only.\n\n",
             edit::clock(a),
             edit::clock(b)
@@ -3330,6 +3422,35 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
         let lines = ac_post::read_json::<edit::Chunks>(&ctx.derived("chunks.json"));
         let lines = lines.map(|l| l.chunks).unwrap_or_default();
         prompt.push_str(&whereabouts(here, &seq, &lines));
+    }
+    if !req.times.is_empty() {
+        prompt.push_str("The times the owner writes are the player's, of what it shows now:");
+        for (t, at) in &req.times {
+            let clock = edit::clock(*at);
+            prompt.push_str(&format!(" {t} is {{{{{clock}}}}} (source second {at:.2});"));
+        }
+        prompt.push_str("\n\n");
+    }
+    let mut names = Vec::new();
+    if !pictures.is_empty() {
+        let to = ctx.dir.join(CHAT_PICTURES);
+        fs::create_dir_all(&to).map_err(|e| e.to_string())?;
+        prompt.push_str("The owner sent pictures with this. Read each one first:");
+        let stamp = std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_millis());
+        for (i, (bytes, kind)) in pictures.iter().enumerate() {
+            let name = format!("{stamp}-{i}.{kind}");
+            fs::write(to.join(&name), bytes).map_err(|e| e.to_string())?;
+            prompt.push_str(&format!(" `{}`", to.join(&name).display()));
+            names.push(name);
+        }
+        prompt.push_str("\n\n");
+    }
+    if req.motion.is_none() {
+        prompt.push_str(
+            "Write every time in your answer in double braces, `{{4:46.8}}`, as the recording \
+             has it, whatever was done earlier in this talk. The owner sees it as their \
+             player's time, so do not add which clock it is of.\n\n",
+        );
     }
     prompt.push_str(req.prompt.trim());
     // The skill without its front matter, and where this run differs from a terminal.
@@ -3397,11 +3518,14 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
          `aftercast board show` lists them. To put something else in a clip's place, find it \
          with `aftercast assets find --project \"words\"` and run `aftercast board swap \
          <clip id> <asset id>`: its times and place stay. The rest of it is in \
-         `{board}`. \
-         Give times as minutes and seconds of the recording (`12:05.4`, as the commands \
-         print them): the page makes each one a link that puts the playhead there.",
+         `{board}`.",
             board = board_skill.display()
         )
+    };
+    let system = if req.motion.is_some() {
+        system
+    } else {
+        system + TIMES
     };
     // The commands it runs are this very program, on this home and config.
     let exe = crate::cli_exe().map_err(|e| e.to_string())?;
@@ -3419,6 +3543,7 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
     ];
     *app.turn() = Some(Turn {
         prompt: req.prompt.trim().to_owned(),
+        pictures: names,
         range: req.range,
         ..Turn::default()
     });
@@ -3991,6 +4116,14 @@ mod tests {
             assert_eq!(gone().await, 200);
             assert_eq!(desk.others_open(), [two]);
         });
+    }
+
+    #[test]
+    fn only_pictures_are_taken_with_an_ask() {
+        let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        let got = pictures_of(&[b64(b"\x89PNG...."), b64(b"RIFF1234WEBP")]).unwrap();
+        assert_eq!((got[0].1, got[1].1), ("png", "webp"));
+        assert!(pictures_of(&[b64(b"MZ\x90")]).is_err() && pictures_of(&["?".into()]).is_err());
     }
 
     #[test]

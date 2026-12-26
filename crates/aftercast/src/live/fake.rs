@@ -140,6 +140,7 @@ impl Fake {
             ("Desktop Audio", "wasapi_output_capture"),
         ];
         Media {
+            camera: false,
             scenes: self.names.clone(),
             audio: audio
                 .map(|(name, kind)| Audio {
@@ -332,6 +333,8 @@ impl Fake {
                 use ac_core::event::OutputState as S;
                 vec![Update::Stream(if on { S::Started } else { S::Stopped })]
             }
+            Request::StartVirtualCam => vec![Update::Camera(true)],
+            Request::StopVirtualCam => vec![Update::Camera(false)],
             Request::Shot { scene, .. } => self.shot(&scene).into_iter().collect(),
             // The fake OBS has no audio to measure.
             _ => Vec::new(),

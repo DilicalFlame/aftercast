@@ -6,10 +6,10 @@
 
 use tauri::WebviewWindow;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2File, ICoreWebView2WebMessageReceivedEventArgs,
-    ICoreWebView2WebMessageReceivedEventArgs2,
+    COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_STATE_ALLOW, ICoreWebView2File,
+    ICoreWebView2WebMessageReceivedEventArgs, ICoreWebView2WebMessageReceivedEventArgs2,
 };
-use webview2_com::{WebMessageReceivedEventHandler, take_pwstr};
+use webview2_com::{PermissionRequestedEventHandler, WebMessageReceivedEventHandler, take_pwstr};
 use windows_core::{Interface, PWSTR, Result};
 
 pub fn tell_paths(window: &WebviewWindow) -> tauri::Result<()> {
@@ -31,6 +31,38 @@ pub fn tell_paths(window: &WebviewWindow) -> tauri::Result<()> {
         };
         if let Err(e) = added {
             tracing::warn!("files dropped on the page cannot be told: {e}");
+        }
+    })
+}
+
+/// Lets the app's own page see the cameras: the overlay editor shows OBS Virtual Camera. Every
+/// other page (an overlay in a frame, say) is asked about as before.
+pub fn allow_camera(window: &WebviewWindow) -> tauri::Result<()> {
+    window.with_webview(move |view| {
+        let handler = PermissionRequestedEventHandler::create(Box::new(|_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let (mut kind, mut from) = (Default::default(), PWSTR::null());
+            // SAFETY: both pointers are to locals, and the text that comes back is owned by us.
+            unsafe {
+                args.PermissionKind(&raw mut kind)?;
+                args.Uri(&raw mut from)?;
+                if kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA
+                    && take_pwstr(from).starts_with(crate::ORIGIN)
+                {
+                    args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
+                }
+            }
+            Ok(())
+        }));
+        let mut token = 0;
+        // SAFETY: calls into the WebView of this window, on its own thread.
+        let added = unsafe {
+            view.controller()
+                .CoreWebView2()
+                .and_then(|core| core.add_PermissionRequested(&handler, &raw mut token))
+        };
+        if let Err(e) = added {
+            tracing::warn!("the picture of OBS cannot be shown: {e}");
         }
     })
 }

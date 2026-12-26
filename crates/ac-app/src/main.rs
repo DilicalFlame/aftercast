@@ -30,6 +30,9 @@ use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 /// The scheme the page lives on: `http://ac.localhost` in the WebView of Windows.
 const SCHEME: &str = "ac";
+/// Where the page is, as WebView2 names it.
+#[cfg(windows)]
+const ORIGIN: &str = "http://ac.localhost/";
 /// A folder to serve the page from in place of the built-in one, read at every request (for
 /// working on the page without rebuilding the app).
 const PAGE_ENV: &str = "AFTERCAST_APP_PAGE";
@@ -171,6 +174,8 @@ fn main() {
                 .build()?;
             #[cfg(windows)]
             files::tell_paths(&window)?;
+            #[cfg(windows)]
+            files::allow_camera(&window)?;
             // The first time there is nothing to go back to: it fills the screen.
             let kept = app.path().app_config_dir()?.join(app.handle().filename());
             if !kept.is_file() {

@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use tokio::time::sleep;
 
 const BACKOFF_MIN: Duration = Duration::from_secs(1);
-const BACKOFF_MAX: Duration = Duration::from_secs(15);
+const BACKOFF_MAX: Duration = Duration::from_secs(4);
 
 /// State read from OBS right after a (re)connect.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -47,6 +47,8 @@ pub enum Update {
     Scene(String),
     /// Scenes, inputs or sources were added, removed or renamed: the fresh lists.
     Media(Media),
+    /// OBS Virtual Camera started or stopped.
+    Camera(bool),
     Mute {
         input: String,
         muted: bool,
@@ -115,6 +117,9 @@ pub enum Request {
     PrivacyCut {
         on: bool,
     },
+    /// Starts OBS Virtual Camera unless it runs (the overlay editor shows it as the picture).
+    /// One started this way is stopped again when aftercast lets go of OBS.
+    StartVirtualCam,
     /// Stops OBS Virtual Camera if it runs (`:end`).
     StopVirtualCam,
     Mute {
@@ -254,7 +259,7 @@ impl Target {
     }
 }
 
-/// Connects to OBS and reconnects forever with backoff (1 s to 15 s), until the request
+/// Connects to OBS and reconnects forever with backoff (1 s to 4 s), until the request
 /// channel closes.
 pub async fn run(
     target: Target,
@@ -267,6 +272,7 @@ pub async fn run(
     let mut meters = false;
     let mut folder = RecordFolder::default();
     let mut delay = Delay::default();
+    let mut camera = false;
     loop {
         let error = match connect(&target).await {
             Ok(client) => {
@@ -278,6 +284,7 @@ pub async fn run(
                     &mut meters,
                     &mut folder,
                     &mut delay,
+                    &mut camera,
                 )
                 .await
                 {
@@ -417,6 +424,8 @@ async fn serve(
     meters: &mut bool,
     folder: &mut RecordFolder,
     delay: &mut Delay,
+    // Whether the Virtual Camera that runs was started by aftercast.
+    camera: &mut bool,
 ) -> Result<(), String> {
     // Subscribe before reading the snapshot so no change falls in between.
     let mut events = client.events().map_err(|e| error_chain(&e))?;
@@ -502,6 +511,15 @@ async fn serve(
                         && let Err(e) = transitions.set_current(&name).await
                     {
                         send(Update::Failed(format!("putting the {name:?} transition back: {}", error_chain(&e))));
+                    }
+                }
+                Some(Request::StartVirtualCam) => {
+                    let cam = client.virtual_cam();
+                    if !cam.status().await.unwrap_or(false) {
+                        match cam.start().await {
+                            Ok(()) => *camera = true,
+                            Err(e) => send(Update::Failed(format!("starting the virtual camera: {}", error_chain(&e)))),
+                        }
                     }
                 }
                 Some(Request::StopVirtualCam) => {
@@ -735,6 +753,9 @@ async fn serve(
                 // aftercast is exiting: give OBS its own record folder back.
                 None => {
                     folder.restore(client).await;
+                    if *camera {
+                        let _ = client.virtual_cam().stop().await;
+                    }
                     delay.apply(client, 0, send).await;
                     return Ok(());
                 }
@@ -1323,6 +1344,7 @@ async fn media(client: &obws::Client) -> obws::error::Result<Media> {
         }
     }
     Ok(Media {
+        camera: client.virtual_cam().status().await.unwrap_or(false),
         scenes,
         audio,
         items,
@@ -1422,6 +1444,7 @@ fn translate(event: ObsEvent) -> Option<Update> {
             id: item_id as i64,
             enabled,
         },
+        ObsEvent::VirtualcamStateChanged { active, .. } => Update::Camera(active),
         ObsEvent::StreamStateChanged { state, .. } => Update::Stream(output_state(state)?),
         ObsEvent::RecordStateChanged { state, path, .. } => Update::Record {
             state: output_state(state)?,
