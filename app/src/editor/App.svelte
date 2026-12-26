@@ -14,6 +14,8 @@
   import Job from "./Job.svelte";
 
   let P = $derived(app.P), job = $derived(app.job);
+  // With a short open, the project tells the length of that: the whole of it is with the videos.
+  let long = $derived((P?.scope && app.V?.items.find(x => x.item.kind === "full")?.length) || P?.length);
   let shorts = $derived(app.V?.items.filter(x => x.item.kind !== "full").length);
   $effect(() => { if (P) tab.title(P.title || P.name, P.ready && soundOnly() ? "mic" : "film"); });
   $effect(() => { tab.busy(job?.running && job.kind !== "assistant" ? job.fraction : null); }); // the tab shows how far it is
@@ -56,7 +58,7 @@
 
 <nav class="chips views" aria-label="Parts">
   <button aria-pressed={ui.view === "prepare"} onclick={() => open("prepare")}>Prepare{#if P?.lines_stale || P?.audio_stale}<i class="dot" title="The recording changed since"></i>{/if}</button>
-  <button aria-pressed={ui.view === "edit"} disabled={!P?.ready} onclick={() => open("edit")}>{P && !P.picture && !app.Q?.seq.clips.length ? "Recording" : "Video"}{#if P?.ready}<small>{clock(P.length, 0)}</small>{/if}</button>
+  <button aria-pressed={ui.view === "edit"} disabled={!P?.ready} onclick={() => open("edit")}>{P && !P.picture && !app.Q?.seq.clips.length ? "Recording" : "Video"}{#if P?.ready}<small>{clock(long, 0)}</small>{/if}</button>
   <button aria-pressed={ui.view === "videos"} disabled={!P?.ready || (!P.videos && !app.Q?.seq.clips.length)} title={P?.ready && !P.videos ? "Shorts are cut from a picture: add some to this recording first" : null} onclick={() => open("videos")}>Shorts{#if P?.ready}<small>{shorts ?? 0}</small>{/if}</button>
   <button aria-pressed={ui.view === "motion"} disabled={!P} onclick={() => open("motion")}>Motion</button>
 </nav>
