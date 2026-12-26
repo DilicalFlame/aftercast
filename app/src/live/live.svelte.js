@@ -7,6 +7,7 @@ import { recorded } from "./times.js";
 class Live {
   v = $state.raw(null); // the session as the engine tells it
   stands = $state.raw({}); // { up, starting, waiting, failed }
+  kind = $state(null); // what was last asked for here
   now = $state(Date.now()); // the engine's clock
   levels = $state.raw({}); // dB by input
   heard = $state(0); // when the microphone was last heard
@@ -48,9 +49,22 @@ async function settle() {
 // A session of this kind, in place of one that never began or is over.
 export async function start(kind, more = {}) {
   await settle();
-  L.v = null; L.stands = { starting: true };
+  L.v = null; L.kind = kind; L.stands = { starting: true };
   try { await api("/app/session", { kind, ...more }); } catch (e) { L.stands = { failed: e.message }; }
   wake?.();
+}
+// A session of this kind if none is there. One of another kind that only waits for a stream, or
+// that did not come, gives way; one that is starting is waited for. Asked again at every look:
+// it may begin to wait after the page is opened.
+let asking = false;
+export async function want(kind) {
+  const s = L.stands;
+  if (asking || L.v || s.up || (L.kind === kind && (s.starting || s.failed))) return;
+  asking = true;
+  try {
+    if (!("up" in s)) await look(); // not known yet
+    else if (!s.starting || s.waiting) await start(kind);
+  } finally { asking = false; }
 }
 export const leave = () => start("none").then(() => (L.stands = {}));
 

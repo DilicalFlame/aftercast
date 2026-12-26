@@ -47,7 +47,8 @@ class Store {
   Prompts = $state.raw([]); // the prompts kept for Claude
   Pub = $state.raw(null); // what the stream shows on YouTube: chapters, description
   Q = $state.raw(null); // the timeline over the edit, the storyboard, what each clip plays
-  job = $state.raw(null); toast = $state.raw(null);
+  job = $state.raw(null); claude = $state.raw(null); // the work that runs, and Claude's beside it
+  toast = $state.raw(null);
 }
 export const app = new Store();
 export const ui = $state({
@@ -73,7 +74,7 @@ export const ui = $state({
 export const unfolded = new SvelteSet(); // cut runs shown line by line, by their first line
 export const skipped = new SvelteSet(); // finds of Review passed over
 // What nothing draws from: `rev` grows whenever what the waveforms show has changed.
-export const nr = { rev: 0, span: null, scrolled: 0, peaks: null, sound: "", pointer: { clientX: 0, clientY: 0 }, wave: null }; // wave: the voice's band on the timeline, {top, bottom} in pixels
+export const nr = { rev: 0, span: null, scrolled: 0, peaks: null, sound: "", pointer: { clientX: 0, clientY: 0 }, wave: null, picked: () => [] }; // picked: the clips in hand; wave: the voice's band on the timeline, {top, bottom} in pixels
 export const tl = { start: 0, span: 30, hold: 0, set: false }; // seconds of the waveform's axis; hold: no page turns before this
 export { audio } from "./player.js";
 audio.onchange = () => (ui.playing = !audio.paused);
@@ -289,10 +290,15 @@ export const theModel = () => (ui.model.startsWith("groq:") || app.A?.claude || 
 export const typingIn = e => !!e.target.closest?.("textarea, [contenteditable], input:not([type=range], [type=checkbox], [type=radio])");
 export const letGo = e => e.target.closest?.("button, select, input")?.blur();
 export const canAsk = () => (theModel().startsWith("groq:") ? groqModels().length > 0 : !!app.A?.claude);
+// Claude waits only for work that writes the lines or the timeline too, not for an export.
+export const askBusy = () => !!app.claude?.running || (!!app.job?.running && ["prepare", "split", "hear", "fill"].includes(app.job.kind));
 export function sendAsk(text, video) {
   const prompt = (text ?? ui.draft).trim();
-  if (!prompt || app.job?.running) return;
-  const body = { prompt, fresh: ui.fresh, model: theModel(), ...(video ? (video.board ? { board: true } : video.motion ? { motion: video.motion } : { video }) : pickOn() && !ui.noScope ? { range: [...ui.pick] } : {}) };
+  if (!prompt) return;
+  if (askBusy()) return toast(app.claude?.running ? "Claude is still working" : esc(doing(app.job)) + ". Ask when that is done");
+  // Where the playhead is goes along each time, so "this clip" and "here" say which.
+  const at = video?.source ?? audio.currentTime, here = app.P?.ready ? { at, edit: toEdit(at), picked: nr.picked() } : undefined;
+  const body = { prompt, here, fresh: ui.fresh, model: theModel(), ...(video ? (video.board ? { board: true } : "motion" in video ? { motion: video.motion, motion_at: video.at } : { video }) : pickOn() && !ui.noScope ? { range: [...ui.pick] } : {}) };
   if (ui.fresh && app.A) app.A = { ...app.A, turns: [] };
   ui.fresh = false; ui.draft = ""; if (!video) openPanel("assistant");
   start("api/assistant", body);
@@ -427,67 +433,80 @@ export function frame() { // every frame while the edit shows
 }
 
 /* ---- jobs ---- */
-let again = null, watching = false, polling = false, label = ""; // the last job asked for; whether this page saw a job run
-export async function start(path, body) { try { again = [path, body || {}]; label = ""; app.job = await api(...again); watching = true; poll(); } catch (e) { fail(e); } }
+let again = null, polling = false, label = ""; // the last job asked for
+const saw = { job: 0, claude: 0 }; // the work this page saw run, by its number: when it ends, that is told
+export async function start(path, body) {
+  const claude = path === "api/assistant";
+  try {
+    if (!claude) { again = [path, body || {}]; label = ""; }
+    const got = await api(path, body || {}), who = claude ? "claude" : "job";
+    app[who] = got; saw[who] = got.id; poll();
+  } catch (e) { fail(e); }
+}
 export const canContinue = path => !!again && again[0] === path;
 export const startAgain = () => again && start(...again);
 export async function poll() {
   if (polling) return; polling = true;
   try {
     for (;;) {
-      const job = await api("api/job");
+      const job = await api("api/job"), claude = job.claude;
       // A step of Prepare ended and the next began: where the steps stand is read again.
       if (job.kind === "prepare" && job.label !== label && app.P?.open) { label = job.label; app.S = await api("api/settings"); }
-      app.job = job;
-      if (job.running && job.kind === "assistant") await chatTick();
+      app.job = job; app.claude = claude;
+      if (claude.running) await chatTick();
       // Each video of an export shows as exported, and plays, once it is.
       const ready = job.batch?.filter(e => e.state === "done").length;
       if (job.running && job.kind === "videos" && app.V && ready !== label) { label = ready; await loadVideos(); }
-      if (!job.running) break;
-      watching = true; await new Promise(r => setTimeout(r, 400));
+      const over = [];
+      for (const [who, work] of [["job", job], ["claude", claude]]) {
+        if (work.running) saw[who] = work.id;
+        else if (saw[who] && work.id >= saw[who]) { saw[who] = 0; over.push(work); }
+      }
+      for (const work of over) await ended(work);
+      if (!job.running && !claude.running && !saw.job && !saw.claude) break;
+      if (!over.length) await new Promise(r => setTimeout(r, 400));
     }
   } catch (e) { return fail(e); } finally { polling = false; }
-  // After the watch is over: a job started while the page loads again is followed too.
+}
+async function ended(job) { // what comes after it: said, shown, or the next thing started
   try {
-    if (watching) {
-      watching = false;
-      const job = app.job, claude = job.kind === "assistant", first = job.kind === "prepare" && !job.error && !job.stopped && !app.P?.ready;
-      if (job.stopped) toast(`${job.kind === "export" ? "Export stopped. The last file is kept." : claude ? "Stopped. The cuts so far are kept." : `Stopped while ${esc(doing(job).replace(/^./, x => x.toLowerCase()))}. What was done is kept.`}${again && !claude ? '<button class="tx go" data-again="1">Continue</button>' : ""}`, false, 12000);
-      else if (job.error && job.kind === "prepare" && ui.view === "prepare") {} // the page says it itself
-      else if (job.error) toast(esc(job.error.split("\n")[0]), true);
-      else if (["export", "video", "videos"].includes(job.kind) && !ui.next) {
-        ui.exported = job.kind;
-        if (ui.view !== "edit" || !panelShown("export")) toast(`Exported.${ui.view === "edit" ? '<button class="tx" data-out="1">See it</button>' : ""}`, false, 9000);
-      }
-      if (job.kind === "video" && !job.error && !job.stopped) {
-        // A recording of sound alone has its picture now: Videos cuts shorts from it.
-        if (!app.P?.picture) { ui.pic = ""; ui.scrub = false; wantPicture(); }
-      }
-      if (job.stopped || job.error) {}
-      else if (job.kind === "preview") { toast("Preview ready."); if (!app.P?.picture) { ui.pic = ""; ui.scrub = false; wantPicture(); } }
-      else if (!["picture", "calibrate", "export", "video", "videos", "motion"].includes(job.kind)) toast("Done.");
-      if (job.kind === "calibrate") { await loadPublish(); if (!job.error && !job.stopped) toast(`Measured: the video runs ${(app.Pub.offset_ms / 1000).toFixed(1)} s behind. The chapters are moved.`); }
-      if (job.kind === "picture") { ui.pic = job.error || job.stopped ? "" : "ok"; if (ui.pic) wantScrub(); }
-      await load();
-      if (job.kind === "preview" && ui.toVideos) { // asked for Videos: it opens on the small picture
-        ui.toVideos = false;
-        if (!job.error && !job.stopped && app.P?.videos) show("videos");
-      }
-      // The storyboard found its pictures: the preview to watch is made next.
-      if (job.kind === "fill" && !job.error && !job.stopped && app.Q?.seq.clips.length) return start("api/seq/render", { draft: true });
-      if (ui.next) { // an export asked for while the video was being made
-        const ids = ui.next; ui.next = null;
-        if (!job.error && !job.stopped) return start("api/videos/export", { ids });
-      }
-      if (claude && app.V) await loadVideos();
-      if (first && app.P.ready) { // prepared for the first time: on to the edit, by Claude first if asked
-        show("edit");
-        if (app.S.first_edit && canAsk() && !app.A.turns.length && !app.P.ops.length) sendAsk(SUGGEST[0]);
-      }
+    const claude = job.kind === "assistant", first = job.kind === "prepare" && !job.error && !job.stopped && !app.P?.ready;
+    if (job.stopped) toast(`${job.kind === "export" ? "Export stopped. The last file is kept." : claude ? "Stopped. The cuts so far are kept." : `Stopped while ${esc(doing(job).replace(/^./, x => x.toLowerCase()))}. What was done is kept.`}${again && !claude ? '<button class="tx go" data-again="1">Continue</button>' : ""}`, false, 12000);
+    else if (job.error && job.kind === "prepare" && ui.view === "prepare") {} // the page says it itself
+    else if (job.error) toast(esc(job.error.split("\n")[0]), true);
+    else if (["export", "video", "videos"].includes(job.kind) && !ui.next) {
+      ui.exported = job.kind;
+      if (ui.view !== "edit" || !panelShown("export")) toast(`Exported.${ui.view === "edit" ? '<button class="tx" data-out="1">See it</button>' : ""}`, false, 9000);
+    }
+    if (job.kind === "video" && !job.error && !job.stopped) {
+      // A recording of sound alone has its picture now: Videos cuts shorts from it.
+      if (!app.P?.picture) { ui.pic = ""; ui.scrub = false; wantPicture(); }
+    }
+    if (job.stopped || job.error) {}
+    else if (job.kind === "preview") { toast("Preview ready."); if (!app.P?.picture) { ui.pic = ""; ui.scrub = false; wantPicture(); } }
+    else if (!["picture", "calibrate", "export", "video", "videos", "motion"].includes(job.kind)) toast("Done.");
+    if (job.kind === "calibrate") { await loadPublish(); if (!job.error && !job.stopped) toast(`Measured: the video runs ${(app.Pub.offset_ms / 1000).toFixed(1)} s behind. The chapters are moved.`); }
+    if (job.kind === "picture") { ui.pic = job.error || job.stopped ? "" : "ok"; if (ui.pic) wantScrub(); }
+    await load();
+    if (job.kind === "preview" && ui.toVideos) { // asked for Videos: it opens on the small picture
+      ui.toVideos = false;
+      if (!job.error && !job.stopped && app.P?.videos) show("videos");
+    }
+    // The storyboard found its pictures: the preview to watch is made next.
+    if (job.kind === "fill" && !job.error && !job.stopped && app.Q?.seq.clips.length) return start("api/seq/render", { draft: true });
+    if (ui.next && !claude) { // an export asked for while the video was being made
+      const ids = ui.next; ui.next = null;
+      if (!job.error && !job.stopped) return start("api/videos/export", { ids });
+    }
+    if (claude && app.V) await loadVideos();
+    if (first && app.P.ready) { // prepared for the first time: on to the edit, by Claude first if asked
+      show("edit");
+      if (app.S.first_edit && canAsk() && !app.A.turns.length && !app.P.ops.length) sendAsk(SUGGEST[0]);
     }
   } catch (e) { fail(e); }
 }
 export const stop = () => api("api/stop", {}).catch(fail);
+export const stopClaude = () => api("api/stop", { claude: true }).catch(fail);
 // Whether the running job is an export: it is shown and stopped by the Export buttons.
 export const exporting = () => !!app.job?.running && ["export", "videos", "video"].includes(app.job.kind);
 export async function setting(body) { try { app.S = await api("api/settings", body); } catch (e) { fail(e); } }

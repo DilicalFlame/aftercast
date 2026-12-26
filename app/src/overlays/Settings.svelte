@@ -1,5 +1,5 @@
 <script>
-  // What OBS says a source has: what it shows first, then its filters and all the rest.
+  // What OBS says a source has: what it shows and all the rest, or its filters.
   import { pathsOf } from "../lib/api.js";
   import { fail } from "../shell/shell.svelte.js";
   import Choose from "../ui/Choose.svelte";
@@ -9,8 +9,8 @@
   import Switch from "../ui/Switch.svelte";
   import Colour from "./Colour.svelte";
   import Field from "./Field.svelte";
-  import { O, behind, editSource, front } from "./store.svelte.js";
-  let { l, first = false } = $props();
+  import { O, editSource } from "./store.svelte.js";
+  let { l, part } = $props(); // "set" or "filters"
   let s = $derived(O.source?.source === l.item.source ? O.source : null), opened = $state(null), all = $state(false), plus = $state();
   const MAIN = { video_device_id: "Uses", device_id: "Uses", monitor_id: "Shows", monitor: "Shows", window: "Shows", text: "Text", url: "Address", file: "Picture", local_file: "File", color: "Colour" };
   const NAMES = { chroma_key_filter_v2: "Green screen", color_key_filter_v2: "Colour key", luma_key_filter_v2: "Brightness key", color_filter_v2: "Colour correction", crop_filter: "Crop", scale_filter: "Scaling", mask_filter_v2: "Mask", sharpness_filter_v2: "Sharpen", scroll_filter: "Scroll", gpu_delay: "Delay", gain_filter: "Gain", noise_suppress_filter_v2: "Less noise", noise_gate_filter: "Noise gate", compressor_filter: "Compressor", limiter_filter: "Limiter", expander_filter: "Expander", invert_polarity_filter: "Invert polarity", async_delay_filter: "Video delay", vst_filter: "VST plugin", clut_filter: "LUT", basic_eq_filter: "Equaliser" };
@@ -38,11 +38,14 @@
   {:else}<label class="long"><span>{name}</span>{#if k === "text"}<textarea class="txt" rows="2" value={v ?? ""} onchange={e => change(k, e.target.value)}></textarea>{:else}<input class="txt" spellcheck="false" value={v ?? ""} onchange={e => change(k, e.target.value)}>{/if}</label>{/if}
 {/snippet}
 
-{#if s && first}
+{#if s && part === "set"}
+  <h3>Settings</h3>
   {#each main as k}
     {#if k === "file" || k === "local_file"}<div class="set"><span>{MAIN[k]}</span><label class="file" title={value(s, k)}><b>{String(value(s, k) ?? "").split(/[\\/]/).at(-1) || "Choose"}</b><input type="file" accept={k === "file" ? "image/*" : "video/*,audio/*"} class="sr" onchange={e => files(e, k)}></label></div>
     {:else}{@render setting(s, k, set, MAIN[k])}{/if}
   {/each}
+  <button class="rest" aria-expanded={all} onclick={() => (all = !all)}><span class:shut={!all}><Icon name="down" size={14} /></span>Everything OBS has for it</button>
+  {#if all}{#each keys(s).filter(k => !main.includes(k)).slice(0, 60) as k (k)}{@render setting(s, k, set)}{/each}{/if}
 {:else if s}
   <h3>Filters</h3>
   {#each s.filters as f, i (f.name)}
@@ -50,11 +53,7 @@
     {#if opened === f.name}<div class="inside">{#each keys(f) as k (k)}{@render setting(f, k, (k, v) => tune(f, k, v))}{:else}<p>It has no settings.</p>{/each}</div>{/if}
   {/each}
   <button class="btn plus" bind:this={plus} onclick={e => menu(e, s.filter_kinds.map(k => [named(k), () => add(k)]), { under: plus })}><Icon name="plus" size={16} />Add a filter</button>
-  <h3>Order</h3>
-  <div class="two"><button class="btn" onclick={() => front([l])}>To the front</button><button class="btn" onclick={() => behind([l])}>To the back</button></div>
-  <button class="rest" aria-expanded={all} onclick={() => (all = !all)}><span class:shut={!all}><Icon name="down" size={14} /></span>Everything OBS has for it</button>
-  {#if all}{#each keys(s).filter(k => !main.includes(k)).slice(0, 60) as k (k)}{@render setting(s, k, set)}{/each}{/if}
-{/if}
+{:else}<p>Reading it from OBS</p>{/if}
 
 <style>
   h3 { font-size: 15px; margin: 14px 0 7px; } p { color: var(--dim); }
@@ -63,6 +62,5 @@
   .file { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 10px; margin-right: -10px; border-radius: 10px; cursor: pointer; } .file:hover { background: var(--raised); }
   .filter { display: flex; align-items: center; height: 36px; border-radius: 11px; background: var(--raised); margin-bottom: 6px; padding-right: 4px; } .filter:hover { background: var(--hover); } .what { flex: 1; min-height: 0; height: 100%; text-align: left; padding: 0 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .off .what { color: var(--dim); } .eye { width: 28px; height: 28px; min-height: 0; display: grid; place-items: center; color: var(--dim); } .eye:hover { color: var(--text); }
   .inside { padding: 0 4px 8px 12px; } .plus { height: 36px; padding: 0 12px; }
-  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; } .two .btn { justify-content: center; padding: 0; height: 36px; border-radius: 11px; background: var(--raised); color: var(--text); font-size: 14.5px; } .two .btn:hover { background: var(--hover); }
   .rest { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--dim); font-weight: 500; } .rest:hover { color: var(--text); } .rest span { display: grid; transition: rotate .12s; } .shut { rotate: -90deg; }
 </style>

@@ -6,7 +6,8 @@
   import Dialog from "../ui/Dialog.svelte";
   import Icon from "../ui/Icon.svelte";
   import Ring from "../ui/Ring.svelte";
-  import { L, already, start, tell, leave, length, look, over, paused, since } from "./live.svelte.js";
+  import AskObs from "./AskObs.svelte";
+  import { L, already, start, want, tell, leave, length, over, paused, since } from "./live.svelte.js";
   import OnAir from "./OnAir.svelte";
   import Over from "./Over.svelte";
   import Ready from "./Ready.svelte";
@@ -16,15 +17,11 @@
   let { id, place, on } = $props();
   let kind = $derived(place.split(/[/?]/)[0]);
   let v = $derived(L.v), other = $derived(v?.begun && !over(v) && v.kind !== kind);
-  let count = $state(null), link = $state(""), asked = false;
+  let count = $state(null), link = $state("");
   const NAMES = { live: "Go live", record: "Record", rehearse: "Rehearsal" };
 
   // Looked at with nothing there of its kind: get one ready. What never began gives way.
-  $effect(() => {
-    if (!on || asked) return;
-    asked = true;
-    look().then(s => { if (!s.up && !s.starting) start(kind); }, fail);
-  });
+  $effect(() => { L.stands; if (on && !L.v) want(kind).catch(fail); });
   $effect(() => { if (on && v && (!v.begun || over(v)) && v.kind !== kind) untrack(() => start(kind)); });
 
   // The tab closed: what never began, or is over, needs no engine any more.
@@ -58,7 +55,8 @@
 {:else if L.stands.waiting}
   <div class="alone"><h1>No stream is set up yet</h1><p>Make one in YouTube Studio: a name, a picture and who may watch. It shows up here by itself.</p>
     <button class="btn big next" onclick={() => window.open(L.stands.waiting)}><Icon name="out" size={18} />Open YouTube Studio</button>
-    <form onsubmit={e => { e.preventDefault(); if (link.trim()) start("live", { link: link.trim() }); }}><input class="txt" placeholder="Or paste its link" aria-label="Link of the stream" bind:value={link}><button class="btn raised bare" disabled={!link.trim()}>Use it</button></form></div>
+    <form onsubmit={e => { e.preventDefault(); if (link.trim()) start("live", { link: link.trim() }); }}><input class="txt" placeholder="Or paste its link" aria-label="Link of the stream" bind:value={link}><button class="btn raised bare" disabled={!link.trim()}>Use it</button></form>
+    <AskObs {on} text="A stream goes out through OBS. Have it open by the time yours is set up." /></div>
 {:else if failed}
   {#if sign && kind === "live"}<SignIn done={() => start("live")} />
   {:else}<div class="alone"><h1>It could not get ready</h1><p>{failed}</p><button class="btn big next" onclick={() => start(kind)}><Icon name="redo" size={18} />Try again</button></div>{/if}

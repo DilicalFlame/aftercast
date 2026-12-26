@@ -5,8 +5,7 @@
   import Icon from "../ui/Icon.svelte";
   import { menu } from "../ui/Menu.svelte";
   import Rename from "../ui/Rename.svelte";
-  import { api } from "../lib/api.js";
-  import { fail, say } from "../shell/shell.svelte.js";
+  import { obs, openObs } from "../live/obs.svelte.js";
   import { ALL, O, docked, file, folderKey, folders, inFolder, keepFolders, linked, lock, newFolder, open, pick, picked, rename, see, show, stack, unfold } from "./store.svelte.js";
   let { all, onmenu, onadd, naming = $bindable(null) } = $props();
   let scenes = $derived(L.v?.obs.scenes ?? []), plus = $state(), scene = $state(), sift = $state(), over = $state.raw(null);
@@ -44,7 +43,6 @@
   let dragged = null;
   const sifting = () => menu(event, [...Object.entries(SORTS).map(([k, name]) => [name, () => see({ sift: O.view.sift?.includes(k) ? O.view.sift.filter(x => x !== k) : [...(O.view.sift ?? []), k] }), { on: !O.view.sift?.includes(k) }])], { under: sift });
   const folderMenu = (e, f, own) => menu(e, [["Rename", () => (naming = f.id)], [own.some(l => l.on) ? "Hide all in it" : "Show all in it", () => show(own, !own.some(l => l.on))], ["Lock all in it", () => lock(own, !own.every(l => l.locked))], null, ["Take the folder away", () => unfold(f.id), { bad: true }]]);
-  async function start() { try { const r = await api("/api/start/obs", {}); if (r.error) say(r.error, true); } catch (e) { fail(e); } }
 </script>
 
 <section>
@@ -73,7 +71,7 @@
     {/each}
     {#if !rows.length}<p>{all.length ? "All of it is left out by the filter." : "Nothing is in this scene yet."}</p>{/if}
   </div>
-  {#if !linked()}<footer class="closed"><span>OBS is closed</span><button class="btn small" onclick={start}>Open it</button></footer>
+  {#if !linked()}<footer class="closed"><span>OBS is closed</span><button class="btn small" disabled={obs.opening} onclick={openObs}>{obs.opening ? "Opening" : "Open it"}</button></footer>
   {:else if L.v.begun && L.v.live_since && !L.v.state.ended}<footer><i></i>Viewers see each change</footer>{/if}
 </section>
 

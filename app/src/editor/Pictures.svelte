@@ -1,6 +1,6 @@
 <script>
   // A recording of sound made a video, three ways.
-  import { app } from "./core.svelte.js";
+  import { app, askBusy } from "./core.svelte.js";
   import { planBoard } from "./seq.svelte.js";
   import { cover, loadCover, withCover, withPicture } from "./cover.svelte.js";
   import { tint } from "../lib/projects.js";
@@ -14,7 +14,7 @@
 <div class="phead"><h2>Make it a video</h2></div>
 <div class="three">
   <div class="way"><div class="art many"><i></i><i></i><i></i><i></i></div><b>Pictures for every line</b><p>Found in your library, then online</p>
-    <button class="btn next bare" disabled={!!app.job?.running || !app.A?.claude} title={app.A?.claude ? "Claude plans them; you can change every one" : "Claude Code plans it, and it is not on this computer"} onclick={planBoard}>Find pictures</button></div>
+    <button class="btn next bare" disabled={askBusy() || !app.A?.claude} title={app.A?.claude ? "Claude plans them; you can change every one" : "Claude Code plans it, and it is not on this computer"} onclick={planBoard}>Find pictures</button></div>
   <div class="way"><div class="art own" style={tint(cover.colour)}><strong>{cover.number}</strong><span><Ring size={210} /></span></div><b>The cover</b><p>With the words as you say them</p>
     <button class="btn bare" disabled={busy} onclick={use}>Use the cover</button></div>
   <div class="way"><div class="art one"><Icon name="pic" size={46} /></div><b>One picture</b><p>It stays from beginning to end</p>

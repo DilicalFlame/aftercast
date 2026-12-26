@@ -1,11 +1,11 @@
 <script>
   // The storyboard: a card a scene, what it shows and what is heard, the picture found for
   // it. A click goes there and takes its picture in hand.
-  import { app, clock, toEdit, seekTo } from "./core.svelte.js";
+  import { app, askBusy, clock, toEdit, seekTo } from "./core.svelte.js";
   import { tlx, choose, planBoard, fill, media, clipUrl, wayOf, MOVED } from "./seq.svelte.js";
   import Icon from "../ui/Icon.svelte";
 
-  let Q = $derived(app.Q), b = $derived(Q?.board ?? { scenes: [] }), busy = $derived(!!app.job?.running);
+  let Q = $derived(app.Q), b = $derived(Q?.board ?? { scenes: [] }), busy = $derived(!!app.job?.running || !!app.claude?.running);
   let clipOf = $derived(new Map((Q?.seq.clips ?? []).filter(c => c.scene && c.track !== "a2" && c.track !== "a3").map(c => [c.scene, c])));
   let soundsOf = $derived(Q?.seq.clips.filter(c => c.scene && c.track === "a2") ?? []);
   let missing = $derived(b.scenes.some((_, i) => !clipOf.has(i + 1)));
@@ -15,7 +15,7 @@
 
 <div class="phead"><h2>Storyboard</h2>
   {#if b.scenes.length}
-    <button class="quiet" disabled={busy} title="Claude plans it from the recording again" onclick={planBoard}><Icon name="spark" size={16} />Plan again</button>
+    <button class="quiet" disabled={askBusy()} title="Claude plans it from the recording again" onclick={planBoard}><Icon name="spark" size={16} />Plan again</button>
     <button class="quiet strong" disabled={busy} title={missing ? "Find a picture and sounds for every scene that has none" : "Find every scene's picture again. What you added stays"} onclick={() => fill(!missing)}><Icon name="search" size={16} />{missing ? "Find pictures" : "Find others"}</button>
   {/if}</div>
 <div class="pbox">
@@ -35,7 +35,7 @@
     </button>
   {:else}
     <div class="none">A picture for every thought, the ways between them, a few sounds and music, planned from what you say.<br>
-      <button class="btn small next bare" disabled={busy || !app.A?.claude} title={app.A?.claude ? null : "Claude Code plans it, and it is not on this computer"} onclick={planBoard}>Plan it with Claude</button></div>
+      <button class="btn small next bare" disabled={askBusy() || !app.A?.claude} title={app.A?.claude ? null : "Claude Code plans it, and it is not on this computer"} onclick={planBoard}>Plan it with Claude</button></div>
   {/each}
 </div>
 

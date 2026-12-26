@@ -23,7 +23,7 @@
   const ICON = { add: "plus", words: "text", review: "check", pauses: "pause", spelling: "spell", board: "board", layers: "layers", chapters: "list", pictures: "pic", assistant: "spark", history: "clock", export: "up" };
   let { reset } = $props(); // the panel's first size again
   let P = $derived(app.P);
-  let dot = $derived({ review: P.items.length, assistant: app.job?.running && app.job.kind === "assistant" }); // what waits there
+  let dot = $derived({ review: P.items.length, assistant: app.claude?.running }); // what waits there
   let sound = $derived(soundOnly()); // sound alone has no board or layers yet, and is offered pictures
   const other = id => (sound ? ["board", "layers"] : ["pictures"]).includes(id);
   let rail = $derived(dock.order.filter(id => !dock.hidden.includes(id) && !other(id)));

@@ -10,6 +10,7 @@
   import Rename from "../ui/Rename.svelte";
   import Ring from "../ui/Ring.svelte";
   import Switch from "../ui/Switch.svelte";
+  import { obs, openObs } from "./obs.svelte.js";
   import { L, already, start, tell, mic } from "./live.svelte.js";
   import { checks } from "./checks.js";
   import { connected, parts } from "./scene.js";
@@ -20,7 +21,7 @@
 
   let { on, kind, begin } = $props();
   let v = $derived(L.v), rec = $derived(kind === "record");
-  let H = $state.raw(null), naming = $state(false), choosing = $state(false), opening = $state(false), going = $state(false), describing = $state(false);
+  let H = $state.raw(null), naming = $state(false), choosing = $state(false), opening = $derived(obs.opening), going = $state(false), describing = $state(false);
   $effect(() => { shell.changes; if (on) api("/api/projects").then(got => (H = got), () => {}); });
   let series = $derived(seriesOf(H));
   let mine = $derived(series.get(v.series.slug));
@@ -35,11 +36,6 @@
     : kind === "live" && !already(v) && !v.starting_screen ? "Your main scene shows first" : words[2]);
   $effect(() => { if (going) { const t = setTimeout(() => (going = false), 6000); return () => clearTimeout(t); } });
 
-  async function openObs() {
-    opening = true;
-    try { await api("/api/start/obs", {}); } catch (e) { fail(e); }
-    setTimeout(() => (opening = false), 15000);
-  }
   function fix(c) {
     if (c.fix.do === "obs") openObs();
     else if (c.fix.do === "mic") tell("mute", { input: mic(v).name, on: false });

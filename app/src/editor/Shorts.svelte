@@ -3,7 +3,7 @@
   // the recording in order; it plays here straight from the recording, as it will be
   // exported, and is exported on its own or with the rest.
   import { onMount, untrack } from "svelte";
-  import { app, ui, nr, C, audio, clock, api, fail, toast, start, change, sendAsk, loadVideos, keepVideo, wantPicture, short, canAsk, typingIn, letGo, seekTo, saveSeq, stop, exporting, stepBack, show } from "./core.svelte.js";
+  import { app, ui, nr, C, audio, clock, api, fail, toast, start, change, sendAsk, askBusy, loadVideos, keepVideo, wantPicture, short, canAsk, typingIn, letGo, seekTo, saveSeq, stop, exporting, stepBack, show } from "./core.svelte.js";
   import { copy as seqCopy, preview, mixer } from "./seq.svelte.js";
   import { lim, r3, pts, withPts, view, moving, shaped, paintUp } from "./layers.js";
   import { fonts, loadFonts } from "./elements.svelte.js";
@@ -21,6 +21,7 @@
   import Burn from "./Burn.svelte";
   import Chat from "./Chat.svelte";
   import Join from "./Join.svelte";
+  import Side from "../ui/Side.svelte";
 
   // The frames a video can be made in.
   const SIZES = [["1920x1080", "1920 by 1080"], ["1280x720", "1280 by 720"], ["3840x2160", "3840 by 2160"], ["1080x1920", "1080 by 1920"], ["1080x1080", "1080 by 1080"], ["1080x1350", "1080 by 1350"]];
@@ -29,7 +30,7 @@
   const STATE = { new: ["dim", "Not exported"], changed: ["next", "Changed"], exported: ["done", "Exported"] };
   // The widths of the sides and the height of what is under the player, dragged.
   let wide = $derived(innerWidth.current ?? 1440);
-  const sideW = sized("shorts.side", 330, 260, () => Math.min(560, wide - 830));
+  const sideW = sized("shorts.side", 360, 300, () => Math.min(560, wide - 830));
   const listW = sized("shorts.list", () => (wide > 1240 ? 372 : 260), 220, () => Math.min(560, wide - 608 - sideW.now));
   const low = sized("shorts.low", 288, 180, () => (innerHeight.current ?? 778) - 290);
   let V = $derived(app.V), P = $derived(app.P), busy = $derived(!!app.job?.running);
@@ -58,7 +59,7 @@
   const version = x => encodeURIComponent(x.item.slug + x.length + x.state);
 
   /* ---- the player: the recording, played through the video's stretches ---- */
-  const about = () => (sel ? { id: sel.item.id, at: +pos.toFixed(1), layer: layers?.[ly]?.name || undefined } : null); // for Claude: what is open here
+  const about = () => (sel ? { id: sel.item.id, at: +pos.toFixed(1), source: +source.toFixed(2), layer: layers?.[ly]?.name || undefined } : null); // for Claude: what is open here
   let round = $state(false); // at its end the video plays again
   let sv = $state(), scrub = $state(false); // the small copy of the picture, and whether it shows
   let vids = $state([]), front = $state(0), free = $state(false), playing = $state(false), pos = $state(0), source = $state(0);
@@ -351,7 +352,12 @@
     ui.video;
     untrack(() => { at = 0; free = false; pos = 0; join = null; loopAt = null; if (vid) { vid.pause(); if (cuts().length) vid.currentTime = cuts()[0].start; } });
   });
-  let chat = $state(false); // Claude in place of the settings
+  let side = $state(); // the open part of the side
+  const SIDES = [["layers", "layers", "Layers"], ["captions", "cc", "Captions"], ["keys", "keys", "Keys pressed"], ["about", "note", "Title and details"], ["export", "up", "Size and export"], ["chat", "spark", "Claude"]].map(([id, icon, label]) => ({ id, icon, label }));
+  function goTo(t) { // a time Claude names: in the video when it is part of it, else in the recording
+    const i = cuts().findIndex(c => t >= c.start && t < c.end);
+    if (i >= 0) seekItem(before(i) + (t - cuts()[i].start) / cuts()[i].speed); else seekSource(Math.min(t, V.duration));
+  }
   const about_words = () => (burn && !burn.words.length && !burn.captions.length ? "No words to caption" : "");
   const byFrame = n => { vid.pause(); vid.currentTime = Math.max(0, Math.min(V.duration, vid.currentTime + n / 30)); };
   function key(e) {
@@ -402,7 +408,7 @@
   });
   let mineOut = $derived(sel && inBatch(sel.item.id));
   const exportThese = ids => { if (remaking) ui.next = ids; else start("api/videos/export", { ids }); };
-  const find = () => sendAsk(app.Prompts.find(p => p.id === "first0")?.text ?? "Find the shorts, clips and topic videos in this recording. Frame every short with layers.");
+  const find = () => { side = "chat"; sendAsk(app.Prompts.find(p => p.id === "first0")?.text ?? "Find the shorts, clips and topic videos in this recording. Frame every short with layers."); };
   // The words these videos show as captions are written over in place, with no box to open:
   // click and type. They are kept when the words are left (or at Enter); Escape puts them
   // back. Words that stay keep their times; one written in takes its share of the time around it.
@@ -596,7 +602,7 @@
   const out = how => api("api/out", { what: sel.item.id, open: how }).catch(fail);
   const step = d => seekItem(Math.max(0, Math.min(sel.length, pos + d)));
   function more(e) {
-    menu(e, [["Make a copy", copy], ...(sel.file ? [["Show the file", () => out("folder")]] : []), ...(canAsk() ? [["Ask Claude about it", () => (chat = true)]] : []), null, ["Take it away", remove, { bad: true }]], { under: e.currentTarget });
+    menu(e, [["Make a copy", copy], ...(sel.file ? [["Show the file", () => out("folder")]] : []), ...(canAsk() ? [["Ask Claude about it", () => (side = "chat")]] : []), null, ["Take it away", remove, { bad: true }]], { under: e.currentTarget });
   }
   function toLine(c) { const i = cuts().findIndex(k => c.e > k.start && c.s < k.end); at = Math.max(0, i); free = false; vid.currentTime = Math.max(c.s, cuts()[at].start); }
 </script>
@@ -621,7 +627,7 @@
           {#if e}<i style:width="{e.fraction * 100}%"></i>{/if}</button>
       {:else}<p class="none">{items.length ? "None of this kind." : "No shorts yet."}</p>{/each}
     </div>
-    <footer>{#if canAsk()}<button class="btn bare" disabled={busy || !V?.ready} title="Claude looks through the recording for good ones" onclick={find}><Icon name="spark" size={18} />{items.length ? "Find more" : "Find some"}</button>{/if}
+    <footer>{#if canAsk()}<button class="btn bare" disabled={askBusy() || !V?.ready} title="Claude looks through the recording for good ones" onclick={find}><Icon name="spark" size={18} />{items.length ? "Find more" : "Find some"}</button>{/if}
       {#if exporting()}<button class="btn raised bare" onclick={stop}>Stop</button>{:else if todo.length}<button class="btn next bare" disabled={(busy && !remaking) || !!ui.next} onclick={() => exportThese(todo.map(x => x.item.id))}>Export {todo.length}</button>{/if}</footer>
   </div>
 
@@ -723,11 +729,12 @@
     </div>
   </div>
 
-  <aside>
-    {#if chat}<div class="ask"><header><h2>Claude</h2><button class="tool" aria-label="Back to its settings" title="Back to its settings" onclick={() => (chat = false)}><Icon name="close" size={18} /></button></header><Chat {about} /></div>
-    {:else}
+  <Side name="shorts" label="What this one is made of" bind:at={side} tabs={SIDES.map(t => (t.id === "chat" ? { ...t, dot: app.claude?.running } : t))}>
+    {#snippet part(id)}
       {@const it = sel.item}
-      <div class="box">
+      {#if id === "chat"}<Chat {about} onseek={goTo} />
+      {:else}<div class="box">
+        {#if id === "layers"}
         {#if layers && !single}
           <header><h2>Layers</h2><button class="tool" aria-label="Add a layer" title="Add a layer" onclick={addLayer}><Icon name="plus" size={18} /></button></header>
           <div class="layers">
@@ -743,8 +750,11 @@
           </div>
           {#if !fills(mine)}<button class="quiet" title="Some of the frame is black now" onclick={() => keepLayers(fillHere())}><Icon name="fit" size={16} />Fill the frame</button>{/if}
           {#if it.ranges.length > 1 && layers[ly]}{@const l = layers[ly]}<div class="set"><span title="The stretches it shows in">Shows in</span><div class="chips small"><button aria-pressed={!l.picked} onclick={() => showIn(null)}>All</button>{#each it.ranges as r, i}<button aria-pressed={!!l.picked && !!r.with?.includes(l.id)} aria-label="Stretch {i + 1}" onclick={() => showIn(i)}>{i + 1}</button>{/each}</div></div>{/if}
+        {:else}
+          <header><h2>Frame</h2></header>
+          <p class="note">{up ? "One picture fills the frame. Choose Layers over the picture to put parts of it in places of their own: the screen above and you below, say." : "The whole picture shows, lying down."}</p>
         {/if}
-
+        {:else if id === "captions"}
         <header><h2>Captions</h2><Switch hidden label="Captions" title={about_words()} disabled={!!about_words()} on={!!it.captions} set={v => save({ captions: v })} /></header>
         {#if it.captions}{@const t = it.caption_tune ?? {}}{@const high = t.at ? Math.round((1 - t.at[1]) * 100) : 100 - (it.caption_place === "top" ? 12 : it.caption_place === "middle" ? 50 : ["big", "yellow"].includes(skinOf(it)) && up ? 77 : 92)}
           <div class="looks">{#each SKINS as s}<button aria-pressed={skinOf(it) === s} aria-label={s} style:font-family={t.font ? `'${t.font}'` : null} onclick={() => capLook({ skin: s })}><span class="{s} {lightOf(it)}">{sample[0]} <i>{sample[1]}</i></span></button>{/each}</div>
@@ -755,32 +765,35 @@
           <Slide label="Height" value={high} min={4} max={96} say={v => v + "%"} onchange={v => setTune("caption_tune", { at: [t.at?.[0] ?? 0.5, +(1 - v / 100).toFixed(3)] })} />
           {#if t.at || t.scale || t.font}<button class="quiet" onclick={() => save({ caption_tune: undefined })}>As it was</button>{/if}
         {/if}
-
+        {:else if id === "keys"}
         {#if burn?.keys.length}
           <header><h2>Keys pressed</h2><Switch hidden label="Keys pressed" on={!!it.keys_overlay} set={v => save({ keys_overlay: v })} /></header>
           {#if it.keys_overlay}
             <div class="set"><span>Look</span><Choose label="Look" value={it.keys_skin ?? "boxed"} options={KSKINS} pick={v => save({ keys_skin: v === "boxed" ? undefined : v })} /></div>
             <div class="set"><span>Place</span><div class="corners">{#each CORNERS as c}<button aria-pressed={(it.keys_place ?? "bottom-left") === c} aria-label={c} title={c.replace("-", " ")} onclick={() => save({ keys_place: c === "bottom-left" ? undefined : c, keys_tune: it.keys_tune && { ...it.keys_tune, at: undefined } })}></button>{/each}</div></div>
           {/if}
-        {/if}
-
+        {:else}<header><h2>Keys pressed</h2></header><p class="note">No keys were pressed in this one, or none were kept.</p>{/if}
+        {:else if id === "about"}
         <header><h2>About this {it.kind === "topic" ? "video" : it.kind}</h2><button class="tool" aria-label="More to do with it" aria-haspopup="menu" onclick={more}><Icon name="more" size={18} /></button></header>
         <input class="txt say" type="text" aria-label="Title" value={it.title} maxlength="100" onchange={e => save({ title: e.target.value })}>
         <textarea class="txt say" rows="3" aria-label="Text under it" placeholder="Hashtags and text under it" value={it.description ?? ""} onchange={e => save({ description: e.target.value || undefined })}></textarea>
         <input class="txt say" type="text" aria-label="Tags" placeholder="Tags, with commas between" value={it.tags?.join(", ") ?? ""} onchange={e => save({ tags: e.target.value.split(",").map(t => t.trim()).filter(Boolean) })}>
         <input class="txt say" type="text" aria-label="Note" placeholder="A note for yourself" value={it.notes ?? ""} onchange={e => save({ notes: e.target.value || undefined })}>
         <div class="set"><span>It is a</span><Choose label="It is a" value={it.kind} options={[["short", "Short"], ["clip", "Clip"], ["topic", "Video on a topic"]]} pick={k => save(short({ ...it, kind: k }))} /></div>
+        {#if it.evidence?.length}<details><summary>Why it was picked</summary><ul>{#each it.evidence as e}<li>{e}</li>{/each}</ul></details>{/if}
+        {:else}
+        <header><h2>Export</h2></header>
         <div class="set"><span>Size</span>{#if up}<b>1080 by 1920</b>{:else}<Choose label="Size" value={app.Q.seq.size.join("x")} options={SIZES.some(([v]) => v === app.Q.seq.size.join("x")) ? SIZES : [[app.Q.seq.size.join("x"), app.Q.seq.size.join(" by ")], ...SIZES]} pick={v => setSeq({ size: v.split("x").map(Number) })} />{/if}</div>
         <div class="set"><span title="For every export of this project">Frames a second</span><Choose label="Frames a second" value={app.Q.seq.fps} options={[...new Set([24, 25, 30, 50, 60, app.Q.seq.fps])].sort((a, b) => a - b).map(f => [f, String(f)])} pick={v => setSeq({ fps: v })} /></div>
-        {#if it.evidence?.length}<details><summary>Why it was picked</summary><ul>{#each it.evidence as e}<li>{e}</li>{/each}</ul></details>{/if}
         {#if sel.file}<div class="made"><b>{sel.state === "exported" ? "It is exported" : "An older one is exported"}</b><button class="btn small" onclick={() => out("play")}><Icon name="play" size={16} />Play it</button><button class="btn small" onclick={() => out("folder")}>Show the file</button></div>{/if}
-      </div>
-      <footer><button class="btn next bare" disabled={(busy && !remaking && !batching) || !!mineOut || !!sel.errors.length || !!ui.next} title={sel.errors[0] ?? null} onclick={() => exportThese([sel.item.id])}>{mineOut ? progress(mineOut) : "Export"}</button></footer>
-    {/if}
-  </aside>
+        {/if}
+      </div>{/if}
+    {/snippet}
+    {#snippet foot(id)}{#if id !== "chat"}<footer class="foot"><button class="btn next bare" disabled={(busy && !remaking && !batching) || !!mineOut || !!sel.errors.length || !!ui.next} title={sel.errors[0] ?? null} onclick={() => exportThese([sel.item.id])}>{mineOut ? progress(mineOut) : "Export"}</button></footer>{/if}{/snippet}
+  </Side>
   {:else}
     <div class="first"><Icon name="phone" size={56} />{#if V?.ready}<h1>Cut your first short</h1><p>{canAsk() ? "Claude looks through what you said for moments that stand on their own." : "Start one from anywhere in the recording."}</p>
-      <div>{#if canAsk()}<button class="btn big next bare" disabled={busy} onclick={find}>Find some</button>{/if}<button class="btn big raised" onclick={fresh}>Start one yourself</button></div>
+      <div>{#if canAsk()}<button class="btn big next bare" disabled={askBusy()} onclick={find}>Find some</button>{/if}<button class="btn big raised" onclick={fresh}>Start one yourself</button></div>
       {:else if V?.why}<h1>Not prepared yet</h1><p>Shorts need the recording listened to first.</p><div><button class="btn big raised" onclick={() => show("prepare")}>Prepare it</button></div>
       {:else}<h1>Getting it ready</h1>{/if}</div>
   {/if}
@@ -814,12 +827,11 @@
   .work { flex: 1; min-height: 0; overflow: hidden auto; margin-top: 10px; } .range { display: flex; align-items: center; gap: 6px; padding: 5px 4px 5px 6px; border-radius: 12px; } .range.on { background: var(--raised); } .range .txt { width: 104px; height: 34px; padding: 0 10px; font-size: 15px; font-variant-numeric: tabular-nums; } .range.on .txt { background: var(--hover); } .range .tx { color: var(--dim); padding: 0 8px; height: 30px; font-weight: 500; } .num { width: 30px; height: 30px; min-height: 0; border-radius: 50%; font-weight: 600; background: var(--hover); }
   .lines { outline: none; font-size: 18px; line-height: 1.65; color: var(--dim); padding: 2px 8px 10px; caret-color: var(--marigold); } .w { cursor: pointer; border-radius: 4px; } .w:hover { color: var(--text); } .w.out { color: var(--faint); text-decoration: line-through; } .now .w:not(.out) { color: var(--text); } .lines::selection, .lines :global(*)::selection { background: var(--marigold); color: var(--on-marigold); }
   .pick { position: fixed; z-index: 20; translate: 0 calc(-100% - 8px); display: flex; padding: 4px; border-radius: 14px; background: var(--text); color: var(--page); box-shadow: 0 8px 24px rgb(0 0 0 / .35); } .pick button { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 10px; font-weight: 600; } .pick button:hover { background: color-mix(in srgb, var(--page) 15%, transparent); }
-  aside { min-height: 0; border-radius: 24px; background: var(--panel); overflow: hidden; display: flex; flex-direction: column; } aside footer { flex: none; padding: 10px 14px 14px; } aside footer .btn { width: 100%; justify-content: center; } .box { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 18px; display: flex; flex-direction: column; gap: 4px; } .box > * { flex: none; } .box header { min-height: 40px; } .box header:not(:first-child) { margin-top: 14px; } .box .txt { margin-bottom: 6px; } .box > :global(.set) { min-height: 38px; }
+  .foot { flex: none; padding: 10px 14px 14px; } .foot .btn { width: 100%; justify-content: center; } .note { color: var(--dim); font-size: 15px; } .box { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 18px; display: flex; flex-direction: column; gap: 4px; } .box > * { flex: none; } .box header { min-height: 40px; } .box header:not(:first-child) { margin-top: 14px; } .box .txt { margin-bottom: 6px; } .box > :global(.set) { min-height: 38px; }
   .looks { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; } .looks button { height: 78px; border-radius: 16px; background: #14151a; color: #fff; font: 700 19px Figtree, var(--hindi), sans-serif; overflow: hidden; } .looks [aria-pressed="true"] { box-shadow: 0 0 0 3px var(--marigold); } .looks span { padding: 1px 9px; border-radius: 8px; } .looks .plain { font-weight: 500; font-size: 16px; } .looks .box { display: inline; height: auto; background: rgb(255 255 255 / .16); font-size: 16px; font-weight: 500; } .looks i { font-style: normal; } .looks .yellow, .looks .colour i { color: #ffe600; } .looks .yellow.colour i { color: #fff; } .looks .underline i { text-decoration: underline; } .looks .pop i { font-size: 1.18em; }
   .corners { display: grid; grid-template-columns: repeat(3, 20px); gap: 4px; } .corners button { height: 15px; min-height: 0; border-radius: 4px; background: var(--hover); } .corners [aria-pressed="true"] { background: var(--marigold); }
   .layers { display: grid; gap: 4px; } .layrow { position: relative; display: flex; align-items: center; height: 42px; padding: 0 4px 0 6px; border-radius: 12px; background: var(--raised); cursor: grab; touch-action: none; } .layrow input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font-weight: 500; padding: 0 8px; } .layrow.on { box-shadow: inset 0 0 0 2px var(--marigold); } .layrow.away { opacity: .5; } .layrow.lifted { z-index: 5; pointer-events: none; box-shadow: 0 8px 22px rgb(0 0 0 / .45); } .drop { height: 3px; border-radius: 2px; background: var(--marigold); }
   .set .chips { gap: 0; } .quiet { align-self: flex-start; margin-left: -8px; } details { color: var(--dim); margin-top: 6px; } summary { cursor: pointer; font-weight: 500; } details ul { margin: 6px 0; padding-left: 18px; }
   .made { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; padding: 14px; border-radius: 18px; background: var(--moss); color: var(--on-moss); } .made b { width: 100%; font: 700 17px var(--head); } .made .btn { background: var(--on-moss); color: var(--moss); }
-  .ask { height: 100%; display: flex; flex-direction: column; } .ask header { padding: 14px 12px 4px 16px; }
   .first { border-radius: 24px; background: var(--sky); color: var(--on-sky); display: grid; place-content: center; justify-items: center; gap: 10px; text-align: center; } .first h1 { font: 800 44px var(--head); margin-top: 10px; } .first p { font-size: 18px; max-width: 34ch; } .first div { display: flex; gap: 8px; margin-top: 16px; } .first .raised { background: var(--on-sky); color: var(--sky); }
 </style>

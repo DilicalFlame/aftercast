@@ -1,7 +1,7 @@
 <script>
   // Prompts: what you ask Claude again and again, kept by name. They are the same for
   // every project.
-  import { app, ui, prompts, sendAsk, openPanel, q, canAsk } from "./core.svelte.js";
+  import { app, askBusy, ui, prompts, sendAsk, openPanel, q, canAsk } from "./core.svelte.js";
   import { tick } from "svelte";
 
   let { about, onchat } = $props(); // in Videos: what is open there, and how to show the talk
@@ -10,7 +10,7 @@
   const edit = p => { open = p ? p.id : "new"; title = p?.title ?? ""; text = p?.text ?? ""; };
   async function keep() { if (await prompts({ save: { id: open === "new" ? "" : open, title, text } })) open = ""; }
   const toBox = p => { ui.draft = p.text; chat(); tick().then(() => q("#askbox")?.focus()); };
-  const busy = $derived(!!app.job?.running || !canAsk());
+  const busy = $derived(askBusy() || !canAsk());
 </script>
 
 {#snippet form()}

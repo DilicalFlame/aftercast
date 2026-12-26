@@ -5,7 +5,8 @@
   import { fail, go } from "../shell/shell.svelte.js";
   import { read } from "../shell/places.js";
   import { pathsOf } from "../lib/api.js";
-  import { L, leave, look, start } from "../live/live.svelte.js";
+  import { L, leave, start, want as need } from "../live/live.svelte.js";
+  import AskObs from "../live/AskObs.svelte";
   import Dialog from "../ui/Dialog.svelte";
   import Icon from "../ui/Icon.svelte";
   import { innerWidth } from "svelte/reactivity/window";
@@ -21,17 +22,13 @@
   import { ALL, O, add, addOverlay, behind, box, change, copy, docked, file, folders, free, front, hold, inFolder, keep, layers, linked, load, lock, newFolder, open, pick, picked, plugin, put, redo, remove, show, take, title, undo, watchAll } from "./store.svelte.js";
   let { place, on } = $props();
   let wide = $derived(innerWidth.current ?? 1440); // the sides' widths, dragged
-  const right = sized("overlays.side", 252, 220, () => Math.min(480, wide - 660));
+  const right = sized("overlays.side", 300, 268, () => Math.min(480, wide - 660));
   const left = sized("overlays.list", 236, 180, () => Math.min(480, wide - 452 - right.now));
   let v = $derived(L.v), gone = $derived(v?.gone), all = $derived(layers()), leaving = $state.raw(null), naming = $state(null), files = $state();
 
-  // Nothing runs: only the overlays then. A session that is there is looked at as it is.
-  let asking = false;
-  $effect(() => {
-    if (!on || L.v || L.stands.starting || L.stands.failed || L.stands.waiting || asking) return;
-    asking = true;
-    look().then(s => { if (!s.up && !s.starting && !L.v) return start("overlays"); }).catch(fail).finally(() => (asking = false));
-  });
+  // Nothing runs, or only a stream that is still waited for: the overlays alone then. A session
+  // that is there is looked at as it is.
+  $effect(() => { L.stands; if (on && !L.v) need("overlays").catch(fail); });
   onMount(() => { const often = setInterval(() => on && watchAll(), 4000); return () => { clearInterval(often); if (L.v?.kind === "overlays") leave(); }; });
   let session = $derived(v && !gone ? v.session : null);
   $effect(() => { if (session && on) untrack(load); });
@@ -117,12 +114,12 @@
     <Edge size={left} label="The list's width" style="left: {left.now + 5}px; top: 8px; bottom: 8px" />
     <Edge size={right} way={-1} label="The right side's width" style="right: {right.now + 5}px; top: 8px; bottom: 8px" />
     <Layers {all} {onmenu} onadd={adding} bind:naming />
-    <div class="mid"><Tools {all} onremove={taking} /><Picture {all} {on} {onmenu} {strip} /><Looks scenes={v.obs.scenes} /></div>
+    <div class="mid"><Tools {all} onremove={taking} />{#if !linked()}<div class="obs"><AskObs {on} text="Your scenes, cameras and screens are in it. Without it only the overlays themselves can be changed." /></div>{/if}<Picture {all} {on} {onmenu} {strip} /><Looks scenes={v.obs.scenes} /></div>
     <Inspect {all} onremove={taking} {tell} />
   </div>
 {:else if gone}
   <div class="alone"><h1>It has ended</h1><p>What it left is in its own tab.</p><button class="btn big next" onclick={() => start("overlays")}><Icon name="layers" size={18} />Edit the overlays</button></div>
-{:else if L.stands.failed}
+{:else if L.stands.failed && L.kind === "overlays"}
   <div class="alone"><h1>It could not open</h1><p>{L.stands.failed}</p><button class="btn big next" onclick={() => start("overlays")}><Icon name="redo" size={18} />Try again</button></div>
 {:else}<div class="alone"><span class="wait"><Ring size={64} /></span><p>Getting your overlays</p></div>{/if}
 
@@ -136,6 +133,7 @@
 <style>
   .overlays { position: relative; height: 100%; display: grid; grid-template-columns: var(--left) minmax(0, 1fr) var(--right); gap: 8px; padding: 8px; } .mid { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; }
   .alone { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 40px; } .alone h1 { font-size: 44px; font-weight: 800; } .alone p { color: var(--dim); font-size: 17px; max-width: 520px; margin-bottom: 18px; user-select: text; overflow-wrap: anywhere; }
+  .obs :global(.ask) { margin: 0; max-width: none; }
   .wait { color: var(--raised); animation: turn 1.6s linear infinite; } @keyframes turn { to { transform: rotate(360deg); } }
   .sure { padding: 28px 28px 22px; } .sure h2 { font-size: 24px; overflow-wrap: anywhere; } .sure p { color: var(--dim); margin: 8px 0 24px; } .sure div { display: flex; justify-content: flex-end; gap: 8px; }
 </style>

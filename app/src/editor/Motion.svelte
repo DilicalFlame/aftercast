@@ -11,7 +11,7 @@
   import Edge from "../ui/Edge.svelte";
   import Choose from "../ui/Choose.svelte";
   import { menu } from "../ui/Menu.svelte";
-  import { app, ui, api, fail, sendAsk, start, stop, canAsk, clock } from "./core.svelte.js";
+  import { app, ui, api, fail, sendAsk, askBusy, start, stop, canAsk, clock } from "./core.svelte.js";
 
   let wide = $derived(innerWidth.current ?? 1440); // the sides' widths, dragged
   const right = sized("motion.side", 326, 260, () => Math.min(560, wide - 640));
@@ -31,7 +31,7 @@
     if (newest && newest.at >= wanted.since) { pause(); show = newest.file; }
     wanted = null;
   };
-  $effect(() => { if (!busy) load(); }); // a render or Claude's work ended: what it made shows
+  $effect(() => { busy; app.claude?.running; load(); }); // a render or Claude's work ended: what it made shows
   // The notes as they are kept; one still being written stays when the list is read again.
   let kept = $derived(cur && JSON.stringify([cur.name, cur.notes ?? []]));
   $effect(() => { if (kept) { const [n, list] = JSON.parse(kept); localStorage.setItem("motion", n); notes = list; } });
@@ -87,7 +87,7 @@
     side = "notes";
     requestAnimationFrame(() => [...document.querySelectorAll(".mnote textarea")].at(-1)?.focus());
   }
-  const askName = () => ({ motion: cur.name });
+  const askName = () => ({ motion: cur.name, at: t });
   function sendNotes() {
     const said = notes.filter(n => n.text.trim());
     if (!said.length) return;
@@ -144,7 +144,7 @@
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="pins" class:live={!playing} title={playing ? null : "Click to pin a note here"} onclick={pin}>{#each notes as n, i}{#if near(n)}<i style:left="{n.x * k}px" style:top="{n.y * k}px">{i + 1}</i>{/if}{/each}</div>
       </div>
-      {#if show === "page" && err}<div class="say"><b>It has a mistake in it</b>{err}{#if canAsk()}<button class="btn" disabled={busy} onclick={() => { sendAsk("This animation does not play: " + err, askName()); side = "chat"; }}>Ask Claude to fix it</button>{/if}</div>{/if}
+      {#if show === "page" && err}<div class="say"><b>It has a mistake in it</b>{err}{#if canAsk()}<button class="btn" disabled={askBusy()} onclick={() => { sendAsk("This animation does not play: " + err, askName()); side = "chat"; }}>Ask Claude to fix it</button>{/if}</div>{/if}
       {#if show !== "page" && cur.page}<button class="btn small back" onclick={() => (show = "page")}><Icon name="left" size={16} />Back to the animation</button>{/if}
     </div>
     {#if show === "page" && info}
@@ -165,7 +165,7 @@
     {#if cur.shots.length}
       <div class="story"><h2>The story, scene by scene</h2>
         {#if cur.page}<button class="tool" disabled={busy} aria-label="Draw the scenes again" title="Draw the scenes again" onclick={() => run("board")}><Icon name="redo" size={16} /></button>{/if}
-        {#if canAsk()}<button class="btn small raised" disabled={busy} title="Claude builds the animation from these scenes" onclick={approve}>Build it like this</button>{/if}</div>
+        {#if canAsk()}<button class="btn small raised" disabled={askBusy()} title="Claude builds the animation from these scenes" onclick={approve}>Build it like this</button>{/if}</div>
       <div class="scenes">{#each cur.shots as s, i}<button class:on={i === scene} title={[s.line, s.what, s.moves].filter(Boolean).join("\n")} style={tint(i)} onclick={() => { show = "page"; seek(s.from + 0.01); }}>{#if i < cur.pictures}<img src="{at(cur, `shots/${i + 1}.jpg`)}?v={cur.board}" alt="">{/if}<b>{s.title || i + 1}</b></button>{/each}</div>
     {/if}
   </div>
@@ -177,9 +177,9 @@
         <div class="mnote"><button class="n" title="Go there" onclick={() => { show = "page"; seek(n.t); }}>{i + 1}</button><small>{clock(n.t)}</small><button class="tool" aria-label="Take note {i + 1} away" title="Take it away" onclick={() => { notes.splice(i, 1); saveNotes(); }}><Icon name="trash" size={16} /></button>
           <textarea class="say" rows="2" aria-label="Note {i + 1}" placeholder="What to change here" bind:value={n.text} onchange={saveNotes}></textarea></div>
       {:else}<p class="dim">Pause and click the picture to pin a note.</p>{/each}
-      {#if notes.length && canAsk()}<button class="btn next" disabled={busy || !notes.some(n => n.text.trim())} onclick={sendNotes}><Icon name="send" size={18} />Send the notes to Claude</button>{/if}
+      {#if notes.length && canAsk()}<button class="btn next" disabled={askBusy() || !notes.some(n => n.text.trim())} onclick={sendNotes}><Icon name="send" size={18} />Send the notes to Claude</button>{/if}
     </div>
-    <div class="chat" hidden={side !== "chat"}><Chat about={() => cur && { motion: cur.name }} /></div>
+    <div class="chat" hidden={side !== "chat"}><Chat about={() => cur && askName()} onseek={at => { show = "page"; seek(at); }} /></div>
     {#if side === "notes"}<div class="render">
       {#each cur.renders.slice(0, 4) as r (r.file)}<div class="file" class:on={show === r.file}><button title="Watch it" onclick={() => { pause(); show = r.file; }}><Icon name="film" size={16} />{r.file}</button><button class="tool" aria-label="Show the file" title="Show the file" onclick={() => out(r.file, "folder")}><Icon name="folder" size={16} /></button></div>{/each}
       <h2>Render</h2>

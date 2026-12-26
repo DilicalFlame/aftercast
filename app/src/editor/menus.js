@@ -83,6 +83,8 @@ function inputMenu(el) {
 }
 export function menuFor(e) {
   const P = app.P, t = e.target, copy = text => navigator.clipboard.writeText(text).then(() => toast("Copied."), fail);
+  const said = String(getSelection()); // words chosen in the chat
+  if (said && t.closest("#chatlog")) return [["Copy", () => copy(said), "Ctrl C"]];
   if (t.matches("input[type=text], input[type=password], input[type=number], textarea")) return inputMenu(t);
   if (!P?.ready || ui.view !== "edit") return null;
   const gap = t.closest("[data-gap]"); if (gap) { pausePop(gap); return null; }
@@ -162,6 +164,7 @@ export function editKey(e) {
   const review = d => { if (!P.items.length) return; openPanel("review"); ui.compare = true; ui.review = Math.max(0, Math.min(P.items.length - 1, ui.review + d)); reviewDo("show", P.items[ui.review]); tick().then(() => q("aside .at")?.scrollIntoView({ block: "nearest" })); };
   const move = d => seekTo(un(Math.max(0, Math.min(total(), ax(t) + d * (e.shiftKey ? 5 : 1)))));
   if (e.ctrlKey || e.metaKey) {
+    if (k === "c" && getSelection().anchorNode?.parentElement?.closest("#chatlog") && String(getSelection())) return; // the words chosen in the chat
     if (k === "z" || k === "y") { e.preventDefault(); stepBack(k === "y" || e.shiftKey); }
     else if (k === "g" && e.shiftKey) { e.preventDefault(); group(false); }
     else if (k === "c" && pickOn() && !String(getSelection())) { copyPart(); e.preventDefault(); }

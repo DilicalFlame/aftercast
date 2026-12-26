@@ -2,6 +2,7 @@
   // What is chosen: where it is, how it looks and what it does.
   import Choose from "../ui/Choose.svelte";
   import Icon from "../ui/Icon.svelte";
+  import Side from "../ui/Side.svelte";
   import Slide from "../ui/Slide.svelte";
   import Switch from "../ui/Switch.svelte";
   import Bar from "./Bar.svelte";
@@ -10,7 +11,7 @@
   import Param from "./Param.svelte";
   import Settings from "./Settings.svelte";
   import { align, spread } from "./geometry.js";
-  import { O, arrange, box, change, clampTo, docked, dockable, edit, frame, from, heard, lock, picked, plugin, put, reset, see, setFrame, setSound, show, slideFrame, title, u } from "./store.svelte.js";
+  import { O, arrange, behind, box, change, clampTo, docked, dockable, edit, frame, front, heard, lock, picked, plugin, put, reset, see, setFrame, setSound, show, slideFrame, title, u } from "./store.svelte.js";
   let { all, onremove, tell } = $props();
   let list = $derived(picked()), l = $derived(list.length === 1 ? list[0] : null), id = $derived(l?.overlay), f = $derived(id && frame(id)), p = $derived(id && plugin(id)), i = $derived(l?.item);
   const PLAIN = { starting: 1, alert: 1, brb: 1, status: 1 }; // they draw a background of their own
@@ -29,9 +30,14 @@
     else tell(id, "scenario", { name: sample[id] ?? p.scenarios[0]?.name });
     setTimeout(() => tell(id, "sound", { on: O.view.sound }), 6000);
   }
+  // The parts of the panel, by what is chosen: an overlay, a source of OBS, or nothing.
+  const TABS = { set: ["gear", "Settings"], place: ["move", "Place"], look: ["drop", "Look"], sound: ["vol", "Sound"], filters: ["spark", "Filters"], all: ["layers", "What is chosen"] };
+  let tabs = $derived((id ? ["place", "look", "set", "sound"] : l ? ["set", "place", "filters"] : ["all"]).map(t => ({ id: t, icon: TABS[t][0], label: TABS[t][1] })));
   let groups = $derived.by(() => { const out = []; for (const x of p?.params ?? []) { if (docked(l) && x.in_bar === false) continue; if (!out.length || (x.group && out.at(-1).name !== x.group)) out.push({ name: x.group || "Settings", params: [] }); out.at(-1).params.push(x); } return out; });
 </script>
 
+<Side name="overlays" label="What is chosen" {tabs}>
+{#snippet part(part)}
 <section>
   {#if !list.length}
     <header><Icon name="layers" size={19} /><h2>{O.scene || "All overlays"}</h2></header>
@@ -51,54 +57,65 @@
       <button class="btn out" onclick={onremove}><Icon name="trash" size={16} />Take them out</button>{/if}
   {:else if id}
     <header><Icon name={l.icon} size={19} /><h2>{l.name}</h2><button class="tool" title="Place, look and settings as they came" aria-label="Reset" onclick={() => reset(id)}><Icon name="undo" size={16} /></button></header>
-    {#if id === "status"}<Bar />{/if}
-    {#if dockable(id)}<Switch label="In the status bar" on={f.dock} set={dock => setFrame(id, { dock })} />
-      {#if f.dock && O.d.bar.marquee}<Switch label="Stays while the rest scrolls" on={f.pin} set={pin => setFrame(id, { pin })} />{/if}{/if}
-    {#if !f.dock}
-      <h3>Place</h3>
-      <div class="two">
-        <Field label="X" value={f.x} set={x => setFrame(id, { x: clampTo("x", x) })} /><Field label="Y" value={f.y} set={y => setFrame(id, { y: clampTo("y", y) })} />
-        <Field label="Wide" value={f.width} set={v => setFrame(id, { width: clampTo("width", v) })} /><Field label="High" value={f.height} set={v => setFrame(id, { height: clampTo("height", v) })} />
-        <Field label="Size" unit="%" value={f.size} set={v => setFrame(id, { size: clampTo("size", v) })} /><Field label="Turn" unit="°" value={f.rotate} set={v => setFrame(id, { rotate: clampTo("rotate", v) })} />
-      </div>
-    {/if}
-    {#if !PLAIN[id] || id === "status"}
+    {#if part === "place"}
+      {#if dockable(id)}<Switch label="In the status bar" on={f.dock} set={dock => setFrame(id, { dock })} />
+        {#if f.dock && O.d.bar.marquee}<Switch label="Stays while the rest scrolls" on={f.pin} set={pin => setFrame(id, { pin })} />{/if}{/if}
+      {#if !f.dock}
+        <h3>Place</h3>
+        <div class="two">
+          <Field label="X" value={f.x} set={x => setFrame(id, { x: clampTo("x", x) })} /><Field label="Y" value={f.y} set={y => setFrame(id, { y: clampTo("y", y) })} />
+          <Field label="Wide" value={f.width} set={v => setFrame(id, { width: clampTo("width", v) })} /><Field label="High" value={f.height} set={v => setFrame(id, { height: clampTo("height", v) })} />
+          <Field label="Size" unit="%" value={f.size} set={v => setFrame(id, { size: clampTo("size", v) })} /><Field label="Turn" unit="°" value={f.rotate} set={v => setFrame(id, { rotate: clampTo("rotate", v) })} />
+        </div>
+      {/if}
+      {#if p.replaces && !f.dock}<h3>Hide while these show</h3>
+        <div class="chips">{#each all.length ? O.d.order.filter(o => o !== id && o !== "toast" && plugin(o)) : [] as o}{@const on = f.hide_when.includes(o)}{#if on || adding}<button aria-pressed={on} onclick={() => setFrame(id, { hide_when: on ? f.hide_when.filter(x => x !== o) : [...f.hide_when, o] })}>{title(o)}</button>{/if}{/each}
+          <button class="more" aria-expanded={adding} onclick={() => (adding = !adding)}><Icon name={adding ? "check" : "plus"} size={14} />{adding ? "Done" : f.hide_when.length ? "More" : "Choose"}</button></div>{/if}
+    {:else if part === "look"}
       <h3>Look</h3>
-      <Colour label="Background" value={f.bg || O.d.theme_bg} set={bg => setFrame(id, { bg })} />
-      <Slide label="Solid" value={f.opacity} say={v => v + "%"} ontry={v => slideFrame(id, { opacity: v })} onchange={v => setFrame(id, { opacity: v })} />
-      {#if id !== "status"}<div class="set"><span>Stands</span><Choose label="Stands" value={f.align} options={[["left", "Left"], ["center", "Centre"], ["right", "Right"]]} pick={align => setFrame(id, { align })} /></div>{/if}
+      {#if !PLAIN[id] || id === "status"}
+        <Colour label="Background" value={f.bg || O.d.theme_bg} set={bg => setFrame(id, { bg })} />
+        <Slide label="Solid" value={f.opacity} say={v => v + "%"} ontry={v => slideFrame(id, { opacity: v })} onchange={v => setFrame(id, { opacity: v })} />
+        {#if id !== "status"}<div class="set"><span>Stands</span><Choose label="Stands" value={f.align} options={[["left", "Left"], ["center", "Centre"], ["right", "Right"]]} pick={align => setFrame(id, { align })} /></div>{/if}
+      {:else}<p>It draws a background of its own. Its look is chosen under the picture.</p>{/if}
+      {#if p.scenarios.length > 1 && !f.dock}<h3>Shown here</h3><div class="set"><span title="Only in this picture, never on stream">Sample</span><Choose label="Sample" value={sample[id] ?? p.scenarios[0].name} options={p.scenarios.map(s => [s.name, s.name])} pick={s => { sample[id] = s; tell(id, "scenario", { name: s }); }} /></div>{/if}
+    {:else if part === "sound"}
+      <h3>Sound</h3>
+      {#if SOUND[id]}
+        <Switch label="Play its sound" on={!f.mute} set={on => setFrame(id, { mute: !on })} />
+        {#if id === "alert" && O.d.sounds.length}<div class="set"><span>Which one</span><Choose label="Which sound" value={f.sound} options={[["", "That of its look"], ...O.d.sounds.map(s => [s, s.split("/").at(-1).replace(/\.\w+$/, "")])]} pick={sound => setFrame(id, { sound })} /></div>{/if}
+        <Slide label="How loud" title="For all overlays" value={O.d.sound.volume} say={v => v + "%"} disabled={f.mute} onchange={volume => setSound({ volume })} />
+      {:else}<p>It makes no sound.</p>{/if}
+    {:else}
+      {#if id === "status"}<Bar />{/if}
+      {#each groups as g}<h3>{g.name}</h3>{#each g.params as x (x.key)}<Param {id} p={x} />{/each}{:else}{#if id !== "status"}<h3>Settings</h3><p>It has none of its own.</p>{/if}{/each}
     {/if}
-    {#if p.scenarios.length > 1 && !f.dock}<h3>Shown here</h3><div class="set"><span title="Only in this picture, never on stream">Sample</span><Choose label="Sample" value={sample[id] ?? p.scenarios[0].name} options={p.scenarios.map(s => [s.name, s.name])} pick={s => { sample[id] = s; tell(id, "scenario", { name: s }); }} /></div>{/if}
-    {#if SOUND[id]}<h3>Sound</h3>
-      <Switch label="Play its sound" on={!f.mute} set={on => setFrame(id, { mute: !on })} />
-      {#if id === "alert" && O.d.sounds.length}<div class="set"><span>Which one</span><Choose label="Which sound" value={f.sound} options={[["", "That of its look"], ...O.d.sounds.map(s => [s, s.split("/").at(-1).replace(/\.\w+$/, "")])]} pick={sound => setFrame(id, { sound })} /></div>{/if}
-      <Slide label="How loud" title="For all overlays" value={O.d.sound.volume} say={v => v + "%"} disabled={f.mute} onchange={volume => setSound({ volume })} />{/if}
-    {#each groups as g}<h3>{g.name}</h3>{#each g.params as x (x.key)}<Param {id} p={x} />{/each}{/each}
-    {#if p.replaces && !f.dock}<h3>Hide while these show</h3>
-      <div class="chips">{#each all.length ? O.d.order.filter(o => o !== id && o !== "toast" && plugin(o)) : [] as o}{@const on = f.hide_when.includes(o)}{#if on || adding}<button aria-pressed={on} onclick={() => setFrame(id, { hide_when: on ? f.hide_when.filter(x => x !== o) : [...f.hide_when, o] })}>{title(o)}</button>{/if}{/each}
-        <button class="more" aria-expanded={adding} onclick={() => (adding = !adding)}><Icon name={adding ? "check" : "plus"} size={14} />{adding ? "Done" : f.hide_when.length ? "More" : "Choose"}</button></div>{/if}
     {#if !f.dock && !["status", "keys"].includes(id)}<button class="btn try" onclick={play}><Icon name="play" size={16} />Try it</button>{/if}
   {:else}
     <header><Icon name={l.icon} size={19} /><h2 title={l.name}>{l.name}</h2></header>
-    <Settings {l} first />
-    {#if !heard(i.kind)}
-      <h3>Place</h3>
-      <div class="two">
-        <Field label="X" value={(b.cx - b.w / 2) * k} set={v => corner("x", v)} /><Field label="Y" value={(b.cy - b.h / 2) * k} set={v => corner("y", v)} />
-        <Field label="Wide" value={b.w * k} set={wide} /><Field label="High" value={b.h * k} set={high} />
-        <Field label="Size" unit="%" digits={1} disabled={i.bounds} value={Math.abs(i.scale_x) * 100} set={v => { const s = Math.max(1, v) / 100 / Math.abs(i.scale_x); place({ w: b.w * s, h: b.h * s, cx: b.cx + b.w * (s - 1) / 2, cy: b.cy + b.h * (s - 1) / 2 }); }} />
-        <Field label="Turn" unit="°" digits={1} value={b.r} set={r => place({ r })} />
-      </div>
-      <Switch label="Keep the shape" on={O.view.keep} set={keep => see({ keep })} />
-      {#if !i.bounds}<h3>Cut from the edges</h3>
-        <div class="two">{#each ["Left", "Right", "Top", "Bottom"] as name, side}<Field label={name} value={i.crop[side]} set={v => cut(side, v)} />{/each}</div>{/if}
-    {/if}
-    <Settings {l} />
+    {#if part === "place"}
+      {#if !heard(i.kind)}
+        <h3>Place</h3>
+        <div class="two">
+          <Field label="X" value={(b.cx - b.w / 2) * k} set={v => corner("x", v)} /><Field label="Y" value={(b.cy - b.h / 2) * k} set={v => corner("y", v)} />
+          <Field label="Wide" value={b.w * k} set={wide} /><Field label="High" value={b.h * k} set={high} />
+          <Field label="Size" unit="%" digits={1} disabled={i.bounds} value={Math.abs(i.scale_x) * 100} set={v => { const s = Math.max(1, v) / 100 / Math.abs(i.scale_x); place({ w: b.w * s, h: b.h * s, cx: b.cx + b.w * (s - 1) / 2, cy: b.cy + b.h * (s - 1) / 2 }); }} />
+          <Field label="Turn" unit="°" digits={1} value={b.r} set={r => place({ r })} />
+        </div>
+        <Switch label="Keep the shape" on={O.view.keep} set={keep => see({ keep })} />
+        {#if !i.bounds}<h3>Cut from the edges</h3>
+          <div class="two">{#each ["Left", "Right", "Top", "Bottom"] as name, side}<Field label={name} value={i.crop[side]} set={v => cut(side, v)} />{/each}</div>{/if}
+      {/if}
+      <h3>Order</h3>
+      <div class="two"><button class="btn" onclick={() => front([l])}>To the front</button><button class="btn" onclick={() => behind([l])}>To the back</button></div>
+    {:else}<Settings {l} {part} />{/if}
   {/if}
 </section>
+{/snippet}
+</Side>
 
 <style>
-  section { background: var(--panel); border-radius: 20px; padding: 14px 16px 18px; overflow: auto; scrollbar-width: none; min-height: 0; }
+  section { flex: 1; padding: 14px 16px 18px; overflow: auto; scrollbar-width: none; min-height: 0; }
   header { display: flex; align-items: center; gap: 10px; min-height: 34px; margin-bottom: 4px; } header > :global(svg) { color: var(--dim); flex: none; } h2 { flex: 1; font-size: 19px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } header .tool { width: 32px; height: 32px; min-height: 0; margin-right: -8px; }
   h3 { font-size: 15px; margin: 14px 0 7px; } p { color: var(--dim); }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 7px; } .two .btn { justify-content: center; padding: 0; height: 36px; border-radius: 11px; background: var(--raised); color: var(--text); font-size: 14.5px; } .two .btn:hover { background: var(--hover); }

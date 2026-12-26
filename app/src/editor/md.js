@@ -1,14 +1,19 @@
 // The markdown Claude writes, as HTML: headings, lists, tables, quotes, code, bold, italic and
 // web links. Everything is escaped first, so nothing in a reply can bring markup of its own.
 const esc = s => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+// A time (12:05, 1:02:03.4) is a button that puts the playhead there. A shape (9:16) is none.
+const TIME = /(?<![\d:.\w])(?:(\d{1,2}):)?(\d{1,2}):([0-5]\d(?:\.\d+)?)(?![\d:]|\s?[ap]m\b)/gi;
+const timed = s => s.replace(TIME, (t, h, m, s) => (t === "9:16" ? t : `<button class="at" data-at="${+((h ?? 0) * 3600 + m * 60 + +s).toFixed(3)}" title="Go there">${t}</button>`));
+export const plain = s => timed(esc(s));
 // Code spans and links are set aside while the rest is marked, so a `*` in them stays.
 function inline(s) {
   const kept = [], keep = html => `\0${kept.push(html) - 1}\0`;
   return esc(s)
-    .replace(/`([^`]+)`/g, (_, c) => keep(`<code>${c}</code>`))
+    .replace(/`([^`]+)`/g, (_, c) => keep(c.replace(TIME, "") ? `<code>${c}</code>` : timed(c)))
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => keep(`<a href="${u}" target="_blank" rel="noreferrer">${t}</a>`))
     .replace(/\*\*(.+?)\*\*|__(.+?)__/g, (_, a, b) => `<b>${a ?? b}</b>`)
     .replace(/(^|[^*\w])\*(?!\s)([^*]+?)\*(?![*\w])/g, "$1<i>$2</i>")
+    .replace(TIME, t => timed(t))
     .replace(/\0(\d+)\0/g, (_, i) => kept[i]);
 }
 const cells = l => l.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, "|"));
@@ -25,7 +30,7 @@ export function md(text) {
     else if (/^\s*```/.test(l)) {
       const code = [];
       for (i++; i < L.length && !/^\s*```/.test(L[i]); i++) code.push(L[i]);
-      i++; out += `<pre><code>${esc(code.join("\n"))}</code></pre>`;
+      i++; out += `<div class="code"><button class="copy" title="Copy the code">Copy</button><pre><code>${esc(code.join("\n"))}</code></pre></div>`;
     } else if (l.includes("|") && RULE.test(L[i + 1] ?? "")) {
       const align = cells(L[i + 1]).map(c => (c.endsWith(":") ? (c.startsWith(":") ? "center" : "right") : ""));
       let body = "";
