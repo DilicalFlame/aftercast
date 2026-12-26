@@ -18,11 +18,13 @@
   {:else if !sp.checked}
     <div class="none"><button class="btn small raised bare" title={reader} onclick={() => spellDo("check")}>Check the spelling</button></div>
   {:else}
+    {#if P.spells.every(f => f.to)}<p class="none">No word looks wrong.</p>{/if}
     {#each Object.keys(KINDS) as kind}
       {@const list = of(kind)}
       {#if list.length}
-        <div class="ghead">{KINDS[kind]}<small>{list.length}</small></div>
-        {#each list as f (f.id)}
+        {#if kind === "fixed"}<button class="ghead" aria-expanded={ui.fixed} onclick={() => (ui.fixed = !ui.fixed)}>{KINDS[kind]}<small>{list.length}</small><Icon name={ui.fixed ? "down" : "right"} size={16} /></button>
+        {:else}<div class="ghead">{KINDS[kind]}<small>{list.length}</small></div>{/if}
+        {#each kind === "fixed" && !ui.fixed ? [] : list as f (f.id)}
           {@const at = f.id === ui.spell}
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <div class="word" class:at data-f={f.id} onclick={e => act(e, "show", f)}>
@@ -45,14 +47,14 @@
         {/each}
       {/if}
     {/each}
-    {#if !P.spells.length}<p class="none">No word looks wrong.</p>{/if}
     {#if sp.skipped}<button class="quiet" onclick={() => spellDo("unskip")}><Icon name="eye" size={16} />Show {sp.skipped} you left as they are</button>{/if}
   {/if}
 </div>
 
 <style>
+  button.ghead { width: 100%; min-height: 40px; padding: 6px 10px; margin-top: 6px; border-radius: 13px; text-align: left; } button.ghead:hover { background: color-mix(in srgb, var(--raised) 55%, transparent); color: var(--text); }
   .word { border-radius: 14px; } .word.at { background: var(--raised); } .word.at .prow { background: none; }
-  .prow span { font-size: 16px; } s { color: var(--dim); text-decoration-color: var(--red); } .prow :global(svg) { vertical-align: -2px; color: var(--faint); } b { font-weight: 600; }
+  .prow span { font-size: 16px; } s { color: var(--dim); text-decoration-color: var(--red); } .prow :global(svg) { display: inline; vertical-align: -2px; color: var(--faint); } b { font-weight: 600; }
   .open { padding: 2px 12px 12px 62px; } .open .chips { gap: 6px; } .open .chips button { background: var(--hover); font-size: 16px; } .open .first { background: var(--marigold) !important; color: var(--on-marigold); }
   .foot { display: flex; align-items: center; gap: 2px; margin-top: 8px; } .foot .txt { height: 34px; background: var(--page); flex: 1; }
 </style>

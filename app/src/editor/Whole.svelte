@@ -34,7 +34,7 @@
   <div class="set"><span>Longest pause</span><button class="opens" onclick={() => openPanel("pauses")}>{P.pauses.max_s == null ? "As recorded" : P.pauses.max_s + " s"}<Icon name="right" size={16} /></button></div>
   {#if saved > 1}<div class="set"><span>Saves</span><b>{clock(saved, 0)}</b></div>{/if}
   <h3>Music</h3>
-  {#if music}<div class="set"><button class="opens" onclick={() => choose(music.id)}><Icon name="music" size={16} />{nameOf(music)}</button><b>{dB(music.gain ?? 1)} dB</b></div>
+  {#if music}<div class="set"><button class="opens" title={nameOf(music)} onclick={() => choose(music.id)}><Icon name="music" size={16} /><span>{nameOf(music)}</span></button><b>{dB(music.gain ?? 1)} dB</b></div>
   {:else}<button class="quiet strong" onclick={addMusic}><Icon name="plus" size={16} />Add music</button>{/if}
   {#if picture}<div class="set last"><span title="Pictures or music that last longer than what you said">Goes on after the end</span><Num plain value={Q?.seq.tail ?? 0} min={0} max={600} step={0.5} unit=" s" title="How long it goes on after the recording ends" onchange={setTail} /></div>
   {:else}
@@ -44,8 +44,8 @@
 
 <style>
   header { padding: 18px 16px 8px; background: none; height: auto; display: block; } header b { font: 600 20px var(--head); display: block; } small { color: var(--dim); font-size: 14px; }
-  .box { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 16px; display: grid; align-content: start; gap: 2px; }
+  .box { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 16px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; }
   h3 { font: 600 15.5px var(--ui); margin: 14px 0 2px; } .last { margin-top: 12px; }
-  .opens { display: flex; align-items: center; gap: 6px; font-weight: 600; min-width: 0; } .opens :global(svg) { color: var(--dim); } .opens:hover { color: var(--marigold-text); } .quiet { margin-left: -8px; }
+  .opens { display: flex; align-items: center; gap: 6px; font-weight: 600; min-width: 0; } .opens span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .opens :global(svg) { color: var(--dim); } .opens:hover { color: var(--marigold-text); } .quiet { margin-left: -8px; }
   .card { margin-top: 16px; padding: 14px 16px; border-radius: 18px; background: var(--raised); display: flex; gap: 12px; text-align: left; } .card:hover { background: var(--hover); } .card b { font: 700 17px var(--head); display: block; } .card small { line-height: 1.3; }
 </style>

@@ -53,7 +53,7 @@ class Store {
 }
 export const app = new Store();
 export const ui = $state({
-  view: "edit", sel: 0, original: false, rate: 1, pick: null, loop: false, review: 0, spell: -1, checking: false,
+  view: "edit", sel: 0, original: false, rate: 1, pick: null, loop: false, review: 0, spell: -1, checking: false, fixed: false, // fixed: the words already put right are listed
   folder: null, draft: "", pasted: [], fresh: false, steps: -1, noScope: false, // the open project; the talk with Claude
   playing: false,
   pen: null, // the points of an outline being drawn on the canvas, with how: { points, smooth }

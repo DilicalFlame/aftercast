@@ -45,7 +45,7 @@ export function spellDo(what, f, to) {
   select(f.n); reveal(f.n, true); spellAt(f);
   if (what === "play") playSpan(c.s, c.e); else seekTo(f.s);
 }
-function spellAt(f) { ui.spell = f.id; tick().then(() => q("aside .at")?.scrollIntoView({ block: "nearest" })); } // the word in the lines and its card, shown as the one at hand
+function spellAt(f) { ui.spell = f.id; if (f.to) ui.fixed = true; tick().then(() => q("aside .at")?.scrollIntoView({ block: "nearest" })); } // the word in the lines and its card, shown as the one at hand
 export function spellPop(w, f) { // a word with a squiggle: what it may be, or right as it is
   if (!f) return;
   const r = w.getBoundingClientRect(), fixes = f.fixes.filter(x => x !== f.to);

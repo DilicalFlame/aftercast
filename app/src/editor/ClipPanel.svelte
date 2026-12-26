@@ -115,7 +115,7 @@
         {@const wear = patch => restyle(c.id, patch)}
         <textarea class="txt say" rows="1" aria-label="The words" value={c.text} onchange={e => { const words = e.target.value.trim() || "Title"; c.style ? restyle(c.id, {}, words) : set("text", words); }}></textarea>
         <button class="font" style:font-family="'{s.font}', var(--ui)" onclick={e => menu(e, fonts.families.length ? fonts.families.map(f => [f, () => wear({ font: f }), null, s.font === f]) : [["No fonts yet: get them under Add, Text", () => {}]], { under: e.currentTarget })}><span class="grow">{s.font || "As it is"}</span><Icon name="down" size={16} /></button>
-        <div class="chips face_"><button aria-pressed={s.weight < 700} onclick={() => wear({ weight: 400 })}>Normal</button><button aria-pressed={s.weight >= 700} onclick={() => wear({ weight: 700 })}>Bold</button><span class="grow"></span>
+        <div class="chips strip face_"><button aria-pressed={s.weight < 700} onclick={() => wear({ weight: 400 })}>Normal</button><button aria-pressed={s.weight >= 700} onclick={() => wear({ weight: 700 })}>Bold</button><span class="grow"></span>
           {#each [["left", "M3 4h12M3 9h7M3 14h10"], ["center", "M3 4h12M6 9h6M4 14h10"], ["right", "M3 4h12M8 9h7M5 14h10"]] as [a, d]}<button class="al" aria-pressed={(s.align ?? "center") === a} aria-label="Lines to the {a}" title="Lines to the {a}" onclick={() => wear({ align: a })}><svg width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path {d} /></svg></button>{/each}</div>
         <div class="set"><span>Size</span><Num plain value={s.size} min={12} max={400} step={2} title="Size" onchange={v => wear({ size: v })} /></div>
         <div class="set"><span>Letters</span><input type="color" aria-label="The letters' colour" value={s.color} onchange={e => wear({ color: e.target.value })}></div>
@@ -173,7 +173,7 @@
       {:else}
         <div class="row"><button class="btn small raised" onclick={() => swap(c)}><Icon name="swap" size={18} />Swap</button><button class="btn small raised" onclick={() => hearClip(c)}><Icon name="play" size={18} />Play alone</button></div>
         <Slide label="Loudness" value={dB(c.gain ?? 1)} min={-40} max={12} step={0.5} say={v => (v > 0 ? "+" : "") + v + " dB"} {...live((d, how) => set("gain", gainOf(d) === 1 ? null : gainOf(d), how))} />
-        <div class="chips">{#each [["Quiet", -14], ["Under", -8], ["Even", 0], ["Loud", 4]] as [name, d]}<button aria-pressed={Math.abs(dB(c.gain ?? 1) - d) < 0.3} title="{d} dB" onclick={() => set("gain", d ? gainOf(d) : null)}>{name}</button>{/each}</div>
+        <div class="chips strip">{#each [["Quiet", -14], ["Under", -8], ["Even", 0], ["Loud", 4]] as [name, d]}<button aria-pressed={Math.abs(dB(c.gain ?? 1) - d) < 0.3} title="{d} dB" onclick={() => set("gain", d ? gainOf(d) : null)}>{name}</button>{/each}</div>
         <Switch label="Goes down when you speak" on={!!c.duck} set={v => set("duck", v || null)} />
         <Switch label="Starts again at its end" on={!!c.loop} set={v => set("loop", v || null)} />
         <Slide label="Left or right" value={Math.round((c.pan ?? 0) * 100)} min={-100} max={100} step={5} say={v => (v ? Math.abs(v) + (v < 0 ? " left" : " right") : "Middle")} {...live((v, how) => set("pan", v ? v / 100 : null, how))} />
@@ -210,7 +210,7 @@
   .box { flex: 1; min-height: 0; overflow: hidden auto; padding: 4px 16px 10px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 6px; }
   .row { display: flex; gap: 5px; margin: 2px -2px 6px; } .row .btn { flex: 1 1 auto; justify-content: center; padding: 0 8px; gap: 7px; white-space: nowrap; }
   .nums { margin: 0 -2px 4px; }
-  .chips { margin: 0 -4px; flex-wrap: nowrap; } .chips button { padding: 0 13px; }
+  .chips { margin: 0 -4px; } .chips button { padding: 0 13px; }
   .face_ { gap: 0; } .al { padding: 0 7px !important; } .face_ .al[aria-pressed="true"] { background: none; color: var(--marigold-text); }
   .font { display: flex; align-items: center; height: 40px; padding: 0 12px; border-radius: 12px; background: var(--raised); text-align: left; font-weight: 500; } .font:hover { background: var(--hover); }
   .two { display: flex; align-items: center; gap: 10px; }

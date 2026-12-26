@@ -58,7 +58,7 @@
 </script>
 
 <div class="phead"><h2>Add</h2></div>
-<div class="chips">{#each [["text", "Text"], ["shapes", "Shapes"], ["stickers", "Stickers"], ["effects", "Effects"], ["files", "Files"], ["saved", "Saved"]] as [v, t]}<button aria-pressed={tab === v} onclick={() => (tab = v)}>{t}</button>{/each}</div>
+<div class="chips strip">{#each [["text", "Text"], ["shapes", "Shapes"], ["stickers", "Stickers"], ["effects", "Effects"], ["files", "Files"], ["saved", "Saved"]] as [v, t]}<button aria-pressed={tab === v} onclick={() => (tab = v)}>{t}</button>{/each}</div>
 <div class="pbox">
   {#if tab === "text"}
     <button class="btn small next" onclick={() => add(item(["Your text", "Inter", 72, 700]))}><Icon name="plus" size={18} />Add a text box</button>
@@ -109,7 +109,7 @@
 {#if ["text", "shapes", "effects"].includes(tab)}<p class="hint">Drag one onto the picture, or click to add it at {clock(ax(now), 0)}.</p>{/if}
 
 <style>
-  .chips { padding: 2px 8px 6px; flex-wrap: nowrap; gap: 0; } .chips button { padding: 0 11px; }
+  .chips { padding: 2px 8px 6px; gap: 0; } .chips button { padding: 0 11px; }
   .pbox { padding: 4px 8px 10px 12px; }
   .grid { display: grid; gap: 6px; margin: 10px 0; } .two { grid-template-columns: 1fr 1fr; } .three { grid-template-columns: repeat(3, 1fr); } .four { grid-template-columns: repeat(4, 1fr); }
   .tile { position: relative; min-height: 84px; border-radius: 16px; background: var(--page); display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 21px; overflow: hidden; padding: 6px; text-align: center; line-height: 1.15; }
@@ -118,7 +118,7 @@
   .pic { aspect-ratio: 16/9; min-height: 0; padding: 0; } .pic canvas, .pic img, .pic video { width: 100%; height: 100%; object-fit: cover; } .pic canvas { background: linear-gradient(135deg, #8a8a8f, #5c5c62); }
   small { font: 500 13.5px var(--ui); color: var(--dim); } .pic small { position: absolute; left: 8px; bottom: 7px; max-width: calc(100% - 16px); padding: 2px 8px; border-radius: 8px; background: #101011cc; color: #f6f5f2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   h3 { font: 600 15.5px var(--ui); margin: 16px 8px 0; } h3:first-child { margin-top: 6px; }
-  .two_ { display: flex; gap: 6px; } label { cursor: pointer; }
+  .two_ { display: flex; flex-wrap: wrap; gap: 6px; } label { cursor: pointer; }
   .drop { min-height: 100%; border-radius: 16px; } .drop.over { outline: 2px dashed var(--marigold); }
   .hint { color: var(--dim); font-size: 14px; margin: 0; padding: 8px 20px 14px; }
 </style>

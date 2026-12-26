@@ -3,7 +3,7 @@
   import { tick, untrack } from "svelte";
   import Icon from "../ui/Icon.svelte";
   import { menu } from "./pop.js";
-  import { app, ui, nr, FONTS, letters, setLetters, select, reveal, askAbout, pickDo, unfolded, scriptRows, KIND, clock, secs, toEdit, inside, cutLines, setPick, seekTo, play, resetMarks, change, panelShown, q, loadVideos } from "./core.svelte.js";
+  import { app, ui, nr, audio, FONTS, letters, setLetters, select, reveal, askAbout, pickDo, unfolded, scriptRows, KIND, clock, secs, toEdit, inside, cutLines, setPick, seekTo, play, resetMarks, change, panelShown, q, loadVideos } from "./core.svelte.js";
   import { pausePop, spellPop, hearItems } from "./menus.js";
   let { head = true } = $props(); // Shorts shows the lines without their heading
   // The lines a video is cut from: their words are its captions, so those are the ones worth fixing.
@@ -49,6 +49,11 @@
     const i = hits.indexOf(ui.sel), n = hits[i < 0 ? 0 : (i + d + hits.length) % hits.length];
     select(n, true); reveal(n);
   }
+  // To the line at the playhead, or the last one before it that has a row.
+  function here() {
+    const t = audio.currentTime, r = rows.findLast(r => (r.c ?? r.run[0]).s <= t) ?? rows[0];
+    if (r) reveal(r.c?.n ?? P.chunks.findLast(c => c.cut && !c.noise && c.s <= t && c.n <= r.last).n, true);
+  }
   function look() { looking = !looking; sought = ""; if (looking) tick().then(() => box?.focus()); }
   const letterMenu = e => menu(e, [...FONTS.map(([name]) => [name, () => setLetters({ font: name }), null, letters.font === name]), "-",
     ["Larger", () => setLetters({ size: Math.min(28, letters.size + 1) })], ["Smaller", () => setLetters({ size: Math.max(13, letters.size - 1) })]], { under: e.currentTarget });
@@ -58,6 +63,7 @@
 
 {#if head}
   <div class="phead"><h2>Words</h2>
+    <button class="tool" title="Go to the current time" aria-label="Go to the current time" onclick={here}><Icon name="clock" size={18} /></button>
     <button class="tool" aria-pressed={looking} title="Find words" aria-label="Find words" onclick={look}><Icon name="search" size={18} /></button>
     <button class="tool" title="Letters" aria-label="Letters" onclick={letterMenu}><Icon name="text" size={18} /></button>
   </div>

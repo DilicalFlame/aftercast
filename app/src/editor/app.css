@@ -17,7 +17,7 @@ body { font-size: 15px; }
 .views .dot { position: absolute; right: 2px; top: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--marigold); }
 
 /* A panel's heading, its tools, and its rows. */
-.phead { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 10px 0 18px; }
+.phead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 36px; padding: 0 10px 0 18px; }
 .phead h2 { font-size: 24px; font-weight: 600; flex: 1; }
 .phead > small { font-size: 15px; color: var(--dim); padding-right: 8px; }
 .pbox { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 8px 12px; scrollbar-gutter: stable; margin-right: -4px; }
@@ -40,7 +40,7 @@ body { font-size: 15px; }
 
 /* A row of settings: its name, and what it is set to at the right. */
 .set { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; }
-.set > span:first-child { color: var(--text); } .set > b { font-weight: 600; }
+.set > span:first-child { color: var(--text); } .set > b { font-weight: 600; white-space: nowrap; }
 .set .choose { margin-right: -8px; height: 32px; font-size: 14.5px; max-width: 170px; }
 .bad { color: var(--red); }
 

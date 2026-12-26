@@ -26,7 +26,7 @@
 
 <div class="phead"><h2>Pauses</h2><small>{P.pz.length}</small></div>
 <div class="pbox">
-  <div class="chips kinds">{#each [["keep", "As recorded"], ["short", "Shorten"], ["fast", "Speed up"]] as [v, t]}<button aria-pressed={mode === v} onclick={() => set(v)}>{t}</button>{/each}</div>
+  <div class="chips strip kinds">{#each [["keep", "As recorded"], ["short", "Shorten"], ["fast", "Speed up"]] as [v, t]}<button aria-pressed={mode === v} onclick={() => set(v)}>{t}</button>{/each}</div>
   <div class="rule">
     {#if mode !== "keep"}
       <Slide label={mode === "fast" ? "Speed up after" : "Longest pause"} value={max} min={0} max={2} step={0.1} say={v => v.toFixed(1) + " s"} ontry={v => (max = v)} onchange={v => { max = v; set(); }} />
@@ -50,7 +50,7 @@
 </div>
 
 <style>
-  .kinds { padding: 2px 4px 8px; flex-wrap: nowrap; } .rule { padding: 0 10px 8px; }
+  .kinds { padding: 2px 4px 8px; } .rule { padding: 0 10px 8px; }
   .saves { color: var(--moss-text); font-weight: 500; margin: 6px 0 0; }
   canvas { width: 100%; height: 64px; margin-top: 14px; display: block; }
   .axis { display: flex; justify-content: space-between; color: var(--faint); font-size: 13px; padding: 4px 0 6px; }

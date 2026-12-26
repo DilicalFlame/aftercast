@@ -52,6 +52,7 @@ button:disabled { cursor: default; opacity: .45; }
 
 /* Shared pieces. */
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chips.strip { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; flex-shrink: 0; } .strip > * { flex-shrink: 0; }
 .chips button { height: 38px; padding: 0 16px; border-radius: 19px; font-weight: 600; color: var(--dim); display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
 .chips button:hover { background: var(--raised); color: var(--text); }
 .chips button[aria-pressed="true"], .chips button[aria-checked="true"] { background: var(--text); color: var(--page); }
