@@ -132,7 +132,8 @@ struct PartReq {
 
 /// A part of another project's recording, pasted here: one step of undo.
 async fn part(State(app): State<Arc<App>>, Json(req): Json<PartReq>) -> Api {
-    app.idle()?;
+    app.lines_free()?;
+    app.edit_dir()?;
     let ctx = app.ctx().map_err(refuse)?;
     let before = app.before();
     let done = tokio::task::block_in_place(|| {

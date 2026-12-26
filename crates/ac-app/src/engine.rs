@@ -93,12 +93,9 @@ impl Engine {
         if let Some(c) = child.as_mut() {
             match c.try_wait() {
                 Ok(None) => starting = true,
-                Ok(Some(code)) => {
-                    if !code.success() {
-                        failed = Some(reason(&said));
-                    }
-                    *child = None;
-                }
+                // One that failed is kept, to say why for as long as nothing else is started.
+                Ok(Some(code)) if !code.success() => failed = Some(reason(&said)),
+                Ok(Some(_)) => *child = None,
                 Err(e) => failed = Some(e.to_string()),
             }
         }
@@ -169,6 +166,7 @@ impl Engine {
                     .is_some_and(|c| matches!(c.try_wait(), Ok(None)))
             };
             if !running && !self.answers() {
+                *self.child.lock().unwrap_or_else(PoisonError::into_inner) = None;
                 return true;
             }
             tokio::time::sleep(Duration::from_millis(200)).await;

@@ -141,7 +141,7 @@ struct Back {
 
 /// The edit as a version had it. A change like any other: undone, and in the history.
 async fn back(State(app): State<Arc<App>>, Json(req): Json<Back>) -> Api {
-    app.idle()?;
+    app.lines_free()?;
     let dir = app.edit_dir()?;
     let (_, version) = kept(&dir)
         .into_iter()

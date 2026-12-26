@@ -129,6 +129,18 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
     let dir = crate::session_dir(home, &config, session)?;
     match action {
         A::Show => show(&dir)?,
+        A::Swap { clip, asset } => {
+            let found = assets_cmd::open(home)
+                .map_err(usage)?
+                .get(asset)
+                .map_err(|e| usage(e.to_string()))?;
+            let found = found.ok_or_else(|| usage(format!("no asset {asset} in the library")))?;
+            let mut s = seq::load(&dir).map_err(usage)?;
+            let name = found.caption.or(found.title).unwrap_or_default();
+            swap(&mut s, &clip, asset, &name).map_err(usage)?;
+            seq::save(&dir, &s).map_err(usage)?;
+            println!("{clip} now plays a{asset} {name}");
+        }
         A::Transitions => {
             println!("{}", seq::TRANSITIONS.join("  "));
             println!("moves: none in out left right up down");
@@ -194,6 +206,22 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
         }
     }
     Ok(ac_core::exit::OK)
+}
+
+/// Clip `id` plays the asset from its start, in place of what it played.
+fn swap(
+    s: &mut seq::Sequence,
+    id: &str,
+    asset: i64,
+    name: &str,
+) -> std::result::Result<(), String> {
+    let c = s.clips.iter_mut().find(|c| c.id == id);
+    let c = c.ok_or_else(|| format!("no clip {id} on the timeline"))?;
+    (c.asset, c.file, c.from) = (Some(asset), None, 0.0);
+    (c.unreversed, c.style) = (None, None);
+    c.text.clear();
+    c.label = name.chars().take(80).collect();
+    Ok(())
 }
 
 /// The timeline in a line a clip: what Claude reads to check a fill.
@@ -1139,6 +1167,7 @@ fn backwards(
 
 /// The edit as one file, with the timeline's sounds and the voice at its level.
 pub fn sound(home: &Home, ctx: &mut Ctx) -> std::result::Result<PathBuf, String> {
+    let _alone = ac_render::edit::alone(ctx)?;
     let out = ac_render::edit::render(ctx)?;
     let plan = ac_render::edit::plan_for(ctx)?;
     let found = media(home, &ctx.dir, &seq::load(&ctx.dir)?);
@@ -1192,6 +1221,21 @@ mod tests {
         let mut cut = board.clone();
         cut.scenes[0].until = Some(2);
         assert_eq!(spans(&cut, &chunks, 20.0), [(0.0, 5.0), (9.0, 20.0)]);
+    }
+
+    #[test]
+    fn a_swapped_clip_keeps_its_times_and_place() {
+        let mut s: seq::Sequence = serde_json::from_value(serde_json::json!({ "clips": [
+            { "id": "t1", "track": "v2", "start": 4.0, "end": 9.0, "from": 2.0,
+              "file": "imports/a.mp4", "place": [0.1, 0.1, 0.4, 0.0], "label": "old" }
+        ] }))
+        .unwrap();
+        swap(&mut s, "t1", 42, "a red door").unwrap();
+        let c = &s.clips[0];
+        assert_eq!((c.start, c.end, c.from), (4.0, 9.0, 0.0));
+        assert_eq!((c.asset, c.file.as_deref()), (Some(42), None));
+        assert!(c.place.is_some() && c.label == "a red door");
+        assert!(swap(&mut s, "t9", 42, "").is_err());
     }
 
     #[test]

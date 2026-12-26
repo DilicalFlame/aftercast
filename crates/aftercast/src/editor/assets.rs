@@ -24,7 +24,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::{Api, App, Job, file, refuse};
+use super::{Api, App, file, refuse};
 use crate::assets_cmd::{self, Report};
 use crate::fetch::{self, Item, Source};
 
@@ -67,19 +67,7 @@ impl App {
         kind: &str,
         work: impl FnOnce(&App, &Report) -> Res<()> + Send + 'static,
     ) -> Api {
-        let mut job = self.job();
-        if job.running {
-            return Err((StatusCode::CONFLICT, super::busy(&job.kind).into()));
-        }
-        *job = Job {
-            id: job.id + 1,
-            kind: kind.into(),
-            running: true,
-            ..Job::default()
-        };
-        let started = job.clone();
-        drop(job);
-        self.stop.store(false, Ordering::Relaxed);
+        let started = self.take(kind)?;
         let app = Arc::clone(self);
         std::thread::spawn(move || {
             let step = |what: &str, done: usize, of: usize| {

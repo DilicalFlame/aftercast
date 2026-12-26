@@ -28,13 +28,37 @@ pub enum ObsLink {
 /// when aftercast exits, and Ctrl+C in aftercast's terminal does not reach it. The
 /// connection retries on its own until OBS is up.
 pub(crate) fn launch(config: &ac_core::config::Obs) {
-    if !config.launch || !is_local(&config.url) || running() {
-        return;
+    if config.launch
+        && is_local(&config.url)
+        && !running()
+        && let Err(e) = spawn(&config.path)
+    {
+        tracing::warn!("{e}");
     }
-    let Some(exe) = exe(&config.path) else {
-        tracing::warn!("OBS is not running and was not found; set [obs] path to obs64.exe");
-        return;
-    };
+}
+
+/// Starts OBS because somebody asked for it, whatever `[obs] launch` says; or why it cannot
+/// be, in words for them.
+pub(crate) fn open_obs(config: &ac_core::config::Obs) -> Result<(), String> {
+    if !is_local(&config.url) {
+        return Err(format!(
+            "OBS is on another computer ({}). Open it there.",
+            config.url
+        ));
+    }
+    if running() {
+        return Err(
+            "OBS is open already, but does not answer. If it has just opened, give it a moment. \
+             Else, in OBS: Tools, WebSocket Server Settings, turn the server on."
+                .into(),
+        );
+    }
+    spawn(&config.path)
+}
+
+fn spawn(path: &std::path::Path) -> Result<(), String> {
+    let exe = exe(path)
+        .ok_or("OBS was not found on this computer. Install it, or say where it is in Settings.")?;
     let mut cmd = std::process::Command::new(&exe);
     // OBS finds its own files from the folder it starts in.
     if let Some(dir) = exe.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -51,18 +75,10 @@ pub(crate) fn launch(config: &ac_core::config::Obs) {
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
     }
-    match cmd.spawn() {
-        Ok(_) => tracing::info!("started OBS: {}", exe.display()),
-        Err(e) => tracing::warn!("starting OBS ({}): {e}", exe.display()),
-    }
-}
-
-/// Starts OBS because somebody asked for it, whatever `[obs] launch` says.
-pub(crate) fn open_obs(config: ac_core::config::Obs) {
-    launch(&ac_core::config::Obs {
-        launch: true,
-        ..config
-    });
+    cmd.spawn()
+        .map_err(|e| format!("OBS could not be opened ({}): {e}", exe.display()))?;
+    tracing::info!("started OBS: {}", exe.display());
+    Ok(())
 }
 
 /// Whether OBS is on this computer.

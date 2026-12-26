@@ -549,7 +549,9 @@ fn voice(
             .map_err(|_| format!("{project} has no transcript yet: run aftercast post first"))?,
     )
     .map_err(|e| e.to_string())?;
+    let alone = edit::alone(&ctx)?;
     let voice = edit::voice(&mut ctx)?;
+    drop(alone);
     let plan = edit::plan_for(&mut ctx)?;
     let total = edit::length(&plan);
     let (a, b) = (from.unwrap_or(0.0).max(0.0), to.unwrap_or(total).min(total));

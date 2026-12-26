@@ -15,7 +15,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{Api, App, Job, busy, refuse};
+use super::{Api, App, Job, refuse};
 use crate::secret;
 
 pub(super) fn routes() -> Router<Arc<App>> {
@@ -65,7 +65,7 @@ async fn obs(State(app): State<Arc<App>>) -> Api {
 }
 
 async fn open_obs(State(app): State<Arc<App>>) -> Api {
-    crate::live::open_obs(config(&app)?.obs);
+    crate::live::open_obs(&config(&app)?.obs).map_err(refuse)?;
     Ok(Json(json!({})))
 }
 
@@ -150,18 +150,7 @@ async fn tools(State(app): State<Arc<App>>) -> Api {
 
 /// Runs `aftercast setup` in the background; its lines say how far it is.
 async fn get_tools(State(app): State<Arc<App>>) -> Api {
-    {
-        let mut job = app.job();
-        if job.running {
-            return Err(refuse(busy(&job.kind)));
-        }
-        *job = Job {
-            id: job.id + 1,
-            kind: "setup".into(),
-            running: true,
-            ..Job::default()
-        };
-    }
+    app.take("setup")?;
     let all = Arc::clone(&app);
     std::thread::spawn(move || {
         let ended = setup(&all);

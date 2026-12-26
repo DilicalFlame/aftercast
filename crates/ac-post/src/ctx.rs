@@ -366,12 +366,20 @@ impl Ctx {
 }
 
 /// Writes JSON with a trailing newline.
+/// Written beside it and moved over it: another program reading it (the editor, the
+/// assistant's commands, an export) never finds half a file.
 pub fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     let mut text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
     text.push('\n');
+    let part = path.with_added_extension(format!("{}.part", std::process::id()));
+    if fs::write(&part, &text).is_ok() && fs::rename(&part, path).is_ok() {
+        return Ok(());
+    }
+    // Something holds the file open and will not have it replaced: written in its place.
+    let _ = fs::remove_file(&part);
     fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 

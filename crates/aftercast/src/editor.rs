@@ -116,11 +116,19 @@ struct App {
     job: Mutex<Job>,
     /// Asks the running job to stop.
     stop: Arc<AtomicBool>,
+    /// The assistant's work, beside the job: it need not wait for an export, nor the other
+    /// way round (see [`LINE_JOBS`]).
+    asked: Mutex<Job>,
+    /// Asks the assistant to stop.
+    asked_stop: Arc<AtomicBool>,
     /// What `claude --version` says, when Claude Code is installed.
     claude: Option<String>,
     /// The assistant's turn in progress.
     turn: Mutex<Option<Turn>>,
     history: Mutex<History>,
+    /// The edit as it was before the assistant's turn in progress, or before the part of it
+    /// since the owner's last change.
+    turn_before: Mutex<Option<(PathBuf, Snap)>>,
     /// The video open in the page, by id: the edit shown and changed is that video's. None,
     /// or the full video: the edit of the whole recording.
     scope: Mutex<Option<String>>,
@@ -162,7 +170,10 @@ const EDITS: [&str; 12] = [
     "/api/versions",
 ];
 /// Jobs that change it when they end.
-const EDIT_JOBS: [&str; 3] = ["split", "hear", "assistant"];
+const EDIT_JOBS: [&str; 2] = ["split", "hear"];
+/// Jobs that write the lines or the timeline as they go: neither the assistant nor a step
+/// back goes on beside them. Any other only reads the edit, as it was when it began.
+const LINE_JOBS: [&str; 4] = ["prepare", "split", "hear", "fill"];
 
 /// [`EDIT_FILES`] as they stand; none: no such file.
 type Snap = [Option<Arc<Vec<u8>>>; 7];
@@ -274,9 +285,12 @@ impl App {
             dir: Mutex::new(dir),
             job: Mutex::new(Job::default()),
             stop: Arc::new(AtomicBool::new(false)),
+            asked: Mutex::new(Job::default()),
+            asked_stop: Arc::new(AtomicBool::new(false)),
             claude,
             turn: Mutex::new(None),
             history: Mutex::new(History::default()),
+            turn_before: Mutex::new(None),
             scope: Mutex::new(None),
             open,
         })
@@ -334,14 +348,38 @@ impl App {
         Some((dir, snap))
     }
 
-    /// Keeps `before` as a step to go back to, when the edit is no longer what it was.
-    fn changed(&self, (dir, before): (PathBuf, Snap)) {
-        let mut h = self.history(&dir);
-        let now = snap(&dir);
-        if before == now {
+    fn turn_before(&self) -> std::sync::MutexGuard<'_, Option<(PathBuf, Snap)>> {
+        self.turn_before
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keeps `before` as a step to go back to, when the edit is no longer what it was. In
+    /// the middle of the assistant's turn, what it did until then is a step of its own: the
+    /// steps stay in the order things were done.
+    fn changed(&self, before: (PathBuf, Snap)) {
+        if let Some(turn) = self.turn_before().as_mut()
+            && turn.0 == before.0
+        {
+            let now = snap(&before.0);
+            if now == before.1 {
+                return;
+            }
+            let so_far = std::mem::replace(&mut turn.1, now);
+            if so_far != before.1 {
+                self.keep_step(&before.0, so_far, &before.1);
+            }
+        }
+        let now = snap(&before.0);
+        self.keep_step(&before.0, before.1, &now);
+    }
+
+    fn keep_step(&self, dir: &Path, before: Snap, now: &Snap) {
+        if before == *now {
             return;
         }
-        if let Err(e) = versions::keep(&dir, &before, &now) {
+        let mut h = self.history(dir);
+        if let Err(e) = versions::keep(dir, &before, now) {
             println!("could not keep a version of the edit: {e}");
         }
         if h.undo.last() == Some(&before) {
@@ -362,8 +400,22 @@ impl App {
 
     /// Refuses while a job runs: for what would pull the project from under it.
     fn idle(&self) -> std::result::Result<(), (StatusCode, String)> {
+        for job in [self.job(), self.asked()] {
+            if job.running {
+                return Err((
+                    StatusCode::CONFLICT,
+                    format!("{}: wait for it, or stop it", busy(&job.kind)),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuses while a job writes the lines: for a change to them. An export keeps the words
+    /// it started with and shows as changed after, so nothing waits for one.
+    fn lines_free(&self) -> std::result::Result<(), (StatusCode, String)> {
         let job = self.job();
-        if job.running {
+        if job.running && LINE_JOBS.contains(&job.kind.as_str()) {
             return Err((
                 StatusCode::CONFLICT,
                 format!("{}: wait for it, or stop it", busy(&job.kind)),
@@ -375,14 +427,12 @@ impl App {
     /// The open project's folder, for a change to its edit: refused while the assistant is
     /// at work on the same file.
     fn edit_dir(&self) -> std::result::Result<PathBuf, (StatusCode, String)> {
-        let job = self.job();
-        if job.running && job.kind == "assistant" {
+        if self.asked().running {
             return Err((
                 StatusCode::CONFLICT,
                 "Claude is editing: wait for it, or stop it".into(),
             ));
         }
-        drop(job);
         self.dir().map_err(refuse)
     }
 
@@ -411,34 +461,74 @@ impl App {
         self.job.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Runs `work` as the one job; refused while another runs.
+    fn asked(&self) -> std::sync::MutexGuard<'_, Job> {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Where work of this kind is kept, and what asks it to stop.
+    fn place(&self, kind: &str) -> (std::sync::MutexGuard<'_, Job>, &Arc<AtomicBool>) {
+        if kind == "assistant" {
+            (self.asked(), &self.asked_stop)
+        } else {
+            (self.job(), &self.stop)
+        }
+    }
+
+    /// Takes the place for work of this kind; refused while another holds it, or while the
+    /// assistant and a job that writes the lines would get in each other's way.
+    fn take(&self, kind: &str) -> std::result::Result<Job, (StatusCode, String)> {
+        let (mut job, mut asked) = (self.job(), self.asked()); // always in this order
+        let no = |kind: &str| Err((StatusCode::CONFLICT, busy(kind).to_owned()));
+        let lines = |kind: &str| LINE_JOBS.contains(&kind);
+        let (mine, clash) = if kind == "assistant" {
+            let clash = job.running && lines(&job.kind);
+            (&mut *asked, clash.then(|| job.kind.clone()))
+        } else {
+            let clash = asked.running && lines(kind);
+            (&mut *job, clash.then(|| asked.kind.clone()))
+        };
+        if mine.running {
+            return no(&mine.kind);
+        }
+        if let Some(other) = clash {
+            return no(&other);
+        }
+        *mine = Job {
+            id: mine.id + 1,
+            kind: kind.to_owned(),
+            running: true,
+            ..Job::default()
+        };
+        let stop = if kind == "assistant" {
+            &self.asked_stop
+        } else {
+            &self.stop
+        };
+        stop.store(false, Ordering::Relaxed);
+        Ok(mine.clone())
+    }
+
+    /// Runs `work` in its place (see [`App::take`]).
     fn start(
         self: &Arc<Self>,
         kind: &str,
         work: impl FnOnce(&mut Ctx) -> std::result::Result<(), String> + Send + 'static,
     ) -> Api {
-        let mut job = self.job();
-        if job.running {
-            return Err((StatusCode::CONFLICT, busy(&job.kind).into()));
-        }
-        *job = Job {
-            id: job.id + 1,
-            kind: kind.to_owned(),
-            running: true,
-            ..Job::default()
-        };
-        let started = job.clone();
-        drop(job);
-        self.stop.store(false, Ordering::Relaxed);
+        let started = self.take(kind)?;
         let app = Arc::clone(self);
         let before = (EDIT_JOBS.contains(&kind)).then(|| self.before()).flatten();
+        if kind == "assistant" {
+            *self.turn_before() = self.before();
+        }
+        let kind = kind.to_owned();
         std::thread::spawn(move || {
-            let tell = Arc::clone(&app);
+            let (tell, what) = (Arc::clone(&app), kind.clone());
+            let stop = Arc::clone(app.place(&kind).1);
             let run = std::panic::AssertUnwindSafe(|| {
                 let mut ctx = app.ctx()?;
-                ctx.stop = Some(Arc::clone(&app.stop));
+                ctx.stop = Some(Arc::clone(&stop));
                 ctx.on_progress = Some(Box::new(move |label, fraction| {
-                    let mut job = tell.job();
+                    let (mut job, _) = tell.place(&what);
                     if job.label != label {
                         let last = std::mem::replace(&mut job.label, label.to_owned());
                         if !last.is_empty() {
@@ -452,12 +542,15 @@ impl App {
             let result = std::panic::catch_unwind(run).unwrap_or_else(|_| {
                 Err("it crashed: see the log in the project's derived/logs".into())
             });
-            if let Some(before) = before {
+            let turn = (kind == "assistant")
+                .then(|| app.turn_before().take())
+                .flatten();
+            if let Some(before) = before.or(turn) {
                 app.changed(before);
             }
-            let mut job = app.job();
+            let (mut job, stop) = app.place(&kind);
             job.running = false;
-            job.stopped = result.is_err() && app.stop.load(Ordering::Relaxed);
+            job.stopped = result.is_err() && stop.load(Ordering::Relaxed);
             if !job.stopped {
                 job.fraction = 1.0;
                 job.error = result.err();
@@ -635,8 +728,10 @@ impl Desk {
         let open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         open.iter()
             .filter_map(|(name, app)| {
-                let job = app.job();
-                job.running.then(|| (name.clone(), busy(&job.kind)))
+                [app.job(), app.asked()]
+                    .iter()
+                    .find(|job| job.running)
+                    .map(|job| (name.clone(), busy(&job.kind)))
             })
             .collect()
     }
@@ -672,7 +767,7 @@ struct HistoryReq {
 /// rules, loudness, marks, lines split or heard again, words corrected, put back or
 /// skipped, a turn of the assistant. The transcript files follow the lines.
 async fn history(State(app): State<Arc<App>>, Json(req): Json<HistoryReq>) -> Api {
-    app.idle()?;
+    app.lines_free()?;
     let dir = app.edit_dir()?;
     let step = {
         let mut h = app.history(&dir);
@@ -1145,8 +1240,11 @@ async fn pause(State(app): State<Arc<App>>, Json(req): Json<PauseReq>) -> Api {
     project(State(app)).await
 }
 
+/// The job, and the assistant's work beside it.
 async fn job(State(app): State<Arc<App>>) -> Json<Value> {
-    Json(json!(*app.job()))
+    let mut job = json!(*app.job());
+    job["claude"] = json!(*app.asked());
+    Json(job)
 }
 
 #[derive(Deserialize)]
@@ -1156,11 +1254,21 @@ struct SplitReq {
 
 /// Ends the running job where it is. Stages and tasks it finished stay finished, and the
 /// lines heard so far are kept for the next run.
-async fn stop(State(app): State<Arc<App>>) -> Json<Value> {
-    if app.job().running {
-        app.stop.store(true, Ordering::Relaxed);
+async fn stop(State(app): State<Arc<App>>, Json(req): Json<StopReq>) -> Json<Value> {
+    {
+        let (work, stop) = app.place(if req.claude { "assistant" } else { "" });
+        if work.running {
+            stop.store(true, Ordering::Relaxed);
+        }
     }
-    Json(json!(*app.job()))
+    job(State(app)).await
+}
+
+#[derive(Deserialize)]
+struct StopReq {
+    /// The assistant, not the job.
+    #[serde(default)]
+    claude: bool,
 }
 
 /// The lines as they were before the last job that changed them.
@@ -1185,8 +1293,8 @@ fn keeping_lines(
 }
 
 async fn lines_undo(State(app): State<Arc<App>>) -> Api {
-    app.idle()?;
-    let dir = app.dir().map_err(refuse)?;
+    app.lines_free()?;
+    let dir = app.edit_dir()?;
     let keep = dir.join(LINES_BEFORE);
     let lines = dir.join("derived/chunks.json");
     fs::copy(&keep, &lines).map_err(|e| refuse(format!("no earlier lines to go back to: {e}")))?;
@@ -1226,10 +1334,9 @@ struct SpellReq {
 }
 
 async fn spell_word(State(app): State<Arc<App>>, Json(req): Json<SpellReq>) -> Api {
-    // An export keeps the words it started with and shows as changed after: no need to wait.
-    if !matches!(app.job().kind.as_str(), "export" | "videos") {
-        app.idle()?;
-    }
+    // ponytail: beside the assistant too, which seldom writes the lines. Should it hear a
+    // stretch again in that moment, the later writer wins; a lock on the lines if that shows.
+    app.lines_free()?;
     let dir = app.dir().map_err(refuse)?;
     if let Some(s) = req.s {
         let mut ctx = app.ctx().map_err(refuse)?;
@@ -3055,14 +3162,87 @@ struct AskVideo {
     layer: Option<String>,
 }
 
+/// Where the owner is in the edit as they ask.
+#[derive(Deserialize)]
+struct Here {
+    /// The playhead: second of the recording.
+    at: f64,
+    /// The same, as second of the edit.
+    edit: f64,
+    /// The clips picked on the timeline, by id.
+    #[serde(default)]
+    picked: Vec<String>,
+}
+
+/// [`Here`] in words: the time, the line that is said, the clips under the playhead (the
+/// front one first) and the ones picked.
+fn whereabouts(here: &Here, seq: &ac_render::seq::Sequence, lines: &[edit::Chunk]) -> String {
+    let mut out = format!(
+        "The playhead is at {} of the recording (source second {:.2}), {} of the edit.",
+        edit::clock(here.at),
+        here.at,
+        edit::clock(here.edit)
+    );
+    if let Some((n, c)) = (lines.iter().enumerate())
+        .rfind(|(_, c)| c.start <= here.at && here.at < c.end && !c.is_noise())
+    {
+        out.push_str(&format!(
+            " The line there is C{}: {}.",
+            n + 1,
+            c.text.trim()
+        ));
+    }
+    let name = |c: &ac_render::seq::Clip| {
+        let what = match (&c.asset, &c.file) {
+            _ if !c.text.is_empty() => format!("the title {:?}", c.text),
+            (_, Some(f)) => format!("file {f}"),
+            (Some(a), _) => format!("asset {a}"),
+            _ => "nothing".into(),
+        };
+        let label = if c.label.is_empty() { "" } else { ", " };
+        format!(
+            "`{}` on track {} ({:.2} to {:.2} s, {what}{label}{})",
+            c.id, c.track, c.start, c.end, c.label
+        )
+    };
+    let under: Vec<String> = seq
+        .tracks
+        .iter()
+        .flat_map(|t| seq.clips.iter().filter(|c| c.track == t.id))
+        .filter(|c| c.start <= here.at && here.at < c.end)
+        .map(name)
+        .collect();
+    if !under.is_empty() {
+        out.push_str(&format!(" Clips under it: {}.", under.join("; ")));
+    }
+    let picked: Vec<String> = seq
+        .clips
+        .iter()
+        .filter(|c| here.picked.contains(&c.id))
+        .map(name)
+        .collect();
+    if !picked.is_empty() {
+        out.push_str(&format!(" Picked in the page: {}.", picked.join("; ")));
+    }
+    out.push_str(
+        " \"This clip\" or \"here\" means the picked one, else the one under the playhead. \
+         Say nothing of this when the ask is about something else.\n\n",
+    );
+    out
+}
+
 #[derive(Deserialize)]
 struct AskReq {
     prompt: String,
     range: Option<[f64; 2]>,
+    /// The playhead and what is picked, always sent.
+    here: Option<Here>,
     /// Asked from Videos: the video open there, the playhead in it, the layer in hand.
     video: Option<AskVideo>,
     /// Asked from Motion: the animation open there (`ai/motion/<name>`).
     motion: Option<String>,
+    /// The playhead in it, in seconds.
+    motion_at: Option<f64>,
     /// Asked from the storyboard: the assistant works by the board skill alone.
     #[serde(default)]
     board: bool,
@@ -3138,10 +3318,18 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
             "The owner is in Motion, which has no animation yet: this is for a new one.\n\n".into()
         } else {
             format!(
-                "The owner is in Motion, looking at the animation `ai/motion/{m}`. This is about \
-                 it unless they say otherwise.\n\n"
+                "The owner is in Motion, looking at the animation `ai/motion/{m}`, {:.2} s into \
+                 it. This is about it unless they say otherwise, and the times you give are \
+                 minutes and seconds of the animation.\n\n",
+                req.motion_at.unwrap_or(0.0)
             )
         };
+    }
+    if let Some(here) = req.here.as_ref().filter(|_| req.motion.is_none()) {
+        let seq = ac_render::seq::load(&ctx.dir).unwrap_or_default();
+        let lines = ac_post::read_json::<edit::Chunks>(&ctx.derived("chunks.json"));
+        let lines = lines.map(|l| l.chunks).unwrap_or_default();
+        prompt.push_str(&whereabouts(here, &seq, &lines));
     }
     prompt.push_str(req.prompt.trim());
     // The skill without its front matter, and where this run differs from a terminal.
@@ -3154,6 +3342,10 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
         std::fs::write(motion_dir.join("references").join(name), text)
             .map_err(|e| e.to_string())?;
     }
+    let board_skill = ctx.home.join("state/skills/aftercast-board/SKILL.md");
+    std::fs::create_dir_all(board_skill.parent().expect("has a parent"))
+        .map_err(|e| e.to_string())?;
+    std::fs::write(&board_skill, BOARD_SKILL).map_err(|e| e.to_string())?;
     // Motion graphics come in full only when asked from the Motion view; anywhere else the
     // assistant is told where the skill is, and reads it if the ask turns out to need it.
     let motion = if req.motion.is_some() {
@@ -3200,7 +3392,15 @@ fn assistant(app: &App, ctx: &mut Ctx, req: &AskReq) -> std::result::Result<(), 
          new ai/motion/<name> --project {name}` for one timed to this project's voice). Show \
          the storyboard and stop: the \
          owner approves it in the page's Motion view, which then tells you. Render only \
-         `--draft` unless asked; the owner watches and exports from the Motion view."
+         `--draft` unless asked; the owner watches and exports from the Motion view. \
+         Clips on the timeline (`ai/timeline.json`: pictures, overlays, sounds): \
+         `aftercast board show` lists them. To put something else in a clip's place, find it \
+         with `aftercast assets find --project \"words\"` and run `aftercast board swap \
+         <clip id> <asset id>`: its times and place stay. The rest of it is in \
+         `{board}`. \
+         Give times as minutes and seconds of the recording (`12:05.4`, as the commands \
+         print them): the page makes each one a link that puts the playhead there.",
+            board = board_skill.display()
         )
     };
     // The commands it runs are this very program, on this home and config.
@@ -3791,6 +3991,66 @@ mod tests {
             assert_eq!(gone().await, 200);
             assert_eq!(desk.others_open(), [two]);
         });
+    }
+
+    #[test]
+    fn the_assistant_works_beside_an_export() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::resolve(Some(dir.path().join("home"))).unwrap();
+        home.init().unwrap();
+        let project = dir.path().join("ep");
+        fs::create_dir_all(project.join(".trash")).unwrap();
+        let app = App::new(
+            &home,
+            &home.config_file(),
+            Some(project.clone()),
+            None,
+            Open::default(),
+        );
+        app.take("export").unwrap();
+        app.take("assistant").unwrap();
+        assert!(app.take("video").is_err());
+        assert!(app.lines_free().is_ok() && app.edit_dir().is_err());
+        app.job().running = false;
+        assert!(app.take("hear").is_err() && app.take("video").is_ok());
+        (app.job().running, app.asked().running) = (false, false);
+        app.take("prepare").unwrap();
+        assert!(app.take("assistant").is_err() && app.lines_free().is_err());
+
+        // The owner corrects a word in the middle of a turn: three steps, in their order.
+        let file = project.join(EDIT_FILES[0]);
+        let write = |s: &str| fs::write(&file, s).unwrap();
+        write("a");
+        *app.turn_before() = app.before();
+        write("ab");
+        let before = app.before().unwrap();
+        write("abc");
+        app.changed(before);
+        write("abcd");
+        let turn = app.turn_before().take().unwrap();
+        app.changed(turn);
+        let steps: Vec<_> = (app.history(&project).undo.iter())
+            .map(|s| s[0].as_ref().unwrap().to_vec())
+            .collect();
+        assert_eq!(steps, [b"a".to_vec(), b"ab".to_vec(), b"abc".to_vec()]);
+    }
+
+    #[test]
+    fn the_assistant_is_told_what_is_at_the_playhead() {
+        let seq = serde_json::from_value(json!({ "clips": [
+            { "id": "p1", "track": "v1", "start": 10.0, "end": 14.0, "asset": 7, "label": "a door" },
+            { "id": "p2", "track": "v1", "start": 14.0, "end": 20.0, "asset": 8 }
+        ] }))
+        .unwrap();
+        let here = Here {
+            at: 12.0,
+            edit: 9.0,
+            picked: vec!["p2".into()],
+        };
+        let said = whereabouts(&here, &seq, &[]);
+        assert!(said.contains("source second 12.00"), "{said}");
+        assert!(said.contains("under it: `p1` on track v1 (10.00 to 14.00 s, asset 7, a door)."));
+        assert!(said.contains("Picked in the page: `p2`"));
     }
 
     #[test]

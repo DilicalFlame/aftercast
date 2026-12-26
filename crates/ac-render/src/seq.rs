@@ -652,9 +652,7 @@ pub fn load(dir: &Path) -> Result<Sequence> {
 
 pub fn save(dir: &Path, seq: &Sequence) -> Result<()> {
     let path = dir.join(FILE);
-    fs::create_dir_all(path.parent().expect("has a parent")).map_err(|e| e.to_string())?;
-    let text = serde_json::to_string_pretty(seq).map_err(|e| e.to_string())?;
-    fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
+    ac_post::write_json(&path, seq)
 }
 
 type Result<T> = std::result::Result<T, String>;
@@ -1909,6 +1907,7 @@ fn make(
     resolve: &dyn Fn(&Clip) -> Option<Media>,
     want: Option<&[(f64, f64)]>,
 ) -> Result<(PathBuf, Vec<String>, Vec<Slice>)> {
+    let _alone = edit::alone(ctx)?;
     let of = (made_of(&ctx.dir), seen_of(&ctx.dir)); // as read: a change while it renders is not in it
     let seq = load(&ctx.dir)?;
     // The voice: the edit as it stands.

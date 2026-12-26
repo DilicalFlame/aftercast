@@ -395,6 +395,8 @@ pub enum BoardAction {
     Reverse { id: String },
     /// The timeline, a line a clip
     Show,
+    /// Have a clip play another asset of the library: its times, place and looks stay
+    Swap { clip: String, asset: i64 },
     /// The transitions and moves a scene may name
     Transitions,
     /// Find each scene's picture and sounds, and the music, into the timeline

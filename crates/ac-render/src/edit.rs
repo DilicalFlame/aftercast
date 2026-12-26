@@ -664,6 +664,27 @@ pub fn out_stale(ctx: &Ctx) -> bool {
     })
 }
 
+/// Held while the project's voice or video is made: the editor and the assistant's commands
+/// are programs of their own, and write the same files. Waits for the other to end.
+pub fn alone(ctx: &Ctx) -> Result<fs::File> {
+    let path = ctx.derived(".making");
+    let err = |e: std::io::Error| format!("{}: {e}", path.display());
+    fs::create_dir_all(path.parent().expect("has a parent")).map_err(err)?;
+    let file = fs::File::create(&path).map_err(err)?;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file), // let go of when the file is dropped
+            Err(fs::TryLockError::Error(e)) => return Err(err(e)),
+            Err(fs::TryLockError::WouldBlock) if ctx.stopping() => {
+                return Err(ac_post::tool::STOPPED.into());
+            }
+            Err(fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        }
+    }
+}
+
 /// The edit's sound (and picture) as the timeline and motion graphics build on it: a copy
 /// of its own, since the export at [`out_path`] may have the timeline's sounds in it.
 pub fn voice(ctx: &mut Ctx) -> Result<PathBuf> {
