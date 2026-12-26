@@ -13,8 +13,10 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with: { version: 11 }
       - uses: actions/setup-node@v5
-        with: { node-version: 24, cache: npm, cache-dependency-path: app/package-lock.json }
+        with: { node-version: 24, cache: pnpm, cache-dependency-path: app/pnpm-lock.yaml }
       # No cache: nothing another run wrote goes into what people install.
       - name: The tag is the version
         shell: pwsh

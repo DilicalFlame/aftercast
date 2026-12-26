@@ -7,6 +7,7 @@
     "build": "vite build",
     "dev": "vite build --watch --mode development",
     "test": "node --test \"src/**/*.test.mjs\"",
+    "installer": "pwsh -NoProfile -File ../crates/ac-app/ship.ps1",
     "names": "vite build --minify false --outDir dist-names --emptyOutDir --logLevel error && eslint dist-names/assets"
   },
   "devDependencies": {

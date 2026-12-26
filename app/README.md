@@ -3,13 +3,14 @@
 Svelte 5, built with Vite into `dist/`, which `crates/ac-app` puts into the program.
 
 ```powershell
-npm ci
-npm run build
+pnpm install --frozen-lockfile
+pnpm run build
+cargo build -p aftercast
 cargo run -p ac-app
 ```
 
 To work on it without rebuilding the program, set `AFTERCAST_APP_PAGE` to the full path of
-`app/dist`, leave `npm run dev` running, and press F5 in the window.
+`app/dist`, leave `pnpm run dev` running, and press F5 in the window.
 
 The app is `index.html` and `src/`. The editor of one project is a page of its own, `editor.html` and
 `src/editor/`, shown in a frame in that project's tab: `core.svelte.js` holds what it knows (the

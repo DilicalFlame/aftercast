@@ -3,7 +3,7 @@ name: installer
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["crates/ac-app/**", ".github/workflows/installer.yml"]
+    paths: ["crates/ac-app/**", "crates/ac-setup/**", ".github/workflows/installer.yml"]
 
 permissions:
   contents: read
@@ -14,8 +14,10 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+        with: { version: 11 }
       - uses: actions/setup-node@v5
-        with: { node-version: 24, cache: npm, cache-dependency-path: app/package-lock.json }
+        with: { node-version: 24, cache: pnpm, cache-dependency-path: app/pnpm-lock.yaml }
       - uses: Swatinem/rust-cache@v2
         with: { shared-key: release }
       - shell: pwsh
