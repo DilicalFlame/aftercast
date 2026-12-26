@@ -11,7 +11,7 @@
   import { open, projectMenu } from "./project.js";
 
   let { on } = $props();
-  let H = $state.raw(null), top = $state.raw(null), pick = $state(null), more = $state(false);
+  let H = $state.raw(null), top = $state.raw(null), pick = $state(null);
   let wide = $state(0), high = $state(0);
   // Asked again whenever Home is looked at: other tabs and the command line change it.
   $effect(() => { shell.changes; if (on) look(); });
@@ -22,9 +22,9 @@
   // A rehearsal is not something to edit; Past sessions has them.
   let recent = $derived(H?.projects.filter(p => !p.rehearsal).toSorted((a, b) => b.touched - a.touched) ?? []);
   let last = $derived(recent.find(p => p.lines && !p.live) ?? recent[0]);
-  // As many as fill the window, the place to drop a file last; a series shows all of its own.
-  let room = $derived(Math.max(1, Math.floor((wide - 80) / 276)) * Math.max(1, Math.floor((high - 600) / 268)) - 1);
-  let rest = $derived((pick ? recent.filter(p => p.series === pick) : recent.filter(p => p !== last).slice(0, room)));
+  // A row more than the window holds, the place to drop a file last. Past sessions has the rest.
+  let across = $derived(Math.max(1, Math.floor((Math.min(wide, 2200) - 80) / 276))), room = $derived(across * Math.max(2, Math.floor((high - 600) / 268) + 1) - 1);
+  let all = $derived(recent.filter(p => (pick ? p.series === pick : p !== last))), rest = $derived(all.slice(0, room));
   // Going live and recording both open in the current series, which comes first.
   let next = $derived.by(() => { const s = H && series.get(H.series.find(s => s.slug !== "rehearse")?.slug); return s ? `${s.name}, episode ${s.next}` : ""; });
 
@@ -96,13 +96,12 @@
         </div>
       </section>
     {/if}
-    <div class="live" class:more>
+    <div class="live">
       <div class="block red">
         <span class="ring"><Ring size={330} /></span>
         <button class="all" onclick={() => go("live")}><Icon name="live" size={32} width={2} /><b>Go live</b><span>{next}</span></button>
-        <button class="dots" title={more ? "Close" : "Rehearse, overlays"} aria-label={more ? "Close" : "More ways to start"} aria-expanded={more} onclick={() => (more = !more)}><Icon name={more ? "close" : "more"} size={more ? 22 : 26} /></button>
       </div>
-      <div class="side" inert={!more}>
+      <div class="side">
         <button class="block sky" onclick={() => go("rehearse")}><span class="ring"><Ring size={190} /></span><b>Rehearse</b><span>With pretend viewers</span></button>
         <button class="block moss" onclick={() => go("overlays")}>
           <svg class="stack" viewBox="0 0 114 103" width="114" height="103" aria-hidden="true">
@@ -136,6 +135,7 @@
     {/each}
     <button class="drop" onclick={() => go("new")}><Icon name="plus" size={30} /><b>Drop a recording here</b><small>Sound or video, any length</small></button>
   </div>
+  {#if all.length > room}<button class="btn raised all-of" onclick={() => go("sessions" + (pick ? "?series=" + pick : ""))}>Show more</button>{/if}
 </div>
 {/if}
 
@@ -164,21 +164,15 @@
   .sky { background: var(--sky); color: var(--on-sky); }
   .moss { background: var(--moss); color: var(--on-moss); }
   .marigold { background: var(--marigold); color: var(--on-marigold); padding: 32px 30px 0; }
-  .red .ring { color: var(--red-ring); right: -52px; top: 10px; transition: right .3s; }
+  .red .ring { color: var(--red-ring); right: -128px; top: 10px; }
   .sky .ring { color: var(--sky-ring); right: -68px; top: -24px; }
   .marigold .ring { color: var(--marigold-ring); right: -24px; top: 22px; }
   .block:is(button):hover, .red:has(.all:hover) { filter: brightness(1.05); }
 
-  /* The three dots split Go live in place, with room for rehearsing and the overlays. */
-  .live { display: grid; grid-template-columns: 1fr 0fr; transition: grid-template-columns .3s ease-out, gap .3s; min-width: 0; gap: 0; }
-  .live.more { grid-template-columns: 1fr 1fr; gap: 12px; }
-  .more .red .ring { right: -128px; }
+  .live { display: grid; grid-template-columns: 1fr 1fr; min-width: 0; gap: 12px; }
   .all { position: absolute; inset: 0; padding: 28px 30px 32px; text-align: left; display: flex; flex-direction: column; align-items: flex-start; }
-  .all b { font-size: 56px; margin-top: auto; }
-  .dots { position: absolute; right: 16px; top: 18px; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; }
-  .dots:hover, .more .dots { background: var(--red-ring); }
-  .side { display: grid; grid-template-rows: 1fr 1fr; gap: 12px; min-width: 0; overflow: hidden; opacity: 0; transition: opacity .25s .05s; }
-  .more .side { opacity: 1; }
+  .all b { font-size: 56px; margin-top: auto; }  .all span { white-space: normal; }
+  .side { display: grid; grid-template-rows: 1fr 1fr; gap: 12px; min-width: 0; }
   .side .block { border-radius: 28px; padding: 22px 22px 0; }
   .side b { font-size: 30px; margin-bottom: 9px; }
   .side span:last-child { font-size: 15px; }
@@ -204,6 +198,7 @@
   .card small { color: var(--dim); font-size: 14px; margin: 4px 0 12px; }
   .card em { font-style: normal; font-weight: 600; font-size: 14px; }
   .card em.red { background: none; color: var(--red); }
+  .all-of { display: flex; margin: 20px auto 0; }
   .see { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 
   .none { display: grid; grid-template: 54px 380px 260px / 1fr 1fr; gap: 16px; }
