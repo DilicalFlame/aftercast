@@ -8,6 +8,9 @@
   import { L, leave, look, start } from "../live/live.svelte.js";
   import Dialog from "../ui/Dialog.svelte";
   import Icon from "../ui/Icon.svelte";
+  import { innerWidth } from "svelte/reactivity/window";
+  import { sized } from "../ui/sized.svelte.js";
+  import Edge from "../ui/Edge.svelte";
   import { menu } from "../ui/Menu.svelte";
   import Ring from "../ui/Ring.svelte";
   import Inspect from "./Inspect.svelte";
@@ -17,6 +20,9 @@
   import Tools from "./Tools.svelte";
   import { ALL, O, add, addOverlay, behind, box, change, copy, docked, file, folders, free, front, hold, inFolder, keep, layers, linked, load, lock, newFolder, open, pick, picked, plugin, put, redo, remove, show, take, title, undo, watchAll } from "./store.svelte.js";
   let { place, on } = $props();
+  let wide = $derived(innerWidth.current ?? 1440); // the sides' widths, dragged
+  const right = sized("overlays.side", 252, 220, () => Math.min(480, wide - 660));
+  const left = sized("overlays.list", 236, 180, () => Math.min(480, wide - 452 - right.now));
   let v = $derived(L.v), gone = $derived(v?.gone), all = $derived(layers()), leaving = $state.raw(null), naming = $state(null), files = $state();
 
   // Nothing runs: only the overlays then. A session that is there is looked at as it is.
@@ -107,7 +113,9 @@
 <input type="file" class="sr" tabindex="-1" aria-hidden="true" bind:this={files} onchange={chosen}>
 
 {#if v && !gone && O.d}
-  <div class="overlays">
+  <div class="overlays" style:--left="{left.now}px" style:--right="{right.now}px">
+    <Edge size={left} label="The list's width" style="left: {left.now + 5}px; top: 8px; bottom: 8px" />
+    <Edge size={right} way={-1} label="The right side's width" style="right: {right.now + 5}px; top: 8px; bottom: 8px" />
     <Layers {all} {onmenu} onadd={adding} bind:naming />
     <div class="mid"><Tools {all} onremove={taking} /><Picture {all} {on} {onmenu} {strip} /><Looks scenes={v.obs.scenes} /></div>
     <Inspect {all} onremove={taking} {tell} />
@@ -126,7 +134,7 @@
 {/if}
 
 <style>
-  .overlays { height: 100%; display: grid; grid-template-columns: 236px minmax(0, 1fr) 252px; gap: 8px; padding: 8px; } .mid { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; }
+  .overlays { position: relative; height: 100%; display: grid; grid-template-columns: var(--left) minmax(0, 1fr) var(--right); gap: 8px; padding: 8px; } .mid { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; }
   .alone { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 40px; } .alone h1 { font-size: 44px; font-weight: 800; } .alone p { color: var(--dim); font-size: 17px; max-width: 520px; margin-bottom: 18px; user-select: text; overflow-wrap: anywhere; }
   .wait { color: var(--raised); animation: turn 1.6s linear infinite; } @keyframes turn { to { transform: rotate(360deg); } }
   .sure { padding: 28px 28px 22px; } .sure h2 { font-size: 24px; overflow-wrap: anywhere; } .sure p { color: var(--dim); margin: 8px 0 24px; } .sure div { display: flex; justify-content: flex-end; gap: 8px; }
