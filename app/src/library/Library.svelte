@@ -44,7 +44,8 @@
     return n;
   });
   let trail = $derived(folder ? folder.split("/").map((_, i, p) => p.slice(0, i + 1).join("/")) : []);
-  let inside = $derived([...folders.keys()].filter(f => (folder ? f.startsWith(folder + "/") : true) && f.split("/").length === trail.length + 1).sort((a, b) => folders.get(b) - folders.get(a)));
+  const inside = up => [...folders.keys()].filter(f => f.startsWith(up && up + "/") && f.split("/").length === (up ? up.split("/").length : 0) + 1).sort((a, b) => folders.get(b) - folders.get(a));
+  let steps = $derived(["", ...trail].map(inside).filter((s, i) => !i || s.length)); // the folders at the top, then those in each one picked
   const called = f => cap(f.split("/").at(-1).replace(/-/g, " "));
   let shown = $derived.by(() => {
     let list = all ?? [];
@@ -137,11 +138,10 @@
   {#if online}
     <Online {sources} {q} {asked} {all} {folders} {called} bind:chosen bind:into start={folder} onget={follow} busy={!!working} onlook={() => box.focus()} />
   {:else}
-    <nav aria-label="Folders"><div class="chips" onwheel={e => (e.currentTarget.scrollLeft += e.deltaY)}>
-      <button aria-pressed={!folder} onclick={() => (folder = "")}>Everything</button>
-      {#each trail as f}<button aria-pressed={f === folder} onclick={() => (folder = f)}>{called(f)}</button>{/each}
-      {#each inside as f (f)}<button aria-pressed="false" title={count(folders.get(f), "file")} onclick={() => (folder = f)}>{called(f)}</button>{/each}
-    </div><Choose label="Which kinds" value={kind} options={KINDS} pick={k => (kind = k)} /></nav>
+    <nav aria-label="Folders"><div class="steps">{#each steps as list, i}<div class="chips" onwheel={e => (e.currentTarget.scrollLeft += e.deltaY)}>
+      {#if !i}<button aria-pressed={!folder} onclick={() => (folder = "")}>Everything</button>{/if}
+      {#each list as f (f)}<button aria-pressed={trail.includes(f)} title={count(folders.get(f), "file")} onclick={() => (folder = f)}>{called(f)}</button>{/each}
+    </div>{/each}</div><Choose label="Which kinds" value={kind} options={KINDS} pick={k => (kind = k)} /></nav>
     <div class="body">
       <div class="wall" bind:this={scroller}>
         {#each shown.slice(0, limit) as a (a.id)}<Card {a} on={picks.includes(a.id)} onclick={e => pick(a, e)} oncontextmenu={e => onmenu(e, a)} ondblclick={() => openFile(a)} />{/each}
@@ -161,7 +161,7 @@
   .by { display: flex; align-items: center; gap: 6px; min-height: 0; height: 28px; padding: 0 10px; border-radius: 9px; background: var(--hover); color: var(--text); font-size: 13.5px; font-weight: 600; white-space: nowrap; }
   .work { position: relative; overflow: hidden; display: flex; align-items: center; gap: 4px; height: 36px; max-width: 230px; border-radius: 12px; background: var(--panel); padding: 0 4px 0 12px; font-size: 14px; } .work i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--marigold); transition: width .3s; } .work b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .work button { width: 28px; height: 28px; min-height: 0; display: grid; place-items: center; color: var(--dim); flex: none; }
   .which { display: flex; background: var(--panel); border-radius: 15px; padding: 4px; flex: none; } .which button { height: 36px; padding: 0 17px; border-radius: 12px; font-weight: 600; color: var(--dim); display: flex; align-items: center; gap: 8px; } .which small { font-weight: 500; font-size: 14px; } .which [aria-checked="true"] { background: var(--text); color: var(--page); }
-  nav { display: flex; align-items: center; gap: 10px; padding: 12px 24px 12px 0; margin-left: -4px; flex: none; } nav .chips { flex: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .body { flex: 1; min-height: 0; display: flex; gap: 14px; padding-right: 18px; } .wall { flex: 1; min-width: 0; overflow: auto; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; padding: 3px 3px 24px; margin-left: -3px; scrollbar-width: thin; }
+  nav { display: flex; align-items: flex-start; gap: 10px; padding: 12px 24px 12px 0; margin-left: -4px; flex: none; } .steps { flex: 1; min-width: 0; display: grid; gap: 4px; } nav .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .body { flex: 1; min-height: 0; display: flex; gap: 14px; padding-right: 18px; } .wall { flex: 1; min-width: 0; overflow: auto; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; padding: 3px 3px 24px; margin-left: -3px; }
   .rest { flex: 1e6 0 0; } .more { width: 100%; height: 1px; } .none { width: 100%; padding: 12vh 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; } .none h2 { width: 100%; text-align: center; font-size: 26px; margin-bottom: 8px; }
 </style>
