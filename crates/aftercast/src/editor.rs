@@ -492,6 +492,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/api/assistant", get(chat).post(ask))
         .route("/api/chats", get(chats).post(set_chats))
         .route("/api/project", get(project))
+        .route("/api/project/whole", get(whole))
         .route("/api/peaks", get(peaks))
         .route("/api/job", get(job))
         .route("/api/stop", post(stop))
@@ -713,11 +714,16 @@ async fn font(
 }
 
 async fn project(State(app): State<Arc<App>>) -> Api {
-    state(&app).map(Json).map_err(refuse)
+    state(&app, false).map(Json).map_err(refuse)
+}
+
+/// The full video's edit, whichever video is open in the editor.
+async fn whole(State(app): State<Arc<App>>) -> Api {
+    state(&app, true).map(Json).map_err(refuse)
 }
 
 /// Everything the page shows of the edit. `ready` is false until the project has lines.
-fn state(app: &App) -> std::result::Result<Value, String> {
+fn state(app: &App, whole: bool) -> std::result::Result<Value, String> {
     if app.dir().is_err() {
         return Ok(json!({ "open": false, "ready": false }));
     }
@@ -765,7 +771,7 @@ fn state(app: &App) -> std::result::Result<Value, String> {
     let cuts = edit::load(&ctx.dir)?;
     // A video is open: what the page shows as the edit is that video, the rest of the
     // recording cut away. Its stretches play at their own pace only in Video.
-    let scope = app.scoped(&ctx);
+    let scope = if whole { None } else { app.scoped(&ctx) };
     let (removed, plan) = match &scope {
         Some(item) => {
             let keep = edit::merge(item.ranges.iter().map(|r| [r.start, r.end]).collect());

@@ -25,10 +25,10 @@
   // As many as fill the window, the place to drop a file last; a series shows all of its own.
   let room = $derived(Math.max(1, Math.floor((wide - 80) / 276)) * Math.max(1, Math.floor((high - 600) / 268)) - 1);
   let rest = $derived((pick ? recent.filter(p => p.series === pick) : recent.filter(p => p !== last).slice(0, room)));
-  // Going live and recording go on in the series they were last used for.
-  const nextFor = is => { const s = series.get(H.projects.find(p => !p.rehearsal && is(p))?.series) ?? series.get(H.series.find(s => s.slug !== "rehearse")?.slug); return s ? `${s.name}, episode ${s.next}` : ""; };
+  // Going live and recording both open in the current series, which comes first.
+  let next = $derived.by(() => { const s = H && series.get(H.series.find(s => s.slug !== "rehearse")?.slug); return s ? `${s.name}, episode ${s.next}` : ""; });
 
-  $effect(() => { const n = last?.name; if (on && n) api(project(n) + "/api/project").then(P => (top = P), () => (top = null)); });
+  $effect(() => { const n = last?.name; if (on && n) api(project(n) + "/api/project/whole").then(P => (top = P), () => (top = null)); });
   let sum = $derived.by(() => {
     if (!last) return "";
     if (!top?.ready || top.name !== last.name) return last.clips ? "Ready to prepare." : "No recording yet.";
@@ -99,7 +99,7 @@
     <div class="live" class:more>
       <div class="block red">
         <span class="ring"><Ring size={330} /></span>
-        <button class="all" onclick={() => go("live")}><Icon name="live" size={32} width={2} /><b>Go live</b><span>{nextFor(p => p.stream && !p.recorded)}</span></button>
+        <button class="all" onclick={() => go("live")}><Icon name="live" size={32} width={2} /><b>Go live</b><span>{next}</span></button>
         <button class="dots" title={more ? "Close" : "Rehearse, overlays"} aria-label={more ? "Close" : "More ways to start"} aria-expanded={more} onclick={() => (more = !more)}><Icon name={more ? "close" : "more"} size={more ? 22 : 26} /></button>
       </div>
       <div class="side" inert={!more}>
@@ -110,7 +110,7 @@
           </svg><b>Overlays</b><span>Over your stream</span></button>
       </div>
     </div>
-    <button class="block marigold" onclick={() => go("record")}><span class="ring"><Ring size={230} /></span><b>Record</b><span>{nextFor(p => p.recorded)}</span></button>
+    <button class="block marigold" onclick={() => go("record")}><span class="ring"><Ring size={230} /></span><b>Record</b><span>{next}</span></button>
   </div>
 
   <div class="series" role="group" aria-label="Series">
