@@ -88,7 +88,7 @@
   .pbox { padding: 8px 12px 12px 18px; }
   .chat button.grow { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } small { color: var(--dim); font-size: 13.5px; }
   .firsts { display: grid; gap: 6px; } .firsts button { text-align: left; padding: 12px 14px; border-radius: 14px; background: var(--raised); font-weight: 500; } .firsts button:hover { background: var(--hover); }
-  .turn { display: grid; gap: 8px; margin-bottom: 22px; justify-items: start; line-height: 1.45; } .turn > :global(.md) { width: 100%; overflow-wrap: anywhere; }
+  .turn { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-bottom: 22px; justify-items: start; line-height: 1.45; } .turn > :global(.md) { width: 100%; overflow-wrap: anywhere; }
   .ask { justify-self: end; position: relative; max-width: 78%; padding: 10px 14px; border-radius: 18px; background: var(--raised); } .ask p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; } .keep { position: absolute; left: -40px; top: 2px; opacity: 0; } .ask:hover .keep, .keep:focus-visible { opacity: 1; }
   .st { color: var(--faint); font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } button.st:hover { color: var(--text); } .st.mono { font-size: 12px; }
   .did { display: flex; gap: 10px; color: var(--dim); } .did :global(svg) { color: var(--moss-text); margin-top: 2px; flex: none; }
