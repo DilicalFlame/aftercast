@@ -21,7 +21,8 @@
 
   let P = $derived(app.P), Q = $derived(app.Q);
   let sound = $derived(soundOnly()), wide = $derived(!dock.open ? "folded" : dock.at === "words" ? "words" : dock.at === "pictures" ? "pictures" : "beside");
-  let detail = $state(), overview;
+  let detail = $state(), overview, room = $state(0), tall = $state(false);
+  let shape = $derived(((s = [1920, 1080]) => s[0] / s[1])(Q?.seq.size));
   onMount(() => {
     wire(detail, overview);
     let id; const loop = () => { id = requestAnimationFrame(loop); frame(); follow(); }; loop();
@@ -60,10 +61,10 @@
 </script>
 
 <section id="edit" hidden={ui.view !== "edit"}>
-  <div class="top {sound ? "sound " + wide : ""}" class:folded={!dock.open} style:--left="{dock.open ? dock.width + 72 : 72}px" style:--side="{dock.width}px">
-    <Dock />
+  <div class="top {sound ? "sound " + wide : ""}" class:folded={!dock.open} bind:clientHeight={room} style:--want="{dock.width}px">
+    <Dock {room} bind:tall />
     <div class="mid">
-      <div class="pic">
+      <div class="pic" style:--shape={shape}>
         {#if sound}<Cover />{:else}<Canvas size={Q?.seq.size ?? [1920, 1080]}>
           {#if ui.pic === "ok" && P.picture}
             <video class="under" bind:this={mon} muted preload="auto" src="media/video?v={encodeURIComponent(P.name)}" disablepictureinpicture disableremoteplayback></video>
@@ -77,7 +78,7 @@
         {#if !sound}<button class="pill" onclick={looks}>{ui.original ? "As recorded" : made ? "As it will be made" : "As edited"}<Icon name="down" size={16} /></button>{/if}
       </div>
       <div class="bar">
-        <p class="clock"><b id="now">0:00</b> <span>of {clock(ui.original ? P.duration : P.length, 0)}{#if !ui.original && P.duration - P.length > 1}, was {clock(P.duration, 0)}{/if}</span></p>
+        <p class="clock"><b id="now">0:00</b> <span>of {clock(ui.original ? P.duration : P.length, 0)}{#if !ui.original && P.duration - P.length > 1}<span class="was">, was {clock(P.duration, 0)}</span>{/if}</span></p>
         <Transport />
         <div class="end">
           <button class="tool" title="Undo (Ctrl Z)" aria-label="Undo" onclick={() => stepBack(false)}><Icon name="undo" /></button>
@@ -90,27 +91,32 @@
     {#if checking}<CheckSide />{:else}<ClipPanel />{/if}
     {#if ui.swap}{#key ui.swap}<Swap />{/key}{/if}
   </div>
-  <div><Timeline bind:detail /></div>
+  <div class:tall><Timeline bind:detail /></div>
 </section>
 
 <style>
   section { height: 100vh; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
-  .top { position: relative; min-height: 0; padding: 12px 8px 14px; display: grid; grid-template-columns: var(--left) minmax(0, 1fr) 300px; gap: 16px 14px; }
+  /* In a small window the panels give way before the player does: Export is always there. */
+  .top { --insp: 300px; --side: min(var(--want), max(228px, 100vw - var(--insp) - 536px)); --left: calc(var(--side) + 72px); } .top.folded { --left: 72px; } @media (max-width: 1240px) { .top { --insp: 250px; } }
+  .top { position: relative; min-height: 0; padding: 12px 8px 14px; display: grid; grid-template-columns: var(--left) minmax(0, 1fr) var(--insp); gap: 16px 14px; }
   .mid { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto 42px; }
   .folded .mid { padding-top: 48px; }
-  .pic { position: relative; min-height: 0; }
-  .pill { position: absolute; right: 12px; top: 12px; height: 34px; padding: 0 10px 0 13px; border-radius: 17px; background: #101011; color: #f6f5f2; font-weight: 500; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+  .tall { margin-left: 82px; }
+  /* What lies in a corner of the picture keeps to the picture, however wide the room for it. */
+  .pic { position: relative; min-height: 0; container-type: size; --corner: calc(50cqw - min(100cqw, 100cqh * var(--shape)) / 2 + 12px); --roof: calc(50cqh - min(100cqh, 100cqw / var(--shape)) / 2 + 12px); }
+  .pill { position: absolute; right: var(--corner); top: var(--roof); height: 34px; padding: 0 10px 0 13px; border-radius: 17px; background: #101011; color: #f6f5f2; font-weight: 500; font-size: 14px; display: flex; align-items: center; gap: 6px; }
   .pill:hover { background: #262629; }
-  .wait { position: absolute; left: 12px; top: 12px; height: 34px; padding: 0 14px; border-radius: 17px; background: #101011; color: #f6f5f2; line-height: 34px; font-size: 14px; font-weight: 500; }
-  .bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 62px; gap: 12px; }
+  .wait { position: absolute; left: var(--corner); top: var(--roof); height: 34px; padding: 0 14px; border-radius: 17px; background: #101011; color: #f6f5f2; line-height: 34px; font-size: 14px; font-weight: 500; }
+  .bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 62px; gap: 12px; container-type: inline-size; } @container (max-width: 660px) { .was { display: none; } }
+  @container (max-width: 520px) { .clock span, .bar :global(.far) { display: none; } } @container (max-width: 420px) { .clock b { font-size: 22px; } .bar :global(.speed) { display: none; } }
   .clock { white-space: nowrap; overflow: hidden; padding-left: 2px; } .clock b { font: 800 30px var(--head); margin-right: 5px; font-variant-numeric: tabular-nums; } .clock span { color: var(--dim); }
   .end { display: flex; justify-content: flex-end; align-items: center; gap: 2px; } .end .btn { height: 42px; margin-left: 6px; }
   #overview { width: 100%; height: 42px; border-radius: 13px; background: var(--panel); cursor: pointer; touch-action: none; }
   /* Sound alone: the words wide with the cover beside them, or another panel and a wide cover. */
-  .sound { gap: 0 14px; grid-template: "nav side pic insp" minmax(0, 1fr) "nav bar bar insp" 62px "nav over over insp" 42px / 68px minmax(0, 1fr) 340px 300px; }
-  .beside { grid-template: "nav side pic insp" minmax(0, 1fr) "nav side bar insp" 62px "nav side over insp" 42px / 68px var(--side) minmax(0, 1fr) 300px; }
-  .sound.folded { grid-template: "nav pic insp" minmax(0, 1fr) "nav bar insp" 62px "nav over insp" 42px / 68px minmax(0, 1fr) 300px; }
-  .pictures { grid-template: "nav side side" minmax(0, 1fr) "nav bar insp" 62px "nav over insp" 42px / 68px minmax(0, 1fr) 300px; }
+  .sound { gap: 0 14px; grid-template: "nav side pic insp" minmax(0, 1fr) "nav bar bar insp" 62px "nav over over insp" 42px / 68px minmax(0, 1fr) 340px var(--insp); }
+  .beside { grid-template: "nav side pic insp" minmax(0, 1fr) "nav side bar insp" 62px "nav side over insp" 42px / 68px var(--side) minmax(0, 1fr) var(--insp); }
+  .sound.folded { grid-template: "nav pic insp" minmax(0, 1fr) "nav bar insp" 62px "nav over insp" 42px / 68px minmax(0, 1fr) var(--insp); }
+  .pictures { grid-template: "nav side side" minmax(0, 1fr) "nav bar insp" 62px "nav over insp" 42px / 68px minmax(0, 1fr) var(--insp); }
   .sound .mid { display: contents; } .sound .pic { grid-area: pic; } .sound .bar { grid-area: bar; } .sound #overview { grid-area: over; }
   .sound.folded .pic { padding-top: 48px; } .pictures .pic, .pictures > :global(aside) { display: none; } .sound > :global(aside) { grid-area: insp; }
 </style>

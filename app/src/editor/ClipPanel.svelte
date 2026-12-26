@@ -207,7 +207,7 @@
   .face { width: 56px; height: 40px; border-radius: 10px; background: var(--raised) center / cover; display: grid; place-items: center; flex: none; }
   header b, .name { font: 600 17px var(--head); width: 100%; border: 0; background: none; outline: none; padding: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; display: block; } .name:focus { box-shadow: 0 2px 0 var(--marigold); }
   small { color: var(--dim); font-size: 14px; }
-  .box { flex: 1; min-height: 0; overflow: hidden auto; padding: 4px 16px 10px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 6px; scrollbar-width: thin; }
+  .box { flex: 1; min-height: 0; overflow: hidden auto; padding: 4px 16px 10px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 6px; }
   .row { display: flex; gap: 5px; margin: 2px -2px 6px; } .row .btn { flex: 1 1 auto; justify-content: center; padding: 0 8px; gap: 7px; white-space: nowrap; }
   .nums { margin: 0 -2px 4px; }
   .chips { margin: 0 -4px; flex-wrap: nowrap; } .chips button { padding: 0 13px; }

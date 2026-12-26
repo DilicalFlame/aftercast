@@ -41,7 +41,7 @@
 <style>
   header { display: flex; align-items: center; gap: 12px; padding: 14px 14px 8px; background: none; height: auto; }
   .face { width: 56px; height: 40px; border-radius: 10px; background: var(--raised); display: grid; place-items: center; } b { font: 600 17px var(--head); display: block; } small { color: var(--dim); font-size: 14px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .box { flex: 1; overflow-y: auto; padding: 8px 14px; display: grid; align-content: start; gap: 12px; scrollbar-width: thin; }
+  .box { flex: 1; overflow-y: auto; padding: 8px 14px; display: grid; align-content: start; gap: 12px; }
   .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; } .tiles button { border-radius: 12px; background: var(--raised); overflow: hidden; font-size: 14px; font-weight: 500; color: var(--dim); height: 65px; display: grid; grid-template-rows: 1fr 24px; }
   .tiles button:hover, .tiles [aria-pressed="true"] { color: var(--text); } .tiles [aria-pressed="true"] { box-shadow: 0 0 0 2.5px var(--marigold); font-weight: 600; }
   i { position: relative; overflow: hidden; background: #000; } u { position: absolute; inset: 0; background: #55555c center / cover; } u + u { left: 50%; background-color: #a9a8a4; }

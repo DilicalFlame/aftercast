@@ -39,11 +39,12 @@
   let tracks = $derived(app.Q?.seq.tracks ?? []);
   let sound = $derived(soundOnly());
   let vids = $derived(sound ? [] : tracks.filter(t => t.kind === "video")), auds = $derived(tracks.filter(t => t.kind === "audio"));
+  let pictures = $derived(tracks.findLast(t => t.kind === "video")?.id); // the row of pictures, hidden or not
   // Each track's lanes: as many as its clips overlap, one when none do.
   const MORE = { video: 34, audio: 30 }; // a lane after the first
   let lay = $derived(Object.fromEntries(tracks.map(t => [t.id, lanes(t.id)])));
   const count = t => Math.max(1, ...lay[t.id].map(x => x.lane + 1));
-  const tall = t => TALL[t.id === scenesTrack() ? "scenes" : t.kind] + (count(t) - 1) * MORE[t.kind];
+  const tall = t => TALL[t.id === pictures ? "scenes" : t.kind] + (count(t) - 1) * MORE[t.kind];
   let fixed = $derived(RULER + (sound ? 40 : 0) + [...vids, ...auds].reduce((s, t) => s + tall(t), 0));
   let H = $derived(Math.max(tlx.height, fixed + 52));
   let rows = $derived.by(() => { // every row's place: video tracks, the voice, sound tracks
@@ -174,7 +175,7 @@
   let head = $derived.by(() => { axis; return X(now); });
   const NAMES = { Overlays: "Titles", Scenes: "Pictures", "Voice +": "Added voice" }; // as they are first called
   const name = t => NAMES[t.name] ?? t.name;
-  const icon = t => (t.kind === "video" ? (t.id === scenesTrack() ? "pic" : "text") : t.id === "a1" ? "plus" : /music/i.test(t.name) ? "music" : "spark");
+  const icon = t => (t.kind === "video" ? (t.id === pictures ? "pic" : "text") : t.id === "a1" ? "plus" : /music/i.test(t.name) ? "music" : "spark");
   const mk = c => media(c);
   const tip = c => `${nameOf(c)}\n${clock(toEdit(c.start))} to ${clock(toEdit(c.end))}${c.into ? "\nComes in: " + wayOf(c.into) : ""}${c.move ? "\n" + MOVED[c.move] : ""}`;
   // Where no picture lies over a recording of sound alone: a place for one.
@@ -200,15 +201,15 @@
         <button class="head parts" style:height="{r.h}px" title="Name what begins at the playhead" onclick={addPart}><Icon name="list" size={17} /><span>Chapters</span></button>
       {:else if r.voice}
         <div class="head" style:height="{r.h}px"><Icon name="mic" size={17} /><span>Voice</span>
-          <Num value={dB(app.Q?.seq.voice ?? 1)} min={-30} max={12} step={0.5} unit=" dB" title="How loud your voice is. Drag or type" {...live(setVoice)} plain />
+          <Num value={dB(app.Q?.seq.voice ?? 1)} min={-30} max={12} step={0.5} unit=" dB" title="How loud your voice is. Drag or type" {...live(setVoice)} plain /><span class="spare"></span>
         </div>
       {:else}
         <div class="head" class:off={r.t.off} class:quiet_={!r.clips.length} style:height="{r.h}px" oncontextmenu={e => headCtx(e, r.t)}>
-          <button class="kind" title={r.t.kind === "audio" ? "Add a sound here" : r.t.id === scenesTrack() ? "Add a picture here" : "Add words here"} aria-label="Add to {name(r.t)}"
-            onclick={() => (r.t.kind === "video" && r.t.id !== scenesTrack() ? addTitle(audio.currentTime, r.t.id) : pick(r.t.kind === "audio", a => addClip(r.t.id, audio.currentTime, a)))}><i class="own"><Icon name={icon(r.t)} size={17} /></i><i class="plus"><Icon name="plus" size={17} /></i></button>
+          <button class="kind" title={r.t.kind === "audio" ? "Add a sound here" : r.t.id === pictures ? "Add a picture here" : "Add words here"} aria-label="Add to {name(r.t)}"
+            onclick={() => (r.t.kind === "video" && r.t.id !== pictures ? addTitle(audio.currentTime, r.t.id) : pick(r.t.kind === "audio", a => addClip(r.t.id, audio.currentTime, a)))}><i class="own"><Icon name={icon(r.t)} size={17} /></i><i class="plus"><Icon name="plus" size={17} /></i></button>
           <span title={r.t.id === "a1" ? "Sound here goes on as your voice after the recording: its words join the lines" : name(r.t)}>{name(r.t)}</span>
           <button class="ic" class:held={r.t.off} title={r.t.kind === "audio" ? (r.t.off ? "Sound back on" : "Silence it") : r.t.off ? "Show it" : "Hide it"} aria-label={r.t.off ? "Back on" : "Off"} onclick={() => setTrack(r.t.id, { off: !r.t.off })}><Icon name={r.t.kind === "audio" ? (r.t.off ? "mute" : "vol") : r.t.off ? "eyeoff" : "eye"} size={16} /></button>
-          <button class="ic" class:held={r.t.lock} title={r.t.lock ? "Unlock it" : "Lock it"} aria-label={r.t.lock ? "Unlock" : "Lock"} onclick={() => setTrack(r.t.id, { lock: !r.t.lock })}><Icon name={r.t.lock ? "lock" : "unlock"} size={16} /></button>
+          {#if r.t.lock}<button class="ic lock held" title="Unlock it" aria-label="Unlock" onclick={() => setTrack(r.t.id, { lock: false })}><Icon name="lock" size={16} /></button>{/if}
           {#if r.t.kind === "audio"}<Num value={dB(r.t.gain ?? 1)} min={-40} max={12} step={0.5} unit=" dB" title="How loud all of it is, over each sound's own. Drag or type" {...live((d, how) => setTrack(r.t.id, { gain: gainOf(d) === 1 ? undefined : gainOf(d) }, how))} plain />{/if}
         </div>
       {/if}
@@ -226,7 +227,7 @@
     {/if}
     {#each rows.filter(r => r.t) as r (r.t.id)}
       {@const t = r.t}
-      {@const scenes = t.id === scenesTrack()}
+      {@const scenes = t.id === pictures}
       <div class="lane" class:off={t.off} data-track={t.id} style:top="{r.top}px" style:height="{r.h}px"
         onpointerdown={e => lane(e, t)} ondragover={e => e.preventDefault()} ondrop={e => drop(e, t)} oncontextmenu={e => laneCtx(e, t)} ondblclick={e => { if (e.target === e.currentTarget) { const s = at(e); pick(t.kind === "audio", a => addClip(t.id, s, a), { at: s }); } }}>
         {#if scenes}{#each holes as h (h.a)}<button class="hole" style:left="{h.x + 3}px" style:width="{h.w - 6}px" style:height="{r.n > 1 ? null : r.h - GAP + "px"}" title="Add a picture here" onpointerdown={e => e.stopPropagation()} onclick={() => pick(false, a => addClip(t.id, un(h.a), a), { at: un(h.a) })}><Icon name="plus" size={18} />{#if h.w > 92}Picture{/if}</button>{/each}{/if}
@@ -263,18 +264,17 @@
 </div>
 
 <style>
-  .tl { position: relative; display: grid; grid-template-columns: 172px minmax(0, 1fr); background: var(--ink); max-height: 62vh; overflow: hidden auto; scrollbar-width: none; }
+  .tl { position: relative; display: grid; grid-template-columns: 196px minmax(0, 1fr); background: var(--ink); max-height: 62vh; overflow: hidden auto; scrollbar-width: none; }
   .grip { position: absolute; z-index: 9; left: 0; right: 0; top: 0; height: 5px; cursor: ns-resize; touch-action: none; } .grip:hover { background: var(--marigold); opacity: .5; }
-  .heads { padding: 0 14px 0 12px; }
+  .heads { padding: 0 10px 0 12px; }
   .tools { display: flex; align-items: center; gap: 2px; margin-left: -4px; }
   .tools button { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: var(--dim); } .tools button:hover { background: var(--raised); color: var(--text); } .tools [aria-pressed="true"] { color: var(--text); } .tools [aria-pressed="false"] { opacity: .5; }
   .head { display: flex; align-items: center; gap: 7px; padding-bottom: 8px; font-weight: 600; font-size: 14.5px; } .head > :global(svg) { color: var(--dim); }
   .head > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .head > :global(.num) { flex: none; }
+  .head > :global(.num) { flex: none; } .head > .spare { flex: none; width: 16px; }
   .quiet_, .head.off { color: var(--faint); font-weight: 500; }
   .kind { display: grid; width: 17px; color: var(--dim); } .kind i { grid-area: 1/1; } .plus { opacity: 0; } .kind:hover { color: var(--marigold-text); } .kind:hover .own { opacity: 0; } .kind:hover .plus { opacity: 1; }
-  .ic { color: var(--dim); display: none; } .ic:hover { color: var(--text); } .head:hover .ic, .ic.held { display: grid; } .ic.held { color: var(--marigold-text); }
-  .head:hover .ic ~ :global(.num) { display: none; }
+  .ic { color: var(--dim); display: grid; opacity: 0; order: 1; flex: none; } .ic:hover { color: var(--text); } .head:hover .ic, .ic:focus-visible, .ic.held { opacity: 1; } .lock { order: 0; } .ic.held { color: var(--marigold-text); }
   .body { position: relative; overflow: hidden; touch-action: none; }
   #detail { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
   .lane { position: absolute; left: 0; right: 0; } .lane.off { opacity: .35; }

@@ -13,8 +13,8 @@ body { font-size: 15px; }
 
 /* The parts of a project: at the top left, over whichever part shows. */
 .views { position: absolute; z-index: 5; left: 12px; top: 12px; flex-wrap: nowrap; }
-.views button { padding: 0 11px; }
-.views .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--marigold); }
+.views button { position: relative; padding: 0 11px; } .views small { font-variant-numeric: tabular-nums; }
+.views .dot { position: absolute; right: 2px; top: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--marigold); }
 
 /* A panel's heading, its tools, and its rows. */
 .phead { display: flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 10px 0 18px; }

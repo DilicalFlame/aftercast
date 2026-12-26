@@ -17,7 +17,7 @@
   let saved = $derived(P.pauses.max_s == null ? 0 : P.pz.reduce((s, x) => s + Math.max(0, x.quiet - x.left), 0));
 </script>
 
-<header><b>{picture ? "Whole video" : "Sound"}</b><small>{clock(P.length, 0)}{P.duration - P.length > 1 ? ", was " + clock(P.duration, 0) : ""}</small></header>
+<header><b>{picture ? "Video" : "Sound"}</b><small>{clock(P.length, 0)}{P.duration - P.length > 1 ? ", was " + clock(P.duration, 0) : ""}</small></header>
 <div class="box">
   {#if it && picture}
     <Switch label="Captions" on={!!it.captions} set={v => cap({ captions: v })} />
@@ -44,7 +44,7 @@
 
 <style>
   header { padding: 18px 16px 8px; background: none; height: auto; display: block; } header b { font: 600 20px var(--head); display: block; } small { color: var(--dim); font-size: 14px; }
-  .box { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 16px; display: grid; align-content: start; gap: 2px; scrollbar-width: thin; }
+  .box { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 16px; display: grid; align-content: start; gap: 2px; }
   h3 { font: 600 15.5px var(--ui); margin: 14px 0 2px; } .last { margin-top: 12px; }
   .opens { display: flex; align-items: center; gap: 6px; font-weight: 600; min-width: 0; } .opens :global(svg) { color: var(--dim); } .opens:hover { color: var(--marigold-text); } .quiet { margin-left: -8px; }
   .card { margin-top: 16px; padding: 14px 16px; border-radius: 18px; background: var(--raised); display: flex; gap: 12px; text-align: left; } .card:hover { background: var(--hover); } .card b { font: 700 17px var(--head); display: block; } .card small { line-height: 1.3; }
