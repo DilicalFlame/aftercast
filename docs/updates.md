@@ -80,8 +80,14 @@ The app sends nothing but the request for the file ([privacy](../PRIVACY.md)).
 | The page | `app/src/settings/Newer.svelte`, `app/src/shell/update.svelte.js` |
 | The address and the public key | `crates/ac-app/tauri.conf.json` |
 | What the installer does beside Tauri's steps: the path, programs in use | `crates/ac-app/installer.nsh`, `path.ps1` |
+| How the installer looks and what it says | `crates/ac-setup`, `crates/ac-app/installer.look.nsh`, `look.ps1` |
 | Building the installer and `latest.json` | `crates/ac-app/ship.ps1` |
 | Trying install, update and removal on a clean Windows | `crates/ac-app/try-update.ps1`, workflow `installer` |
+
+To see every page of the installer without installing anything, build the pretend one with
+`crates/ac-app/look.ps1` and then `makensis <this folder>/crates/ac-setup/try.nsi` (Tauri keeps
+`makensis` in `%LOCALAPPDATA%/tauri/NSIS`), and open `target/try-setup.exe`. It writes
+`target/try-remove.exe`, the pages of the remover.
 
 Installed copies read `latest.json` of the newest release. It names the version, the address of
 the installer and its signature.

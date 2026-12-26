@@ -1,6 +1,7 @@
 ; What the installer does beside Tauri's own steps (docs/updates.md).
 
 !define AC_DIR "${__FILEDIR__}"
+!include "${AC_DIR}\installer.look.nsh"
 
 ; Windows lets a running program be renamed but not replaced. One that is still in use, by a
 ; stream or by an assistant that keeps `aftercast mcp` open, goes on with the old file.
@@ -26,6 +27,7 @@
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  SetAutoClose true ; on to the last page
   Delete "$INSTDIR\aftercast.*.old"
   ; Not at an update: whoever took it out of the path meant it.
   ${If} $UpdateMode <> 1

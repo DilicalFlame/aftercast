@@ -3,7 +3,7 @@
   "productName": "Aftercast",
   "mainBinaryName": "aftercast-app",
   "identifier": "io.github.dilicalflame.aftercast",
-  "build": { "frontendDist": "../../app/dist" },
+  "build": { "frontendDist": "../../app/dist", "beforeBundleCommand": { "script": "pwsh -NoProfile -File look.ps1", "cwd": "." } },
   "app": {
     "windows": [],
     "security": { "capabilities": ["main"] }

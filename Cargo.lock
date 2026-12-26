@@ -165,6 +165,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ac-setup"
+version = "1.0.0"
+dependencies = [
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "ac-template"
 version = "1.0.0"
 dependencies = [
