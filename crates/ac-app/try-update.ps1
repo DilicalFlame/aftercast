@@ -58,7 +58,10 @@ $info.RedirectStandardInput = $true; $info.RedirectStandardOutput = $true; $info
 $mcp = [Diagnostics.Process]::Start($info)
 Start-Sleep 2
 Check "mcp runs" (-not $mcp.HasExited)
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9223"
+# WebView2 leaves the environment variable aside in a program run as administrator, as here.
+$key = "HKLM:/SOFTWARE/Policies/Microsoft/Edge/WebView2/AdditionalBrowserArguments"
+New-Item $key -Force | Out-Null
+Set-ItemProperty $key "aftercast-app.exe" "--remote-debugging-port=9223"
 $app = Start-Process "$dir/aftercast-app.exe" -PassThru
 node "$PSScriptRoot/try-update.mjs"
 if ($LASTEXITCODE) { throw "FAILED: the page did not update it" }
