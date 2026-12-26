@@ -110,7 +110,7 @@ the installer and its signature.
    `cargo check` so `Cargo.lock` follows, and write `docs/releases/v<version>.md`.
 2. Commit, push, and wait for the `check` workflow. If the installer changed, run `installer` too:
    `gh workflow run installer`.
-3. `git tag v<version>` and `git push origin v<version>`. The `release` workflow builds, signs and
+3. `git tag -a v<version> -m "Aftercast <version>"` and `git push origin v<version>`. The `release` workflow builds, signs and
    publishes. Installed copies find it within a day.
 
 A setting that is renamed or removed must still be read for one version, since an installed copy
