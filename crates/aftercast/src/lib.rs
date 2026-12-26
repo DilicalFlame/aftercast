@@ -144,7 +144,7 @@ fn run(cli: Cli) -> Result<u8> {
                     cli::CaptionsMode::None => Captions::None,
                 }),
             };
-            render(&home, config, session.as_deref(), &opts)
+            render(&home, config, session.as_deref(), opts)
         }
         Some(Command::Template { action }) => template_cmd::run(&home, &config_path, action),
         Some(Command::Words {
@@ -815,14 +815,23 @@ fn render(
     home: &Home,
     config: Config,
     session: Option<&str>,
-    opts: &ac_render::Options,
+    mut opts: ac_render::Options,
 ) -> Result<u8> {
     use ac_render::Outcome;
     use error::AppError;
     let dir = session_dir(home, &config, session)?;
     let mut ctx = ac_post::Ctx::open(home.clone(), config, &dir).map_err(AppError::Usage)?;
     println!("render {}", dir.display());
-    let report = ac_render::run(&mut ctx, opts).map_err(AppError::Usage)?;
+    if !opts.dry_run && dir.join("ai/suggestions.json").exists() {
+        opts.slices = board_cmd::made_for(home, &mut ctx, &opts.ids)
+            .map_err(AppError::Usage)?
+            .1;
+    }
+    let report = ac_render::run(&mut ctx, &opts);
+    if let Some(s) = &opts.slices {
+        s.remove();
+    }
+    let report = report.map_err(AppError::Usage)?;
     let hms_ms = |t: f64| {
         let ms = (t * 1000.0).round() as u64;
         format!(

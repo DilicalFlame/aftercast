@@ -1306,13 +1306,13 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
     let slices = opts.slices.as_ref();
     if slices.is_none() && ctx.shown_draft() {
         return Err(
-            "the video is only made small so far: export it at full size first (Export, Video)"
+            "the video is only made small so far: export this one in the app or with `aftercast render`"
                 .into(),
         );
     }
     if slices.is_none() && seq::made_stale(ctx) {
         return Err(
-            "the timeline changed since the video was made: make it again first (Export, Video)"
+            "the timeline changed since the video was made: export this one in the app or with `aftercast render`"
                 .into(),
         );
     }
@@ -1499,24 +1499,35 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
         dir.join("render.log"),
     );
     let mut commands = Vec::new();
-    let result = encode(
-        ctx,
-        c,
-        &dir,
-        &master,
-        slices.map_or(&[][..], |s| &s.files),
-        &m,
-        total,
-        keys_mode,
-        captions_mode,
-        ass.is_some(),
-        &mut commands,
-    );
+    // The one bar, shared by the encodes there are: this one, the timeline over it and the
+    // format it is wanted in too.
+    let whole = if audio_only { 1.0 } else { seq::main_part(ctx) };
+    let over = slices.is_none() && timeline.is_some() && !audio_only;
+    let first = match over {
+        true if seq::pictured(ctx) => 0.5,
+        true => 0.95,
+        false => 1.0,
+    };
+    let result = ctx.part(0.0, first * whole, |ctx| {
+        encode(
+            ctx,
+            c,
+            &dir,
+            &master,
+            slices,
+            &m,
+            total,
+            keys_mode,
+            captions_mode,
+            ass.is_some(),
+            &mut commands,
+        )
+    });
     ctx.end();
     result?;
 
     // The recording's own picture: the timeline's sounds, pictures and titles go over it.
-    if slices.is_none() && timeline.is_some() && !audio_only {
+    if over {
         let plan: Vec<edit::Seg> = c
             .cuts
             .iter()
@@ -1529,7 +1540,9 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
         // ponytail: a second encode where there are pictures, and they lie over the burned
         // captions and keys; one graph for both if either matters.
         let found = |k: &seq::Clip| opts.media.get(&k.id).cloned();
-        let missing = seq::over(ctx, &dir.join(clip), &plan, frame, m.fps, &found)?;
+        let missing = ctx.part(first * whole, whole, |ctx| {
+            seq::over(ctx, &dir.join(clip), &plan, frame, m.fps, &found)
+        })?;
         if !missing.is_empty() {
             warnings.push(format!("left out, not found: {}", missing.join(", ")));
         }
@@ -1582,7 +1595,7 @@ fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<O
         ctx.end();
         result?;
         outputs.push("thumb.jpg".into());
-        seq::also_as(ctx, &dir.join(clip))?;
+        ctx.part(whole, 1.0, |ctx| seq::also_as(ctx, &dir.join(clip), total))?;
     }
 
     let probe = tool::probe(ctx, &dir.join(clip))?;
@@ -1620,7 +1633,7 @@ fn encode(
     c: &Checked,
     dir: &Path,
     master: &Path,
-    slices: &[seq::Slice],
+    slices: Option<&seq::Slices>,
     m: &ac_post::Master,
     total: f64,
     keys: KeysOverlay,
@@ -1628,39 +1641,41 @@ fn encode(
     has_ass: bool,
     commands: &mut Vec<String>,
 ) -> Result<()> {
-    // Each cut's file, and the second of the recording that file starts at.
-    let sources = c
-        .cuts
-        .iter()
-        .map(|cut| {
-            if slices.is_empty() {
-                return Ok((master, 0.0));
-            }
-            let overlap = |s: &&seq::Slice| s.to.min(cut.end) - s.from.max(cut.start);
-            slices
-                .iter()
-                .max_by(|a, b| overlap(a).total_cmp(&overlap(b)))
-                .filter(|s| overlap(s) > 0.0)
-                .map(|s| (s.path.as_path(), s.from))
-                .ok_or_else(|| format!("nothing was made at {:.1} s", cut.start))
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let has_audio = tool::probe(ctx, sources.first().map_or(master, |s| s.0))?["streams"]
-        .as_array()
-        .is_some_and(|s| s.iter().any(|s| s["codec_type"] == "audio"));
+    // Of a made video: read from the edit's scenes and sound, put back where it was recorded.
+    let reads = match slices {
+        None => Vec::new(),
+        Some(s) => {
+            let read = |k: &Cut| s.cut(k.start, k.end);
+            c.cuts.iter().map(read).collect::<Result<Vec<_>>>()?
+        }
+    };
+    let has_audio = slices.is_none()
+        && tool::probe(ctx, master)?["streams"]
+            .as_array()
+            .is_some_and(|s| s.iter().any(|s| s["codec_type"] == "audio"));
     let n = c.cuts.len();
     let mut args: Vec<String> = Vec::new();
-    for (cut, (path, from)) in c.cuts.iter().zip(&sources) {
+    let mut input = |path: &Path, at: f64, len: f64| {
         args.extend([
             "-ss".into(),
-            format!("{:.3}", (cut.start - from).max(0.0)),
+            format!("{at:.3}"),
             "-t".into(),
-            format!("{:.3}", cut.end - cut.start),
+            format!("{len:.3}"),
             "-i".into(),
             path.to_string_lossy().into_owned(),
         ]);
+    };
+    if let Some(s) = slices {
+        reads.iter().for_each(|r| input(r.path, r.at, r.len));
+        reads
+            .iter()
+            .for_each(|r| input(&s.sound, r.sound_at, r.len));
+    } else {
+        for cut in &c.cuts {
+            input(master, cut.start, cut.end - cut.start);
+        }
     }
-    if !has_audio {
+    if !has_audio && slices.is_none() {
         for cut in &c.cuts {
             args.extend([
                 "-f".into(),
@@ -1683,8 +1698,9 @@ fn encode(
             } else {
                 format!("v{i}")
             };
+            let placed = reads.get(i).map_or(String::new(), |r| r.seen.clone() + ",");
             graph.push(format!(
-                "[{i}:v]setpts=(PTS-STARTPTS)/{s},fps={}[{wide}]",
+                "[{i}:v]{placed}setpts=(PTS-STARTPTS)/{s},fps={}[{wide}]",
                 m.fps
             ));
             if let Some((v, shown)) = c.item.framing(i) {
@@ -1700,7 +1716,8 @@ fn encode(
             }
         }
         let a = if has_audio { i } else { n + i };
-        let mut chain = vec!["asetpts=PTS-STARTPTS".to_owned()];
+        let mut chain: Vec<String> = reads.get(i).map(|r| r.heard.clone()).into_iter().collect();
+        chain.push("asetpts=PTS-STARTPTS".to_owned());
         chain.extend(atempo(s).into_iter().map(|f| format!("atempo={f}")));
         if s > MUTE_ABOVE {
             chain.push("volume=0".into());

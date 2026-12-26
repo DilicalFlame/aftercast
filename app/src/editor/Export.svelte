@@ -18,7 +18,7 @@
   let own = $derived(!SIZES.some(([, s]) => s.join() === q.size.join()));
   let face = $derived.by(() => { const c = laid(scenesTrack())[0]?.c; return !c ? "" : c.asset && media(c)?.thumb ? `asset/thumb/${c.asset}` : media(c)?.kind === "image" ? clipUrl(c) : ""; });
 
-  let running = $derived(!!job?.running && ["export", "videos", "video"].includes(job.kind)), other = $derived(!!job?.running && !running);
+  let running = $derived(!!job?.running && ["export", "videos", "video"].includes(job.kind) || (!!ui.next && job?.kind === "video")), other = $derived(!!job?.running && !running);
   let done = $derived(ui.exported && !running);
   let file = $state.raw(null); // { path, bytes }
   const kindOf = () => (ui.exported === "export" ? "sound" : "video");

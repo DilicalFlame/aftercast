@@ -291,10 +291,16 @@ impl Ctx {
         self.start_bar(label);
     }
 
-    /// From here, a task's progress fills `from` to `to` of what `on_progress` is told, so
-    /// a job of several tasks moves through one bar.
-    pub fn share(&mut self, from: f64, to: f64) {
-        self.share = (from, to);
+    /// Does `work` as the part `from` to `to` of what is under way: the progress of its tasks
+    /// fills only that much of what `on_progress` is told, so a job of several tasks moves
+    /// through one bar. A part may have parts.
+    pub fn part<T>(&mut self, from: f64, to: f64, work: impl FnOnce(&mut Self) -> T) -> T {
+        let whole = self.share;
+        let at = |f: f64| whole.0 + (whole.1 - whole.0) * f;
+        self.share = (at(from), at(to));
+        let done = work(self);
+        self.share = whole;
+        done
     }
 
     fn tell(&self, label: &str, fraction: f64) {
@@ -399,4 +405,44 @@ pub fn overlap(ranges: &[(f64, f64)], a: f64, b: f64) -> f64 {
         .iter()
         .map(|(s, e)| (e.min(b) - s.max(a)).max(0.0))
         .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ac_core::session::NewSession;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn the_parts_of_a_job_fill_one_bar_in_turn() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (home, config) = (Home::new(tmp.path()), Config::default());
+        let now = "2026-12-27T10:00:00Z".parse().unwrap();
+        std::fs::create_dir_all(tmp.path().join("templates")).unwrap();
+        std::fs::create_dir_all(tmp.path().join("state")).unwrap();
+        std::fs::write(tmp.path().join("templates/session-readme.md"), "").unwrap();
+        let session = Session::create(&home, &config, NewSession::default(), now).unwrap();
+        let mut ctx = Ctx::open(home, config, &session.dir).unwrap();
+        ctx.progress = false;
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let hears = Arc::clone(&told);
+        ctx.on_progress = Some(Box::new(move |_, f| {
+            hears.lock().unwrap().push((f * 1000.0).round() as u32);
+        }));
+        let task = |ctx: &mut Ctx| {
+            ctx.begin_task("t", tmp.path().join("t.log"));
+            ctx.set_progress(1.0);
+            ctx.end();
+        };
+        ctx.part(0.0, 0.5, |ctx| {
+            ctx.part(0.0, 0.2, task);
+            ctx.part(0.2, 1.0, task);
+        });
+        ctx.part(0.5, 1.0, task);
+        task(&mut ctx);
+        assert_eq!(
+            *told.lock().unwrap(),
+            [0, 100, 100, 500, 500, 1000, 0, 1000]
+        );
+    }
 }

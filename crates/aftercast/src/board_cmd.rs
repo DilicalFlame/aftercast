@@ -1168,17 +1168,42 @@ fn backwards(
 /// The edit as one file, with the timeline's sounds and the voice at its level.
 pub fn sound(home: &Home, ctx: &mut Ctx) -> std::result::Result<PathBuf, String> {
     let _alone = ac_render::edit::alone(ctx)?;
-    let out = ac_render::edit::render(ctx)?;
+    if !seq::mixes(ctx) {
+        return ac_render::edit::render(ctx);
+    }
+    let out = ctx.part(0.0, 0.4, ac_render::edit::render)?;
     let plan = ac_render::edit::plan_for(ctx)?;
     let found = media(home, &ctx.dir, &seq::load(&ctx.dir)?);
-    let voice = ac_render::edit::voice_raw(ctx)?;
-    let missing = seq::mix(ctx, &out, &plan, Some(voice), &|c: &Clip| {
-        found.get(&c.id).cloned()
+    let voice = ctx.part(0.4, 0.7, ac_render::edit::voice_raw)?;
+    let missing = ctx.part(0.7, 1.0, |ctx| {
+        seq::mix(ctx, &out, &plan, Some(voice), &|c: &Clip| {
+            found.get(&c.id).cloned()
+        })
     })?;
     if !missing.is_empty() {
         return Err(format!("left out, not found: {}", missing.join(", ")));
     }
     Ok(out)
+}
+
+/// What the videos `ids` (all when empty) are cut from: what the timeline's clips play, and
+/// the made video of a recording of sound alone in the stretches they need, at full size,
+/// where it is small or from before the timeline changed. Those files are for the caller to
+/// remove.
+pub fn made_for(
+    home: &Home,
+    ctx: &mut Ctx,
+    ids: &[String],
+) -> std::result::Result<(HashMap<String, Media>, Option<seq::Slices>), String> {
+    let found = media(home, &ctx.dir, &seq::load(&ctx.dir)?);
+    let mut slices = None;
+    if seq::made_stale(ctx) || (ctx.master()?.width == 0 && ctx.shown_draft()) {
+        let want = ac_render::cuts(ctx, ids)?;
+        slices = Some(seq::slices(ctx, &want, &|c: &Clip| {
+            found.get(&c.id).cloned()
+        })?);
+    }
+    Ok((found, slices))
 }
 
 /// Renders the timeline: low resolution with `draft`, else full size.

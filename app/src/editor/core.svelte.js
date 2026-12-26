@@ -177,7 +177,7 @@ export function apply(p) {
   app.P = p; // what follows is added before anything draws from it
   if (ui.folder !== p.folder) { // another project: nothing of the last one carries over
     app.V = null; app.Pub = null; app.Q = null;
-    Object.assign(ui, { folder: p.folder, video: null, pic: "", scrub: false, sel: 0, pick: null, review: 0, spell: -1, fresh: false, draft: "", pasted: [], steps: -1, next: null });
+    Object.assign(ui, { folder: p.folder, video: null, pic: "", scrub: false, sel: 0, pick: null, review: 0, spell: -1, fresh: false, draft: "", pasted: [], steps: -1, next: null, after: false });
     unfolded.clear(); skipped.clear();
     for (const k of JSON.parse(localStorage.getItem("skipped:" + p.folder) || "[]")) skipped.add(k);
     tl.set = false; nr.peaks = null; nr.sound = ""; audio.pause();
@@ -438,13 +438,16 @@ export function frame() { // every frame while the edit shows
 
 /* ---- jobs ---- */
 let again = null, polling = false, label = ""; // the last job asked for
+// The whole video with its shorts is two jobs and one export: one bar goes through both.
+const FIRST = 0.65;
+const inOne = job => ({ ...job, fraction: job.kind === "video" && ui.next ? job.fraction * FIRST : job.kind === "videos" && ui.after ? FIRST + (1 - FIRST) * job.fraction : job.fraction });
 const saw = { job: 0, claude: 0 }; // the work this page saw run, by its number: when it ends, that is told
 export async function start(path, body) {
   const claude = path === "api/assistant";
   try {
     if (!claude) { again = [path, body || {}]; label = ""; }
     const got = await api(path, body || {}), who = claude ? "claude" : "job";
-    app[who] = got; saw[who] = got.id; poll();
+    app[who] = claude ? got : inOne(got); saw[who] = got.id; poll();
   } catch (e) { fail(e); }
 }
 export const canContinue = path => !!again && again[0] === path;
@@ -456,7 +459,7 @@ export async function poll() {
       const job = await api("api/job"), claude = job.claude;
       // A step of Prepare ended and the next began: where the steps stand is read again.
       if (job.kind === "prepare" && job.label !== label && app.P?.open) { label = job.label; app.S = await api("api/settings"); }
-      app.job = job; app.claude = claude;
+      app.job = inOne(job); app.claude = claude;
       if (claude.running) await chatTick();
       // Each video of an export shows as exported, and plays, once it is.
       const ready = job.batch?.filter(e => e.state === "done").length;
@@ -474,6 +477,7 @@ export async function poll() {
 }
 async function ended(job) { // what comes after it: said, shown, or the next thing started
   try {
+    if (job.kind === "videos") ui.after = false;
     const claude = job.kind === "assistant", first = job.kind === "prepare" && !job.error && !job.stopped && !app.P?.ready;
     if (job.stopped) toast(`${job.kind === "export" ? "Export stopped. The last file is kept." : claude ? "Stopped. The cuts so far are kept." : `Stopped while ${esc(doing(job).replace(/^./, x => x.toLowerCase()))}. What was done is kept.`}${again && !claude ? '<button class="tx go" data-again="1">Continue</button>' : ""}`, false, 12000);
     else if (job.error && job.kind === "prepare" && ui.view === "prepare") {} // the page says it itself
@@ -499,8 +503,10 @@ async function ended(job) { // what comes after it: said, shown, or the next thi
     // The storyboard found its pictures: the preview to watch is made next.
     if (job.kind === "fill" && !job.error && !job.stopped && app.Q?.seq.clips.length) return start("api/seq/render", { draft: true });
     if (ui.next && !claude) { // an export asked for while the video was being made
-      const ids = ui.next; ui.next = null;
-      if (!job.error && !job.stopped) return start("api/videos/export", { ids });
+      const ids = ui.next, go = !job.error && !job.stopped; ui.after = go && job.kind === "video";
+      if (go) await start("api/videos/export", { ids });
+      ui.next = null; // only now: until then the first one is not the end of it
+      if (go) return;
     }
     if (claude && app.V) await loadVideos();
     if (first && app.P.ready) { // prepared for the first time: on to the edit, by Claude first if asked

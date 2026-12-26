@@ -536,7 +536,12 @@ impl App {
                             job.done.push(last);
                         }
                     }
-                    job.fraction = fraction;
+                    // An export is one piece of work to whoever waits for it: its bar only
+                    // goes on. The steps of the others each have their own.
+                    job.fraction = match what.as_str() {
+                        "export" | "video" | "preview" => job.fraction.max(fraction),
+                        _ => fraction,
+                    };
                 }));
                 work(&mut ctx)
             });
@@ -2192,9 +2197,7 @@ fn export_batch(app: &Arc<App>) -> std::result::Result<(), String> {
                         Err("it crashed: see the log in the video's folder".into())
                     });
                     if let Some((_, Some(slices))) = Arc::into_inner(made) {
-                        for f in slices.files {
-                            let _ = fs::remove_file(f.path);
-                        }
+                        slices.remove();
                     }
                     ended(app, &id, done);
                 });
@@ -2244,8 +2247,9 @@ fn ended(app: &App, id: &str, done: std::result::Result<(), String>) {
     });
 }
 
-/// How much of a video's bar is its pictures; the rest is its encode.
-const PICTURES: f64 = 0.6;
+/// How much of a video's bar is its pictures, when they have to be made; the rest is its
+/// encode.
+const PICTURES: f64 = 0.5;
 
 /// A made video that is small, or from before the timeline changed, is made again where
 /// the videos `ids` cut from it, and nowhere else.
@@ -2260,27 +2264,17 @@ fn prepare_videos(app: &Arc<App>, ids: &[String]) -> std::result::Result<Made, S
             });
         }
     }));
-    let seq = ac_render::seq::load(&ctx.dir)?;
-    let media = crate::board_cmd::media(&app.home, &ctx.dir, &seq);
-    let mut slices = None;
-    if ac_render::seq::made_stale(&ctx) || ctx.shown_draft() {
-        let want = ac_render::cuts(&mut ctx, ids)?;
-        let found = |c: &ac_render::seq::Clip| media.get(&c.id).cloned();
-        slices = Some(ac_render::seq::slices(&mut ctx, &want, &found)?.0);
-    }
-    Ok(Arc::new((media, slices)))
+    crate::board_cmd::made_for(&app.home, &mut ctx, ids).map(Arc::new)
 }
 
 fn export_one(app: &Arc<App>, id: &str, made: &Made) -> std::result::Result<(), String> {
     let mut ctx = app.ctx()?;
     ctx.stop = Some(Arc::clone(&app.stop));
-    // The bar is the main encode's; the keys and thumbnail after it are quick.
     let (tell, mine) = (Arc::clone(app), id.to_owned());
-    ctx.on_progress = Some(Box::new(move |label, fraction| {
-        if !label.starts_with("keys ") && !label.starts_with("thumb ") {
-            let at = PICTURES + (1.0 - PICTURES) * fraction;
-            entry(&tell, &mine, |e| e.fraction = e.fraction.max(at));
-        }
+    let from = if made.1.is_some() { PICTURES } else { 0.0 };
+    ctx.on_progress = Some(Box::new(move |_, fraction| {
+        let at = from + (1.0 - from) * fraction;
+        entry(&tell, &mine, |e| e.fraction = e.fraction.max(at));
     }));
     let opts = ac_render::Options {
         ids: vec![id.to_owned()],

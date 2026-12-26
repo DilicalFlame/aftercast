@@ -151,7 +151,7 @@ where
 }
 
 /// Runs ffmpeg with `-progress pipe:1`, reporting progress against `total_s` seconds of
-/// output. Returns the stderr text written during this call (for filters like
+/// output (none with 0). Returns the stderr text written during this call (for filters like
 /// `silencedetect` that report there).
 pub fn ffmpeg<I, S>(ctx: &mut Ctx, args: I, total_s: f64) -> Result<String>
 where
@@ -204,7 +204,10 @@ where
             .unwrap_or("");
         return Err(format!("ffmpeg exited with {status}: {last}"));
     }
-    ctx.set_progress(1.0);
+    // One of unknown length is a step of something longer, whose bar is not full yet.
+    if total_s > 0.0 {
+        ctx.set_progress(1.0);
+    }
     Ok(stderr)
 }
 

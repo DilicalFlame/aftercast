@@ -39,7 +39,7 @@
   let batch = $derived(app.job?.kind === "videos" ? app.job.batch ?? [] : []);
   const inBatch = id => (batching ? batch.find(e => e.id === id && ["waiting", "preparing", "making"].includes(e.state)) : undefined);
   const EXPORT_STATES = { waiting: "Waiting", done: "Done", failed: "Failed", stopped: "Stopped" };
-  const progress = e => (e.state === "making" ? "Exporting " : e.state === "preparing" ? "Preparing " : "") + (["making", "preparing"].includes(e.state) ? Math.round(e.fraction * 100) + "%" : EXPORT_STATES[e.state]);
+  const progress = e => ["making", "preparing"].includes(e.state) ? `Exporting ${Math.round(e.fraction * 100)}%` : EXPORT_STATES[e.state];
   let items = $derived((V?.items ?? []).filter(x => x.item.kind !== "full")); // the whole one has a page of its own
   // What the list shows: the kinds and the states ticked in the filter; none ticked, all.
   const FILTERS = [["kind", KINDS], ["state", [["new", "Not exported"], ["changed", "Changed"], ["exported", "Exported"]]]];
