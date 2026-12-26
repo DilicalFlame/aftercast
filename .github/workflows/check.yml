@@ -20,6 +20,7 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: 24, cache: npm, cache-dependency-path: app/package-lock.json }
       - uses: Swatinem/rust-cache@v2
+      - run: choco install ffmpeg --no-progress -y # the tests make small videos with it
       - run: npm ci
         working-directory: app
       - run: npm test
