@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "ac-app"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ac-core",
  "aftercast",
@@ -31,14 +31,14 @@ dependencies = [
 
 [[package]]
 name = "ac-bot"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ac-core",
 ]
 
 [[package]]
 name = "ac-capture"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ac-core",
  "global-hotkey",
@@ -54,7 +54,7 @@ dependencies = [
 
 [[package]]
 name = "ac-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "chrono",
  "jsonschema",
@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "ac-library"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ac-core",
  "chrono",
@@ -86,7 +86,7 @@ dependencies = [
 
 [[package]]
 name = "ac-mcp"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ac-capture",
  "ac-core",
@@ -101,7 +101,7 @@ dependencies = [
 
 [[package]]
 name = "ac-obs"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ac-core",
  "futures-util",
@@ -115,7 +115,7 @@ dependencies = [
 
 [[package]]
 name = "ac-post"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ac-capture",
  "ac-core",
@@ -134,7 +134,7 @@ dependencies = [
 
 [[package]]
 name = "ac-render"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ac-capture",
  "ac-core",
@@ -147,7 +147,7 @@ dependencies = [
 
 [[package]]
 name = "ac-server"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ac-core",
  "axum",
@@ -166,7 +166,7 @@ dependencies = [
 
 [[package]]
 name = "ac-template"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ac-core",
  "chrono",
@@ -181,7 +181,7 @@ dependencies = [
 
 [[package]]
 name = "ac-tui"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ac-core",
  "ac-template",
@@ -195,7 +195,7 @@ dependencies = [
 
 [[package]]
 name = "ac-youtube"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ac-core",
  "base64 0.23.1",
@@ -225,7 +225,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "aftercast"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ac-bot",
  "ac-capture",
