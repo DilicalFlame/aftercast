@@ -12,6 +12,7 @@ class Shell {
   at = $state("home");
   said = $state.raw(null); // { text, bad }
   over = $state.raw(null); // what is over the page: { kind, ... }
+  opened = $state.raw(kept("opened") ?? []); // the tabs one was on, the last first
   changes = $state(0); // goes up when a project or a series was made, named or deleted
   look = $state(kept("look2") ?? { theme: "graphite" }); // { theme, still, plain, back }
 }
@@ -28,6 +29,11 @@ export function go(place, { behind = false } = {}) {
     shell.tabs.push({ id, place, title, icon });
   } else tab.place = place;
   if (!behind) shell.at = id;
+}
+export function seen(id) { // kept for the list under the plus
+  if (id === "home" || shell.opened[0] === id) return;
+  shell.opened = [id, ...shell.opened.filter(o => o !== id)].slice(0, 100);
+  localStorage.opened = JSON.stringify(shell.opened);
 }
 export function close(id) {
   const i = shell.tabs.findIndex(t => t.id === id);

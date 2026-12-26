@@ -21,3 +21,8 @@ export function tabOf(place) {
   if (["settings", "addons", "update"].includes(kind)) return "settings";
   return kind;
 }
+// Those that were opened first, the last one on top; the others stay in the order they have.
+export function latest(items, opened) {
+  const rank = i => { const n = opened.indexOf(i.place); return n < 0 ? opened.length : n; };
+  return items.toSorted((a, b) => rank(a) - rank(b));
+}

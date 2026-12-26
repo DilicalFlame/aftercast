@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { api, win } from "../lib/api.js";
   import Icon from "../ui/Icon.svelte";
   import Ring from "../ui/Ring.svelte";
@@ -18,9 +18,10 @@
   import Overlays from "../overlays/Overlays.svelte";
   import Library from "../library/Library.svelte";
   import Editor from "./Editor.svelte";
+  import Opener from "./Opener.svelte";
   import Search from "./Search.svelte";
   import Settings from "../settings/Settings.svelte";
-  import { shell, go, close, step, say } from "./shell.svelte.js";
+  import { shell, go, close, seen, step, say } from "./shell.svelte.js";
   import { read } from "./places.js";
   import { U, follow as newer } from "./update.svelte.js";
 
@@ -39,6 +40,7 @@
     go(q.unknown ? "home" : place);
   }
   $effect(() => { localStorage.tabs = JSON.stringify(shell.tabs.map(({ id, place, title, icon }) => ({ id, place, title, icon }))); });
+  $effect(() => { const id = shell.at; untrack(() => seen(id)); });
   onMount(() => { window.asked = asked; asked(); follow(); newer(); });
 
   function keys(e) {
@@ -46,7 +48,7 @@
     const k = e.key.toLowerCase();
     if (k === "tab") step(e.shiftKey ? -1 : 1);
     else if (k === "w") close(shell.at);
-    else if (k === "t") go("home");
+    else if (k === "t") document.getElementById("opener").togglePopover();
     else if (k === ",") go("settings");
     else if (k === "k") go("search");
     else if (k >= "1" && k <= "9") { const t = shell.tabs[k === "9" ? shell.tabs.length - 1 : k - 1]; if (t) shell.at = t.id; }
@@ -69,7 +71,7 @@
         {#if t.busy != null}<i class="going" role="progressbar" aria-label="Working" aria-valuenow={Math.round(t.busy * 100)} style:width="{Math.max(4, t.busy * 100)}%"></i>{/if}
       </div>
     {/each}
-    <button class="tool plus" title="New tab" aria-label="New tab" onclick={() => go("home")}><Icon name="plus" size={16} /></button>
+    <button class="tool plus" title="Open a tab  Ctrl T" aria-label="Open a tab" popovertarget="opener"><Icon name="plus" size={16} /></button>
   </div>
   {#if U.v?.ready && shell.at !== "settings"}<button class="new" title="Aftercast {U.v.next} is ready" onclick={() => go("update")}><Icon name="down2" size={15} />Update</button>{/if}
   <button class="tool" title="Search anything  Ctrl K" aria-label="Search anything" onclick={() => go("search")}><Icon name="search" /></button>
@@ -94,6 +96,7 @@
   {#key shell.over}<Over {...shell.over} close={() => (shell.over = null)} />{/key}
 {/if}
 <Menu />
+<Opener />
 
 {#if shell.said}<div class="said" class:bad={shell.said.bad} role="status">{shell.said.text}</div>{/if}
 
@@ -115,6 +118,7 @@
   .tool:hover { background: var(--raised); }
   .new { display: flex; align-items: center; gap: 6px; height: 28px; min-height: 0; padding: 0 12px; margin-right: 6px; border-radius: 10px; background: var(--marigold); color: var(--on-marigold); font-size: 14px; font-weight: 600; }
   .plus { width: 34px; height: 34px; border-radius: 10px; margin: 0 0 4px 2px; }
+  header:has(~ :global(#opener:popover-open)) .plus { background: var(--raised); }
   .bye:hover { background: var(--red); color: var(--on-red); }
   .gap { width: 10px; }
   main { height: calc(100% - 44px); overflow: auto; }
