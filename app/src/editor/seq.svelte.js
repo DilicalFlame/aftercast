@@ -11,9 +11,7 @@ export const tlx = $state({
   sel: [], // every clip picked (Ctrl or Shift click adds), the one in hand among them
   mode: "live", // the picture: drawn live, or the rendered preview
   snap: localStorage.getItem("snap") !== "off", // what is dragged lines up with what is near
-  height: +localStorage.getItem("tlh") || 304, // the timeline's height
 });
-export const setHeight = h => { tlx.height = Math.round(Math.max(170, Math.min(innerHeight - 440, h))); localStorage.setItem("tlh", tlx.height); };
 export const setMode = m => { tlx.mode = m; };
 export const setSnap = on => { tlx.snap = on; localStorage.setItem("snap", on ? "on" : "off"); };
 

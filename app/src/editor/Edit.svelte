@@ -2,11 +2,14 @@
   // The whole video: the panels at the left, the picture with its player, what is in hand at
   // the right, and the timeline under them all.
   import { onMount, untrack } from "svelte";
-  import { app, ui, dock, audio, wantPicture, frame, clock, setMode, loadVideos, keepVideo, stepBack, panelShown } from "./core.svelte.js";
+  import { app, ui, dock, audio, wantPicture, frame, clock, setMode, loadVideos, keepVideo, stepBack, panelShown, fillScreen } from "./core.svelte.js";
   import { wire } from "./wave.js";
   import { tlx, preview, soundOnly, setMode as show } from "./seq.svelte.js";
   import { menu } from "./pop.js";
   import Icon from "../ui/Icon.svelte";
+  import { sized } from "../ui/sized.svelte.js";
+  import { innerWidth } from "svelte/reactivity/window";
+  import Edge from "../ui/Edge.svelte";
   import Dock from "./Dock.svelte";
   import Timeline from "./Timeline.svelte";
   import Cover from "./Cover.svelte";
@@ -21,7 +24,12 @@
 
   let P = $derived(app.P), Q = $derived(app.Q);
   let sound = $derived(soundOnly()), wide = $derived(!dock.open ? "folded" : dock.at === "words" ? "words" : dock.at === "pictures" ? "pictures" : "beside");
-  let detail = $state(), overview, room = $state(0), tall = $state(false);
+  let detail = $state(), overview;
+  // The panels' widths. The player keeps 420 of what there is: the left one gives way first.
+  let W = $derived(innerWidth.current ?? 1440);
+  const insp = sized("inspector", () => (W > 1240 ? 300 : 250), 240, () => Math.min(520, W - 784));
+  const side = sized("panel", 434, 248, () => W - 536 - insp.now);
+  const cover = sized("cover", 340, 220, () => W - 430 - insp.now);
   let shape = $derived(((s = [1920, 1080]) => s[0] / s[1])(Q?.seq.size));
   onMount(() => {
     wire(detail, overview);
@@ -39,7 +47,7 @@
     const lag = !!smon && smon.readyState >= 1 && audio.paused && (mon.seeking || off > 0.1);
     if (lag && !smon.seeking && Math.abs(smon.currentTime - t) > 0.04) smon.currentTime = t;
     if (scrub !== lag) scrub = lag;
-    if (audio.paused) { if (!mon.paused) mon.pause(); if (off > 0.03 && !mon.seeking) mon.currentTime = t; return; }
+    if (audio.paused) { if (!mon.paused) mon.pause(); if (off > 0.004 && !mon.seeking) mon.currentTime = t; return; }
     if (mon.paused) mon.play().catch(() => {});
     if (Math.abs(mon.playbackRate - audio.playbackRate) > 0.01) mon.playbackRate = audio.playbackRate;
     if (off > 0.25 && !mon.seeking) mon.currentTime = t;
@@ -61,8 +69,8 @@
 </script>
 
 <section id="edit" hidden={ui.view !== "edit"}>
-  <div class="top {sound ? "sound " + wide : ""}" class:folded={!dock.open} bind:clientHeight={room} style:--want="{dock.width}px">
-    <Dock {room} bind:tall />
+  <div class="top {sound ? "sound " + wide : ""}" class:folded={!dock.open} style:--side="{side.now}px" style:--insp="{insp.now}px" style:--cover="{cover.now}px">
+    <Dock reset={side.reset} />
     <div class="mid">
       <div class="pic" style:--shape={shape}>
         {#if sound}<Cover />{:else}<Canvas size={Q?.seq.size ?? [1920, 1080]}>
@@ -75,7 +83,7 @@
         </Canvas>{/if}
         {#if checking}<Compare />{/if}
         {#if busy}<p class="wait">{busy}</p>{/if}
-        {#if !sound}<button class="pill" onclick={looks}>{ui.original ? "As recorded" : made ? "As it will be made" : "As edited"}<Icon name="down" size={16} /></button>{/if}
+        {#if !sound}<div class="over"><button onclick={looks}>{ui.original ? "As recorded" : made ? "As it will be made" : "As edited"}<Icon name="down" size={16} /></button><button class="fill" title="Fill the screen (F)" aria-label="Fill the screen" onclick={fillScreen}><Icon name="full" size={20} /></button></div>{/if}
       </div>
       <div class="bar">
         <p class="clock"><b id="now">0:00</b> <span>of {clock(ui.original ? P.duration : P.length, 0)}{#if !ui.original && P.duration - P.length > 1}<span class="was">, was {clock(P.duration, 0)}</span>{/if}</span></p>
@@ -89,31 +97,36 @@
       <canvas id="overview" aria-label="The whole recording" title="The whole recording. Click to go there." bind:this={overview}></canvas>
     </div>
     {#if checking}<CheckSide />{:else}<ClipPanel />{/if}
+    {#if dock.open && wide !== "pictures" && !(sound && wide === "words")}<Edge size={side} label="The panel's width" style="left: {side.now + (sound ? 90 : 80)}px; top: 60px; bottom: 14px" />{/if}
+    {#if sound && wide === "words"}<Edge size={cover} way={-1} label="The cover's width" style="right: {insp.now + cover.now + 22}px; top: 60px; bottom: 118px" />{/if}
+    <Edge size={insp} way={-1} label="The right side's width" style="right: {insp.now + 8}px; top: {wide === "pictures" && sound ? "auto; height: 104px" : "12px"}; bottom: 14px" />
     {#if ui.swap}{#key ui.swap}<Swap />{/key}{/if}
   </div>
-  <div class:tall><Timeline bind:detail /></div>
+  <div class="below"><Timeline bind:detail /></div>
 </section>
 
 <style>
   section { height: 100vh; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
-  /* In a small window the panels give way before the player does: Export is always there. */
-  .top { --insp: 300px; --side: min(var(--want), max(228px, 100vw - var(--insp) - 536px)); --left: calc(var(--side) + 72px); } .top.folded { --left: 72px; } @media (max-width: 1240px) { .top { --insp: 250px; } }
+  .top { --left: calc(var(--side) + 72px); } .top.folded { --left: 72px; }
   .top { position: relative; min-height: 0; padding: 12px 8px 14px; display: grid; grid-template-columns: var(--left) minmax(0, 1fr) var(--insp); gap: 16px 14px; }
   .mid { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto 42px; }
   .folded .mid { padding-top: 48px; }
-  .tall { margin-left: 82px; }
+  .below { margin-left: 82px; }
   /* What lies in a corner of the picture keeps to the picture, however wide the room for it. */
   .pic { position: relative; min-height: 0; container-type: size; --corner: calc(50cqw - min(100cqw, 100cqh * var(--shape)) / 2 + 12px); --roof: calc(50cqh - min(100cqh, 100cqw / var(--shape)) / 2 + 12px); }
-  .pill { position: absolute; right: var(--corner); top: var(--roof); height: 34px; padding: 0 10px 0 13px; border-radius: 17px; background: #101011; color: #f6f5f2; font-weight: 500; font-size: 14px; display: flex; align-items: center; gap: 6px; }
-  .pill:hover { background: #262629; }
+  .over { position: absolute; right: var(--corner); top: var(--roof); display: flex; gap: 6px; }
+  .over button { height: 34px; padding: 0 10px 0 13px; border-radius: 17px; background: #101011; color: #f6f5f2; font-weight: 500; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+  .over .fill { width: 34px; padding: 0; justify-content: center; } .over button:hover { background: #262629; }
   .wait { position: absolute; left: var(--corner); top: var(--roof); height: 34px; padding: 0 14px; border-radius: 17px; background: #101011; color: #f6f5f2; line-height: 34px; font-size: 14px; font-weight: 500; }
-  .bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 62px; gap: 12px; container-type: inline-size; } @container (max-width: 660px) { .was { display: none; } }
-  @container (max-width: 520px) { .clock span, .bar :global(.far) { display: none; } } @container (max-width: 420px) { .clock b { font-size: 22px; } .bar :global(.speed) { display: none; } }
+  .bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 62px; gap: 12px; container-type: inline-size; } @container (max-width: 760px) { .was { display: none; } }
+  @container (max-width: 680px) { .bar :global(.far) { display: none; } } @container (max-width: 550px) { .clock span { display: none; } } @container (max-width: 510px) { .bar :global(.five) { display: none; } } @container (max-width: 420px) { .bar .clock b { font-size: 22px; } .bar .clock { margin-right: -8px; } .bar .end { gap: 0; } .bar .end .tool { width: 30px; } .bar :global(.speed) { display: none; } }
   .clock { white-space: nowrap; overflow: hidden; padding-left: 2px; } .clock b { font: 800 30px var(--head); margin-right: 5px; font-variant-numeric: tabular-nums; } .clock span { color: var(--dim); }
   .end { display: flex; justify-content: flex-end; align-items: center; gap: 2px; } .end .btn { height: 42px; margin-left: 6px; }
   #overview { width: 100%; height: 42px; border-radius: 13px; background: var(--panel); cursor: pointer; touch-action: none; }
+  /* The whole screen is the player's: the picture, its buttons and the strip of it all. */
+  :global(:root:fullscreen) .mid { position: fixed; inset: 0; z-index: 30; padding: 12px 16px 14px; background: var(--page); }
   /* Sound alone: the words wide with the cover beside them, or another panel and a wide cover. */
-  .sound { gap: 0 14px; grid-template: "nav side pic insp" minmax(0, 1fr) "nav bar bar insp" 62px "nav over over insp" 42px / 68px minmax(0, 1fr) 340px var(--insp); }
+  .sound { gap: 0 14px; grid-template: "nav side pic insp" minmax(0, 1fr) "nav bar bar insp" 62px "nav over over insp" 42px / 68px minmax(0, 1fr) var(--cover) var(--insp); }
   .beside { grid-template: "nav side pic insp" minmax(0, 1fr) "nav side bar insp" 62px "nav side over insp" 42px / 68px var(--side) minmax(0, 1fr) var(--insp); }
   .sound.folded { grid-template: "nav pic insp" minmax(0, 1fr) "nav bar insp" 62px "nav over insp" 42px / 68px minmax(0, 1fr) var(--insp); }
   .pictures { grid-template: "nav side side" minmax(0, 1fr) "nav bar insp" 62px "nav over insp" 42px / 68px minmax(0, 1fr) var(--insp); }

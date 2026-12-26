@@ -1,7 +1,7 @@
 // The menus and boxes over the page, and the keys: what can be done with the thing under the
 // pointer or at the playhead.
 import { tick } from "svelte";
-import { shuttle, stepFrame, toEdge,
+import { shuttle, stepFrame, fillScreen, toEdge,
   openPanel, panelShown,
   app, ui, nr, unfolded, audio, q, esc, fail, toast, change, stepBack, start,
   overlap, inside, lineAt, total, ax, un, view, zoom, showTime, select, reveal, cutLines, scriptRows,
@@ -9,7 +9,7 @@ import { shuttle, stepFrame, toEdge,
 } from "./core.svelte.js";
 import { float, pop, menu, closePop } from "./pop.js";
 import { wavePoint } from "./wave.js";
-import { group, clipCtrl, clipKey, copyPart, pasteClip, canPaste } from "./seq.svelte.js";
+import { soundOnly, group, clipCtrl, clipKey, copyPart, pasteClip, canPaste } from "./seq.svelte.js";
 
 export function hearItems([a, b]) { // a stretch heard again: as set up, or by another model for this once
   const S = app.S, go = (model, online) => () => start("api/hear", { range: [a, b], ...(model ? { model, online } : {}) });
@@ -146,9 +146,11 @@ export function editKey(e) {
   if (typingIn(e) || ui.view !== "edit" || !P?.ready) return;
   if (!e.ctrlKey && !e.metaKey && !pickOn() && clipKey(e)) { e.preventDefault(); return; } // the clip in hand
   const k = e.key.toLowerCase(), t = audio.currentTime;
+  const any = { ",": () => stepFrame(-1), ".": () => stepFrame(1), ...(soundOnly() ? {} : { f: fillScreen }) }[k];
+  if (any && !e.ctrlKey && !e.metaKey && !e.altKey) { any(); e.preventDefault(); return letGo(e); }
   // A video editor's keys, unless Check is open: there they go through what it found.
   if (!panelShown("review") && !e.ctrlKey && !e.metaKey && !pickOn()) {
-    const act = { j: () => shuttle(-1), k: toggle, l: () => shuttle(1), ",": () => stepFrame(-1), ".": () => stepFrame(1), ...(panelShown("words") ? {} : { arrowup: () => toEdge(-1), arrowdown: () => toEdge(1) }) }[k];
+    const act = { j: () => shuttle(-1), k: toggle, l: () => shuttle(1), ...(panelShown("words") ? {} : { arrowup: () => toEdge(-1), arrowdown: () => toEdge(1) }) }[k];
     if (act) { act(); e.preventDefault(); return letGo(e); }
   }
   const step = d => {

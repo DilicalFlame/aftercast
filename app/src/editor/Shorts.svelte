@@ -3,13 +3,16 @@
   // the recording in order; it plays here straight from the recording, as it will be
   // exported, and is exported on its own or with the rest.
   import { onMount, untrack } from "svelte";
-  import { app, ui, nr, C, audio, clock, api, fail, toast, start, change, sendAsk, loadVideos, keepVideo, wantPicture, short, canAsk, typingIn, letGo, seekTo, saveSeq, stop, exporting, stepBack, show } from "./core.svelte.js";
+  import { app, ui, nr, C, audio, clock, api, fail, fillScreen, toast, start, change, sendAsk, loadVideos, keepVideo, wantPicture, short, canAsk, typingIn, letGo, seekTo, saveSeq, stop, exporting, stepBack, show } from "./core.svelte.js";
   import { copy as seqCopy, preview, mixer } from "./seq.svelte.js";
   import { lim, r3, pts, withPts, view, moving, shaped, paintUp } from "./layers.js";
   import { fonts, loadFonts } from "./elements.svelte.js";
   import { fit, loudest } from "./wave.js";
   import { menu } from "../ui/Menu.svelte";
   import Icon from "../ui/Icon.svelte";
+  import { innerWidth, innerHeight } from "svelte/reactivity/window";
+  import { sized } from "../ui/sized.svelte.js";
+  import Edge from "../ui/Edge.svelte";
   import Choose from "../ui/Choose.svelte";
   import Switch from "../ui/Switch.svelte";
   import Slide from "../ui/Slide.svelte";
@@ -23,6 +26,11 @@
   const setSeq = patch => saveSeq({ ...seqCopy(), ...patch });
   const KINDS = [["short", "Shorts"], ["clip", "Clips"], ["topic", "Topics"]];
   const STATE = { new: ["dim", "Not exported"], changed: ["next", "Changed"], exported: ["done", "Exported"] };
+  // The widths of the sides and the height of what is under the player, dragged.
+  let wide = $derived(innerWidth.current ?? 1440);
+  const sideW = sized("shorts.side", 330, 260, () => Math.min(560, wide - 830));
+  const listW = sized("shorts.list", () => (wide > 1240 ? 372 : 260), 220, () => Math.min(560, wide - 608 - sideW.now));
+  const low = sized("shorts.low", 288, 180, () => (innerHeight.current ?? 778) - 290);
   let V = $derived(app.V), P = $derived(app.P), busy = $derived(!!app.job?.running);
   // An export of videos: more can be added while it runs, several are made at once.
   let batching = $derived(!!app.job?.running && app.job.kind === "videos");
@@ -344,13 +352,15 @@
   });
   let chat = $state(false); // Claude in place of the settings
   const about_words = () => (burn && !burn.words.length && !burn.captions.length ? "No words to caption" : "");
+  const byFrame = n => { vid.pause(); vid.currentTime = Math.max(0, Math.min(V.duration, vid.currentTime + n / 30)); };
   function key(e) {
     if (typingIn(e) || e.ctrlKey || e.metaKey || e.altKey || !vid) return;
     const k = e.key.toLowerCase(), move = d => { vid.currentTime = Math.max(0, Math.min(V.duration, vid.currentTime + d)); };
     if (k === " " || k === "k") toggle();
     else if (k === "arrowleft" || k === "j") move(e.shiftKey ? -5 : -1);
     else if (k === "arrowright" || k === "l") move(e.shiftKey ? 5 : 1);
-    else if (k === ",") { vid.pause(); move(-1 / 30); } else if (k === ".") { vid.pause(); move(1 / 30); }
+    else if (k === ",") byFrame(-1); else if (k === ".") byFrame(1);
+    else if (k === "f") fillScreen();
     else if (k === "home" && sel) seekItem(0);
     else if (k === "[" && sel && !free) setRange(at, { start: +source.toFixed(2) });
     else if (k === "]" && sel && !free) setRange(at, { end: +source.toFixed(2) });
@@ -594,7 +604,10 @@
 
 {#snippet corners(k, which)}{#each ["nw", "ne", "sw", "se"] as c}<!-- svelte-ignore a11y_no_static_element_interactions --><i class={c} onpointerdown={e => grab(e, k, which, c)}></i>{/each}{/snippet}
 
-<section class:none={!sel}>
+<section class:none={!sel} style:--left="{listW.now}px" style:--right="{sideW.now}px" style:--low="{low.now}px">
+  <Edge size={listW} label="The list's width" style="left: {listW.now + 11}px; top: 12px; bottom: 12px" />
+  {#if sel}<Edge size={sideW} way={-1} label="The right side's width" style="right: {sideW.now + 11}px; top: 12px; bottom: 12px" />
+    <Edge size={low} way={-1} flat label="The height of what is under the player" style="left: {listW.now + 24}px; right: {sideW.now + 24}px; bottom: {low.now + 10}px" />{/if}
   <div class="list">
     <header><h1>Shorts</h1>
       <button class="tool" class:on={only.length} aria-label="Show only some" title="Show only some" onclick={filterMenu}><Icon name="filter" size={18} /></button>
@@ -612,7 +625,7 @@
   </div>
 
   {#if sel}
-  <div class="mid">
+  <div class="mid" class:lower={listW.now < 336}>
     <div class="shown" class:two={!!up}>
       <div class="from">
         {#if V.picture}<div class="chips dark">
@@ -660,8 +673,8 @@
     </div>
     <div class="play">
       <div class="time"><b>{clock(free ? source : pos, 0)}</b><small>{free ? "in the recording" : "of " + clock(sel.length, 0)}</small></div>
-      <div role="group" aria-label="Playback"><button class="tool" title="Back five seconds (Shift and the left arrow)" aria-label="Back five seconds" onclick={() => step(-5)}><Icon name="b10" /></button><button class="go" title="Play or pause (Space)" aria-label={playing ? "Pause" : "Play"} onclick={toggle}><Icon name={playing ? "pause" : "play"} size={22} /></button><button class="tool" title="On five seconds (Shift and the right arrow)" aria-label="On five seconds" onclick={() => step(5)}><Icon name="f10" /></button><button class="tool" class:lit={round} aria-pressed={round} title="Play it round and round" aria-label="Round and round" onclick={() => (round = !round)}><Icon name="loop" size={18} /></button></div>
-      <div class="end"><button class="tool" title="Undo (Ctrl Z)" aria-label="Undo" onclick={() => stepBack().then(loadVideos)}><Icon name="undo" /></button><button class="tool" title="Redo (Ctrl Y)" aria-label="Redo" onclick={() => stepBack(true).then(loadVideos)}><Icon name="redo" /></button>
+      <div role="group" aria-label="Playback"><button class="tool five" title="Back five seconds (Shift and the left arrow)" aria-label="Back five seconds" onclick={() => step(-5)}><Icon name="b10" /></button><button class="tool" title="One frame back (the comma)" aria-label="One frame back" onclick={() => byFrame(-1)}><Icon name="stepb" /></button><button class="go" title="Play or pause (Space)" aria-label={playing ? "Pause" : "Play"} onclick={toggle}><Icon name={playing ? "pause" : "play"} size={22} /></button><button class="tool" title="One frame on (the full stop)" aria-label="One frame on" onclick={() => byFrame(1)}><Icon name="stepf" /></button><button class="tool five" title="On five seconds (Shift and the right arrow)" aria-label="On five seconds" onclick={() => step(5)}><Icon name="f10" /></button><button class="tool" class:lit={round} aria-pressed={round} title="Play it round and round" aria-label="Round and round" onclick={() => (round = !round)}><Icon name="loop" size={18} /></button></div>
+      <div class="end"><button class="tool" title="Fill the screen (F)" aria-label="Fill the screen" onclick={fillScreen}><Icon name="full" /></button><button class="tool" title="Undo (Ctrl Z)" aria-label="Undo" onclick={() => stepBack().then(loadVideos)}><Icon name="undo" /></button><button class="tool" title="Redo (Ctrl Y)" aria-label="Redo" onclick={() => stepBack(true).then(loadVideos)}><Icon name="redo" /></button>
         <button class="btn next bare" disabled={(busy && !remaking && !batching) || !!mineOut || !!sel.errors.length || !!ui.next} title={sel.errors[0] ?? null} onclick={() => exportThese([sel.item.id])}>{mineOut ? progress(mineOut) : "Export"}</button></div>
     </div>
 
@@ -773,13 +786,14 @@
 </section>
 
 <style>
-  section { position: absolute; inset: 0; display: grid; grid: minmax(0, 1fr) / 372px minmax(0, 1fr) 330px; gap: 12px; padding: 12px; } section.none { grid-template-columns: 372px minmax(0, 1fr); }
+  section { position: absolute; inset: 0; display: grid; grid: minmax(0, 1fr) / var(--left) minmax(0, 1fr) var(--right); gap: 12px; padding: 12px; } section.none { grid-template-columns: var(--left) minmax(0, 1fr); }
   h1 { font: 700 25px var(--head); } h2 { font: 700 20px var(--head); } small { color: var(--dim); font-size: 14.5px; } em { font-style: normal; } header { display: flex; align-items: center; background: none; height: auto; padding: 0; } header h1, header h2 { flex: 1; } .lit { color: var(--marigold-text) !important; }
   .list { margin-top: 50px; min-height: 0; border-radius: 24px; background: var(--panel); display: flex; flex-direction: column; } .list header { padding: 12px 12px 8px 18px; } .list header .on { color: var(--marigold-text); }
   .rows { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px; } .one { position: relative; overflow: hidden; display: flex; gap: 14px; width: 100%; padding: 8px; border-radius: 16px; text-align: left; margin-bottom: 4px; } .one:hover { background: color-mix(in srgb, var(--raised) 60%, transparent); } .one[aria-current="true"] { background: var(--raised); }
   .one img, .ph { width: 48px; height: 82px; border-radius: 10px; object-fit: cover; background: var(--hover); flex: none; display: grid; place-items: center; color: var(--dim); } .one > span:not(.ph) { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; flex: 1; padding: 1px 0 3px; } .one b { font-weight: 500; font-size: 16px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .one[aria-current="true"] b { font-weight: 600; } .one em { font-weight: 500; margin-left: 8px; } .one > i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--marigold); }
   .list footer { display: flex; gap: 6px; padding: 10px 12px 14px; } .list footer .btn { height: 42px; font-size: 16px; } .rows .none { padding: 14px 10px; color: var(--dim); }
-  .mid { min-width: 0; min-height: 0; display: grid; grid: minmax(0, 1fr) 66px 288px / minmax(0, 1fr); }
+  .mid { min-width: 0; min-height: 0; display: grid; grid: minmax(0, 1fr) 66px var(--low) / minmax(0, 1fr); }
+  :global(:root:fullscreen) .mid { position: fixed; inset: 0; z-index: 30; padding: 12px; background: var(--page); grid-template-rows: minmax(0, 1fr) 66px; } :global(:root:fullscreen) .dock { display: none; }
   .shown { border-radius: 24px; background: #101011; color: #f6f5f2; padding: 14px 18px; display: grid; min-height: 0; grid: minmax(0, 1fr) / minmax(0, 1fr); gap: 32px; } .shown.two { grid-template-columns: minmax(0, 1fr) auto; padding-right: 32px; }
   .from { display: flex; flex-direction: column; min-height: 0; min-width: 0; } .chips.dark button { color: #b5b4b0; } .chips.dark [aria-pressed="true"] { background: #f6f5f2; color: #101011; } .tip { color: var(--dim); font-size: 14.5px; margin: 8px 2px; } .shown .tip { color: #a3a29e; }
   .fitted { flex: 1; min-height: 0; display: grid; place-items: start; container-type: size; } .shown:not(.two) .fitted { place-items: center; margin-top: 10px; } .vframe { position: relative; width: min(100cqw, 100cqh * var(--aspect)); aspect-ratio: var(--aspect); } .vframe video { width: 100%; height: 100%; display: block; border-radius: 14px; } .vframe .waits { position: absolute; inset: 0; opacity: 0; pointer-events: none; } .vframe .scrubpic { position: absolute; inset: 0; pointer-events: none; } .vframe [hidden] { display: none; }
@@ -787,8 +801,11 @@
   .upframe { position: relative; height: 100%; min-height: 0; aspect-ratio: 9/16; border-radius: 22px; overflow: hidden; background: #000; } .upframe canvas { width: 100%; height: 100%; display: block; cursor: grab; }
   .lay { position: absolute; border: 2px solid rgb(255 255 255 / .6); border-radius: 6px; cursor: move; touch-action: none; } .lay.on { border: 3px solid var(--marigold); z-index: 1; } .lay.whole { border-color: transparent; cursor: grab; } .lay.end { border-style: dashed; } .lay.ghost { border: 2px dotted #fff; pointer-events: none; } .lay.away { display: none; } .lay small { position: absolute; left: 7px; top: 4px; color: #fff; text-shadow: 0 0 4px #000; font-size: 13px; pointer-events: none; }
   .lay i { position: absolute; width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 3px solid var(--marigold); display: none; } .lay.on i { display: block; } .nw { left: -8px; top: -8px; cursor: nwse-resize; } .se { right: -8px; bottom: -8px; cursor: nwse-resize; } .ne { right: -8px; top: -8px; cursor: nesw-resize; } .sw { left: -8px; bottom: -8px; cursor: nesw-resize; }
-  .play { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 2px; } .play > div { display: flex; align-items: center; gap: 4px; } .play .time { align-items: baseline; gap: 10px; } .time b { font: 800 28px var(--head); font-variant-numeric: tabular-nums; } .end { justify-content: flex-end; } .end .btn { height: 42px; font-size: 16px; margin-left: 8px; } .go { width: 44px; height: 44px; border-radius: 50%; background: var(--text); color: var(--page); display: grid; place-items: center; margin: 0 2px; } .go:hover { background: var(--dim); }
-  .dock { position: relative; border-radius: 24px; background: var(--panel); padding: 12px; display: flex; flex-direction: column; min-height: 0; } .acts { position: absolute; right: 12px; top: 13px; display: flex; gap: 6px; align-items: center; } .acts .tx { display: flex; align-items: center; gap: 6px; padding: 0 10px; height: 34px; color: var(--dim); font-weight: 500; }
+  .lower { padding-top: 50px; } /* a narrow list: the tabs reach over the player */
+  @container (max-width: 560px) { .time small { display: none; } } @container (max-width: 500px) { .five, .play [aria-pressed] { display: none; } }
+  .play { container-type: inline-size; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 2px; } .play > div { display: flex; align-items: center; gap: 4px; } .play .time { align-items: baseline; gap: 10px; } .time b { font: 800 28px var(--head); font-variant-numeric: tabular-nums; } .end { justify-content: flex-end; } .end .btn { height: 42px; font-size: 16px; margin-left: 8px; } .go { width: 44px; height: 44px; border-radius: 50%; background: var(--text); color: var(--page); display: grid; place-items: center; margin: 0 2px; } .go:hover { background: var(--dim); }
+  @container (max-width: 510px) { .dock .acts .tx { display: none; } }
+  .dock { container-type: inline-size; position: relative; border-radius: 24px; background: var(--panel); padding: 12px; display: flex; flex-direction: column; min-height: 0; } .acts { position: absolute; right: 12px; top: 13px; display: flex; gap: 6px; align-items: center; } .acts .tx { display: flex; align-items: center; gap: 6px; padding: 0 10px; height: 34px; color: var(--dim); font-weight: 500; }
   .scroll { position: relative; overflow-x: auto; overflow-y: hidden; margin-top: 12px; flex: none; scrollbar-width: none; } .track { display: flex; gap: 4px; } .track button { position: relative; overflow: hidden; flex-basis: 0; min-width: 58px; height: 34px; border-radius: 9px; background: var(--raised); text-align: left; padding: 0 10px; white-space: nowrap; color: var(--dim); display: flex; align-items: center; gap: 8px; touch-action: none; } .track b { font-weight: 600; } .track small { font-size: 13px; } .track .on { background: var(--text); color: var(--page); } .track .on small { color: inherit; opacity: .7; }
   .tall .track button { height: 122px; border-radius: 14px; background: var(--raised); color: var(--text); flex-direction: row; flex-wrap: wrap; align-content: flex-start; padding: 8px 12px; } .tall .track .on { box-shadow: inset 0 0 0 3px var(--text); } .tall canvas { width: 100%; height: 50px; flex: none; } .tall em { width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-size: 14.5px; } .tall .track .on small { color: var(--dim); opacity: 1; }
   .edge { position: absolute; top: 0; bottom: 0; width: 9px; cursor: ew-resize; touch-action: none; } .edge.l { left: 0; } .edge.r { right: 0; } .edge:hover { background: var(--marigold); } .head { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--marigold); pointer-events: none; }

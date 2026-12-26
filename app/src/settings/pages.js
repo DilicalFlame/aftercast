@@ -87,7 +87,7 @@ export const PAGES = [
     ["While you stream", [{ keys: "C", label: "New chapter" }, { keys: "M", label: "Mark this moment" }, { keys: "N", label: "Write a note" }, { keys: "B", label: "Take a break" }, { keys: "P", label: "Hide my screen" }]],
     ["While you record", [{ keys: "X", label: "Cut the last take" }, { keys: "Space", label: "Pause and go on" }, { keys: "C", label: "New chapter" }, { keys: "M", label: "Mark this moment" }, { keys: "N", label: "Write a note" }]],
   ], [
-    ["In the editor", [{ keys: "Space", label: "Play and stop" }, { keys: "X", label: "Cut this line" }, { keys: "[ ]", label: "From here, to here" }, { keys: "Delete", label: "Cut what is chosen" }, { keys: "B", label: "Split the clip in hand" }, { keys: "J K", label: "Next and last thing to check" }, { keys: "M", label: "Mark this moment" }, { keys: "O", label: "Hear it without the cuts" }, { keys: "Ctrl Z", label: "Undo" }]],
+    ["In the editor", [{ keys: "Space", label: "Play and stop" }, { keys: ", .", label: "One frame back, one on" }, { keys: "F", label: "Fill the screen" }, { keys: "X", label: "Cut this line" }, { keys: "[ ]", label: "From here, to here" }, { keys: "Delete", label: "Cut what is chosen" }, { keys: "B", label: "Split the clip in hand" }, { keys: "J K", label: "Next and last thing to check" }, { keys: "M", label: "Mark this moment" }, { keys: "O", label: "Hear it without the cuts" }, { keys: "Ctrl Z", label: "Undo" }]],
     ["In every tab", [{ keys: "Ctrl K", label: "Search anything" }, { keys: "Ctrl T", label: "New tab" }, { keys: "Ctrl W", label: "Close this tab" }, { keys: "Ctrl Tab", label: "Next tab" }, { keys: "Ctrl ,", label: "Settings" }]],
   ]], finer: [] },
 

@@ -6,8 +6,11 @@
   import { onMount, untrack } from "svelte";
   import { view, zoom, app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, setHeight, clipsOn, trackOf, media, scenesTrack, copy, clipMenu, laneMenu, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, recAt, saveGrown, addImport, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
+  import { tlx, clipsOn, trackOf, media, scenesTrack, copy, clipMenu, laneMenu, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, recAt, saveGrown, addImport, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
   import Icon from "../ui/Icon.svelte";
+  import { innerHeight } from "svelte/reactivity/window";
+  import { sized } from "../ui/sized.svelte.js";
+  import Edge from "../ui/Edge.svelte";
   import Pick from "./Pick.svelte";
   import Tile from "./Tile.svelte";
   import Num from "./Num.svelte";
@@ -46,7 +49,9 @@
   const count = t => Math.max(1, ...lay[t.id].map(x => x.lane + 1));
   const tall = t => TALL[t.id === pictures ? "scenes" : t.kind] + (count(t) - 1) * MORE[t.kind];
   let fixed = $derived(RULER + (sound ? 40 : 0) + [...vids, ...auds].reduce((s, t) => s + tall(t), 0));
-  let H = $derived(Math.max(tlx.height, fixed + 52));
+  // As high as its rows need until it is dragged; lower than that, it scrolls. The player keeps 290.
+  const high = sized("timeline", () => Math.max(304, fixed + 52), 120, () => (innerHeight.current ?? 778) - 290);
+  let H = $derived(Math.max(high.now, fixed + 52));
   let rows = $derived.by(() => { // every row's place: video tracks, the voice, sound tracks
     const voice = H - fixed; // a strip in Video, what is left in Audio
     let y = RULER; const out = [];
@@ -150,12 +155,6 @@
     el.addEventListener("wheel", over, { passive: false });
     return () => el.removeEventListener("wheel", over);
   });
-  /* ---- resizing the timeline ---- */
-  function resize(e) {
-    const y0 = e.clientY, h0 = tlx.height;
-    const move = ev => setHeight(h0 - (ev.clientY - y0));
-    addEventListener("pointermove", move); addEventListener("pointerup", () => removeEventListener("pointermove", move), { once: true });
-  }
   /* ---- a sound's level, dragged on the clip: top +12 dB, bottom -40 dB ---- */
   const TOP = 12, LOW = -40, lvl = c => Math.max(0, Math.min(100, ((Math.max(LOW, dB(c.gain ?? 1)) - LOW) / (TOP - LOW)) * 100));
   let showDb = $state(null); // { id, d } while dragged
@@ -188,8 +187,9 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="tl" style:height="{H}px">
-  <div class="grip" title="Drag to size it" onpointerdown={resize}></div>
+<div class="hold">
+<Edge size={high} way={-1} flat label="The timeline's height" style="left: 0; right: 0; top: -14px" />
+<div class="tl" style:height="{high.now}px" style:grid-template-rows="{H}px">
   <div class="heads">
     <div class="tools" style:height="{RULER}px">
       <button aria-pressed={tlx.snap} title="Line things up as they are dragged (hold Alt: not this once)" aria-label="Line things up" onclick={() => setSnap(!tlx.snap)}><Icon name="magnet" size={16} /></button>
@@ -262,10 +262,11 @@
     <Pick {X} {W} top={rows.find(r => r.voice).top} />
   </div>
 </div>
+</div>
 
 <style>
-  .tl { position: relative; display: grid; grid-template-columns: 196px minmax(0, 1fr); background: var(--ink); max-height: 62vh; overflow: hidden auto; scrollbar-width: none; }
-  .grip { position: absolute; z-index: 9; left: 0; right: 0; top: 0; height: 5px; cursor: ns-resize; touch-action: none; } .grip:hover { background: var(--marigold); opacity: .5; }
+  .tl { position: relative; display: grid; grid-template-columns: 196px minmax(0, 1fr); background: var(--ink); overflow: hidden auto; }
+  .hold { position: relative; }
   .heads { padding: 0 10px 0 12px; }
   .tools { display: flex; align-items: center; gap: 2px; margin-left: -4px; }
   .tools button { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: var(--dim); } .tools button:hover { background: var(--raised); color: var(--text); } .tools [aria-pressed="true"] { color: var(--text); } .tools [aria-pressed="false"] { opacity: .5; }

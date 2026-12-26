@@ -382,6 +382,8 @@ export function shuttle(way) {
   };
   backing = requestAnimationFrame(step);
 }
+// The whole screen, for the page of the project: its player then fills it (`:root:fullscreen`), menus and all.
+export const fillScreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(fail));
 export function stepFrame(n) { stopBacking(); audio.pause(); seekTo(un(Math.max(0, Math.min(total(), ax(audio.currentTime) + n / (app.Q?.seq.fps || 30))))); }
 // To the next place something begins or ends (`way` 1), or the one before (-1); Infinity: to the end of it all.
 export function toEdge(way) {
@@ -524,7 +526,7 @@ export const tab = parent.editors?.get(project) ?? { go() {}, ready() {}, title(
 /* ---- the panels at the left: which, in what order, how wide ---- */
 export const PANELS = { add: "Add", words: "Words", review: "Check", pauses: "Pauses", spelling: "Spelling", board: "Board", layers: "Layers", chapters: "Chapters", pictures: "Pictures", assistant: "Claude", history: "History" };
 const ALIAS = { check: "review", claude: "assistant", storyboard: "board", description: "chapters" }; // as links name them
-export const dock = $state({ order: Object.keys(PANELS), hidden: [], at: "words", width: 434, open: true });
+export const dock = $state({ order: Object.keys(PANELS), hidden: [], at: "words", open: true });
 try { Object.assign(dock, JSON.parse(localStorage.getItem("panels"))); } catch {}
 export function setDock(change) { // every panel is there once, in the order it was put
   Object.assign(dock, change);

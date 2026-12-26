@@ -26,7 +26,7 @@
       if (q.t && app.P?.ready) seekTo(+q.t);
     }),
     put: a => loaded.then(() => putAsset(a)),
-    shown: on => { if (!on) audio.pause(); },
+    shown: on => { if (!on) { audio.pause(); if (document.fullscreenElement) document.exitFullscreen(); } },
   }));
   $effect(() => { ui.video; ui.folder; ui.view; untrack(() => { if (app.P?.ready && (app.P.scope?.id ?? "full") !== scoped()) scope(); }); });
 

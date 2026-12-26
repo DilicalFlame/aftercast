@@ -2,7 +2,7 @@
   // The canvas as a design tool has it: zoomed about the pointer, moved about, with rulers
   // in the frame's own pixels. What is on it is the children.
   import Icon from "../ui/Icon.svelte";
-  import { ui } from "./core.svelte.js";
+  import { ui, fillScreen } from "./core.svelte.js";
   import { tlx, setSnap } from "./seq.svelte.js";
   let { size, children } = $props();
   let cw = $state(0), ch = $state(0), fw = $state(0), fh = $state(0), box = $state();
@@ -61,7 +61,7 @@
       <button class="tool" aria-pressed={tlx.snap} title="Line things up as they move (hold Alt: not this once)" aria-label="Line things up" onclick={() => setSnap(!tlx.snap)}><Icon name="magnet" size={18} /></button>
       <button class="tool" aria-pressed={rulers} title="Rulers" aria-label="Rulers" onclick={() => { rulers = !rulers; localStorage.setItem("rulers", rulers ? "on" : "off"); }}><Icon name="ruler" size={18} /></button>
       <button class="tool" title="Fit it again" aria-label="Fit it again" onclick={() => { zoom = 1; pan = [0, 0]; ui.moving = false; }}><Icon name="fit" size={18} /></button>
-      <button class="tool" title="The whole screen" aria-label="The whole screen" onclick={() => (document.fullscreenElement ? document.exitFullscreen() : box.requestFullscreen())}><Icon name="full" size={18} /></button>
+      <button class="tool" title="Fill the screen (F)" aria-label="Fill the screen" onclick={fillScreen}><Icon name="full" size={18} /></button>
     </div>
     <button class="zoom" title="Ctrl and the wheel come closer, the wheel or the middle button moves it. Click for its full size." onclick={() => { zoom = 1; pan = [0, 0]; }}>{Math.round(zoom * 100)}%</button>
   {/if}
@@ -69,7 +69,7 @@
 
 <style>
   .cfit { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; display: grid; place-items: center; overflow: hidden; border-radius: 18px; container-type: size; }
-  .away, .cfit:fullscreen { background: #000; }
+  .away { background: #000; }
   .cframe { position: relative; width: min(100cqw, 100cqh * var(--aspect)); aspect-ratio: var(--aspect); transform-origin: 50% 50%; background: #000; }
   .cfit:not(.away) .cframe { border-radius: 18px; overflow: hidden; }
   .cframe :global(.stage) { aspect-ratio: var(--aspect); }
