@@ -5,12 +5,13 @@
   import { onDestroy } from "svelte";
   import Chat from "./Chat.svelte";
   import Icon from "../ui/Icon.svelte";
+  import Full, { fillScreen } from "../ui/Full.svelte";
   import { innerWidth } from "svelte/reactivity/window";
   import { sized } from "../ui/sized.svelte.js";
   import Edge from "../ui/Edge.svelte";
   import Choose from "../ui/Choose.svelte";
   import { menu } from "../ui/Menu.svelte";
-  import { app, ui, api, fail, sendAsk, start, stop, canAsk, clock, fillScreen } from "./core.svelte.js";
+  import { app, ui, api, fail, sendAsk, start, stop, canAsk, clock } from "./core.svelte.js";
 
   let wide = $derived(innerWidth.current ?? 1440); // the sides' widths, dragged
   const right = sized("motion.side", 326, 260, () => Math.min(560, wide - 640));
@@ -158,7 +159,7 @@
           {#each notes as n, i}<em style:left="{(n.t / info.total) * 100}%" title="Note {i + 1}"></em>{/each}
         </div>
         <small>{clock(info.total, 0)}</small>
-        <button class="tool" title="Fill the screen (F)" aria-label="Fill the screen" onclick={fillScreen}><Icon name="full" /></button>
+        <Full />
       </div>
     {/if}
     {#if cur.shots.length}

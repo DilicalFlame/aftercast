@@ -6,6 +6,7 @@
   import { go, name, say } from "../shell/shell.svelte.js";
   import { read } from "../shell/places.js";
   import Icon from "../ui/Icon.svelte";
+  import Full, { fillScreen } from "../ui/Full.svelte";
   import { menu } from "../ui/Menu.svelte";
   import { L, by, over, tell } from "./live.svelte.js";
   import Monitor from "./Monitor.svelte";
@@ -40,7 +41,7 @@
   const play = () => (film.paused ? film.play().catch(() => {}) : film.pause());
   const back = () => { speed = 1; to(end - 6); film.play().catch(() => {}); };
   const mark = () => tell("mark", { pressed_at: when(file, t), ...by }).then(() => say("Marked"));
-  const full = () => (document.fullscreenElement ? document.exitFullscreen() : page.requestFullscreen());
+  const full = () => fillScreen(page);
   const at = e => { const r = e.currentTarget.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * end; };
   let dragging = false;
   function down(e) { dragging = true; e.currentTarget.setPointerCapture(e.pointerId); t = at(e); }
@@ -88,7 +89,7 @@
             <button class="tool" title={muted ? "Turn the sound on. Your viewers may hear it too" : "Turn the sound off"} aria-label="Sound" aria-pressed={!muted} onclick={() => (muted = !muted)}><Icon name={muted ? "mute" : "vol"} size={19} /></button>
             <input type="range" min="0" max="1" step="0.02" aria-label="How loud" value={muted ? 0 : loud} style:--p="{(muted ? 0 : loud) * 100}%" oninput={e => { loud = +e.target.value; muted = loud === 0; }}>
             <button class="txtb" title="How fast" onclick={e => menu(e, [0.5, 1, 1.25, 1.5, 2, 3].map(s => [`${s}x`, () => (speed = s), { on: s === speed }]))}>{speed}x</button>
-            <button class="tool" title="Fill the screen  F" aria-label="Fill the screen" onclick={full}><Icon name="full" size={18} /></button></div></div>
+            <Full go={full} /></div></div>
       </div>
     {/if}
   </div>

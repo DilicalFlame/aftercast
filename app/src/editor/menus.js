@@ -1,13 +1,14 @@
 // The menus and boxes over the page, and the keys: what can be done with the thing under the
 // pointer or at the playhead.
 import { tick } from "svelte";
-import { shuttle, stepFrame, fillScreen, toEdge,
+import { shuttle, stepFrame, toEdge,
   openPanel, panelShown,
   app, ui, nr, unfolded, audio, q, esc, fail, toast, change, stepBack, start,
   overlap, inside, lineAt, total, ax, un, view, zoom, showTime, select, reveal, cutLines, scriptRows,
   typingIn, letGo, askAbout, videoFrom, reviewDo, mark, setPick, pickOn, pickDo, seekTo, play, playSpan, toggle, setMode,
 } from "./core.svelte.js";
 import { float, pop, menu, closePop } from "./pop.js";
+import { fillScreen } from "../ui/Full.svelte";
 import { wavePoint } from "./wave.js";
 import { soundOnly, group, clipCtrl, clipKey, copyPart, pasteClip, canPaste } from "./seq.svelte.js";
 

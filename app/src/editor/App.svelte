@@ -9,7 +9,6 @@
   import Shorts from "./Shorts.svelte";
   import Motion from "./Motion.svelte";
   import Menu from "../ui/Menu.svelte";
-  import Export from "./Export.svelte";
   import Lost from "./Lost.svelte";
   import Job from "./Job.svelte";
 
@@ -22,7 +21,7 @@
   const loaded = load().then(() => { poll(); if (app.P?.ready) loadVideos(); }, fail);
   onMount(() => tab.ready({
     asked: (part, q) => loaded.then(() => { // a link: "editor/<project>/spelling?t=8"
-      if (part) { if (["prepare", "edit", "videos", "shorts", "motion"].includes(part)) open(part === "shorts" ? "videos" : part); else if (app.P?.ready) { open("edit"); if (part === "export") ui.exporting = "full"; else openPanel(part); } }
+      if (part) { if (["prepare", "edit", "videos", "shorts", "motion"].includes(part)) open(part === "shorts" ? "videos" : part); else if (app.P?.ready) { open("edit"); openPanel(part); } }
       if (q.t && app.P?.ready) seekTo(+q.t);
     }),
     put: a => loaded.then(() => putAsset(a)),
@@ -72,10 +71,9 @@
 
 {#if !(ui.view === "motion" && app.job?.kind === "motion")}<Job />{/if}
 {#if P?.lost && !ui.without}<Lost />{/if}
-{#if ui.exporting && app.Q}<Export />{/if}
 <Menu />
 
 {#if app.toast}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions, a11y_no_noninteractive_element_interactions -->
-  <div id="toast" class:bad={app.toast.bad} role="status" onclick={e => { if (e.target.dataset.out) { app.toast = null; ui.exporting = "full"; } else if (e.target.dataset.again) { app.toast = null; startAgain(); } }}>{@html app.toast.html}</div>
+  <div id="toast" class:bad={app.toast.bad} role="status" onclick={e => { if (e.target.dataset.out) { app.toast = null; show("edit"); openPanel("export"); } else if (e.target.dataset.again) { app.toast = null; startAgain(); } }}>{@html app.toast.html}</div>
 {/if}

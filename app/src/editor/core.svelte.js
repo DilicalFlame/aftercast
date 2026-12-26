@@ -67,7 +67,6 @@ export const ui = $state({
   rev: 0, // goes up when the sound's shape was read again
   exported: "", // the kind of the export that has just ended
   compare: false, // what Check found is shown close up
-  exporting: "", // the export box is open: "full", or the ids of the videos
   carry: false, // Videos goes on playing from where Edit was
   rewrite: 0, // the line being written again by hand
 });
@@ -382,8 +381,6 @@ export function shuttle(way) {
   };
   backing = requestAnimationFrame(step);
 }
-// The whole screen, for the page of the project: its player then fills it (`:root:fullscreen`), menus and all.
-export const fillScreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(fail));
 export function stepFrame(n) { stopBacking(); audio.pause(); seekTo(un(Math.max(0, Math.min(total(), ax(audio.currentTime) + n / (app.Q?.seq.fps || 30))))); }
 // To the next place something begins or ends (`way` 1), or the one before (-1); Infinity: to the end of it all.
 export function toEdge(way) {
@@ -460,7 +457,7 @@ export async function poll() {
       else if (job.error) toast(esc(job.error.split("\n")[0]), true);
       else if (["export", "video", "videos"].includes(job.kind) && !ui.next) {
         ui.exported = job.kind;
-        if (!ui.exporting) toast(`Exported.${ui.view === "edit" ? '<button class="tx" data-out="1">See it</button>' : ""}`, false, 9000);
+        if (ui.view !== "edit" || !panelShown("export")) toast(`Exported.${ui.view === "edit" ? '<button class="tx" data-out="1">See it</button>' : ""}`, false, 9000);
       }
       if (job.kind === "video" && !job.error && !job.stopped) {
         // A recording of sound alone has its picture now: Videos cuts shorts from it.
@@ -524,7 +521,7 @@ const project = new URLSearchParams(location.search).get("p");
 export const tab = parent.editors?.get(project) ?? { go() {}, ready() {}, title() {}, busy() {}, key() {} };
 
 /* ---- the panels at the left: which, in what order, how wide ---- */
-export const PANELS = { add: "Add", words: "Words", review: "Check", pauses: "Pauses", spelling: "Spelling", board: "Board", layers: "Layers", chapters: "Chapters", pictures: "Pictures", assistant: "Claude", history: "History" };
+export const PANELS = { add: "Add", words: "Words", review: "Check", pauses: "Pauses", spelling: "Spelling", board: "Board", layers: "Layers", chapters: "Chapters", pictures: "Pictures", assistant: "Claude", history: "History", export: "Export" };
 const ALIAS = { check: "review", claude: "assistant", storyboard: "board", description: "chapters" }; // as links name them
 export const dock = $state({ order: Object.keys(PANELS), hidden: [], at: "words", open: true });
 try { Object.assign(dock, JSON.parse(localStorage.getItem("panels"))); } catch {}
