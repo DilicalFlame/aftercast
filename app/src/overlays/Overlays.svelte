@@ -48,7 +48,16 @@
     });
   });
   $effect(() => { if (!want) return; const l = all.find(l => l.overlay === want || l.name === want); if (l) { pick(l.key); want = null; } });
-  $effect(() => { if (O.scene !== ALL && v && !v.obs.scenes.length) open(ALL); }); // OBS was closed
+  // Without OBS all the overlays, and once it is there the scene that is on.
+  let without = false;
+  $effect(() => {
+    if (!v || !O.d) return;
+    const names = v.obs.scenes, on = v.state.scene ?? v.scenes.main;
+    untrack(() => {
+      if (!names.length) { without = true; if (O.scene !== ALL) open(ALL); }
+      else if (without) { without = false; open(names.includes(on) ? on : names[0]); watchAll(); }
+    });
+  });
 
   const tell = (id, op, more) => document.querySelector(`.overlays iframe[src*="/overlay/${id}?demo"]:not([src*="nodock"])`)?.contentWindow?.postMessage({ aftercast: op, ...more }, "*");
 

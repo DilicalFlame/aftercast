@@ -3,6 +3,7 @@
 import { audio } from "./player.js";
 import { tick } from "svelte";
 import { SvelteSet } from "svelte/reactivity";
+import { times } from "./md.js";
 import { paintDetail, paintPlayhead } from "./wave.js";
 
 export const q = (s, el = document) => el.querySelector(s);
@@ -53,7 +54,7 @@ class Store {
 export const app = new Store();
 export const ui = $state({
   view: "edit", sel: 0, original: false, rate: 1, pick: null, loop: false, review: 0, spell: -1, checking: false,
-  folder: null, draft: "", fresh: false, steps: -1, noScope: false, // the open project; the talk with Claude
+  folder: null, draft: "", pasted: [], fresh: false, steps: -1, noScope: false, // the open project; the talk with Claude
   playing: false,
   pen: null, // the points of an outline being drawn on the canvas, with how: { points, smooth }
   shuttle: 0, // below 0: playing backwards, at that speed
@@ -176,7 +177,7 @@ export function apply(p) {
   app.P = p; // what follows is added before anything draws from it
   if (ui.folder !== p.folder) { // another project: nothing of the last one carries over
     app.V = null; app.Pub = null; app.Q = null;
-    Object.assign(ui, { folder: p.folder, video: null, pic: "", scrub: false, sel: 0, pick: null, review: 0, spell: -1, fresh: false, draft: "", steps: -1, next: null });
+    Object.assign(ui, { folder: p.folder, video: null, pic: "", scrub: false, sel: 0, pick: null, review: 0, spell: -1, fresh: false, draft: "", pasted: [], steps: -1, next: null });
     unfolded.clear(); skipped.clear();
     for (const k of JSON.parse(localStorage.getItem("skipped:" + p.folder) || "[]")) skipped.add(k);
     tl.set = false; nr.peaks = null; nr.sound = ""; audio.pause();
@@ -292,15 +293,18 @@ export const letGo = e => e.target.closest?.("button, select, input")?.blur();
 export const canAsk = () => (theModel().startsWith("groq:") ? groqModels().length > 0 : !!app.A?.claude);
 // Claude waits only for work that writes the lines or the timeline too, not for an export.
 export const askBusy = () => !!app.claude?.running || (!!app.job?.running && ["prepare", "split", "hear", "fill"].includes(app.job.kind));
-export function sendAsk(text, video) {
-  const prompt = (text ?? ui.draft).trim();
-  if (!prompt) return;
+// The clock the player shows: how it says a second of the recording, and the way back.
+export const shown = { get end() { return app.P?.ready ? total() : undefined; }, show: t => clock(ax(t), 0), source: un, go: t => { seekTo(t); reveal(lineAt(t) || 1, true); } };
+export function sendAsk(text, video, how = shown) {
+  const prompt = (text ?? ui.draft).trim(), pictures = text === undefined ? ui.pasted : [];
+  if (!prompt && !pictures.length) return;
+  if (pictures.length && theModel().startsWith("groq:")) return toast("Groq cannot see pictures. Choose Claude", true);
   if (askBusy()) return toast(app.claude?.running ? "Claude is still working" : esc(doing(app.job)) + ". Ask when that is done");
   // Where the playhead is goes along each time, so "this clip" and "here" say which.
   const at = video?.source ?? audio.currentTime, here = app.P?.ready ? { at, edit: toEdit(at), picked: nr.picked() } : undefined;
-  const body = { prompt, here, fresh: ui.fresh, model: theModel(), ...(video ? (video.board ? { board: true } : "motion" in video ? { motion: video.motion, motion_at: video.at } : { video }) : pickOn() && !ui.noScope ? { range: [...ui.pick] } : {}) };
+  const body = { prompt, here, pictures: pictures.map(p => p.slice(p.indexOf(",") + 1)), times: app.P?.ready && !(video && "motion" in video) ? times(prompt, how).map(([t, at]) => [t, how.source(at)]) : [], fresh: ui.fresh, model: theModel(), ...(video ? (video.board ? { board: true } : "motion" in video ? { motion: video.motion, motion_at: video.at } : { video }) : pickOn() && !ui.noScope ? { range: [...ui.pick] } : {}) };
   if (ui.fresh && app.A) app.A = { ...app.A, turns: [] };
-  ui.fresh = false; ui.draft = ""; if (!video) openPanel("assistant");
+  ui.fresh = false; if (text === undefined) { ui.draft = ""; ui.pasted = []; } if (!video) openPanel("assistant");
   start("api/assistant", body);
 }
 export function askAbout(a, b) { setPick(a, b); ui.noScope = false; openPanel("assistant"); tick().then(() => q("#askbox")?.focus()); }

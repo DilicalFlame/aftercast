@@ -355,9 +355,14 @@
   let side = $state(); // the open part of the side
   const SIDES = [["layers", "layers", "Layers"], ["captions", "cc", "Captions"], ["keys", "keys", "Keys pressed"], ["about", "note", "Title and details"], ["export", "up", "Size and export"], ["chat", "spark", "Claude"]].map(([id, icon, label]) => ({ id, icon, label }));
   function goTo(t) { // a time Claude names: in the video when it is part of it, else in the recording
-    const i = cuts().findIndex(c => t >= c.start && t < c.end);
-    if (i >= 0) seekItem(before(i) + (t - cuts()[i].start) / cuts()[i].speed); else seekSource(Math.min(t, V.duration));
+    const at = secondOf(t);
+    if (at !== null) seekItem(at); else seekSource(Math.min(t, V.duration));
   }
+  const secondOf = t => { const i = cuts().findIndex(c => t >= c.start && t < c.end); return i < 0 ? null : before(i) + (t - cuts()[i].start) / cuts()[i].speed; };
+  const clocks = { // the times in the chat are this video's; past its end, or not in it, the recording's, as the player shows them
+    get end() { return V.duration; }, go: goTo, show: t => clock(secondOf(t) ?? t, 0),
+    source(at) { let left = at; for (const c of cuts()) { if (left < span(c)) return c.start + left * c.speed; left -= span(c); } return at; },
+  };
   const about_words = () => (burn && !burn.words.length && !burn.captions.length ? "No words to caption" : "");
   const byFrame = n => { vid.pause(); vid.currentTime = Math.max(0, Math.min(V.duration, vid.currentTime + n / 30)); };
   function key(e) {
@@ -732,7 +737,7 @@
   <Side name="shorts" label="What this one is made of" bind:at={side} tabs={SIDES.map(t => (t.id === "chat" ? { ...t, dot: app.claude?.running } : t))}>
     {#snippet part(id)}
       {@const it = sel.item}
-      {#if id === "chat"}<Chat {about} onseek={goTo} />
+      {#if id === "chat"}<Chat {about} how={clocks} />
       {:else}<div class="box">
         {#if id === "layers"}
         {#if layers && !single}

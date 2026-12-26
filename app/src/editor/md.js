@@ -1,14 +1,29 @@
 // The markdown Claude writes, as HTML: headings, lists, tables, quotes, code, bold, italic and
 // web links. Everything is escaped first, so nothing in a reply can bring markup of its own.
 const esc = s => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-// A time (12:05, 1:02:03.4) is a button that puts the playhead there. A shape (9:16) is none.
-const TIME = /(?<![\d:.\w])(?:(\d{1,2}):)?(\d{1,2}):([0-5]\d(?:\.\d+)?)(?![\d:]|\s?[ap]m\b)/gi;
-const timed = s => s.replace(TIME, (t, h, m, s) => (t === "9:16" ? t : `<button class="at" data-at="${+((h ?? 0) * 3600 + m * 60 + +s).toFixed(3)}" title="Go there">${t}</button>`));
-export const plain = s => timed(esc(s));
+// A time (12:05, 1:02:03.4) is a button that puts the playhead there: `data-at` is a second of what
+// the player shows. Not a shape (9:16), the hour of a date, or a time past the end (`clock.end`).
+// {{725.4}} or {{12:05.4}}, as Claude is told to write them, is a second of the recording
+// (`data-src`): `clock.show` says it as the player does.
+const TIME = /(?<![\d:.\w]|\d[-/.]\d{2,4},? )(?:(\d{1,2}):)?(\d{1,2}):([0-5]\d(?:\.\d+)?)(?![\d:]|\s?[ap]m\b)/gi;
+const SOURCE = /\{\{\s*(?:(?:(\d+):)?(\d+):)?(\d+(?:\.\d+)?)\s*\}\}/g;
+const seconds = (h, m, s) => +((h ?? 0) * 3600 + (m ?? 0) * 60 + +s).toFixed(3);
+let clock = {};
+const button = (name, at, t) => `<button class="at" data-${name}="${at}" title="Go there">${t}</button>`;
+const timed = s => s.replace(TIME, (t, h, m, s) => { const at = seconds(h, m, s); return t === "9:16" || at > (clock.end ?? Infinity) ? t : button("at", at, t); });
+const said = at => clock.show?.(at) ?? `${Math.floor(at / 60)}:${String(Math.floor(at % 60)).padStart(2, "0")}`;
+const sourced = s => s.replace(SOURCE, (_, h, m, s) => { const at = seconds(h, m, s); return button("src", at, said(at)); });
+// The times of an ask, for Claude to be told where in the recording they are.
+export const times = (s, how) => [...plain(s, how).matchAll(/data-at="([\d.]+)"[^>]*>([^<]+)/g)].map(m => [m[2], +m[1]]);
+export const plain = (s, how = clock) => { clock = how; return timed(esc(s)); };
+export const unmarked = (s, how) => { clock = how; return s.replace(SOURCE, (_, h, m, s) => said(seconds(h, m, s))); }; // to copy
+// What a block of code is, by the name after its fence: as the ending of its file.
+const ENDS = { powershell: "ps1", pwsh: "ps1", bash: "sh", shell: "sh", zsh: "sh", console: "sh", javascript: "js", typescript: "ts", python: "py", rust: "rs", markdown: "md", text: "txt", plaintext: "txt", yaml: "yml" };
 // Code spans and links are set aside while the rest is marked, so a `*` in them stays.
 function inline(s) {
   const kept = [], keep = html => `\0${kept.push(html) - 1}\0`;
   return esc(s)
+    .replace(/`?(\{\{[\d:.\s]+\}\})`?/g, (_, t) => keep(sourced(t)))
     .replace(/`([^`]+)`/g, (_, c) => keep(c.replace(TIME, "") ? `<code>${c}</code>` : timed(c)))
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, t, u) => keep(`<a href="${u}" target="_blank" rel="noreferrer">${t}</a>`))
     .replace(/\*\*(.+?)\*\*|__(.+?)__/g, (_, a, b) => `<b>${a ?? b}</b>`)
@@ -21,16 +36,17 @@ const row = (tag, list, align) => `<tr>${list.map((c, i) => `<${tag}${align[i] ?
 const ITEM = /^(\s*)(?:[-*+]|(\d+)[.)])\s+(.*)$/, RULE = /^\s*\|?(\s*:?-+:?\s*\|)+(\s*:?-+:?)?\s*$/;
 const starts = (l, next) => /^\s*(```|#{1,6}\s|>)/.test(l) || ITEM.test(l) || (l.includes("|") && RULE.test(next ?? ""));
 
-export function md(text) {
+export function md(text, how = clock) {
+  clock = how;
   const L = text.replace(/\r/g, "").split("\n");
   let out = "", i = 0, m;
   while (i < L.length) {
     const l = L[i];
     if (!l.trim()) i++;
     else if (/^\s*```/.test(l)) {
-      const code = [];
+      const code = [], name = l.match(/^\s*```\s*([\w+#-]*)/)[1].toLowerCase();
       for (i++; i < L.length && !/^\s*```/.test(L[i]); i++) code.push(L[i]);
-      i++; out += `<div class="code"><button class="copy" title="Copy the code">Copy</button><pre><code>${esc(code.join("\n"))}</code></pre></div>`;
+      i++; out += `<div class="code"><div class="top"><span>${ENDS[name] ?? (name || "txt")}</span><button class="copy" title="Copy the code">Copy</button></div><pre><code>${esc(unmarked(code.join("\n"), how))}</code></pre></div>`;
     } else if (l.includes("|") && RULE.test(L[i + 1] ?? "")) {
       const align = cells(L[i + 1]).map(c => (c.endsWith(":") ? (c.startsWith(":") ? "center" : "right") : ""));
       let body = "";

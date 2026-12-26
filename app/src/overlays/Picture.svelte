@@ -3,11 +3,12 @@
   // move, pulled at its handles. Alt while pulling a source cuts from it, Shift frees its shape.
   import { L, watch } from "../live/live.svelte.js";
   import { onMount } from "svelte";
+  import Camera from "./Camera.svelte";
   import Frame from "./Frame.svelte";
   import Parts from "./Parts.svelte";
   import Source from "./Source.svelte";
   import { crop, met, pull, reach, resize, union } from "./geometry.js";
-  import { O, box, docked, edit, frame, heard, hold, keep, pick, picked, put, see, shown, u } from "./store.svelte.js";
+  import { ALL, O, box, docked, edit, frame, heard, hold, keep, pick, picked, put, see, shown, u } from "./store.svelte.js";
   let { all, on, onmenu, strip } = $props();
   let W = $state(0), H = $state(0), frames = $state({});
   const EDGE = 12;
@@ -18,13 +19,16 @@
   let sources = $derived(live.filter(l => !l.overlay && !heard(l.item.kind)));
   let lines = $state.raw({ v: [], h: [] }), tip = $state.raw(null), marks = $derived(O.view.guides ?? { v: [], h: [] }), pulled = $state.raw(null);
 
+  // The scene that is on moves as OBS shows it. Any other is put together from its sources.
+  let camera = $derived(on && O.view.pictures && O.scene !== ALL && L.v.obs.camera && O.scene === L.v.state.scene), moving = $state(false);
+
   // OBS makes one picture at a time: each source that shows and each scene of the strip in turn.
   const OPAQUE = /monitor|display|screen|window|game/;
   onMount(() => {
     let i = 0;
     return watch(() => {
       if (!on) return null;
-      const want = [...(O.view.pictures ? sources.map(l => [l.item.source, !OPAQUE.test(l.item.kind)]) : []), ...strip.map(s => [s, false])];
+      const want = [...(O.view.pictures && !moving ? sources.map(l => [l.item.source, !OPAQUE.test(l.item.kind)]) : []), ...strip.map(s => [s, false])];
       return want.length ? want[Math.floor(i++ / 3) % want.length] : null;
     });
   });
@@ -100,7 +104,8 @@
   <div class="pane" style:width="{wide}px" style:height="{wide * 9 / 16}px" style:margin="{rule}px 0 0 {rule}px">
     <div class="paper" bind:this={paper} style:background={O.view.back} role="presentation" oncontextmenu={e => { if (!e.target.closest(".hit")) onmenu(e, null); }}>
       <div class="full" style:transform="scale({k})">
-        {#each sources as l (l.key)}<Source {l} z={l.item.index + 1} pictures={O.view.pictures} />{/each}
+        {#if camera}<Camera bind:shows={moving} />{/if}
+        {#each moving ? [] : sources as l (l.key)}<Source {l} z={l.item.index + 1} pictures={O.view.pictures} />{/each}
         {#each live.filter(l => l.overlay) as l (l.key)}<Frame {l} {all} port={L.v.port} z={all.length - all.findIndex(x => x.key === l.key)} alone={O.picks.length === 1 && O.picks[0] === l.key} bind:frame={frames[l.overlay]} />{/each}
         {#if O.view.grid}<i class="grid" style:--g="{O.view.grid}px" style:--l="{1 / k}px"></i>{/if}
         {#each live as l (l.key)}{#if !l.locked && l.on && !(l.item && heard(l.item.kind))}{@const b = box(l)}

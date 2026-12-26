@@ -179,7 +179,7 @@
       {:else}<p class="dim">Pause and click the picture to pin a note.</p>{/each}
       {#if notes.length && canAsk()}<button class="btn next" disabled={askBusy() || !notes.some(n => n.text.trim())} onclick={sendNotes}><Icon name="send" size={18} />Send the notes to Claude</button>{/if}
     </div>
-    <div class="chat" hidden={side !== "chat"}><Chat about={() => cur && askName()} onseek={at => { show = "page"; seek(at); }} /></div>
+    <div class="chat" hidden={side !== "chat"}><Chat about={() => cur && askName()} how={{ source: t => t, go: at => { show = "page"; seek(at); } }} /></div>
     {#if side === "notes"}<div class="render">
       {#each cur.renders.slice(0, 4) as r (r.file)}<div class="file" class:on={show === r.file}><button title="Watch it" onclick={() => { pause(); show = r.file; }}><Icon name="film" size={16} />{r.file}</button><button class="tool" aria-label="Show the file" title="Show the file" onclick={() => out(r.file, "folder")}><Icon name="folder" size={16} /></button></div>{/each}
       <h2>Render</h2>
