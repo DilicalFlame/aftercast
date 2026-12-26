@@ -1,13 +1,18 @@
 [package]
 name = "ac-tui"
-description = "Terminal UI for live sessions."
+description = "The aftercast terminal app."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "aftercast-tui"
+path = "src/main.rs"
+
 [dependencies]
+aftercast.workspace = true
 ac-core.workspace = true
 ac-template.workspace = true
 chrono.workspace = true

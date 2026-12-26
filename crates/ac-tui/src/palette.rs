@@ -5,7 +5,7 @@
 use ac_core::config::{Config, Value};
 use ac_core::obs::Media;
 
-use crate::settings::{self, Kind};
+use aftercast::settings::{self, Kind};
 
 /// What an argument completes from.
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { PAGES, find, finer, rows } from "./pages.js";
 
 // The keys of the list the terminal has, which the engine sends.
-const text = readFileSync(new URL("../../../crates/ac-tui/src/settings.rs", import.meta.url), "utf8");
+const text = readFileSync(new URL("../../../crates/aftercast/src/settings.rs", import.meta.url), "utf8");
 const set = Object.fromEntries([...text.slice(0, text.indexOf("mod tests")).matchAll(/"([a-z]+(?:\.[a-z_0-9]+)+)"/g)].filter(m => !m[1].endsWith(".en")).map(m => [m[1], { label: m[1] }]));
 
 test("every setting on a page exists, and every setting is on one page", () => {

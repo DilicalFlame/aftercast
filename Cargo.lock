@@ -192,6 +192,7 @@ version = "1.0.0"
 dependencies = [
  "ac-core",
  "ac-template",
+ "aftercast",
  "chrono",
  "ratatui",
  "serde_json",
@@ -244,7 +245,6 @@ dependencies = [
  "ac-render",
  "ac-server",
  "ac-template",
- "ac-tui",
  "ac-youtube",
  "axum",
  "base64 0.22.1",

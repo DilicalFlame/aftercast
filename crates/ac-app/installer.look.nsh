@@ -17,8 +17,64 @@
 !define MUI_CUSTOMFUNCTION_GUIINIT acLook
 !define MUI_CUSTOMFUNCTION_UNGUIINIT un.acLook
 
+; Whether the terminal app goes in: 1 or 0, and "" until it is known.
+Var AcTui
+Var AcTuiBox
+!define AC_KEY "Software\DilicalFlame\Aftercast"
+
+; What was asked for with /TUI=1 or /TUI=0, else what was chosen the last time.
+!macro AC_TUI_KNOW
+  ${If} $AcTui == ""
+    ${GetParameters} $0
+    ${GetOptions} $0 "/TUI=" $AcTui
+    ${If} $AcTui == ""
+      ReadRegStr $AcTui HKCU "${AC_KEY}" "TerminalApp"
+    ${EndIf}
+    ${If} $AcTui == ""
+      StrCpy $AcTui 0
+      ; 1.0.0 had it inside aftercast.exe and did not ask: whoever has that one keeps it.
+      ${If} ${FileExists} "$INSTDIR\aftercast.exe"
+        StrCpy $AcTui 1
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+; A page of its own before the one for the folder. Tauri's script has no place for one, so
+; the folder's page brings it along.
+!macroundef MUI_PAGE_DIRECTORY
+!macro MUI_PAGE_DIRECTORY
+  Page custom acParts acPartsLeave
+  Function acParts
+    ${IfThen} $PassiveMode = 1 ${|} Abort ${|}
+    !insertmacro MUI_HEADER_TEXT "Do you like terminals?" "You get the app, and the aftercast command for scripts and assistants."
+    nsDialogs::Create 1018
+    Pop $0
+    ${NSD_CreateLabel} 0 0 100% 24u "There is also a terminal app: the same streams and recordings, all by keyboard. Open this installer again to add it or take it out."
+    Pop $0
+    ${NSD_CreateCheckbox} 0 30u 100% 12u "Add the terminal app"
+    Pop $AcTuiBox
+    ${NSD_SetState} $AcTuiBox $AcTui
+    nsDialogs::Show
+  FunctionEnd
+  Function acPartsLeave
+    ${NSD_GetState} $AcTuiBox $AcTui
+  FunctionEnd
+
+  !insertmacro MUI_PAGE_INIT
+  !insertmacro MUI_PAGEDECLARATION_DIRECTORY
+!macroend
+
+; Known before any page: one of them may take the older version away.
+!macro AC_BEFORE
+  !insertmacro AC_TUI_KNOW
+!macroend
+!macro un.AC_BEFORE
+!macroend
+
 !macro AC_LOOK_FUNCTIONS un end
   Function ${un}acLook
+    !insertmacro ${un}AC_BEFORE
     InitPluginsDir
     File "/oname=$PLUGINSDIR\look.dll" "${AC_LOOK}"
     System::Call '$PLUGINSDIR\look.dll::dress(p $HWNDPARENT) i .s'

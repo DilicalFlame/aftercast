@@ -425,7 +425,7 @@ pub async fn run(handles: Handles, script: Option<&Path>) -> Result<()> {
 async fn execute(
     clock: &Clock,
     msgs: &tokio::sync::mpsc::UnboundedSender<Msg>,
-    view: &tokio::sync::watch::Receiver<ac_tui::View>,
+    view: &tokio::sync::watch::Receiver<crate::view::View>,
     script: Option<&Path>,
 ) -> Result<()> {
     // Lines run as they arrive, so stdin works interactively.

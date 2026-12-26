@@ -1,6 +1,6 @@
 [package]
 name = "aftercast"
-description = "TUI companion for live coding streams on YouTube."
+description = "The aftercast command line, and the engine the apps run on."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,7 +17,6 @@ ac-post.workspace = true
 ac-render.workspace = true
 ac-server.workspace = true
 ac-template.workspace = true
-ac-tui.workspace = true
 ac-youtube.workspace = true
 clap.workspace = true
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }

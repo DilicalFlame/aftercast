@@ -7,10 +7,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::view::{CheckState, KeysStatus, View};
 use ac_core::Home;
 use ac_core::command::Command;
 use ac_core::time::Clock;
-use ac_tui::{CheckState, KeysStatus, View};
 use axum::extract::{Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{Next, from_fn_with_state};

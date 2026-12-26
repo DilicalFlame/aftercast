@@ -15,7 +15,7 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-aftercast = { path = "../aftercast" }
+aftercast.workspace = true
 ac-core.workspace = true
 axum = { version = "0.8", default-features = false, features = ["json"] }
 http-body-util = "0.1"

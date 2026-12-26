@@ -1,6 +1,7 @@
 mod agent;
 mod assets_cmd;
 mod board_cmd;
+pub mod browse;
 mod cli;
 mod doctor;
 mod edit_cmd;
@@ -15,17 +16,20 @@ mod move_home;
 mod plugin_cmd;
 mod plugin_pkg;
 mod project_cmd;
+mod screen;
 mod script;
 mod search;
 mod secret;
 mod semantic;
 mod series_cmd;
 mod sessions_view;
+pub mod settings;
 mod setup;
 mod shape_cmd;
 mod skills_cmd;
 mod template_cmd;
 mod video_cmd;
+pub mod view;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -41,9 +45,14 @@ use clap::Parser;
 
 use cli::{AuthAction, Cli, Command, OverlayAction, PluginAction, ProjectAction};
 use error::Result;
+pub use screen::Screen;
 
-/// The `aftercast` program: parses the command line and runs it.
-pub fn cli_main() -> ExitCode {
+/// The `aftercast` program: parses the command line and runs it. `aftercast-tui` is the same
+/// with the terminal app in it.
+pub fn cli_main(tui: Option<Screen>) -> ExitCode {
+    if let Some(tui) = tui {
+        screen::set(tui);
+    }
     // On a thread with room: Windows gives the main thread 1 MiB, and parsing this many
     // commands takes more than that in a debug build.
     let code = std::thread::Builder::new()
@@ -64,6 +73,9 @@ pub fn cli_main() -> ExitCode {
 fn run(cli: Cli) -> Result<u8> {
     skills_cmd::refresh(); // installed skills follow the program
     let home = Home::resolve(cli.home.clone())?;
+    if let Some(code) = screen::hand_over(&home, &cli)? {
+        return Ok(code);
+    }
     let tui = matches!(
         cli.command,
         None | Some(Command::Rehearse | Command::Record)
@@ -364,12 +376,13 @@ fn start_menu(home: &Home, config_path: &std::path::Path, mut cli: Cli) -> Resul
         ),
     ]
     .map(|(a, b)| (a.to_owned(), b.to_owned()));
-    let Some(choice) = ac_tui::pick("Start", &what)? else {
+    let pick = screen::need()?.pick;
+    let Some(choice) = pick("Start", &what)? else {
         return Ok(exit::OK);
     };
     let config = Config::load(config_path)?;
     let (slugs, items) = project_cmd::series_choices(home, &config)?;
-    let Some(i) = ac_tui::pick("Series", &items)? else {
+    let Some(i) = pick("Series", &items)? else {
         return Ok(exit::OK);
     };
     let series = slugs[i].clone();
@@ -511,6 +524,10 @@ async fn live_session(
     cli: &Cli,
     rehearse: bool,
 ) -> Result<u8> {
+    let screen = match cli.no_tui || cli.serve {
+        true => None,
+        false => Some(screen::need()?),
+    };
     let handles = live::start(
         home,
         config_path,
@@ -560,7 +577,7 @@ async fn live_session(
         external_tx.clone(),
     ) {
         tracing::warn!("global hotkeys: {e}");
-        let _ = external_tx.send(ac_tui::External::Message(format!(
+        let _ = external_tx.send(view::External::Message(format!(
             "global hotkeys unavailable: {e}"
         )));
     }
@@ -579,13 +596,13 @@ async fn live_session(
         let _ = msgs.send(live::Msg::KeysHook(started));
     }
     drop(msgs);
-    if cli.serve {
+    let Some(screen) = screen else {
         return serve_app(clock, commands, view, external, controller).await;
-    }
+    };
     let ui_commands = commands.clone();
     let ui_view = view.clone();
     let ui =
-        tokio::task::spawn_blocking(move || ac_tui::run(clock, ui_view, ui_commands, external))
+        tokio::task::spawn_blocking(move || (screen.run)(clock, ui_view, ui_commands, external))
             .await;
     // However the UI ended, end the session cleanly (ignored if it already ended).
     let _ = commands.send(ac_core::command::Command::Quit);
@@ -606,7 +623,7 @@ async fn live_session(
         println!("{notice}");
     }
     let then = ui.map_err(|e| error::AppError::Usage(format!("TUI task failed: {e}")))??;
-    if then == ac_tui::Then::Editor {
+    if then == view::Then::Editor {
         let dir = session_dir(home, &config, Some(&last.session))?;
         println!(
             "{}",
@@ -614,7 +631,7 @@ async fn live_session(
         );
         return Ok(exit::OK);
     }
-    if then == ac_tui::Then::Post {
+    if then == view::Then::Post {
         // The terminal is plain again: the pipeline's progress bars print here.
         return post(
             home,
@@ -634,8 +651,8 @@ async fn live_session(
 async fn serve_app(
     clock: std::sync::Arc<Clock>,
     commands: tokio::sync::mpsc::UnboundedSender<ac_core::command::Command>,
-    view: tokio::sync::watch::Receiver<ac_tui::View>,
-    external: std::sync::mpsc::Receiver<ac_tui::External>,
+    view: tokio::sync::watch::Receiver<view::View>,
+    external: std::sync::mpsc::Receiver<view::External>,
     mut controller: tokio::task::JoinHandle<()>,
 ) -> Result<u8> {
     use ac_core::command::Command as C;
@@ -655,7 +672,7 @@ async fn serve_app(
         for asked in external.try_iter() {
             match asked {
                 // Kept at once under a stand-in name; the app asks for the real one.
-                ac_tui::External::Checkpoint(pressed_at) => {
+                view::External::Checkpoint(pressed_at) => {
                     let n = view.borrow().state.checkpoints.len() + 1;
                     let _ = commands.send(C::Checkpoint {
                         title: format!("Checkpoint {n}"),
@@ -663,7 +680,7 @@ async fn serve_app(
                         by: ac_core::event::By::Hotkey,
                     });
                 }
-                ac_tui::External::Message(text) => tracing::warn!("{text}"),
+                view::External::Message(text) => tracing::warn!("{text}"),
             }
         }
         let over = {
@@ -707,7 +724,7 @@ fn hotkeys(
     keys: &ac_core::config::Hotkeys,
     clock: std::sync::Arc<Clock>,
     commands: tokio::sync::mpsc::UnboundedSender<ac_core::command::Command>,
-    external: std::sync::mpsc::Sender<ac_tui::External>,
+    external: std::sync::mpsc::Sender<view::External>,
 ) -> std::result::Result<(), String> {
     use ac_capture::HotkeyAction as A;
     use ac_core::command::Command as C;
@@ -723,7 +740,7 @@ fn hotkeys(
         let by = By::Hotkey;
         let _ = match action {
             A::Checkpoint => {
-                let _ = external.send(ac_tui::External::Checkpoint(pressed_at));
+                let _ = external.send(view::External::Checkpoint(pressed_at));
                 return;
             }
             A::Mark => commands.send(C::Mark {

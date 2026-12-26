@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::view::{Check, CheckState, KeysStatus, View};
 use ac_core::Home;
 use ac_core::chat::ChatMessage;
 use ac_core::command::Command;
@@ -34,7 +35,6 @@ use ac_core::state::State;
 use ac_core::time::{Clock, Timestamp};
 use ac_template::chapters::Chapter;
 use ac_template::{ContextInput, Description, README_NAME, RenderError, Renderer};
-use ac_tui::{Check, CheckState, KeysStatus, View};
 use ac_youtube::auth::Auth;
 use ac_youtube::quota::{QuotaGuard, Spent};
 use ac_youtube::{Broadcast, Client, LiveContent};
@@ -509,12 +509,12 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
             .filter_map(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
             .filter_map(|m| m["duration_s"].as_f64())
             .sum();
-        ac_tui::SeriesInfo {
+        crate::view::SeriesInfo {
             slug: of.slug.clone(),
             all: state
                 .series_list(&config)
                 .into_iter()
-                .map(|s| ac_tui::SeriesChoice {
+                .map(|s| crate::view::SeriesChoice {
                     slug: s.slug,
                     name: s.name,
                     short: s.short,
@@ -1170,7 +1170,7 @@ struct Controller {
     rehearse: bool,
     /// The overlay editor alone: nothing here is a rehearsal to begin.
     samples: bool,
-    series: ac_tui::SeriesInfo,
+    series: crate::view::SeriesInfo,
     /// The session's series for templates: names and `vars.toml`.
     series_ctx: ac_template::SeriesCtx,
     /// `:series` quit this run: the next one starts in this series.

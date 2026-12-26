@@ -1,3 +1,3 @@
 fn main() -> std::process::ExitCode {
-    aftercast::cli_main()
+    aftercast::cli_main(None)
 }

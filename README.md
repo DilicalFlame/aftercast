@@ -54,13 +54,13 @@ Chat, questions, Super Chats, chapters, scenes and sound, beside what your viewe
 
 Windows 11, and [OBS](https://obsproject.com) 30.2 or newer to stream or record. Editing needs no OBS and no YouTube account.
 
-**[Download the installer](https://github.com/DilicalFlame/aftercast/releases/latest)**, open it and follow the welcome page. It is not signed with a paid certificate yet, so Windows may ask once: choose **More info**, then **Run anyway**. Newer versions arrive by themselves and [wait for you to press Update](docs/updates.md).
+**[Download the installer](https://github.com/DilicalFlame/aftercast/releases/latest)**, open it and follow the welcome page. The app and the `aftercast` command come together; the installer asks whether you want the terminal app too. It is not signed with a paid certificate yet, so Windows may ask once: choose **More info**, then **Run anyway**. Newer versions arrive by themselves and [wait for you to press Update](docs/updates.md).
 
 Going live needs a Google key of your own, about ten minutes, once: [Setup](https://github.com/DilicalFlame/aftercast/wiki/Setup).
 
 ## Rather stay in the terminal?
 
-The same engine, sessions and keys, without the window. Use either, or both at once.
+The same engine, sessions and keys, without the window. Tick it in the installer, now or later, and `aftercast` opens it; without it, `aftercast` opens the app. Use either, or both at once.
 
 ![The terminal app while live](assets/readme/live-tui.png)
 
@@ -80,15 +80,24 @@ No account with us, no server, no tracking. Recordings, words and edits stay in 
 
 ## Build it yourself
 
-[Rust](https://rustup.rs) 1.94 and [Node](https://nodejs.org) 24:
+[Rust](https://rustup.rs) 1.94, [Node](https://nodejs.org) 24, [pnpm](https://pnpm.io) 11 and [PowerShell](https://aka.ms/powershell) 7:
 
 ```powershell
 git clone https://github.com/DilicalFlame/aftercast
 cd aftercast
-npm ci --prefix app
-npm run build --prefix app
-cargo run -p ac-app                    # the app
-cargo install --path crates/aftercast  # the command
+pnpm --dir app run installer
+```
+
+That makes the installer with everything in it, `target/ship/Aftercast_<version>_x64-setup.exe`. Open it to install.
+
+To run the parts without installing:
+
+```powershell
+pnpm --dir app install --frozen-lockfile
+pnpm --dir app run build
+cargo build -p aftercast  # the command, which the app needs beside it
+cargo run -p ac-app       # the app
+cargo run -p ac-tui       # the terminal app
 ```
 
 More in [Development](https://github.com/DilicalFlame/aftercast/wiki/Development).

@@ -1,8 +1,9 @@
 # How Aftercast updates itself
 
 Aftercast is installed once. After that the app finds newer versions on its own, brings them
-down in the background, and puts one in when you press **Update**. Both programs, the app and
-the `aftercast` command line, are always replaced together, so they never differ in version.
+down in the background, and puts one in when you press **Update**. The app, the `aftercast`
+command and, if you have it, the terminal app are always replaced together, so they never differ
+in version.
 
 ## What you see
 
@@ -24,6 +25,11 @@ The button waits while something would be cut off:
 
 It works again when that is done. A terminal that only has `aftercast` open, or an assistant
 using `aftercast mcp`, does not hold it up: it goes on with the old version until it is closed.
+
+### The terminal app
+
+The installer asks whether you want it, and an update keeps what you chose. To add it or take it
+out, open the installer again. Version 1.0.0 always had it, so who updates from there keeps it.
 
 ### What is kept
 
@@ -79,10 +85,16 @@ The app sends nothing but the request for the file ([privacy](../PRIVACY.md)).
 | Looking, downloading, waiting, installing | `crates/ac-app/src/update.rs` |
 | The page | `app/src/settings/Newer.svelte`, `app/src/shell/update.svelte.js` |
 | The address and the public key | `crates/ac-app/tauri.conf.json` |
-| What the installer does beside Tauri's steps: the path, programs in use | `crates/ac-app/installer.nsh`, `path.ps1` |
-| How the installer looks and what it says | `crates/ac-setup`, `crates/ac-app/installer.look.nsh`, `look.ps1` |
-| Building the installer and `latest.json` | `crates/ac-app/ship.ps1` |
+| What the installer does beside Tauri's steps: the path, programs in use, the terminal app | `crates/ac-app/installer.nsh`, `path.ps1` |
+| How the installer looks and what it says, and the page that asks about the terminal app | `crates/ac-setup`, `crates/ac-app/installer.look.nsh`, `look.ps1` |
+| Building the installer and `latest.json` | `crates/ac-app/ship.ps1` (`pnpm --dir app run installer`) |
 | Trying install, update and removal on a clean Windows | `crates/ac-app/try-update.ps1`, workflow `installer` |
+
+The programs: `aftercast.exe` (`crates/aftercast`) is the engine and the command, and always goes
+in with `aftercast-app.exe` (`crates/ac-app`). `aftercast-tui.exe` (`crates/ac-tui`) is the same
+command with the terminal app in it; `aftercast` hands over to it when it is there
+(`crates/aftercast/src/screen.rs`). Without a window, `/S /TUI=1` puts it in and `/S /TUI=0`
+leaves it out.
 
 To see every page of the installer without installing anything, build the pretend one with
 `crates/ac-app/look.ps1` and then `makensis <this folder>/crates/ac-setup/try.nsi` (Tauri keeps
@@ -113,7 +125,8 @@ who have it already only move forward, so follow it with a higher version.
 
 The private key is the repository secret `TAURI_SIGNING_PRIVATE_KEY`. It is not in the repository
 and never may be. **Keep a copy somewhere safe**: without it no installed copy can ever be updated
-again, and everyone has to install by hand once more. To build a signed installer yourself:
+again, and everyone has to install by hand once more. Without it, `ship.ps1` makes an installer that works
+but cannot be offered as an update. To build a signed one yourself:
 
 ```powershell
 $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content ~/.tauri/aftercast.key -Raw

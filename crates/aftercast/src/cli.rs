@@ -8,7 +8,7 @@ use clap::{ArgAction, Parser, Subcommand, ValueEnum};
 #[command(
     name = "aftercast",
     version,
-    about = "TUI companion for live coding streams on YouTube, and an assistant for editing videos"
+    about = "Stream, record and edit your coding sessions from the command line"
 )]
 pub struct Cli {
     /// Stream link or 11-char video id; omit to choose between a livestream, a recording and a project

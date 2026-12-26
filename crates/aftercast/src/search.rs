@@ -333,7 +333,7 @@ pub fn browse(home: &Home, config_path: &std::path::Path, initial: &str) -> Resu
         config_path: config_path.to_path_buf(),
         config,
     };
-    ac_tui::browse(&mut app, initial)?;
+    (crate::screen::need()?.browse)(&mut app, initial)?;
     Ok(ac_core::exit::OK)
 }
 
@@ -343,8 +343,9 @@ struct Browse {
     config: Config,
 }
 
-use ac_tui::{
-    BrowseAction as A, BrowseCommand, BrowseItem as I, BrowseQuery, BrowseRun as R, BrowseScope,
+use crate::browse::{
+    Action as A, CommandRow as BrowseCommand, Item as I, Query as BrowseQuery, Run as R,
+    Scope as BrowseScope,
 };
 
 impl Browse {
@@ -358,8 +359,8 @@ impl Browse {
         crate::sessions_view::list(&self.home, &self.config, f).unwrap_or_default()
     }
 
-    fn row(s: &crate::sessions_view::SessionInfo) -> ac_tui::BrowseSession {
-        ac_tui::BrowseSession {
+    fn row(s: &crate::sessions_view::SessionInfo) -> crate::browse::SessionRow {
+        crate::browse::SessionRow {
             length: s.length(),
             steps: s.steps(),
             name: s.name.clone(),
@@ -372,7 +373,7 @@ impl Browse {
         }
     }
 
-    fn series_rows(&self) -> Vec<ac_tui::BrowseSeries> {
+    fn series_rows(&self) -> Vec<crate::browse::SeriesRow> {
         let state = State::load(&self.home.state_file()).unwrap_or_default();
         let current = state.series_current(&self.config).slug;
         state
@@ -384,7 +385,7 @@ impl Browse {
                     .iter()
                     .filter_map(|e| crate::sessions_view::duration(&e.dir))
                     .sum();
-                ac_tui::BrowseSeries {
+                crate::browse::SeriesRow {
                     current: s.slug == current,
                     episodes: eps.len(),
                     length: ac_core::time::hms(secs),
@@ -519,15 +520,15 @@ impl Browse {
     }
 }
 
-impl ac_tui::BrowseBackend for Browse {
+impl crate::browse::Backend for Browse {
     fn search(
         &mut self,
         q: &BrowseQuery,
         deep: bool,
         target: Option<&I>,
-    ) -> std::result::Result<ac_tui::BrowseOutcome, String> {
+    ) -> std::result::Result<crate::browse::Outcome, String> {
         let day = |k: &str| q.filter(k).map(str::to_owned);
-        let mut out = ac_tui::BrowseOutcome::default();
+        let mut out = crate::browse::Outcome::default();
         match q.scope {
             BrowseScope::Everything => {
                 let mode = match q.filter("by") {
@@ -568,7 +569,7 @@ impl ac_tui::BrowseBackend for Browse {
                     }
                 }
                 for p in r.passages {
-                    out.items.push(I::Hit(ac_tui::BrowseRow {
+                    out.items.push(I::Hit(crate::browse::Row {
                         kind: p.kind.clone(),
                         session: p.session.clone(),
                         when: ac_core::time::hms(p.start),
@@ -737,14 +738,14 @@ impl ac_tui::BrowseBackend for Browse {
         }
     }
 
-    fn values(&mut self, key: &str, prefix: &str) -> Vec<ac_tui::BrowseSuggestion> {
+    fn values(&mut self, key: &str, prefix: &str) -> Vec<crate::browse::Suggestion> {
         let p = prefix.to_lowercase();
         match key {
             "series" => self
                 .series_rows()
                 .into_iter()
                 .filter(|s| s.slug.starts_with(&p) || s.name.to_lowercase().starts_with(&p))
-                .map(|s| ac_tui::BrowseSuggestion {
+                .map(|s| crate::browse::Suggestion {
                     detail: format!("{} episodes, {}", s.episodes, s.name),
                     value: s.slug,
                 })
@@ -757,7 +758,7 @@ impl ac_tui::BrowseBackend for Browse {
                 .into_iter()
                 .filter(|s| s.name.to_lowercase().contains(&p))
                 .take(10)
-                .map(|s| ac_tui::BrowseSuggestion {
+                .map(|s| crate::browse::Suggestion {
                     detail: s.title,
                     value: s.name,
                 })
@@ -766,9 +767,9 @@ impl ac_tui::BrowseBackend for Browse {
         }
     }
 
-    fn totals(&mut self) -> ac_tui::BrowseTotals {
+    fn totals(&mut self) -> crate::browse::Totals {
         let series = self.series_rows();
-        ac_tui::BrowseTotals {
+        crate::browse::Totals {
             episodes: series.iter().map(|s| s.episodes).sum(),
             series: series.len(),
             next: series
@@ -851,7 +852,7 @@ fn short_name(name: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ac_tui::BrowseBackend;
+    use crate::browse::Backend;
 
     #[test]
     fn the_browser_backend_lists_sessions_series_hits_and_actions() {
@@ -883,7 +884,7 @@ mod tests {
             config_path: tmp.path().join("aftercast.toml"),
             config,
         };
-        let q = |s: &str| ac_tui::BrowseQuery::parse(s);
+        let q = |s: &str| crate::browse::Query::parse(s);
 
         // Everything: the session by name, and both passages by words.
         let r = app.search(&q("borrow"), false, None).unwrap();

@@ -5,9 +5,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::settings::{self, Kind as SettingKind, When};
 use ac_core::config::{self, Config, Value as Saved};
 use ac_server::plugins;
-use ac_tui::{SettingKind, When};
 use ac_youtube::auth;
 use ac_youtube::quota::QuotaGuard;
 use axum::extract::{Query, State};
@@ -93,7 +93,7 @@ fn read(kind: SettingKind, value: &Value) -> Result<Saved, String> {
 async fn all(State(app): State<Arc<App>>) -> Api {
     let config = Config::load(&app.config_path).map_err(refuse)?;
     let fresh = Config::default();
-    let set: serde_json::Map<String, Value> = ac_tui::settings()
+    let set: serde_json::Map<String, Value> = settings::all()
         .iter()
         .map(|s| {
             let mut one = json!({
@@ -144,7 +144,7 @@ struct SetReq {
 }
 
 async fn set(State(app): State<Arc<App>>, Json(req): Json<SetReq>) -> Api {
-    let known = ac_tui::settings();
+    let known = settings::all();
     let one = (known.iter().find(|s| s.key == req.key))
         .ok_or_else(|| refuse(format!("no setting {}", req.key)))?;
     let value = match &req.value {

@@ -5,11 +5,11 @@
 
 ; Windows lets a running program be renamed but not replaced. One that is still in use, by a
 ; stream or by an assistant that keeps `aftercast mcp` open, goes on with the old file.
-!macro AC_ASIDE
-  Delete "$INSTDIR\aftercast.*.old"
-  ${If} ${FileExists} "$INSTDIR\aftercast.exe"
+!macro AC_ASIDE name
+  Delete "$INSTDIR\${name}.*.old"
+  ${If} ${FileExists} "$INSTDIR\${name}.exe"
     System::Call "kernel32::GetTickCount()i .r0"
-    Rename "$INSTDIR\aftercast.exe" "$INSTDIR\aftercast.$0.old"
+    Rename "$INSTDIR\${name}.exe" "$INSTDIR\${name}.$0.old"
   ${EndIf}
 !macroend
 
@@ -23,12 +23,19 @@
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
-  !insertmacro AC_ASIDE
+  !insertmacro AC_TUI_KNOW ; no window, no page: not known yet
+  !insertmacro AC_ASIDE aftercast
+  !insertmacro AC_ASIDE aftercast-tui
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
   SetAutoClose true ; on to the last page
+  ${If} $AcTui = 1
+    File "/oname=$INSTDIR\aftercast-tui.exe" "${AC_DIR}\..\..\target\ship\aftercast-tui.exe"
+  ${EndIf}
+  WriteRegStr HKCU "${AC_KEY}" "TerminalApp" $AcTui
   Delete "$INSTDIR\aftercast.*.old"
+  Delete "$INSTDIR\aftercast-tui.*.old"
   ; Not at an update: whoever took it out of the path meant it.
   ${If} $UpdateMode <> 1
     !insertmacro AC_PATH add
@@ -36,9 +43,12 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
-  !insertmacro AC_ASIDE
+  !insertmacro AC_ASIDE aftercast
+  !insertmacro AC_ASIDE aftercast-tui
   Delete /REBOOTOK "$INSTDIR\aftercast.*.old"
+  Delete /REBOOTOK "$INSTDIR\aftercast-tui.*.old"
   ${If} $UpdateMode <> 1
+    DeleteRegValue HKCU "${AC_KEY}" "TerminalApp"
     !insertmacro AC_PATH remove
   ${EndIf}
 !macroend

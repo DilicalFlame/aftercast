@@ -8,6 +8,8 @@ SetCompressor /SOLID lzma
 RequestExecutionLevel user
 !include MUI2.nsh
 !include LogicLib.nsh
+!include FileFunc.nsh
+Var PassiveMode
 !define AC_DIR "${__FILEDIR__}\..\ac-app"
 !include "${AC_DIR}\installer.look.nsh"
 

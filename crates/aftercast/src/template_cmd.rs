@@ -441,12 +441,15 @@ fn preview(
             SourceKind::Sample => format!("sample session in {}", t.series.slug),
         }
     );
-    if !no_pager && std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+    if let Some(screen) = crate::screen::here()
+        && !no_pager
+        && std::io::IsTerminal::is_terminal(&std::io::stdout())
+    {
         let title = format!(
             "{name}: {chars}/{max} chars{}",
             if chars > max { " OVER" } else { "" }
         );
-        ac_tui::page(&title, shown)?;
+        (screen.page)(&title, shown)?;
         eprintln!("{summary}");
     } else {
         println!("{shown}");

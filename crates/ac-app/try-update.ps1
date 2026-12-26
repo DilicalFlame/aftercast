@@ -18,7 +18,7 @@ function Wait-Until($what, $seconds, $is) {
 function UserPath { [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment").GetValue("Path", "", "DoNotExpandEnvironmentNames") }
 function Version { (Get-Item "$dir/aftercast-app.exe").VersionInfo.ProductVersion }
 
-Push-Location "$root/app"; npm ci; Pop-Location
+Push-Location "$root/app"; pnpm install --frozen-lockfile; Pop-Location
 node "$root/app/node_modules/@tauri-apps/cli/tauri.js" signer generate --ci -f -p "" -w "$try/key" | Out-Null
 $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content "$try/key" -Raw
 $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
@@ -45,6 +45,9 @@ $server = Start-Process python -ArgumentList "-m", "http.server", "8123", "--bin
 "-- install"
 Start-Process "$try/first-setup.exe" "/S" -Wait
 Check "both programs" ((Test-Path "$dir/aftercast-app.exe") -and (Test-Path "$dir/aftercast.exe"))
+Check "no terminal app unless asked for" (-not (Test-Path "$dir/aftercast-tui.exe"))
+Start-Process "$try/first-setup.exe" "/S /TUI=1" -Wait
+Check "the terminal app when asked for" (& "$dir/aftercast-tui.exe" --version)
 Check "the version" ((Version) -eq $had)
 Check "the path" ((UserPath) -split ";" -contains (Get-Item $dir).FullName)
 Check "the links" ((Get-ItemProperty "HKCU:/Software/Classes/aftercast/shell/open/command")."(default)" -like "*aftercast-app.exe*")
@@ -70,12 +73,15 @@ Wait-Until "the new version" 90 { (Test-Path "$dir/aftercast-app.exe") -and (Ver
 Wait-Until "it opened again" 60 { Get-Process aftercast-app -ErrorAction Ignore }
 Check "mcp went on" (-not $mcp.HasExited)
 Check "the command line is there" (& "$dir/aftercast.exe" --version)
+Check "the terminal app came along" ((Get-FileHash "$dir/aftercast-tui.exe").Hash -eq (Get-FileHash "$ship/aftercast-tui.exe").Hash)
 Check "the home is as it was" ((Get-Content "$aftercastHome/mine.txt") -eq "mine" -and (Get-FileHash "$aftercastHome/aftercast.toml").Hash -eq $config.Hash)
 $mcp.Kill(); $server.Kill()
 Get-Process aftercast-app | Stop-Process -Force
 Start-Sleep 2
 
 "-- remove"
+Start-Process "$ship/Aftercast_99.0.0_x64-setup.exe" "/S /TUI=0" -Wait
+Check "the terminal app can be taken out" (-not (Test-Path "$dir/aftercast-tui.exe"))
 Start-Process "$dir/uninstall.exe" "/S" -Wait
 Wait-Until "the programs are gone" 30 { -not (Test-Path "$dir/aftercast-app.exe") -and -not (Test-Path "$dir/aftercast.exe") }
 Wait-Until "the folder is gone" 30 { -not (Test-Path $dir) }
