@@ -29,6 +29,10 @@
 
   async function asked(place) { // a link was followed: from the command line, the browser, another app
     place ??= (await api("/app/asked")).place;
+    if (/^(editor|session)\/latest\b/.test(place)) { // the newest project, whatever it is called
+      const p = (await api("/api/projects")).projects.find(p => !p.rehearsal);
+      place = p ? place.replace("latest", encodeURIComponent(p.name)) : "home";
+    }
     if (!place) return;
     const { q } = read(place);
     if (q.unknown) say("That link leads nowhere in this version", true);

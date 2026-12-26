@@ -967,7 +967,7 @@ pub(crate) fn cli_exe() -> std::io::Result<PathBuf> {
 }
 
 /// A session folder from a path, a folder name like `2026-11-19_ep042`, an episode (`42`,
-/// `ep042`), `rehearse`, or the last real session.
+/// `ep042`), `rehearse`, `latest`, or the last real session.
 pub(crate) fn session_dir(home: &Home, config: &Config, session: Option<&str>) -> Result<PathBuf> {
     use error::AppError;
     let Some(arg) = session else {
@@ -979,6 +979,10 @@ pub(crate) fn session_dir(home: &Home, config: &Config, session: Option<&str>) -
             .ok_or_else(|| AppError::Usage("no previous session; pass one".into()))?;
         return Ok(home.root().join(rel));
     };
+    if arg == "latest" {
+        return ac_library::latest_session(home, config)
+            .ok_or_else(|| AppError::Usage("no sessions yet".into()));
+    }
     let path = PathBuf::from(arg);
     if path.join("session.toml").exists() {
         return Ok(path);
