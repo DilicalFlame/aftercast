@@ -105,7 +105,6 @@
   .tab:hover { background: color-mix(in srgb, var(--page) 55%, transparent); }
   .tab.on { background: var(--page); color: var(--text); }
   .tab > button:first-child { display: flex; align-items: center; gap: 9px; height: 100%; padding: 0 8px 0 14px; min-width: 0; font-size: 14px; font-weight: 500; }
-  .tab.on > button:first-child { font-weight: 600; }
   .tab.pin { flex: none; }
   .tab.pin > button { padding: 0 16px; }
   .tab.pin.on { color: var(--marigold); }

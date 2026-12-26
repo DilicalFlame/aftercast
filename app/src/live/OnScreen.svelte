@@ -24,7 +24,7 @@
   .set { display: flex; flex-wrap: wrap; gap: 6px; } .shown { margin-top: 14px; }
   .set button { height: 32px; min-height: 0; padding: 0 13px; border-radius: 16px; font-size: 14px; font-weight: 500; background: var(--panel); color: var(--dim); display: inline-flex; align-items: center; gap: 7px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .set button:hover { color: var(--text); background: var(--raised); }
-  .set [aria-checked="true"], .set [aria-checked="true"]:hover { background: var(--text); color: var(--page); font-weight: 600; }
-  .shown [aria-pressed="true"] { background: var(--raised); color: var(--text); font-weight: 600; } .shown [aria-pressed="true"]:hover { background: var(--hover); }
+  .set [aria-checked="true"], .set [aria-checked="true"]:hover { background: var(--text); color: var(--page); }
+  .shown [aria-pressed="true"] { background: var(--raised); color: var(--text); } .shown [aria-pressed="true"]:hover { background: var(--hover); }
   .shown [aria-pressed="false"] { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--faint); }
 </style>
