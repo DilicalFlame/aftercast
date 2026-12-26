@@ -3,8 +3,8 @@
 <h1 align="center">aftercast</h1>
 
 <p align="center">
-Go live on YouTube, record, and edit what you made, in one Windows app.<br>
-The same engine runs in your terminal, for those who would rather stay there.
+<b>Go live. Record. Edit by editing the words. Publish.</b><br>
+One Windows app for the whole way from an idea to a finished video, with your files on your own computer.
 </p>
 
 <p align="center">
@@ -15,105 +15,68 @@ The same engine runs in your terminal, for those who would rather stay there.
 </p>
 
 <p align="center">
+<a href="https://github.com/DilicalFlame/aftercast/releases/latest"><b>Download</b></a> ·
 <a href="https://github.com/DilicalFlame/aftercast/wiki">Docs</a> ·
-<a href="#install">Install</a> ·
-<a href="#live">Live</a> ·
-<a href="#editor">Editor</a> ·
 <a href="docs/plugins/README.md">Plugins</a> ·
 <a href="https://github.com/sponsors/DilicalFlame">Sponsor</a>
 </p>
 
 ![Home: the last project, going live, recording and everything recent](assets/readme/desktop-home.jpg)
 
-## Features
+## An hour of talking becomes a finished video
 
-| | |
+Drop in a recording. Aftercast writes down every word, finds what you said twice, shortens the pauses and lets you cut the video by cutting the text. The recording itself is never touched, and every step can be undone.
+
+![The editor: the words, the picture and the timeline](assets/readme/desktop-editor.jpg)
+
+- **A voice alone is enough.** A storyboard fills it with pictures, sounds and music that match what is said.
+- **Shorts** come out of the same project: upright, framed, with captions that follow each word.
+- **Your library** finds pictures, videos and sounds by what they show, thousands of them, on your computer.
+- **Motion graphics** are built as code and rendered up to 4K, with no AI video model.
+- **Ask Claude** for a first edit, clips, a storyboard or an animation. You see each cut as it is made, and one click takes it back.
+
+| Shorts with captions | A library that knows what is in it |
 |---|---|
-| **Stream** | YouTube chat, chapters and description, OBS scenes and sound, a chat bot, overlays you arrange by hand, sandboxed add-ons |
-| **Record** | OBS recording without a stream: takes, chapters, notes, and a warning when the mic goes quiet or the disk fills up |
-| **Edit** | Your words written down, voice cleanup, retakes and pauses cut, spelling fixed. Every step can be undone and the recording is never touched |
-| **Publish** | Full videos, shorts with captions, storyboards from your own library, motion graphics built as code |
-| **Claude** | Ask for an edit, clips, a storyboard or an animation, inside the project or over MCP |
+| ![An upright short, its frame and its captions](assets/readme/desktop-shorts.jpg) | ![Pictures found by what they show](assets/readme/desktop-library.jpg) |
+
+## Your whole stream on one page
+
+Chat, questions, Super Chats, chapters, scenes and sound, beside what your viewers see. Chapters you mark while live go into the video's description, and the recording is ready to edit when you stop.
+
+![On air: the chat, what waits for you, chapters, the picture and the sound](assets/readme/desktop-live.jpg)
+
+- **Overlays** are moved, sized and styled on the picture, over your own OBS scenes. Anyone can [make a new one](docs/plugins/README.md).
+- **One key hides your screen.** What you type in password boxes and anything that looks like a secret is never kept.
+- **Rehearse** runs all of it with pretend viewers before you go live.
+- **Close the window** and the stream goes on. Open it again, or a terminal, and it is still there.
 
 ## Install
 
-Windows 11, and [OBS](https://obsproject.com) 30.2 or newer to stream or record.
+Windows 11, and [OBS](https://obsproject.com) 30.2 or newer to stream or record. Editing needs no OBS and no YouTube account.
 
-**[Download the installer](https://github.com/DilicalFlame/aftercast/releases/latest)**, open it, and follow the welcome page. It puts in the app and the `aftercast` command together, and needs no administrator. The installer is not signed with a paid certificate, so Windows may ask once: choose **More info**, then **Run anyway**.
+**[Download the installer](https://github.com/DilicalFlame/aftercast/releases/latest)**, open it and follow the welcome page. It is not signed with a paid certificate yet, so Windows may ask once: choose **More info**, then **Run anyway**. Newer versions arrive by themselves and [wait for you to press Update](docs/updates.md).
 
-Newer versions arrive by themselves and wait for you to press **Update**, never during a stream, a recording or an export. What happens then, step by step: [How Aftercast updates itself](docs/updates.md).
+Going live needs a Google key of your own, about ten minutes, once: [Setup](https://github.com/DilicalFlame/aftercast/wiki/Setup).
 
-Streaming needs a Google Cloud OAuth client of your own (about ten minutes, once): see [Setup](https://github.com/DilicalFlame/aftercast/wiki/Setup). Editing needs no account at all.
+## Rather stay in the terminal?
 
-## Live
+The same engine, sessions and keys, without the window. Use either, or both at once.
 
-![On air: chat, questions and Super Chats waiting, chapters, the picture and the sound](assets/readme/desktop-live.jpg)
-
-| Ready to go live | Recording |
-|---|---|
-| ![The checks before a stream, the scene and the sound](assets/readme/desktop-go-live.jpg) | ![A recording with chapters, notes and takes](assets/readme/desktop-recording.jpg) |
-| **Overlays, arranged by hand** | **Going back while live** |
-| ![The overlay editor with its layers and scenes](assets/readme/desktop-overlays.jpg) | ![The player of what goes out now](assets/readme/desktop-player.jpg) |
-
-**Rehearse** runs the whole thing with pretend viewers, so everything can be tried without going live. More in [Usage](https://github.com/DilicalFlame/aftercast/wiki/Usage), [Overlays](https://github.com/DilicalFlame/aftercast/wiki/Overlays) and [Rehearse](https://github.com/DilicalFlame/aftercast/wiki/Rehearse).
-
-## Edit
-
-![The editor: the words, the picture, and the timeline](assets/readme/desktop-editor.jpg)
-
-| Get it ready | Shorts |
-|---|---|
-| ![Choosing what is done to a recording](assets/readme/desktop-prepare.jpg) | ![An upright short, its frame and its captions](assets/readme/desktop-shorts.jpg) |
-| **Sound only: a diary or a podcast** | **Motion graphics** |
-| ![A project with sound and no picture](assets/readme/desktop-sound.jpg) | ![An animation built as code](assets/readme/desktop-motion.jpg) |
-| **What was said twice** | **Your library** |
-| ![Retakes the editor found](assets/readme/desktop-check.jpg) | ![Pictures and sounds, found by what they show](assets/readme/desktop-library.jpg) |
-
-Guides: [Editor](https://github.com/DilicalFlame/aftercast/wiki/Editor) · [Editing](https://github.com/DilicalFlame/aftercast/wiki/Editing) · [Shorts and video](https://github.com/DilicalFlame/aftercast/wiki/Video) · [Storyboard](https://github.com/DilicalFlame/aftercast/wiki/Storyboard) · [Asset library](https://github.com/DilicalFlame/aftercast/wiki/Asset-library) · [Motion](https://github.com/DilicalFlame/aftercast/wiki/Motion)
-
-## Make it yours
-
-| Light, graphite, black, or like Windows | Everything you made, and what was said in it |
-|---|---|
-| ![Home in the light look](assets/readme/desktop-home-light.jpg) | ![Past sessions, with a search over what was said, typed and shown](assets/readme/desktop-sessions.jpg) |
-
-## Links
-
-Every place in the app has a link, so a note, a script or a Stream Deck button can open it:
-
-```text
-aftercast://live                       the stream
-aftercast://editor/latest/shorts       the shorts of the last project
-aftercast://editor/latest?t=84         one moment of it
-aftercast://overlays/Code              a scene
-aftercast://settings/captions          a page of the settings
-```
-
-A link only opens a place. It never starts, changes or deletes anything. The terminal opens the same places: `aftercast open live`.
-
-## Terminal
-
-The terminal app does all of the live part too, with the same sessions, settings and keys. Use either, or both.
-
-| Live | Before the stream |
-|---|---|
-| ![The terminal app while live](assets/readme/live-tui.png) | ![Checks, sources and mixer in the terminal](assets/readme/home-columns.png) |
+![The terminal app while live](assets/readme/live-tui.png)
 
 ```powershell
 aftercast                                         # start a stream, a recording or a project
-aftercast https://www.youtube.com/live/VIDEO_ID   # go live
-aftercast record                                  # record without streaming
 aftercast project new take1.mp4 --title "Title"   # edit your own files
-aftercast editor latest                           # open a project in the app
-aftercast doctor                                  # check everything
-aftercast skills install                          # the Claude Code skills
+aftercast open editor/latest/shorts               # any place in the app, from a script or a button
+aftercast skills install                          # teach Claude Code to edit, clip, storyboard and animate
+aftercast mcp                                     # your sessions as an MCP server
 ```
 
 Every command: [CLI reference](https://github.com/DilicalFlame/aftercast/wiki/CLI-reference).
 
 ## Privacy
 
-Your recordings, words and edits stay in a folder on your computer. Transcription uses Groq by default, with your own key; choose **On this computer** and the sound does not leave it either. What is sent, where and when: [Privacy](PRIVACY.md).
+No account with us, no server, no tracking. Recordings, words and edits stay in a folder on your computer. Writing down the words uses Groq with your own key unless you choose **On this computer**, and then the sound does not leave it either. All of it: [Privacy](PRIVACY.md).
 
 ## Build it yourself
 
@@ -128,12 +91,8 @@ cargo run -p ac-app                    # the app
 cargo install --path crates/aftercast  # the command
 ```
 
-[Development](https://github.com/DilicalFlame/aftercast/wiki/Development) has the rest, and [docs/manual-tests.md](docs/manual-tests.md) lists what is checked by hand.
-
-## Support
-
-aftercast is free and built on a daily stream. If it saves you time, [sponsor the project on GitHub](https://github.com/sponsors/DilicalFlame).
+More in [Development](https://github.com/DilicalFlame/aftercast/wiki/Development).
 
 ## License
 
-Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
+[Apache 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), as you like. aftercast is free and built on a daily stream: if it saves you time, [sponsor it](https://github.com/sponsors/DilicalFlame).
