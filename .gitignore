@@ -8,3 +8,8 @@ app/node_modules/
 app/dist/
 /app/dist-names
 crates/ac-app/gen/
+
+ad/
+ppt/
+/node_modules/
+/pnpm-lock.yaml

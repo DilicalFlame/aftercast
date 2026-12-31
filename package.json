@@ -1,0 +1,7 @@
+{
+  "name": "aftercast",
+  "private": true,
+  "scripts": {
+    "local": "pwsh -NoProfile -File crates/ac-app/local.ps1"
+  }
+}

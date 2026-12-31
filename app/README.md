@@ -9,6 +9,10 @@ cargo build -p aftercast
 cargo run -p ac-app
 ```
 
+To use the code as it is now beside the installed Aftercast, run `pnpm local` in the
+top folder. It builds what changed
+and opens it, with the same projects and settings. Have a session going in one of the two only.
+
 To work on it without rebuilding the program, set `AFTERCAST_APP_PAGE` to the full path of
 `app/dist`, leave `pnpm run dev` running, and press F5 in the window.
 
