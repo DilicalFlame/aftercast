@@ -59,6 +59,8 @@ pub struct Item {
     pub enabled: bool,
     /// Which aftercast overlay a Browser source shows (`keys` for `.../overlay/keys`).
     pub overlay: Option<String>,
+    /// The kind of source (`dshow_input`), empty for a scene or a group.
+    pub kind: String,
 }
 
 /// The overlay a Browser source's URL shows: `http://127.0.0.1:7878/overlay/keys?x` is `keys`.

@@ -549,6 +549,7 @@ mod tests {
                 id: 1,
                 enabled: true,
                 overlay: None,
+                kind: "dshow_input".into(),
             }],
             devices: Vec::new(),
         }

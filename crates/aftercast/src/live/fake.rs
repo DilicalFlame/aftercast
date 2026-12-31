@@ -160,6 +160,7 @@ impl Fake {
                     id: i.id,
                     enabled: i.enabled,
                     overlay: i.source.strip_prefix("aftercast ").map(String::from),
+                    kind: i.kind.clone(),
                 })
                 .collect(),
             devices: Vec::new(),

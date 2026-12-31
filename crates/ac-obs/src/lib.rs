@@ -1302,6 +1302,7 @@ async fn media(client: &obws::Client) -> obws::error::Result<Media> {
                 id: item.id,
                 enabled,
                 overlay,
+                kind: item.input_kind.unwrap_or_default(),
             });
         }
     }
