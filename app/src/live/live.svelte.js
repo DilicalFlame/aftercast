@@ -11,6 +11,7 @@ class Live {
   now = $state(Date.now()); // the engine's clock
   levels = $state.raw({}); // dB by input
   heard = $state(0); // when the microphone was last heard
+  filmed = $state(null); // the last session OBS Virtual Camera ran in
 }
 export const L = new Live();
 
@@ -30,6 +31,7 @@ export async function follow() { // for as long as the app is open
         ahead = Date.parse(v.now) - Date.now(); got = Date.now(); L.now = Date.parse(v.now);
         if (v.notice && v.notice !== L.v?.notice && WRONG.test(v.notice)) say(v.notice[0].toUpperCase() + v.notice.slice(1));
         if (v.session !== L.v?.session && loud) tell("meters", { on: true });
+        if (v.obs.camera) L.filmed = v.session;
         L.v = v;
         await wait(120);
         continue;
@@ -103,6 +105,7 @@ export function meters() {
     loud = setInterval(async () => {
       if (!L.v || document.hidden) return;
       try { L.levels = await api("/engine/live/levels"); } catch { return; }
+      if (!L.v) return; // it ended meanwhile
       const m = mic(L.v);
       if (m && !m.muted && (L.levels[m.name] ?? -99) > -50) L.heard = Date.now();
       take(m ? L.levels[m.name] ?? -60 : -60);

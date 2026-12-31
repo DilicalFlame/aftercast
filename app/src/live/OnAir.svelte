@@ -17,6 +17,7 @@
   import Monitor from "./Monitor.svelte";
   import Naming from "./Naming.svelte";
   import OnScreen from "./OnScreen.svelte";
+  import Scenes from "./Scenes.svelte";
   import Sound from "./Sound.svelte";
   import Stand from "./Stand.svelte";
   import Waiting from "./Waiting.svelte";
@@ -63,10 +64,11 @@
     {:else}<Waiting /><Chapters name={ACTS.c} />{/if}
     <aside>
       <Monitor {on} word={pretend ? "Rehearsal" : "Live"} />
-      <OnScreen /><Sound />
+      <Scenes /><Sound />
       <section class="desc"><div><h2>Description</h2><button onclick={() => (pretend ? (box = "description") : tell("sync"))}>{pretend ? "Read it" : "Send again"}</button></div>
         <button class="gauge" title="Read or change it" aria-label="The description" onclick={() => (box = "description")}><i style:width="{Math.min(100, (v.description?.length ?? 0) / 50)}%" class:red={v.render_error}></i></button>
         <p><span>{(v.description?.length ?? 0).toLocaleString("en-IN")} of 5,000</span><span class:red={v.render_error}>{v.render_error ? "It has a mistake" : pretend ? "Not sent anywhere" : pushed ? `On YouTube, ${since(pushed) < 60 ? "just now" : Math.round(since(pushed) / 60) + " min ago"}` : "Not sent yet"}</span></p></section>
+      <OnScreen h="On screen" />
     </aside>
   </div>
   <nav aria-label="What to do now">
@@ -90,8 +92,8 @@
 <style>
   .page { height: 100%; display: flex; flex-direction: column; padding: 12px 16px 14px; gap: 14px; max-width: 2000px; margin: 0 auto; }
   .cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(230px, 1.02fr) minmax(280px, 1.14fr) minmax(210px, .86fr) minmax(290px, 1fr); gap: 16px; }
-  .staged { grid-template-columns: minmax(230px, 1.02fr) minmax(490px, 2.06fr) minmax(290px, 1fr); }
-  aside { display: flex; flex-direction: column; gap: 14px; overflow: auto; scrollbar-width: none; padding-bottom: 6px; min-width: 0; }
+  .staged > :global(:nth-child(2)) { grid-column: 2 / 4; }
+  aside { display: flex; flex-direction: column; gap: 14px; overflow: auto; scrollbar-gutter: stable; margin-right: -12px; padding-bottom: 6px; min-width: 0; }
   .desc > div { display: flex; justify-content: space-between; align-items: center; } h2 { font-size: 19px; } .desc > div button { font-size: 13.5px; font-weight: 500; height: 30px; padding: 0 8px; border-radius: 9px; color: var(--dim); } .desc > div button:hover { background: var(--raised); color: var(--text); }
   .gauge { display: block; width: 100%; height: 14px; min-height: 0; position: relative; } .gauge::before, .gauge i { content: ""; position: absolute; left: 0; top: 5px; height: 4px; border-radius: 2px; width: 100%; background: var(--raised); } .gauge i { background: var(--moss); } .gauge i.red { background: var(--red); }
   .desc p { display: flex; justify-content: space-between; font-size: 13.5px; color: var(--dim); } p .red { color: var(--red); }

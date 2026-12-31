@@ -2,17 +2,22 @@
   // What the viewers see, as OBS draws it: beside the rest, or loose over the page, where it
   // can be dragged and made bigger. Remembers where it was put.
   import { onMount } from "svelte";
+  import Camera from "../overlays/Camera.svelte";
   import Icon from "../ui/Icon.svelte";
   import { go } from "../shell/shell.svelte.js";
   import { L, pics, watch } from "./live.svelte.js";
   let { word = "Live", plain = false, on = true, scene } = $props();
   let shown = $derived(scene ?? L.v?.state.scene ?? L.v?.scenes.main);
   let image = $derived(pics[shown] ?? ""), box = $state();
+  // The scene that is on moves, through OBS Virtual Camera. Any other, or without the camera, is
+  // one still after another. A rehearsal starts the camera: stopped in OBS, its picture stops too.
+  let here = $derived(!!shown && shown === L.v?.state.scene), camera = $derived(on && here && L.v.obs.camera), moving = $state(false);
+  let stopped = $derived(here && L.v.kind === "rehearse" && L.filmed === L.v.session && !L.v.obs.camera);
   const kept = () => { try { return JSON.parse(localStorage.monitor) ?? {}; } catch { return {}; } };
   let at = $state(plain ? {} : kept()); // { x, y, w, hidden }
   const keep = () => (localStorage.monitor = JSON.stringify(at));
   $effect(() => { if (at.x == null || !box) return; at.x = Math.max(8, Math.min(at.x, innerWidth - 120)); at.y = Math.max(52, Math.min(at.y, innerHeight - 90)); });
-  onMount(() => watch(() => (on && !at.hidden ? shown : null)));
+  onMount(() => watch(() => (on && !at.hidden && !moving && !stopped ? shown : null)));
   function drag(e, size) {
     if (plain || e.button || e.target.closest("button")) return;
     e.preventDefault();
@@ -35,7 +40,8 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="mon" class:loose={at.x != null} class:plain bind:this={box} style:left={at.x != null ? at.x + "px" : null} style:top={at.x != null ? at.y + "px" : null} style:width={at.x != null ? at.w + "px" : null}
     onpointerdown={e => drag(e)} ondblclick={() => { if (!plain) { at = {}; keep(); } }} title={plain ? null : "Drag it anywhere. Double click puts it back."}>
-    {#if image}<img src={image} alt="What OBS shows" draggable="false">{:else}<div class="none">{#if L.v?.obs.scenes.length}<Icon name="screen" size={30} />{:else}OBS is closed{/if}</div>{/if}
+    {#if stopped}<div class="none">The Virtual Camera is stopped in OBS</div>{:else if image}<img src={image} alt="What OBS shows" draggable="false">{:else}<div class="none">{#if L.v?.obs.scenes.length}<Icon name="screen" size={30} />{:else}OBS is closed{/if}</div>{/if}
+    {#if camera}<Camera bind:shows={moving} />{/if}
     {#if !plain}
       <div class="top"><span><Icon name="mute" size={15} />{word}</span>
         <button title="Hide the picture" aria-label="Hide the picture" onclick={() => { at = { ...at, hidden: true }; keep(); }}><Icon name="eyeoff" size={17} /></button>

@@ -1,30 +1,37 @@
 <script>
-  // Which scene is on, and what shows on it.
+  // What shows in the scene that is on, as buttons or as a list, like the scenes of OBS: lit while
+  // it shows. Every scene has its own, more or fewer: keep it last in its column.
   import Icon from "../ui/Icon.svelte";
   import { go } from "../shell/shell.svelte.js";
   import { L, tell } from "./live.svelte.js";
-  import { parts } from "./scene.js";
+  import { connected, parts } from "./scene.js";
+  let { h = "" } = $props();
+  let how = $state(localStorage.onscreen === "list" ? "list" : "grid"), most = $state(0);
+  let all = $derived(L.v ? parts(L.v, tell) : []), shown = $derived(all.filter(p => p.on).length);
+  // As tall as the fullest scene made it: a column scrolled down would jump up otherwise.
+  $effect(() => { most = Math.max(most, all.length); });
+  let tall = $derived(how === "grid" ? Math.ceil(most / 2) * 50 - 6 : most * 36);
+  const lay = to => { how = to; localStorage.onscreen = to; };
 </script>
 
-<section>
-  <div class="head"><h2>On screen</h2><button class="edit" onclick={() => go("overlays")}><Icon name="layers" size={15} />Edit scenes</button></div>
-  <div class="set" role="radiogroup" aria-label="Scene">
-    {#each L.v.obs.scenes as s}<button role="radio" aria-checked={s === L.v.state.scene} onclick={() => tell("scene", { name: s })}>{s}</button>{:else}<p class="dim">Shows when OBS is open</p>{/each}
-  </div>
-  {#if L.v.obs.scenes.length}
-    <div class="set shown">
-      {#each parts(L.v, tell) as p (p.name)}<button aria-pressed={p.on} title={p.on ? "Shown. Press to hide it" : "Hidden. Press to show it"} onclick={p.flip}>{#if !p.on}<Icon name="eyeoff" size={14} />{/if}{p.name}</button>{/each}
+{#if L.v && connected(L.v)}
+  <section>
+    <header>{#if h}<h2>{h}</h2>{:else}<p>{shown} of {all.length} show</p>{/if}
+      <button class="edit" title="Move, resize and add things in the overlay editor" onclick={() => go("overlays")}><Icon name="note" size={15} />Edit scene</button>
+      <div class="how" role="radiogroup" aria-label="Show them as">{#each [["grid", "Buttons"], ["list", "A list"]] as [id, name]}<button role="radio" aria-checked={how === id} title={name} aria-label={name} onclick={() => lay(id)}><Icon name={id} size={16} /></button>{/each}</div></header>
+    <div class={how} style:min-height="{tall}px">
+      {#each all as p (p.name)}<button role="switch" aria-checked={p.on} title="{p.name}: {p.on ? 'press to hide it' : 'press to show it'}" onclick={p.flip}><Icon name={p.icon} size={17} /><span>{p.name}</span>{#if how === "list"}<Icon name={p.on ? "eye" : "eyeoff"} size={16} />{/if}</button>{/each}
     </div>
-  {/if}
-</section>
+  </section>
+{/if}
 
 <style>
-  .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; } h2 { font-size: 19px; }
-  .edit { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 500; height: 30px; padding: 0 8px; border-radius: 9px; color: var(--dim); } .edit:hover { background: var(--raised); color: var(--text); }
-  .set { display: flex; flex-wrap: wrap; gap: 6px; } .shown { margin-top: 14px; }
-  .set button { height: 32px; min-height: 0; padding: 0 13px; border-radius: 16px; font-size: 14px; font-weight: 500; background: var(--panel); color: var(--dim); display: inline-flex; align-items: center; gap: 7px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .set button:hover { color: var(--text); background: var(--raised); }
-  .set [aria-checked="true"], .set [aria-checked="true"]:hover { background: var(--text); color: var(--page); }
-  .shown [aria-pressed="true"] { background: var(--raised); color: var(--text); } .shown [aria-pressed="true"]:hover { background: var(--hover); }
-  .shown [aria-pressed="false"] { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--faint); }
+  section { flex: none; } header { display: flex; align-items: center; gap: 8px; height: 32px; margin-bottom: 8px; } h2, p { flex: 1; min-width: 0; white-space: nowrap; } h2 { font-size: 19px; } p { color: var(--dim); font-size: 14px; padding-left: 2px; }
+  .edit { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 10px; background: var(--raised); font-weight: 600; font-size: 14px; white-space: nowrap; } .edit:hover { background: var(--hover); }
+  .how { display: flex; padding: 3px; border-radius: 10px; background: var(--panel); } .how button { width: 30px; height: 26px; border-radius: 7px; display: grid; place-items: center; color: var(--faint); } .how button:hover { color: var(--text); } .how [aria-checked="true"] { background: var(--raised); color: var(--text); }
+  .grid, .list { display: grid; align-content: start; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; } .list { grid-template-columns: minmax(0, 1fr); }
+  [role="switch"] { display: flex; align-items: center; min-width: 0; text-align: left; font-weight: 600; color: var(--faint); transition: background .12s, color .12s; } [role="switch"]:hover { color: var(--text); } [role="switch"] > :global(svg) { flex: none; }
+  span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grid button { height: 44px; padding: 0 6px 0 10px; gap: 7px; border-radius: 14px; font-size: 13px; letter-spacing: -.012em; box-shadow: inset 0 0 0 1.5px var(--line); } .grid [aria-checked="true"] { background: var(--raised); color: var(--text); box-shadow: none; } .grid [aria-checked="true"]:hover { background: var(--hover); }
+  .list button { height: 36px; padding: 0 10px; gap: 11px; border-radius: 10px; font-size: 14.5px; font-weight: 500; } .list button:hover { background: var(--panel); } .list [aria-checked="true"] { color: var(--text); }
 </style>

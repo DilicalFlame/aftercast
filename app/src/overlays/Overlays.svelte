@@ -16,7 +16,6 @@
   import Ring from "../ui/Ring.svelte";
   import Inspect from "./Inspect.svelte";
   import Layers from "./Layers.svelte";
-  import Looks from "./Looks.svelte";
   import Picture from "./Picture.svelte";
   import Tools from "./Tools.svelte";
   import { ALL, O, add, addOverlay, behind, box, change, copy, docked, file, folders, free, front, hold, inFolder, keep, layers, linked, load, lock, newFolder, open, pick, picked, plugin, put, redo, remove, show, take, title, undo, watchAll } from "./store.svelte.js";
@@ -112,7 +111,6 @@
     else return;
     e.preventDefault();
   }
-  let strip = $derived(O.scene !== ALL && !(picked().length === 1 && picked()[0].overlay) ? (v?.obs.scenes ?? []).filter(s => s !== v.scenes.privacy) : []);
 </script>
 
 <svelte:window onkeydown={keys} />
@@ -123,7 +121,7 @@
     <Edge size={left} label="The list's width" style="left: {left.now + 5}px; top: 8px; bottom: 8px" />
     <Edge size={right} way={-1} label="The right side's width" style="right: {right.now + 5}px; top: 8px; bottom: 8px" />
     <Layers {all} {onmenu} onadd={adding} bind:naming />
-    <div class="mid"><Tools {all} onremove={taking} />{#if !linked()}<div class="obs"><AskObs {on} text="Your scenes, cameras and screens are in it. Without it only the overlays themselves can be changed." /></div>{/if}<Picture {all} {on} {onmenu} {strip} /><Looks scenes={v.obs.scenes} /></div>
+    <div class="mid"><Tools {all} onremove={taking} />{#if !linked()}<div class="obs"><AskObs {on} text="Your scenes, cameras and screens are in it. Without it only the overlays themselves can be changed." /></div>{/if}<Picture {all} {on} {onmenu} /></div>
     <Inspect {all} onremove={taking} {tell} />
   </div>
 {:else if gone}

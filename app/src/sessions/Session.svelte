@@ -46,7 +46,7 @@
 <div class="all">
   <header style={tint(of?.colour)}>
     <Ring size={420} />
-    <div><p>{of?.name} #{p.episode}</p><h1>{called(p, series)}</h1><span>{facts}</span></div>
+    <div><p>{of?.name} #{p.episode}</p><h1 title={called(p, series)}>{called(p, series)}</h1><span>{facts}</span></div>
     <button class="btn next" onclick={() => go("editor/" + name)}><Icon name="film" />{p.clips && !p.cover && !p.stream ? "Edit this recording" : "Edit this video"}</button>
   </header>
 
@@ -65,7 +65,7 @@
   <div class="mid">
     <section class="panel">
       <div class="top"><h2>Chapters</h2>{#if chapters.length}<button class="btn small" onclick={() => navigator.clipboard.writeText(chapterText()).then(() => say("Copied"), fail)}><Icon name="copy" size={17} />Copy</button>{/if}</div>
-      <div class="lines">{#each chapters as c}<div><span>{c.title}</span><b>{clock(c.vod_t)}</b></div>{:else}<p class="dim">No chapters</p>{/each}</div>
+      <div class="lines">{#each chapters as c}<div><span title={c.title}>{c.title}</span><b>{clock(c.vod_t)}</b></div>{:else}<p class="dim">No chapters</p>{/each}</div>
     </section>
     <section class="panel">
       <div class="top"><h2>Description</h2><button class="btn small" onclick={() => go(`editor/${name}/description`)}><Icon name="out" size={17} />Open</button></div>
@@ -89,10 +89,10 @@
 
 <style>
   .gone { padding: 60px; text-align: center; color: var(--dim); font-size: 17px; }
-  .all { height: 100%; min-height: 720px; padding: 12px 16px 16px; display: grid; grid-template: 188px minmax(0, 1fr) / 35.7fr 30.6fr 31.6fr; gap: 16px; }
+  .all { height: 100%; min-height: 720px; padding: 12px 16px 16px; display: grid; grid-template: 144px minmax(0, 1fr) / 35.7fr 30.6fr 31.6fr; gap: 16px; }
   header { grid-column: 1 / 4; position: relative; overflow: hidden; border-radius: 28px; background: var(--c); color: var(--on); display: flex; align-items: center; justify-content: space-between; padding: 0 28px 0 30px; }
   header > :global(svg) { position: absolute; left: 56%; top: -90px; color: var(--ring); } header > * { position: relative; } header div { min-width: 0; }
-  header p { font-weight: 600; font-size: 17px; } h1 { font-size: 50px; font-weight: 800; margin: 2px 0 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-bottom: 4px; } header span { font-weight: 500; font-size: 16px; }
+  header p { font-weight: 600; font-size: 17px; } h1 { font-size: 50px; font-weight: 800; margin: 0 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-bottom: 4px; } header span { font-weight: 500; font-size: 16px; }
   header .btn { height: 54px; font-size: 18px; padding: 0 22px 0 19px; border-radius: 17px; flex: none; }
   h2 { font-size: 22px; } .top { display: flex; justify-content: space-between; align-items: center; height: 38px; }
   .panel { padding: 12px 20px 18px; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
@@ -103,7 +103,7 @@
   .rows button:hover { background: var(--raised); color: var(--text); } .rows time { text-align: right; font-size: 15px; } .rows button > :global(svg) { visibility: hidden; align-self: center; } .rows button:hover > :global(svg) { visibility: visible; } .rows b { color: var(--text); font-weight: 600; }
   .mid { display: grid; grid-template-rows: 1fr 1fr; gap: 16px; min-height: 0; }
   .lines { overflow: auto; } .lines div { display: flex; justify-content: space-between; gap: 16px; height: 44px; align-items: center; font-size: 16px; } .lines span { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lines b { font-weight: 600; flex: none; }
-  .after .lines { flex: none; margin: 6px 0 12px; } .after .lines div { height: 40px; } .after { overflow: auto; } .after h2 { margin-top: 6px; }
+  .after .lines { flex: none; margin: 6px 0 12px; } .after .lines div { height: 36px; } .after { overflow: auto; } .after h2 { margin-top: 6px; }
   .text { flex: 1; overflow: auto; white-space: pre-wrap; color: var(--dim); font-size: 15px; line-height: 23px; margin: 6px 0; user-select: text; overflow-wrap: anywhere; } .panel > small { font-size: 13px; }
-  .dos { display: grid; gap: 6px; margin: 0 -8px; } .dos button { height: 62px; border-radius: 17px; background: var(--raised); display: flex; align-items: center; gap: 16px; padding: 0 18px; text-align: left; } .dos button:hover { background: var(--hover); } .dos span { flex: 1; } .dos b { display: block; font-weight: 600; font-size: 16px; } .dos small { font-size: 13px; color: var(--dim); } .dos .bad > :global(svg:first-child), .dos .bad b { color: var(--red); }
+  .dos { display: grid; gap: 6px; margin: 0 -8px; } .dos button { height: 58px; border-radius: 17px; background: var(--raised); display: flex; align-items: center; gap: 16px; padding: 0 18px; text-align: left; } .dos button:hover { background: var(--hover); } .dos span { flex: 1; } .dos b { display: block; font-weight: 600; font-size: 16px; } .dos small { font-size: 13px; color: var(--dim); } .dos .bad > :global(svg:first-child), .dos .bad b { color: var(--red); }
 </style>

@@ -42,8 +42,8 @@
 <style>
   section { position: relative; overflow: hidden; border-radius: 26px; min-height: 142px; padding: 26px 24px 26px 28px; display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
   section > :global(svg) { position: absolute; right: 20px; top: -40px; } div { flex: 1; position: relative; } h2 { font-size: 32px; font-weight: 800; } p { font-size: 16px; font-weight: 500; margin-top: 8px; max-width: 560px; }
-  .tube { background: var(--red); color: var(--on-red); } .tube > :global(svg) { color: var(--red-ring); } .obs { background: var(--moss); color: var(--on-moss); } .obs > :global(svg) { color: var(--moss-ring); }
+  .tube, .obs { background: var(--moss); color: var(--on-moss); } .tube > :global(svg), .obs > :global(svg) { color: var(--moss-ring); }
   .off { background: var(--panel); color: var(--text); } .off > :global(svg) { color: var(--raised); }
-  button { position: relative; height: 44px; padding: 0 17px; border-radius: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; } .tube button { background: var(--on-red); color: var(--red); } .obs button { background: var(--on-moss); color: var(--moss); } .off button { background: var(--marigold); color: var(--on-marigold); } .off button:last-of-type:not(:first-of-type) { background: var(--raised); color: var(--text); }
+  button { position: relative; height: 44px; padding: 0 17px; border-radius: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; } .tube button, .obs button { background: var(--on-moss); color: var(--moss); } .off button { background: var(--marigold); color: var(--on-marigold); } .off button:last-of-type:not(:first-of-type) { background: var(--raised); color: var(--text); }
   button:disabled { opacity: .7; }
 </style>

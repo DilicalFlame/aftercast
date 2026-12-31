@@ -44,7 +44,7 @@
     {#if k === "file" || k === "local_file"}<div class="set"><span>{MAIN[k]}</span><label class="file" title={value(s, k)}><b>{String(value(s, k) ?? "").split(/[\\/]/).at(-1) || "Choose"}</b><input type="file" accept={k === "file" ? "image/*" : "video/*,audio/*"} class="sr" onchange={e => files(e, k)}></label></div>
     {:else}{@render setting(s, k, set, MAIN[k])}{/if}
   {/each}
-  <button class="rest" aria-expanded={all} onclick={() => (all = !all)}><span class:shut={!all}><Icon name="down" size={14} /></span>Everything OBS has for it</button>
+  <button class="rest" aria-expanded={all} onclick={() => (all = !all)}><span class:shut={!all}><Icon name="down" size={14} /></span>All OBS settings</button>
   {#if all}{#each keys(s).filter(k => !main.includes(k)).slice(0, 60) as k (k)}{@render setting(s, k, set)}{/each}{/if}
 {:else if s}
   <h3>Filters</h3>

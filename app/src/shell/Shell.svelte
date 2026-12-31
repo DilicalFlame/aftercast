@@ -43,6 +43,11 @@
   $effect(() => { const id = shell.at; untrack(() => seen(id)); });
   onMount(() => { window.asked = asked; asked(); follow(); newer(); });
 
+  // Whether the window fills the screen. Also changed by a double click, a drag to the edge or Win and an arrow.
+  let full = $state(false), sized;
+  const size = () => { clearTimeout(sized); sized = setTimeout(async () => { try { full = (await win("look")).maximized; } catch { /* the next time */ } }, 50); };
+  onMount(size);
+
   function keys(e) {
     if (!e.ctrlKey || e.altKey) return;
     const k = e.key.toLowerCase();
@@ -57,12 +62,12 @@
   }
 </script>
 
-<svelte:window onkeydown={keys} ondragover={e => e.preventDefault()} ondrop={e => e.preventDefault()} oncontextmenu={e => { if (!e.target.closest("input, textarea, [contenteditable]")) e.preventDefault(); }} />
+<svelte:window onresize={size} onkeydown={keys} ondragover={e => e.preventDefault()} ondrop={e => e.preventDefault()} oncontextmenu={e => { if (!e.target.closest("input, textarea, [contenteditable]")) e.preventDefault(); }} />
 
 <header data-tauri-drag-region>
   <div class="tabs" role="tablist" data-tauri-drag-region>
     {#each shell.tabs as t (t.id)}
-      <div class="tab" class:on={t.id === shell.at} class:pin={t.id === "home"}>
+      <div class="tab" class:on={t.id === shell.at} class:pin={t.id === "home"} class:long={t.title.length > 11}>
         <button role="tab" aria-selected={t.id === shell.at} title={t.title} onclick={() => (shell.at = t.id)} onauxclick={e => e.button === 1 && close(t.id)}>
           {#if t.id === "home"}<Ring centre={t.id === shell.at ? "var(--marigold)" : "currentColor"} /><span class="sr">Home</span>
           {:else}{#if t.dot}<i class="dot" style:background={t.dot}></i>{:else}<Icon name={t.icon} size={17} />{/if}<span class="name">{t.title}</span>{/if}
@@ -78,7 +83,7 @@
   <button class="tool" title="Settings  Ctrl ," aria-label="Settings" onclick={() => go("settings")}><Icon name="gear" /></button>
   <span class="gap" data-tauri-drag-region></span>
   <button class="tool" title="Minimise" aria-label="Minimise" onclick={() => win("minimize")}><Icon name="minus" size={15} /></button>
-  <button class="tool" title="Maximise" aria-label="Maximise" onclick={() => win("maximize")}><Icon name="max" size={13} /></button>
+  <button class="tool" title={full ? "Restore" : "Maximise"} aria-label={full ? "Restore" : "Maximise"} onclick={() => win("maximize")}><Icon name={full ? "restore" : "max"} size={13} /></button>
   <button class="tool bye" title="Close" aria-label="Close the window" onclick={() => win("close")}><Icon name="close" size={15} /></button>
 </header>
 
@@ -105,6 +110,7 @@
   .tabs { flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 2px; height: 100%; padding-left: 8px; }
   .going { position: absolute; left: 0; bottom: 0; height: 3px; border-radius: 2px; background: var(--marigold); transition: width .4s; }
   .tab { position: relative; overflow: hidden; height: 38px; display: flex; align-items: center; border-radius: 12px 12px 0 0; color: var(--dim); min-width: 0; flex: 0 1 auto; max-width: 240px; }
+  .long { min-width: 104px; flex-shrink: 1000; } /* long names give way first */
   .tab:hover { background: color-mix(in srgb, var(--page) 55%, transparent); }
   .tab.on { background: var(--page); color: var(--text); }
   .tab > button:first-child { display: flex; align-items: center; gap: 9px; height: 100%; padding: 0 8px 0 14px; min-width: 0; font-size: 14px; font-weight: 500; }

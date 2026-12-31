@@ -12,6 +12,7 @@
   import Naming from "./Naming.svelte";
   import OnScreen from "./OnScreen.svelte";
   import Plan from "./Plan.svelte";
+  import Scenes from "./Scenes.svelte";
   import Sound from "./Sound.svelte";
   import Takes from "./Takes.svelte";
   import { plan } from "./times.js";
@@ -66,8 +67,8 @@
       {#if deaf}<div class="deaf" role="alert"><Icon name="mute" size={38} /><div><h1>I cannot hear you</h1><p>{m.name.replace(/^Microphone \((.*)\)$/, "$1")} {m.muted ? "is off" : `has been silent for ${Math.round(quiet)} seconds`}. Still recording.</p></div>
         {#if m.muted}<button class="btn big" onclick={() => { tell("mute", { input: m.name, on: false }); fine = Date.now(); }}><Icon name="mic" size={18} />Turn it on</button>{/if}<button class="btn big" onclick={() => (fine = Date.now() + 60000)}>I am just quiet</button></div>{/if}
     </div>
-    <aside><Monitor {on} word="Recording" /><OnScreen /><Sound />
-      {#if m}<div class="heard"><p><span>Mic was heard</span><b class:red={deaf}>{m.muted ? "It is off" : quiet < 3 ? "Just now" : `${Math.round(quiet)} s ago`}</b></p>{#if v.record.silent_mic_s}<p><span>If it goes quiet</span><b>Warns after {v.record.silent_mic_s} s</b></p>{/if}</div>{/if}</aside>
+    <aside><Monitor {on} word="Recording" /><Scenes /><Sound />
+      {#if m}<div class="heard"><p><span>Mic was heard</span><b class:red={deaf}>{m.muted ? "It is off" : quiet < 3 ? "Just now" : `${Math.round(quiet)} s ago`}</b></p>{#if v.record.silent_mic_s}<p><span>If it goes quiet</span><b>Warns after {v.record.silent_mic_s} s</b></p>{/if}</div>{/if}<OnScreen h="On screen" /></aside>
   </div>
   <nav aria-label="What to do now">
     <button onclick={ACTS.c}><Icon name="flag" size={17} />New chapter<kbd>C</kbd></button><button onclick={ACTS.m}><Icon name="star" size={17} />Mark<kbd>M</kbd></button><button onclick={ACTS.n}><Icon name="note" size={17} />Note<kbd>N</kbd></button><hr>
@@ -85,7 +86,7 @@
 <style>
   .page { height: 100%; display: flex; flex-direction: column; padding: 12px 16px 14px; gap: 14px; max-width: 2000px; margin: 0 auto; } .plan { padding: 10px 44px 16px 10px; }
   .cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 3fr minmax(290px, .94fr); gap: 16px; } .left { position: relative; display: grid; grid-template-columns: 1.54fr 1fr; grid-template-rows: minmax(0, 1.28fr) minmax(170px, 1fr); gap: 16px; min-height: 0; min-width: 0; }
-  aside { display: flex; flex-direction: column; gap: 18px; overflow: auto; scrollbar-width: none; min-width: 0; } .heard p { display: flex; justify-content: space-between; min-height: 28px; font-size: 14px; } .heard span { color: var(--dim); } .heard .red { color: var(--red); }
+  aside { display: flex; flex-direction: column; gap: 18px; overflow: auto; scrollbar-gutter: stable; margin-right: -12px; min-width: 0; } .heard p { display: flex; justify-content: space-between; min-height: 28px; font-size: 14px; } .heard span { color: var(--dim); } .heard .red { color: var(--red); }
   .ch { min-width: 0; padding: 4px 16px 0; display: flex; flex-direction: column; overflow: hidden; } .past { display: flex; gap: 24px; min-height: 24px; white-space: nowrap; overflow: hidden; color: var(--dim); font-weight: 500; } .past span { display: flex; align-items: center; gap: 9px; } .past :global(svg) { color: var(--moss-text); }
   .ch h1 { font-size: clamp(44px, 5.6vw, 84px); line-height: 1.12; font-weight: 800; letter-spacing: -.03em; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; flex: none; } .gauge { height: 8px; border-radius: 4px; background: var(--hover); max-width: 560px; margin: 8px 0 12px; overflow: hidden; flex: none; } .gauge i { display: block; height: 100%; border-radius: 4px; background: var(--marigold); } .late i { background: var(--red); }
   .after { margin-top: auto; display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; color: var(--text); padding-bottom: 6px; } .after h2 { font-size: 27px; } .after small, .after p { color: var(--dim); font-size: 15px; font-weight: 600; } .after span { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; } .after > div { min-width: 0; } .after .btn { height: 40px; font-size: 14.5px; }

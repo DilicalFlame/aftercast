@@ -115,7 +115,7 @@
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div class="row session" role="link" tabindex="0" onclick={e => go("session/" + p.name, { behind: e.ctrlKey })} onkeydown={e => { if (e.key === "Enter") go("session/" + p.name); else if (e.key === "F2") naming = p.name; }} oncontextmenu={e => projectMenu(e, p, series, { rename: () => (naming = p.name) })}>
         <span class="no" style={tint(series.get(p.series)?.colour)}><Ring size={122} /><b>#{p.episode}</b></span>
-        <span class="what"><strong>{#if naming === p.name}<Rename value={called(p, series)} done={t => rename(p, t)} />{:else}{called(p, series)}{/if}</strong><small>{series.get(p.series)?.name}</small></span>
+        <span class="what"><strong title={called(p, series)}>{#if naming === p.name}<Rename value={called(p, series)} done={t => rename(p, t)} />{:else}{called(p, series)}{/if}</strong><small>{series.get(p.series)?.name}</small></span>
         <span class="dim">{short(p.created)}</span><span>{length(p)}</span>
         <span class="far" class:bad={p.failed} aria-hidden="true">{#each [1, 2, 3] as i}<i class:on={s.far >= i}></i>{/each}</span>
         <em class={s.how}>{s.say}</em>

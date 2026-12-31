@@ -9,7 +9,7 @@
   import Source from "./Source.svelte";
   import { crop, met, pull, reach, resize, union } from "./geometry.js";
   import { ALL, O, box, docked, edit, frame, heard, hold, keep, pick, picked, put, see, shown, u } from "./store.svelte.js";
-  let { all, on, onmenu, strip } = $props();
+  let { all, on, onmenu } = $props();
   let W = $state(0), H = $state(0), frames = $state({});
   const EDGE = 12;
   let rule = $derived(O.view.ruler ? 22 : 0);
@@ -22,13 +22,13 @@
   // The scene that is on moves as OBS shows it. Any other is put together from its sources.
   let camera = $derived(on && O.view.pictures && O.scene !== ALL && L.v.obs.camera && O.scene === L.v.state.scene), moving = $state(false);
 
-  // OBS makes one picture at a time: each source that shows and each scene of the strip in turn.
+  // OBS makes one picture at a time: each source that shows in turn.
   const OPAQUE = /monitor|display|screen|window|game/;
   onMount(() => {
     let i = 0;
     return watch(() => {
       if (!on) return null;
-      const want = [...(O.view.pictures && !moving ? sources.map(l => [l.item.source, !OPAQUE.test(l.item.kind)]) : []), ...strip.map(s => [s, false])];
+      const want = O.view.pictures && !moving ? sources.map(l => [l.item.source, !OPAQUE.test(l.item.kind)]) : [];
       return want.length ? want[Math.floor(i++ / 3) % want.length] : null;
     });
   });

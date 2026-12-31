@@ -23,7 +23,7 @@
   const above = (e, id) => { if (held) { e.preventDefault(); over = id; } };
 </script>
 
-<aside class="side" aria-label={label}>
+<aside class="side" class:one={tabs.length < 2} aria-label={label}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <nav aria-label="Its parts" ondragend={() => (held = over = null)}>
     {#each row as t (t.id)}
@@ -42,6 +42,7 @@
 
 <style>
   .side { min-height: 0; min-width: 0; border-radius: 24px; background: var(--panel); overflow: hidden; display: grid; grid: minmax(0, 1fr) / 48px minmax(0, 1fr); }
+  .one { grid-template-columns: minmax(0, 1fr); } .one nav { display: none; }
   nav { display: flex; flex-direction: column; gap: 4px; padding: 10px 0 10px 6px; background: color-mix(in srgb, var(--page) 45%, transparent); overflow-y: auto; scrollbar-width: none; }
   nav button { position: relative; flex: none; width: 42px; height: 42px; border-radius: 13px 0 0 13px; display: grid; place-items: center; color: var(--dim); } nav button:hover { color: var(--text); }
   nav .on { background: var(--panel); color: var(--marigold-text) !important; }

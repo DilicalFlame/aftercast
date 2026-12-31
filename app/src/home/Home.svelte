@@ -76,20 +76,21 @@
 {:else if H}
 <div class="home" role="presentation" ondrop={dropped}>
   <div class="head">
-    <h1>Pick up where you left off</h1>
+    <h1>{last ? "Pick up where you left off" : "Start something"}</h1>
     <button class="btn" onclick={() => go("sessions")}><Icon name="folder" />Past sessions</button>
     <button class="btn" onclick={() => go("library")}><Icon name="pic" size={19} />Library</button>
     <button class="btn raised" onclick={() => go("new")}><Icon name="plus" size={19} />New project</button>
   </div>
 
-  <div class="start">
+  <div class="start" class:fresh={!last}>
     {#if last}
-      <section class="last" role="presentation" style={tint(series.get(last.series)?.colour)} oncontextmenu={e => menuOf(e, last, false)}>
+      <!-- Among blocks that are buttons, all of it opens. -->
+      <section class="last" role="presentation" style={tint(series.get(last.series)?.colour)} onclick={e => e.target.closest("button") || open(last, e.ctrlKey)} oncontextmenu={e => menuOf(e, last, false)}>
         {#if last.cover}<img src="{project(last.name)}/media/cover?v={last.touched}" alt="">{:else}<div class="pic"><Ring size={420} /></div>{/if}
         <div class="fade"></div>
         <div class="words">
           <p class="of">{series.get(last.series)?.name}</p>
-          <h2>{title(last)}</h2>
+          <h2 title={title(last)}>{title(last)}</h2>
           <p class="sum">{sum}</p>
           <button class="btn big next" onclick={() => open(last)}>Keep editing</button>
           {#if last.lines}<button class="btn big raised" onclick={() => go(`editor/${last.name}/export`)}>Export</button>{/if}
@@ -130,7 +131,7 @@
             {#if p.clips}<span class="wave">{#each bars(p.name) as h}<i style:height="{h}px"></i>{/each}</span>{/if}
           {/if}
         </span>
-        <strong>{#if naming === p.name}<Rename value={title(p)} done={t => rename(p, t)} />{:else}{title(p)}{/if}</strong><small>{under(p)}</small><em class={how}>{say}</em>
+        <strong title={title(p)}>{#if naming === p.name}<Rename value={title(p)} done={t => rename(p, t)} />{:else}{title(p)}{/if}</strong><small>{under(p)}</small><em class={how}>{say}</em>
       </div>
     {/each}
     <button class="drop" onclick={() => go("new")}><Icon name="plus" size={30} /><b>Drop a recording here</b><small>Sound or video, any length</small></button>
@@ -146,7 +147,8 @@
   .head .raised { margin-left: 8px; }
 
   .start { display: grid; grid-template: 240px 136px / minmax(0, 952fr) minmax(420px, 536fr); gap: 16px; }
-  .last { grid-row: 1 / 3; position: relative; overflow: hidden; border-radius: 30px; background: var(--panel); }
+  .fresh { grid-template: 240px / 2fr 1fr; } .fresh .marigold { justify-content: flex-end; padding-bottom: 32px; }
+  .last { grid-row: 1 / 3; position: relative; overflow: hidden; border-radius: 30px; background: var(--panel); cursor: pointer; } .last:hover { background: var(--raised); } .last:hover .fade { background: linear-gradient(90deg, transparent, var(--raised) 98%); }
   .last > img, .last > .pic { position: absolute; left: 0; top: 0; width: 73.5%; height: 100%; object-fit: cover; }
   .last > .pic { background: var(--c); color: var(--ring); display: grid; place-items: center; overflow: hidden; padding-right: 220px; }
   .fade { position: absolute; left: 15.7%; right: 26.4%; top: 0; bottom: 0; background: linear-gradient(90deg, transparent, var(--panel) 98%); }
@@ -176,7 +178,7 @@
   .side .block { border-radius: 28px; padding: 22px 22px 0; }
   .side b { font-size: 30px; margin-bottom: 9px; }
   .side span:last-child { font-size: 15px; }
-  .stack { position: absolute; right: 0; top: 8px; }
+  .stack { position: absolute; right: -14px; bottom: -34px; }
 
   .series { display: flex; flex-wrap: wrap; gap: 4px; margin: 24px 0 18px; }
   .series button { height: 38px; padding: 0 18px; border-radius: 19px; font-weight: 600; color: var(--dim); }

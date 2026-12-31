@@ -32,7 +32,7 @@
 <div class="all">
   <header style={tint(colour)}>
     <Ring size={560} />
-    <h1>{#if naming}<Rename value={S.name} done={n => { naming = false; if (n) set({ name: n }); }} />{:else}{S.name}{/if}</h1>
+    <h1>{#if naming}<Rename value={S.name} done={n => { naming = false; if (n) set({ name: n }); }} />{:else}<span title={S.name}>{S.name}</span>{/if}</h1>
     <p>{facts}</p>
     <div><button class="btn stop" onclick={() => go("live?series=" + slug)}><Icon name="live" width={2} />Go live, #{S.next}</button><button class="btn next" onclick={() => go("record?series=" + slug)}><Icon name="rec" />Record, #{S.next}</button></div>
   </header>
@@ -42,7 +42,7 @@
     {#each eps.slice(0, 6) as p (p.name)}
       {@const s = stands(p)}
       <button class="row ep" style={tint(colour)} onclick={() => go("session/" + p.name)} oncontextmenu={e => projectMenu(e, p, series)}>
-        <b>#{p.episode}</b><span><strong>{called(p, series)}</strong><small>{[short(p.created), length(p)].filter(Boolean).join(", ")}</small></span><em class={s.how}>{s.say}</em>
+        <b>#{p.episode}</b><span><strong title={called(p, series)}>{called(p, series)}</strong><small>{[short(p.created), length(p)].filter(Boolean).join(", ")}</small></span><em class={s.how}>{s.say}</em>
       </button>
     {:else}<p class="dim none">No episodes yet</p>{/each}
   </section>
