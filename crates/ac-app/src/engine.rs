@@ -148,6 +148,30 @@ impl Engine {
         }
     }
 
+    /// The app closes: what it started ends with it when nothing began in it (the overlay editor,
+    /// a page before going live). A stream, a recording or a rehearsal goes on.
+    pub async fn leave(&self) {
+        // One that only just started cannot be told yet.
+        for _ in 0..15 {
+            let ours = {
+                let mut child = self.child.lock().unwrap_or_else(PoisonError::into_inner);
+                child
+                    .as_mut()
+                    .is_some_and(|c| matches!(c.try_wait(), Ok(None)))
+            };
+            if !ours {
+                return;
+            }
+            if self.answers() {
+                if self.view().await.is_some_and(|v| v["begun"] == false) {
+                    self.command(json!({ "cmd": "quit" })).await;
+                }
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    }
+
     /// Waits for the last session to be over; one still waiting for a stream is stopped.
     async fn gone(&self) -> bool {
         for _ in 0..60 {

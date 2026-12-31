@@ -185,8 +185,13 @@ fn main() {
             update::watch(app.handle());
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("the app to start");
+        .build(tauri::generate_context!())
+        .expect("the app to start")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                tauri::async_runtime::block_on(app.state::<Engine>().leave());
+            }
+        });
 }
 
 /// Brings the window to the front.
@@ -303,11 +308,15 @@ async fn own(app: &AppHandle, req: Request) -> Response {
             Ok(true) => window.unmaximize(),
             _ => window.maximize(),
         },
+        // For the button that says what a press of it does.
+        ("/app/window", "look") => Ok(()),
         ("/app/window", "close") => window.close(),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     match done {
-        Ok(()) => Json(json!({})).into_response(),
+        Ok(()) => {
+            Json(json!({ "maximized": window.is_maximized().unwrap_or(false) })).into_response()
+        }
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     }
 }
