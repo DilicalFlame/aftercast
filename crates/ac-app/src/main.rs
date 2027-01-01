@@ -87,7 +87,7 @@ fn share_hidden_console() -> std::io::Result<()> {
 
 fn main() {
     #[cfg(windows)]
-    let console = share_hidden_console();
+    let console = std::thread::spawn(share_hidden_console); // it takes a moment: beside the rest
     let home = match ac_core::Home::resolve(None) {
         Ok(home) => home,
         Err(e) => {
@@ -103,10 +103,6 @@ fn main() {
         eprintln!("error: {e}");
     }
     ac_core::logging::init(&home.logs_dir(), 0, false);
-    #[cfg(windows)]
-    if let Err(e) = console {
-        tracing::warn!("no hidden console, tools will open windows: {e}");
-    }
     tauri::Builder::default()
         // First, so a second start only hands its link over and ends.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _dir| {
@@ -137,6 +133,11 @@ fn main() {
             });
         })
         .setup(move |app| {
+            // Before the first tool is started.
+            #[cfg(windows)]
+            if let Ok(Err(e)) = console.join() {
+                tracing::warn!("no hidden console, tools will open windows: {e}");
+            }
             let desk = Desk::new(&home, &config);
             // The first time the welcome page asks about OBS.
             if !first && std::env::var_os(engine::MOCK_ENV).is_none() {
