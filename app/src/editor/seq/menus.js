@@ -2,8 +2,8 @@
 import { keyOf } from "../../ui/actions.svelte.js";
 import { app, audio, ax, ui } from "../core.svelte.js";
 import { menu } from "../pop.js";
-import { addClip, addTitle, addTrack, canHear, canPaste, change, copyClips, duplicate, hearClip, pasteClip, removeClip, reverseClip, setTrack, split } from "./change.js";
-import { choose, media, picked, scenesTrack, trackOf } from "./clips.svelte.js";
+import { addClip, addTitle, addTrack, canHear, canPaste, change, closeGaps, copyClips, duplicate, hearClip, pasteClip, removeClip, reverseClip, setTrack, split } from "./change.js";
+import { choose, laid, media, picked, scenesTrack, trackOf } from "./clips.svelte.js";
 import { pick, swap } from "./library.js";
 import { MOVED, MOVES, wayOf } from "./looks.js";
 import { toggleKey } from "./overlay.js";
@@ -34,11 +34,13 @@ export function clipMenu(e, c) {
   ];
 }
 export function laneMenu(e, track, at) {
-  const t = app.Q.seq.tracks.find(x => x.id === track);
+  const t = app.Q.seq.tracks.find(x => x.id === track), l = laid(track), here = ax(at);
+  const gap = l.some(x => x.a > here) && !l.some(x => x.a <= here && x.b > here) ? here : null, spaced = !t.lock && l.some((x, i) => x.a - (l[i - 1]?.b ?? 0) > 0.01);
   return [
     [t.kind === "audio" ? "Add a sound here" : "Add a picture here", () => pick(t.kind === "audio", a => addClip(track, at, a), { at })],
     t.kind === "video" && ["Add a title here", () => addTitle(at, t.id === scenesTrack() ? undefined : track)],
     canPaste() && ["Paste here", () => pasteClip(ax(at)), keyOf("paste")],
+    "-", gap != null && ["Close this gap", () => closeGaps(track, gap)], spaced && ["Close all gaps on this track", () => closeGaps(track)],
     "-", [t.off ? (t.kind === "audio" ? "Sound back on" : "Show it") : t.kind === "audio" ? "Silence it" : "Hide it", () => setTrack(track, { off: !t.off })],
     [t.lock ? "Unlock it" : "Lock it", () => setTrack(track, { lock: !t.lock })],
     ["One more row of pictures", () => addTrack("video")], ["One more row of sound", () => addTrack("audio")],

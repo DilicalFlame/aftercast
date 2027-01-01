@@ -298,6 +298,24 @@ pub(super) fn to_playhead(
     Ok(())
 }
 
+/// Each of these clips so much sooner, and its other half with it: all that moved.
+pub(super) fn sooner(s: &mut Sequence, b: &Bench, moves: &[(String, f64)]) -> Result<Vec<String>> {
+    let mut all = moves.to_vec();
+    for (id, by) in moves {
+        for h in halves(s, id)? {
+            if !all.iter().any(|m| m.0 == h) {
+                all.push((h, *by));
+            }
+        }
+    }
+    for (id, by) in &all {
+        let c = find_mut(s, id)?;
+        let (x, y) = (b.start(c) - by, b.end(c) - by);
+        b.lay(c, x, y);
+    }
+    Ok(all.into_iter().map(|m| m.0).collect())
+}
+
 /// Closes the gaps of a track between two moments; what follows comes along, and the other
 /// tracks stay.
 pub(super) fn close_gaps(
@@ -311,20 +329,24 @@ pub(super) fn close_gaps(
     if t.ok_or_else(|| format!("There is no track {track}"))?.lock {
         return Err("The track is locked".into());
     }
-    let mut all: Vec<&mut Clip> = s.clips.iter_mut().filter(|c| c.track == track).collect();
+    let mut all: Vec<Clip> = (s.clips.iter().filter(|c| c.track == track))
+        .cloned()
+        .collect();
     all.sort_by(|p, q| p.start.total_cmp(&q.start));
     let (mut end, mut by) = (0.0_f64, 0.0);
+    let mut moves = Vec::new();
     for c in all {
-        let (x, y) = (b.start(c), b.end(c));
+        let (x, y) = (b.start(&c), b.end(&c));
         // The gap before this clip counts when any of it is between the two.
         if x - end > 0.01 && x > from + 0.01 && end < to - 0.01 {
             by += x - end;
         }
         end = end.max(y);
         if by > 0.0 {
-            b.lay(c, x - by, y - by);
+            moves.push((c.id, by));
         }
     }
+    sooner(s, b, &moves)?;
     match by {
         0.0 => Err("There is no gap there".into()),
         _ => Ok(()),

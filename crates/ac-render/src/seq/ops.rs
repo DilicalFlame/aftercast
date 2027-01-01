@@ -283,7 +283,7 @@ fn grow(seq: &mut Sequence, b: &Bench, end: f64) {
 pub fn apply(seq: &Sequence, b: &Bench, what: &Do) -> Result<Sequence> {
     let mut s = seq.clone();
     match what {
-        Do::Remove { ids, close } => remove(&mut s, b, ids, *close),
+        Do::Remove { ids, close } => remove(&mut s, b, ids, *close)?,
         Do::Split { ids, at } => split(&mut s, b, ids, *at)?,
         Do::Duplicate { ids } => {
             let clips: Vec<Clip> = ids
@@ -360,25 +360,31 @@ fn with<T: Serialize + serde::de::DeserializeOwned>(
     serde_json::from_value(v).map_err(|e| format!("That does not fit: {e}"))
 }
 
-fn remove(s: &mut Sequence, b: &Bench, ids: &[String], close: bool) {
+fn remove(s: &mut Sequence, b: &Bench, ids: &[String], close: bool) -> Result<()> {
     let (mut gone, kept): (Vec<Clip>, Vec<Clip>) = std::mem::take(&mut s.clips)
         .into_iter()
         .partition(|c| ids.contains(&c.id));
     s.clips = kept;
     if !close {
-        return;
+        return Ok(());
     }
     // The last first, so that what is before it still stands where it did.
     gone.sort_by(|p, q| q.start.total_cmp(&p.start));
+    // A picture and its sound go together, and close one gap: what followed them moves once.
+    let (mut at, mut moved) = (f64::INFINITY, Vec::new());
     for g in gone {
-        let len = b.end(&g) - b.start(&g);
-        for c in &mut s.clips {
-            if c.track == g.track && c.start >= g.end - 0.01 {
-                let (x, y) = (b.start(c) - len, b.end(c) - len);
-                b.lay(c, x, y);
-            }
+        if (g.start - at).abs() > 0.01 {
+            (at, moved) = (g.start, Vec::new());
         }
+        let len = b.end(&g) - b.start(&g);
+        let after =
+            |c: &&Clip| c.track == g.track && c.start >= g.end - 0.01 && !moved.contains(&c.id);
+        let moves: Vec<_> = (s.clips.iter().filter(after))
+            .map(|c| (c.id.clone(), len))
+            .collect();
+        moved.extend(trim::sooner(s, b, &moves)?);
     }
+    Ok(())
 }
 
 fn split(s: &mut Sequence, b: &Bench, ids: &[String], at: f64) -> Result<()> {

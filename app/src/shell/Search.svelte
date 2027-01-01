@@ -50,7 +50,8 @@
     if (ask.length < 3) { said = []; return; }
     timer = setTimeout(() => api("/api/find?" + new URLSearchParams({ q: ask })).then(g => { if (me === n) said = g.hits.slice(0, 4); }, () => {}), 250);
   });
-  function run(item) { close(); item.run(); }
+  // When the box is gone: what is done may take the focus.
+  function run(item) { close(); setTimeout(item.run); }
   function keys(e) {
     if (e.key === "ArrowDown") at = (at + 1) % all.length;
     else if (e.key === "ArrowUp") at = (at - 1 + all.length) % all.length;

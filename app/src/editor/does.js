@@ -5,14 +5,14 @@ import { can, placed } from "../ui/actions.svelte.js";
 import { fillScreen } from "../ui/Full.svelte";
 import { app, audio, ax, cutLines, lineAt, mark, openPanel, panelShown, pickDo, pickOn, play, q, reveal, reviewDo, scriptRows, seekTo, select, setMode, setPick, show, shuttle, stepBack, stepFrame, toEdge, toggle, total, ui, un, view, zoom } from "./core.svelte.js";
 import { closePop } from "./pop.js";
-import { addClip, addTitle, addTrack, canPaste, choose, clipById, copyClips, copyPart, duplicate, group, order, pasteClip, pick, picked, removeClip, setSnap, soundOnly, split, swap, tlx, toggleKey } from "./seq.svelte.js";
+import { addClip, addTitle, addTrack, canPaste, choose, closeGaps, laid, scenesTrack, slip, trimHere, clipById, copyClips, copyPart, duplicate, group, order, pasteClip, pick, picked, removeClip, setSnap, soundOnly, split, swap, tlx, toggleKey } from "./seq.svelte.js";
 
 // Where the page is, the closest first. A stretch chosen comes before a clip in hand.
 placed(() => {
   if (ui.view === "motion") return ["motion"];
   if (ui.view === "videos") return ["shorts"];
   if (ui.view !== "edit" || !app.P?.ready) return ["elsewhere"];
-  return [pickOn() && "pick", !pickOn() && picked().length && "clip", panelShown("review") && "check", panelShown("words") && "words", "video"].filter(Boolean);
+  return [ui.cut && "cut", pickOn() && "pick", !pickOn() && picked().length && "clip", panelShown("review") && "check", panelShown("words") && "words", "video"].filter(Boolean);
 });
 
 const now = () => audio.currentTime;
@@ -30,6 +30,11 @@ function look(d) { // through what Check found
 }
 const found = what => { const it = app.P.items[ui.review]; reviewDo(what === "play" ? "play" : it?.kind === "mark" ? "show" : what === "keep" ? "skip" : it?.kind === "slow" ? "split" : "cut", it); };
 const unpicked = () => !String(getSelection()); // words chosen in the page are copied as words
+// The clip after the cut nearest to the playhead, on the track in hand or that of the pictures.
+function cutAt() {
+  const l = laid(clip()?.track ?? scenesTrack()), t = ax(now());
+  return l.filter((x, i) => i && Math.abs(x.a - l[i - 1].b) < 0.05).sort((p, r) => Math.abs(p.a - t) - Math.abs(r.a - t))[0]?.c.id ?? "";
+}
 const clip = () => clipById(tlx.clip), hand = () => !pickOn() && picked().length > 0;
 const free = sound => app.Q?.seq.tracks.filter(t => t.kind === (sound ? "audio" : "video") && !t.lock && t.id !== "a1") ?? [];
 const put = sound => () => pick(sound, a => { const t = sound ? free(true).at(-1) : free(false).at(-1); if (t) addClip(t.id, now(), a); });
@@ -49,6 +54,8 @@ can("video", {
   "from-here": () => setPick(now(), ui.pick && ui.pick[1] > now() ? ui.pick[1] : now()), "to-here": () => setPick(ui.pick && ui.pick[0] < now() ? ui.pick[0] : now(), now()),
   "line-cut": [() => { const c = here(); cutLines(c.n, c.n, c.cut); }, () => here() && !here().noise], "line-write": [() => { const n = here().n; ui.sel = n; ui.rewrite = n; }, here],
   "pick-cut": [() => pickDo("cut"), pickOn], "pick-mute": [() => pickDo("mute"), pickOn], "pick-preview": [() => pickDo("preview"), pickOn], "pick-loop": [() => pickDo("loop"), pickOn], "pick-zoom": [() => pickDo("zoom"), pickOn],
+  "trim-start": [() => trimHere(true), () => !pickOn()], "trim-end": [() => trimHere(false), () => !pickOn()], "slip-back": [() => slip(-1), () => hand() && clip()], "slip-on": [() => slip(1), () => hand() && clip()],
+  "open-cut": [() => { ui.cut = cutAt(); }, () => cutAt()], "close-gaps": [() => closeGaps(clip().track), () => hand() && clip()],
   "let-go": () => { if (hand()) choose(null); else pickDo("clear"); closePop(); },
   "clip-split": [() => split(), hand], "clip-remove": [() => removeClip(), hand], "clip-remove-close": [() => removeClip(picked(), true), hand], "clip-key": [() => toggleKey(clip()), () => hand() && clip()],
   copy: [() => (pickOn() ? copyPart() : copyClips()), () => unpicked() && (pickOn() || hand())], paste: [() => pasteClip(), canPaste], duplicate: [() => duplicate(), hand],

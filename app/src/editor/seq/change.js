@@ -1,5 +1,5 @@
 // Changes to the timeline: clips put on it, taken off, split, grouped, pasted.
-import { api, app, audio, ax, clock, doSeq, fail, load, loadVideos, openPanel, saveSeq, start, toast, total, tryDo, ui, un, view } from "../core.svelte.js";
+import { api, app, audio, ax, change as recut, clock, doSeq, fail, load, loadVideos, openPanel, saveSeq, start, toast, total, tryDo, ui, un, view } from "../core.svelte.js";
 import { choose, clipById, copy, media, newId, picked, scenesTrack, tlx, trackOf } from "./clips.svelte.js";
 
 export function change(id, fn, how = saveSeq) { const s = copy(), c = s.clips.find(x => x.id === id); if (!c) return; fn(c, s); return how(s); }
@@ -13,6 +13,12 @@ export function removeClip(ids = picked(), ripple = false) {
 }
 // A title over the frame, at `at` on an overlay track (one is made when there is none).
 export const addTitle = async (at = audio.currentTime, track) => { const made = await act({ do: "add", what: { text: "Title" }, at: ax(at), track }); if (made) showClip(made[0]); };
+// What is before the playhead goes, or what is after it: of the clips in hand, or with none
+// of the line that is said there.
+export const trimHere = start => (picked().length ? act({ do: "to-playhead", ids: picked(), side: start ? "start" : "end", at: ax(audio.currentTime) }) : recut("api/cut/to", { at: audio.currentTime, start, words: tlx.snap }));
+export const closeGaps = (track, at) => doSeq({ do: "close-gaps", track, ...(at == null ? {} : { from: at, to: at }) }); // the one at a second of the video, or all
+// What a clip shows moves by frames inside it.
+export const slip = n => { const c = clipById(tlx.clip); if (c) doSeq({ do: "edge", id: c.id, side: "start", how: "slip", to: Math.max(0, (c.from || 0) + n / (app.Q.seq.fps || 30)) }); };
 export const duplicate = (id = tlx.clip) => id && act({ do: "duplicate", ids: picked().length > 1 && picked().includes(id) ? picked() : [id] });
 // A second of the video as one of the recording, past its end too.
 export const recAt = t => (t <= total() ? un(t) : app.P.duration + t - total());

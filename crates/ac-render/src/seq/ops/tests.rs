@@ -234,6 +234,41 @@ fn the_sound_of_footage_goes_where_its_picture_goes() {
     }
 }
 
+/// Four pieces of footage in a row, a picture and a sound each: the first goes, and the rest
+/// close up together.
+#[test]
+fn a_closed_gap_keeps_pictures_and_sounds_in_time() {
+    let (mut s, plan) = row();
+    s.clips.truncate(5);
+    for i in 0..5 {
+        let mut sound = s.clips[i].clone();
+        (sound.id, sound.track) = (format!("s{i}"), "a2".into());
+        sound.group = Some(format!("g{i}"));
+        s.clips[i].group = sound.group.clone();
+        s.clips.push(sound);
+    }
+    let b = Bench {
+        plan: &plan,
+        recorded: 60.0,
+        source: &by_name,
+    };
+    let run = |s: &Sequence, v: Value| apply(s, &b, &serde_json::from_value(v).unwrap()).unwrap();
+    let starts = |s: &Sequence, track: &str| -> Vec<f64> {
+        let on = s.clips.iter().filter(|c| c.track == track);
+        on.map(|c| c.start).collect()
+    };
+    let both = run(
+        &s,
+        json!({"do": "remove", "ids": ["c1", "s0"], "close": true}),
+    );
+    assert_eq!(starts(&both, "v1"), [0.0, 3.0, 6.0, 9.0]);
+    assert_eq!(starts(&both, "a2"), [0.0, 3.0, 6.0, 9.0]);
+    let holes = run(&s, json!({"do": "remove", "ids": ["c1", "s0", "c3", "s2"]}));
+    let closed = run(&holes, json!({"do": "close-gaps", "track": "v1"}));
+    assert_eq!(starts(&closed, "v1"), [0.0, 3.0, 6.0]);
+    assert_eq!(starts(&closed, "a2"), [0.0, 3.0, 6.0]);
+}
+
 #[test]
 fn a_roll_moves_one_cut_and_nothing_else() {
     let got = after(json!({"do": "edge", "id": "c2", "to": 6.4, "how": "roll"})).unwrap();

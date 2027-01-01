@@ -7,7 +7,7 @@
   import { onMount, untrack } from "svelte";
   import { view, zoom, app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, clipsOn, trackOf, media, scenesTrack, copy, clipMenu, laneMenu, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, addImport, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
+  import { tlx, beside, clipsOn, trackOf, media, scenesTrack, copy, clipMenu, laneMenu, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, addImport, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import { innerHeight } from "svelte/reactivity/window";
   import { sized } from "../ui/sized.svelte.js";
@@ -18,7 +18,7 @@
   import { wheelAlong, RULER } from "./wave.js";
   import { everyFrame } from "./frames.js";
   import { add } from "./elements.svelte.js";
-  import { grabber } from "./timeline/Drag.js";
+  import { aimed, CURSOR, grabber, said } from "./timeline/Drag.js";
   import { saveSeq, openPanel, publish, loadPublish } from "./core.svelte.js";
 
   let { detail = $bindable() } = $props();
@@ -65,8 +65,14 @@
   $effect(() => { const v = rows.find(r => r.voice); nr.wave = { top: v.top, bottom: v.top + v.h, blocks: sound }; nr.rev++; });
 
   /* ---- dragging a clip, or its ends ---- */
-  let held = $state(null); // { id, what: move|start|end }
-  const grab = grabber({ get per() { return axis.span / W; }, get rows() { return rows; }, top: () => body.getBoundingClientRect().top, hold: h => (held = h) });
+  let held = $derived(tlx.held); // { id, how, side, x, y, was }, while it is dragged
+  const grab = grabber({ get per() { return axis.span / W; }, get rows() { return rows; }, top: () => body.getBoundingClientRect().top, hold: h => (tlx.held = h) });
+  const point = (e, c) => { if (!held) e.currentTarget.style.cursor = CURSOR[aimed(e, c).how]; }; // which of them a press would do
+  // Twice on a cut opens it, twice on a clip its settings.
+  function twice(e, c) {
+    const { side } = aimed(e, c), by = side && beside(c, side);
+    if (by) ui.cut = side === "start" ? c.id : by.id; else showClip(c.id);
+  }
   function lane(e, t) { // a click on a track's empty place: the playhead goes there
     if (e.button || e.target !== e.currentTarget) return;
     choose(null);
@@ -141,7 +147,7 @@
 <div class="tl" style:height="{high.now}px" style:grid-template-rows="{H}px">
   <div class="heads">
     <div class="tools" style:height="{RULER}px">
-      <button aria-pressed={tlx.snap} title="Line things up as they are dragged (hold Alt: not this once)" aria-label="Line things up" onclick={() => setSnap(!tlx.snap)}><Icon name="magnet" size={16} /></button>
+      <button aria-pressed={tlx.snap} title="Line things up as they are dragged, and bring along what follows an edge (hold Alt: not this once)" aria-label="Line things up" onclick={() => setSnap(!tlx.snap)}><Icon name="magnet" size={16} /></button>
       <button title="Further away{hint("further")}, or Ctrl and the wheel. Double click: all of it{hint("see-all")}" aria-label="Further away" onclick={() => zoom(2)} ondblclick={() => view(0, Infinity)}><Icon name="minus" size={18} /></button>
       <button title="Closer{hint("closer")}, or Ctrl and the wheel" aria-label="Closer" onclick={() => zoom(0.5)}><Icon name="plus" size={18} /></button>
     </div>
@@ -187,7 +193,7 @@
             {@const m = mk(c)}
             <div class="clip" class:on={picked().includes(c.id)} class:held={held?.id === c.id} class:lost={m && !m.found} class:sound={t.kind === "audio"} class:scene={scenes}
               style="{spot(r, at_)}" style:left="{x + 1}px" style:width="{Math.max(3, w - 3)}px" title={tip(c)}
-              onpointerdown={e => grab(e, c)} oncontextmenu={e => clipCtx(e, c)} ondblclick={() => showClip(c.id)}>
+              onpointerdown={e => grab(e, c)} onpointermove={e => point(e, c)} oncontextmenu={e => clipCtx(e, c)} ondblclick={e => twice(e, c)}>
               <Tile clip={c} {m} {x} {w} full={W} per={axis.span / W} sound={t.kind === "audio"} />
               {#each c.keys ?? [] as k}<i class="kf" style:left="{(k.at / axis.span) * W}px" title="A movement point"></i>{/each}
               {#if t.kind === "audio" && w > 20 && picked().includes(c.id)}<i class="gain" style:bottom="{lvl(c)}%" title="{dB(c.gain ?? 1)} dB: drag up or down" onpointerdown={e => level(e, c)}></i>{#if showDb?.id === c.id}<b class="db">{showDb.d > 0 ? "+" : ""}{showDb.d} dB</b>{/if}{/if}
@@ -208,6 +214,7 @@
     {/if}
     {#if head >= 0 && head <= W}<i class="playhead" style:left="{head}px"></i>{/if}
     {#if !tracks.length && app.Q}<button class="hole" style:left="8px" style:top="{RULER}px" style:height="40px" onclick={() => addTrack("video")}><Icon name="plus" size={18} />Pictures</button>{/if}
+    {#if held && said(held)}<b class="said" style:left="{held.x + 14}px" style:top="{held.y - 34}px">{said(held)}</b>{/if}
     <Pick {X} {W} top={rows.find(r => r.voice).top} />
   </div>
 </div>
@@ -230,7 +237,7 @@
   .lane { position: absolute; left: 0; right: 0; } .lane.off { opacity: .35; }
   .clip { position: absolute; top: 0; bottom: 8px; border-radius: 9px; background: var(--raised); overflow: hidden; cursor: grab; touch-action: none; }
   .scene { border-radius: 13px; } .sound { background: var(--panel); }
-  .clip.held { cursor: grabbing; } .clip.lost { outline: 2px dashed var(--red); outline-offset: -2px; }
+  .clip.held { cursor: grabbing; } .said { position: fixed; z-index: 20; padding: 4px 11px; border-radius: 9px; background: var(--text); color: var(--page); font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: pre; pointer-events: none; } .clip.lost { outline: 2px dashed var(--red); outline-offset: -2px; }
   .clip.on::after { content: ""; position: absolute; inset: 0; border: 2.5px solid var(--text); border-radius: inherit; pointer-events: none; }
   .kf { position: absolute; bottom: 4px; width: 8px; height: 8px; margin-left: -4px; rotate: 45deg; background: var(--marigold); border-radius: 1px; }
   .gain { position: absolute; left: 0; right: 0; height: 7px; margin-bottom: -3px; cursor: ns-resize; background: linear-gradient(var(--marigold), var(--marigold)) center / 100% 2px no-repeat; }

@@ -11,13 +11,13 @@
   let { id, place, on } = $props();
   let at = $derived(read(place));
   const project = read(place).rest[0];
-  let page = $state.raw(null); // { asked(part, q), shown(on) }, once it is there
+  let frame = $state(), page = $state.raw(null); // { asked(part, q), shown(on) }, once it is there
   const held = []; // put there before its page was
   open.set(project, {
     go,
     ready: p => { page = p; held.splice(0).forEach(p.put); },
     put: a => (page ? page.put(a) : held.push(a)), // a file of the library, onto its timeline
-    acts: () => page?.actions?.() ?? [], act: a => page?.act(a), // for Ctrl K
+    acts: () => page?.actions?.() ?? [], act: a => { frame.focus(); return page?.act(a); }, // for Ctrl K; the keys are the project's again
     title: (t, icon) => name(id, t, icon),
     busy: part => { const t = shell.tabs.find(t => t.id === id); if (t) t.busy = part; }, // how far its work is, 0 to 1, or null
     key: e => window.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, code: e.code, altKey: e.altKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey })),
@@ -29,6 +29,6 @@
   $effect(() => page?.shown(on));
 </script>
 
-<iframe title={project} src="/editor.html?p={encodeURIComponent(project)}"></iframe>
+<iframe bind:this={frame} title={project} src="/editor.html?p={encodeURIComponent(project)}"></iframe>
 
 <style>iframe { display: block; width: 100%; height: 100%; border: 0; }</style>

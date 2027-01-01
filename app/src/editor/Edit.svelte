@@ -23,6 +23,8 @@
   import Compare from "./Compare.svelte";
   import CheckSide from "./CheckSide.svelte";
   import Swap from "./Swap.svelte";
+  import Frames from "./Frames.svelte";
+  import TrimView from "./TrimView.svelte";
   import Transport from "./Transport.svelte";
 
   let P = $derived(app.P), Q = $derived(app.Q);
@@ -83,7 +85,8 @@
           <Stage />
           {#if full && !ui.original}<Burn video={full} save={change => keepVideo({ ...full.item, ...change })} />{/if}
         </Canvas>{/if}
-        {#if checking}<Compare />{/if}
+        {#if checking}<Compare />{:else if ui.cut}{#key ui.cut}<TrimView />{/key}{/if}
+        {#if ["slip", "slide"].includes(tlx.held?.how)}<Frames held={tlx.held} />{/if}
         {#if busy}<p class="wait">{busy}</p>{/if}
         {#if !sound}<div class="over"><button onclick={looks}>{ui.original ? "As recorded" : made ? "As it will be made" : "As edited"}<Icon name="down" size={16} /></button><Full class="fill" size={20} /></div>{/if}
       </div>

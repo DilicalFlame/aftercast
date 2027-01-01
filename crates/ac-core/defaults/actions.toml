@@ -2,6 +2,7 @@
 #
 # `in`: the places it works in. The editor looks from the closest to the widest, so one key may
 # do one thing to the clip in hand and another to the whole video:
+#   cut    a cut is opened, large
 #   pick   a stretch of the recording is chosen        clip   a clip is in hand
 #   check  the Check panel is open                     words  the Words panel is open
 #   video  the Video part of the editor                shorts, motion   its other parts
@@ -752,3 +753,97 @@ group = "Looking"
 in = ["library", "settings"]
 keys = ["ctrl+f"]
 find = "search"
+
+[[action]]
+id = "trim-start"
+words = "Trim the start to here"
+group = "Trimming"
+in = ["clip", "video"]
+premiere = ["q"]
+find = "ripple playhead before"
+
+[[action]]
+id = "trim-end"
+words = "Trim the end to here"
+group = "Trimming"
+in = ["clip", "video"]
+premiere = ["w"]
+find = "ripple playhead after"
+
+[[action]]
+id = "slip-back"
+words = "Slip: show it one frame earlier"
+group = "Trimming"
+in = ["clip"]
+premiere = ["ctrl+alt+arrowleft"]
+find = "inside"
+
+[[action]]
+id = "slip-on"
+words = "Slip: show it one frame later"
+group = "Trimming"
+in = ["clip"]
+premiere = ["ctrl+alt+arrowright"]
+find = "inside"
+
+[[action]]
+id = "open-cut"
+words = "Open the cut here"
+group = "Trimming"
+in = ["clip", "video"]
+premiere = ["shift+t"]
+find = "trim frames roll edit point"
+
+[[action]]
+id = "close-gaps"
+words = "Close all gaps on this track"
+group = "Trimming"
+in = ["clip"]
+find = "space holes"
+
+[[action]]
+id = "cut-frame-back"
+words = "The cut one frame back"
+group = "Trimming"
+in = ["cut"]
+keys = ["arrowleft", ","]
+find = "roll"
+
+[[action]]
+id = "cut-frame-on"
+words = "The cut one frame on"
+group = "Trimming"
+in = ["cut"]
+keys = ["arrowright", "."]
+find = "roll"
+
+[[action]]
+id = "cut-five-back"
+words = "The cut five frames back"
+group = "Trimming"
+in = ["cut"]
+keys = ["shift+arrowleft"]
+find = "roll"
+
+[[action]]
+id = "cut-five-on"
+words = "The cut five frames on"
+group = "Trimming"
+in = ["cut"]
+keys = ["shift+arrowright"]
+find = "roll"
+
+[[action]]
+id = "cut-loop"
+words = "Play round the cut"
+group = "Trimming"
+in = ["cut"]
+keys = ["space"]
+find = "loop"
+
+[[action]]
+id = "cut-close"
+words = "Close the cut"
+group = "Trimming"
+in = ["cut"]
+keys = ["escape"]

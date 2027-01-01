@@ -1,7 +1,23 @@
-// Dragging a clip on the timeline: to another place, or one of its ends. What comes of it is
-// asked of the core on the way (`tryDo`), and kept when it is let go.
+// Dragging a clip on the timeline: to another place, by one of its ends, or what it shows
+// under it. What comes of it is asked of the core on the way (`tryDo`), and kept when it is
+// let go. Which one it is, is said by the key held when it begins.
 import { app, audio, ax, doSeq, tryDo, ui } from "../core.svelte.js";
-import { choose, clipById, copy, media, picked, tlx, trackOf } from "../seq.svelte.js";
+import { beside, choose, clipById, copy, media, picked, tlx, trackOf } from "../seq.svelte.js";
+
+const EDGE = 7; // pixels at each end of a clip that take hold of its edge
+const runs = c => ["video", "audio"].includes(media(c)?.kind);
+
+// What a press at `x` of a clip's box would do: { side, how }, with the keys held. An edge
+// ripples with the magnet on, Alt trims it alone, Ctrl rolls the cut. Inside, Alt slips and
+// Alt with Shift slides.
+export function aimed(e, c, box = e.currentTarget.getBoundingClientRect()) {
+  const near = Math.min(EDGE, box.width / 3);
+  const side = e.clientX - box.left < near ? "start" : box.right - e.clientX < near ? "end" : null, ctrl = e.ctrlKey || e.metaKey;
+  if (side) return { side, how: ctrl && beside(c, side) ? "roll" : e.altKey || !tlx.snap ? "trim" : "ripple" };
+  if (e.altKey) return e.shiftKey ? { side: "start", how: "slide" } : runs(c) ? { side: "start", how: "slip" } : { how: "move" };
+  return { how: "move" };
+}
+export const CURSOR = { move: "grab", ripple: "col-resize", roll: "ew-resize", trim: "e-resize", slip: "ew-resize", slide: "ew-resize" };
 
 // `place`: seconds a pixel (`per`), the rows, where the first one is on the page (`top`), and
 // who shows what is held (`hold`).
@@ -9,38 +25,45 @@ export function grabber(place) {
   return function grab(e, c) {
     if (e.button) return;
     e.stopPropagation();
-    if (e.ctrlKey || e.metaKey || e.shiftKey) return choose(c.id, true);
-    if (!picked().includes(c.id)) choose(c.id); else { tlx.clip = c.id; ui.join = ""; }
+    const { side, how } = aimed(e, c), more = (e.ctrlKey || e.metaKey || e.shiftKey) && !e.altKey;
+    if (more && how !== "roll") return choose(c.id, true);
+    if (!more) { if (!picked().includes(c.id)) choose(c.id); else { tlx.clip = c.id; ui.join = ""; } }
     if (trackOf(c)?.lock) return;
     const group = picked().filter(id => id !== c.id && !trackOf(clipById(id))?.lock); // moved along with it
-    const r = e.currentTarget.getBoundingClientRect(), x0 = e.clientX;
-    const what = e.clientX - r.left < 7 ? "start" : r.right - e.clientX < 7 ? "end" : "move";
+    const x0 = e.clientX;
     const s0 = copy(), c0 = s0.clips.find(x => x.id === c.id), a0 = ax(c0.start), b0 = ax(c0.end), kind = trackOf(c0).kind;
     const len = place.per; // seconds a pixel
     // What a clip's edges snap to: the playhead, the other clips, the lines' starts.
     const marks = [ax(audio.currentTime), ...s0.clips.filter(x => x.id !== c.id).flatMap(x => [ax(x.start), ax(x.end)]), ...app.P.chunks.filter(x => !x.cut && !x.noise).map(x => ax(x.s))];
     const snap = (t, ev) => { if (ev.altKey || !tlx.snap) return t; let best = t, d = 7 * len; for (const m of marks) if (Math.abs(m - t) < d) { d = Math.abs(m - t); best = m; } return best; };
     let to = null; // what the drag would do, asked of the core on the way
-    const say = clips => tryDo((to = { do: "lay", clips }));
+    const say = what => tryDo((to = what));
     const move = ev => {
       const dt = (ev.clientX - x0) * len; if (!to && Math.abs(ev.clientX - x0) < 3) return;
-      place.hold({ id: c.id, what });
+      place.hold({ id: c.id, how, side, x: ev.clientX, y: ev.clientY, was: { a: a0, b: b0, from: c0.from || 0 } });
+      if (how === "slip") return say({ do: "edge", id: c.id, how, side, to: Math.max(0, (c0.from || 0) - dt) }); // the picture is pulled along under the clip
+      if (how === "slide") return say({ do: "edge", id: c.id, how, side, to: Math.max(0, a0 + dt) });
+      if (how !== "move") return say({ do: "edge", id: c.id, how, side, to: Math.max(0, snap((side === "start" ? a0 : b0) + dt, ev)) });
       const top = Math.max(0, ax(0));
-      if (what === "move") {
-        // The start or the end, whichever is nearer something to snap to.
-        let a = a0 + dt; const da = snap(a, ev) - a, db = snap(b0 + dt, ev) - (b0 + dt);
-        a = Math.max(top, a + (da && (!db || Math.abs(da) <= Math.abs(db)) ? da : db));
-        // One clip alone may go across tracks of its kind; the others picked go as far as it.
-        const y = ev.clientY - place.top(), row = place.rows.find(r => r.t && y >= r.top && y < r.top + r.h);
-        const track = !group.length && row && row.t.kind === kind && !row.t.lock ? row.t.id : undefined;
-        say([{ id: c.id, on: a, off: a + (b0 - a0), track }, ...group.map(id => { const g = s0.clips.find(y => y.id === id); return { id, on: Math.max(top, ax(g.start) + a - a0), off: ax(g.end) + a - a0 }; })]);
-      } else if (what === "start") {
-        const a = Math.max(top, Math.min(b0 - 0.1, snap(a0 + dt, ev))), k = media(c0)?.kind;
-        say([{ id: c.id, on: a, off: b0, from: k === "video" || k === "audio" ? (c0.from || 0) + (a - a0) : undefined }]);
-      } else say([{ id: c.id, on: a0, off: Math.max(a0 + 0.1, snap(b0 + dt, ev)) }]);
+      // The start or the end, whichever is nearer something to snap to.
+      let a = a0 + dt; const da = snap(a, ev) - a, db = snap(b0 + dt, ev) - (b0 + dt);
+      a = Math.max(top, a + (da && (!db || Math.abs(da) <= Math.abs(db)) ? da : db));
+      // One clip alone may go across tracks of its kind; the others picked go as far as it.
+      const y = ev.clientY - place.top(), row = place.rows.find(r => r.t && y >= r.top && y < r.top + r.h);
+      const track = !group.length && row && row.t.kind === kind && !row.t.lock ? row.t.id : undefined;
+      say({ do: "lay", clips: [{ id: c.id, on: a, off: a + (b0 - a0), track }, ...group.map(id => { const g = s0.clips.find(y => y.id === id); return { id, on: Math.max(top, ax(g.start) + a - a0), off: ax(g.end) + a - a0 }; })] });
     };
     // Moved or drawn out past the end, a clip takes the video with it.
-    const up = () => { removeEventListener("pointermove", move); place.hold(null); if (to) doSeq(to); };
+    const up = () => { removeEventListener("pointermove", move); place.hold(null); if (to) doSeq(to); else if (more) choose(c.id, true); };
     addEventListener("pointermove", move); addEventListener("pointerup", up, { once: true });
-  }
+  };
+}
+
+// What a drag has done so far, for the label at the pointer.
+const NAMES = { ripple: "", trim: "Alone", roll: "Both", slip: "Inside", slide: "Between" };
+export function said(held) {
+  const c = held && clipById(held.id); if (!c || held.how === "move") return "";
+  const a = ax(c.start), b = ax(c.end), sign = d => (d > 0 ? "+" : "") + d.toFixed(2) + " s";
+  const by = held.how === "slip" ? (c.from || 0) - held.was.from : held.how === "slide" ? a - held.was.a : b - a - (held.was.b - held.was.a);
+  return [NAMES[held.how], sign(by), (b - a).toFixed(2) + " s long"].filter(Boolean).join("  ");
 }

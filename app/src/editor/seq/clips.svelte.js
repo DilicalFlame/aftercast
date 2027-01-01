@@ -5,6 +5,7 @@ export const tlx = $state({
   clip: null, // the clip in hand, by id
   try: null, // { id, asset }: a replacement tried in a clip's place, not kept yet
   sel: [], // every clip picked (Ctrl or Shift click adds), the one in hand among them
+  held: null, // what is dragged on the timeline: see `said` in timeline/Drag.js
   mode: "live", // the picture: drawn live, or the rendered preview
   snap: localStorage.getItem("snap") !== "off", // what is dragged lines up with what is near
 });
@@ -21,6 +22,8 @@ export const live = set => ({ ontry: v => set(v, trySeq), onchange: v => set(v, 
 /* ---- the timeline as it stands ---- */
 export const seq = () => app.Q?.seq;
 export const clipsOn = id => (app.Q?.seq.clips ?? []).filter(c => c.track === id);
+// The clip that stands right beside one on its track, at its start or its end.
+export const beside = (c, side) => { const [x, near] = side === "start" ? [toEdit(c.start), o => toEdit(o.end)] : [toEdit(c.end), o => toEdit(o.start)]; return clipsOn(c.track).find(o => o.id !== c.id && Math.abs(near(o) - x) < 0.05); };
 export const clipById = id => app.Q?.seq.clips.find(c => c.id === id);
 export const trackOf = c => app.Q?.seq.tracks.find(t => t.id === c.track);
 export const media = c => app.Q?.media[c.id];
