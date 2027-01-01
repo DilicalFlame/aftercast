@@ -7,7 +7,7 @@
   import { everyFrame } from "./frames.js";
   import { app, ui, audio, toEdit } from "./core.svelte.js";
   import { add, addFile, penDone, pathOf, reshape } from "./elements.svelte.js";
-  import { tlx, laid, lanes, scenesTrack, trans, moved, media, showClip, keyed, clipUrl, mixer, sync, choose, transform, place as placeAll, picked, trackOf, saveNow, trySeq } from "./seq.svelte.js";
+  import { tlx, rate, laid, lanes, scenesTrack, trans, moved, media, showClip, keyed, clipUrl, mixer, sync, choose, transform, place as placeAll, picked, trackOf, saveNow, trySeq } from "./seq.svelte.js";
 
   // live: always drawn, never the rendered preview. view: the view it plays in.
   let { live = false, view = "edit" } = $props();
@@ -252,7 +252,7 @@
     if (Math.abs(now - te) > 0.001) te = now;
     if (rendered && pv) sync(pv, now, playing);
     measure();
-    for (const v of stage?.querySelectorAll("video[data-at]") ?? []) sync(v, +v.dataset.from + (now - +v.dataset.at), playing);
+    for (const v of stage?.querySelectorAll("video[data-at]") ?? []) sync(v, +v.dataset.from + (now - +v.dataset.at) * +v.dataset.rate, playing, +v.dataset.rate);
     sounds.play(audio.currentTime, playing, !rendered);
   }
 </script>
@@ -276,7 +276,7 @@
         {#if l.c.text && !l.c.file}
           <div class="title">{#each l.c.text.trim().split("\n") as line}<p>{line}</p>{/each}</div>
         {:else if m?.kind === "video"}
-          <video {src} data-at={l.a} data-from={(m.from || 0) + (tried ? 0 : l.c.from || 0)} muted preload="auto" style:transform={s.inner + flip(l.c)} style:object-view-box={viewbox(l.c)} class:whole={l.c.fit === "contain"} disablepictureinpicture></video>
+          <video {src} data-at={l.a} data-rate={tried ? 1 : rate(l.c)} data-from={(m.from || 0) + (tried ? 0 : l.c.from || 0)} muted preload="auto" style:transform={s.inner + flip(l.c)} style:object-view-box={viewbox(l.c)} class:whole={l.c.fit === "contain"} disablepictureinpicture></video>
         {:else if m}
           <img {src} alt="" style:transform={s.inner + flip(l.c)} style:object-view-box={viewbox(l.c)} class:whole={l.c.fit === "contain" || !l.scene} />
         {/if}

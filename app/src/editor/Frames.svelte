@@ -1,10 +1,10 @@
 <script>
   // The frames a slip or a slide changes, large over the picture while it goes on.
   import { ax } from "./core.svelte.js";
-  import { beside, clipById, clipUrl, media, nameOf, seq } from "./seq.svelte.js";
+  import { sourceAt, beside, clipById, clipUrl, media, nameOf, seq } from "./seq.svelte.js";
   let { held } = $props();
   const frame = () => 1 / (seq()?.fps || 30);
-  const first = c => ({ c, at: c.from || 0 }), last = c => ({ c, at: (c.from || 0) + ax(c.end) - ax(c.start) - frame() });
+  const first = c => ({ c, at: c.from || 0 }), last = c => ({ c, at: sourceAt(c, ax(c.end) - ax(c.start) - frame()) });
   let c = $derived(clipById(held.id));
   let before = $derived(c && beside(c, "start")), after = $derived(c && beside(c, "end"));
   let all = $derived(!c ? [] : held.how === "slip" ? [first(c), last(c)] : [before && last(before), first(c), last(c), after && first(after)].filter(Boolean));

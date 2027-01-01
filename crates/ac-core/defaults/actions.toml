@@ -944,3 +944,33 @@ words = "Picture first at this cut"
 group = "Clips"
 in = ["clip", "video"]
 find = "l cut"
+
+[[action]]
+id = "speed"
+words = "How fast it plays"
+group = "Clips"
+in = ["clip"]
+keys = ["r"]
+find = "speed slow motion faster duration rate"
+
+[[action]]
+id = "freeze"
+words = "Freeze here"
+group = "Clips"
+in = ["clip"]
+find = "still frame hold stop"
+
+[[action]]
+id = "rejoin"
+words = "Join every cut one file goes on through"
+group = "Clips"
+in = ["video"]
+find = "through edit heal"
+
+[[action]]
+id = "paste-some"
+words = "Paste some of a clip"
+group = "Clips"
+in = ["clip"]
+keys = ["ctrl+alt+v"]
+find = "paste attributes effects"

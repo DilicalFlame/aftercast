@@ -2,22 +2,22 @@
 // under it. What comes of it is asked of the core on the way (`tryDo`), and kept when it is
 // let go. Which one it is, is said by the key held when it begins.
 import { app, audio, ax, doSeq, tryDo, ui } from "../core.svelte.js";
-import { beside, choose, clipById, copy, media, picked, tlx, trackOf } from "../seq.svelte.js";
+import { beside, choose, clipById, copy, picked, rate, runs, sourceAt, tlx, trackOf } from "../seq.svelte.js";
 
 const EDGE = 7; // pixels at each end of a clip that take hold of its edge
-const runs = c => ["video", "audio"].includes(media(c)?.kind);
 
 // What a press at `x` of a clip's box would do: { side, how, alone }, with the keys held. An
-// edge ripples with the magnet on, Alt trims it alone, without its other half too, Ctrl rolls the cut. Inside, Alt slips and
-// Alt with Shift slides.
+// edge ripples with the magnet on, Alt trims it alone, without its other half too, Ctrl rolls the cut, or
+// stretches the clip when nothing is beside it, as Ctrl with Alt always does. Inside, Alt slips and Alt with Shift slides.
 export function aimed(e, c, box = e.currentTarget.getBoundingClientRect()) {
   const near = Math.min(EDGE, box.width / 3);
   const side = e.clientX - box.left < near ? "start" : box.right - e.clientX < near ? "end" : null, ctrl = e.ctrlKey || e.metaKey;
+  if (side && ctrl && runs(c) && (e.altKey || !beside(c, side))) return { side, how: "stretch" };
   if (side) return { side, how: ctrl && beside(c, side) ? "roll" : e.altKey || !tlx.snap ? "trim" : "ripple", alone: e.altKey };
   if (e.altKey) return e.shiftKey ? { side: "start", how: "slide" } : runs(c) ? { side: "start", how: "slip" } : { how: "move" };
   return { how: "move" };
 }
-export const CURSOR = { move: "grab", ripple: "col-resize", roll: "ew-resize", trim: "e-resize", slip: "ew-resize", slide: "ew-resize" };
+export const CURSOR = { move: "grab", ripple: "col-resize", roll: "ew-resize", trim: "e-resize", slip: "ew-resize", slide: "ew-resize", stretch: "col-resize" };
 
 // `place`: seconds a pixel (`per`), the rows, where the first one is on the page (`top`), and
 // who shows what is held (`hold`).
@@ -26,7 +26,7 @@ export function grabber(place) {
     if (e.button) return;
     e.stopPropagation();
     const { side, how, alone = false } = aimed(e, c), more = (e.ctrlKey || e.metaKey || e.shiftKey) && !e.altKey;
-    if (more && how !== "roll") return choose(c.id, true);
+    if (more && !["roll", "stretch"].includes(how)) return choose(c.id, true);
     if (!more) { if (!picked().includes(c.id)) choose(c.id); else { tlx.clip = c.id; ui.join = ""; } }
     if (trackOf(c)?.lock) return;
     const group = picked().filter(id => id !== c.id && !trackOf(clipById(id))?.lock); // moved along with it
@@ -41,7 +41,7 @@ export function grabber(place) {
     const move = ev => {
       const dt = (ev.clientX - x0) * len; if (!to && Math.abs(ev.clientX - x0) < 3) return;
       place.hold({ id: c.id, how, side, x: ev.clientX, y: ev.clientY, was: { a: a0, b: b0, from: c0.from || 0 } });
-      if (how === "slip") return say({ do: "edge", id: c.id, how, side, to: Math.max(0, (c0.from || 0) - dt) }); // the picture is pulled along under the clip
+      if (how === "slip") return say({ do: "edge", id: c.id, how, side, to: Math.max(0, sourceAt(c0, -dt)) }); // the picture is pulled along under the clip
       if (how === "slide") return say({ do: "edge", id: c.id, how, side, to: Math.max(0, a0 + dt) });
       if (how !== "move") return say({ do: "edge", id: c.id, how, side, alone, to: Math.max(0, snap((side === "start" ? a0 : b0) + dt, ev)) });
       const top = Math.max(0, ax(0));
@@ -60,10 +60,11 @@ export function grabber(place) {
 }
 
 // What a drag has done so far, for the label at the pointer.
-const NAMES = { ripple: "", trim: "Alone", roll: "Both", slip: "Inside", slide: "Between" };
+const NAMES = { ripple: "", trim: "Alone", roll: "Both", slip: "Inside", slide: "Between", stretch: "" };
 export function said(held) {
   const c = held && clipById(held.id); if (!c || held.how === "move") return "";
   const a = ax(c.start), b = ax(c.end), sign = d => (d > 0 ? "+" : "") + d.toFixed(2) + " s";
   const by = held.how === "slip" ? (c.from || 0) - held.was.from : held.how === "slide" ? a - held.was.a : b - a - (held.was.b - held.was.a);
+  if (held.how === "stretch") return `${Math.round(rate(c) * 100)}%  ${(b - a).toFixed(2)} s long`;
   return [NAMES[held.how], sign(by), (b - a).toFixed(2) + " s long"].filter(Boolean).join("  ");
 }

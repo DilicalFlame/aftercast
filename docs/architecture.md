@@ -106,6 +106,10 @@ Dependencies go one way: `ac-core` knows none of the others, and nothing but the
 | a trim, or what a drag on the timeline does | `ac-render/src/seq/ops/trim.rs`, and which keys make which: `app/src/editor/timeline/Drag.js` |
 | a picture and its sound as two halves, voice first, out of step, two sounds that cross | `ac-render/src/seq/ops/pair.rs`, heard by `seq/sound.rs`; on the page `halves` in `app/src/editor/seq/clips.svelte.js` and `app/src/editor/timeline/Cross.svelte` |
 | which tracks a change reaches (their lights), and which stay put | `Track::aimed` and `free` in `ac-render/src/seq/clip.rs` |
+| a clip's speed, a still, cuts joined again | `ac-render/src/seq/ops/pace.rs`; time inside a clip is `Clip::source_at`, and `sourceAt` in `app/src/editor/seq/clips.svelte.js`; the box is `app/src/editor/clip/Pace.svelte` |
+| some of a clip pasted on others | `ac-render/src/seq/ops/some.rs` and `SOME` in `app/src/editor/seq/change.js`, which name the same fields |
+| a still made, or another take found by its sound | `aftercast/src/clip_cmd/files.rs` |
+| a sound higher or lower | `paced_sound` in `ac-render/src/seq/sound.rs`, in the page `app/src/editor/seq/pitch.js` |
 | a key, or what Ctrl K finds | `ac-core/defaults/actions.toml` (`ac-core/src/action.rs` reads it), then who does it: `can` of `app/src/ui/actions.svelte.js`, for the editor in `app/src/editor/does.js` |
 | how a video is made | `ac-render/src/make.rs`, the timeline in `ac-render/src/seq/` |
 | a pane or a key in the terminal | `ac-tui/src/panes.rs`, `keys.rs`, `modals.rs` |

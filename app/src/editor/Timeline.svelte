@@ -7,7 +7,7 @@
   import { onMount, untrack } from "svelte";
   import { view, zoom, app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, beside, clipsOn, media, scenesTrack, clipMenu, cutMenu, laneMenu, aim, aimed as lit, soundOf, crossings, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, addImport, picked, choose, setWaits, dB, gainOf, setVoice, live, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
+  import { tlx, clipById, beside, clipsOn, media, scenesTrack, clipMenu, cutMenu, replaceMenu, through, laneMenu, aim, aimed as lit, soundOf, crossings, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, addImport, picked, choose, setWaits, dB, gainOf, setVoice, live, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import { innerHeight } from "svelte/reactivity/window";
   import { sized } from "../ui/sized.svelte.js";
@@ -71,6 +71,7 @@
   let held = $derived(tlx.held); // { id, how, side, x, y, was }, while it is dragged
   const grab = grabber({ get per() { return axis.span / W; }, get rows() { return rows; }, top: () => body.getBoundingClientRect().top, hold: h => (tlx.held = h) });
   const point = (e, c) => { if (!held) e.currentTarget.style.cursor = CURSOR[aimed(e, c).how]; }; // which of them a press would do
+  let same = $derived.by(() => { axis.rev; return through(); });
   // Twice on a cut opens it, twice on a clip its settings.
   function twice(e, c) {
     const { side } = aimed(e, c), by = side && beside(c, side);
@@ -86,15 +87,20 @@
     e.preventDefault();
     const file = e.dataTransfer.getData("application/x-import");
     tlx.carried = ghost = null;
+    const over_ = e.altKey && r_(t)?.clips.find(x => x.c.id === onto(e))?.c;
+    if (file && over_) { choose(over_.id); return menu({ type: "contextmenu", clientX: e.clientX, clientY: e.clientY }, replaceMenu(over_, JSON.parse(file))); }
     if (file) return addImport(JSON.parse(file), ax(at(e)), t.id, goes(e));
     const it = e.dataTransfer.getData("application/x-element");
     if (it && t.kind === "video") add(JSON.parse(it), { at: at(e), track: t.id });
   }
   // A file dragged over it: a line where it pushes its way in, a box over what gives way.
   let ghost = $state(null); // { x, w, top, h, how }
+  const onto = e => e.target.closest(".clip")?.dataset.id, r_ = t => rows.find(r => r.t?.id === t.id); // the clip it is over
   const goes = e => ((e.ctrlKey || e.metaKey) !== tlx.snap ? "insert" : "overwrite");
   function over(e, r) {
-    e.preventDefault(); const f = tlx.carried; if (!f) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = "copy"; const f = tlx.carried; if (!f) return;
+    const c = e.altKey && clipById(onto(e)); // with Alt it takes the place of a clip
+    if (c) return (ghost = { x: X(c.start), w: X(c.end) - X(c.start), top: r.top, h: r.h - GAP, how: "overwrite" });
     const x = e.clientX - body.getBoundingClientRect().left;
     ghost = { x, w: ((f.len ?? 5) / axis.span) * W, top: r.top, h: r.h - GAP, how: goes(e) };
   }
@@ -103,7 +109,7 @@
   function clipCtx(e, c) { // at a cut, what can be done with the cut comes first
     e.preventDefault(); e.stopPropagation();
     const { side } = aimed(e, c), by = side && beside(c, side), next = side === "start" ? c : by, own = clipMenu(e, c);
-    menu(e, by && soundOf(next) ? [...cutMenu(next.id), "-", ...own] : own);
+    menu(e, by && (soundOf(next) || same.has(next.id)) ? [...cutMenu(next.id), "-", ...own] : own);
   }
   function headCtx(e, t) { e.preventDefault(); e.stopPropagation(); menu(e, laneMenu(e, t.id, audio.currentTime)); }
 
@@ -199,11 +205,11 @@
           {@const w = X(c.end) - x}
           {#if x + w > -40 && x < W + 40 && w > 0}
             {@const m = mk(c)}
-            <div class="clip" class:on={picked().includes(c.id)} class:held={held?.id === c.id} class:lost={m && !m.found} class:sound={t.kind === "audio"} class:scene={scenes}
+            <div class="clip" data-id={c.id} class:on={picked().includes(c.id)} class:held={held?.id === c.id} class:lost={m && !m.found} class:sound={t.kind === "audio"} class:scene={scenes}
               style="{spot(r, at_)}" style:left="{x + 1}px" style:width="{Math.max(3, w - 3)}px" title={tip(c)}
               onpointerdown={e => grab(e, c)} onpointermove={e => point(e, c)} oncontextmenu={e => clipCtx(e, c)} ondblclick={e => twice(e, c)}>
               <Tile clip={c} {m} {x} {w} full={W} per={axis.span / W} sound={t.kind === "audio"} />
-              <Signs clip={c} {X} {W} per={axis.span / W} {x} {w} />
+              <Signs clip={c} {X} {W} per={axis.span / W} {x} {w} goes={same.has(c.id)} />
             </div>
           {/if}
         {/each}

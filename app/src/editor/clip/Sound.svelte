@@ -13,6 +13,7 @@
 <Switch label="Goes down when you speak" on={!!c.duck} set={v => set("duck", v || null)} />
 <Switch label="Starts again at its end" on={!!c.loop} set={v => set("loop", v || null)} />
 <Slide label="Left or right" value={Math.round((c.pan ?? 0) * 100)} min={-100} max={100} step={5} say={v => (v ? Math.abs(v) + (v < 0 ? " left" : " right") : "Middle")} {...live((v, how) => set("pan", v ? v / 100 : null, how))} />
+<Slide label="Higher or lower" value={c.pitch ?? 0} min={-12} max={12} step={1} say={v => (v ? `${v > 0 ? "+" : ""}${v} half ${Math.abs(v) === 1 ? "tone" : "tones"}` : "As it is")} {...live((v, how) => set("pitch", v || null, how))} />
 <Slide label="Fades in over" value={c.fade_in ?? 0} max={5} step={0.1} say={v => v.toFixed(1) + " s"} {...live((v, how) => set("fade_in", v || null, how))} />
 <Slide label="Fades out over" value={c.fade_out ?? 0} max={5} step={0.1} say={v => v.toFixed(1) + " s"} {...live((v, how) => set("fade_out", v || null, how))} />
 <div class="set"><span>Starts at</span><Num plain value={c.from ?? 0} min={0} step={0.1} unit=" s" title="Where in its file it starts" {...live((v, how) => set("from", v || null, how))} /></div>

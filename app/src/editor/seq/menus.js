@@ -2,8 +2,8 @@
 import { keyOf } from "../../ui/actions.svelte.js";
 import { app, audio, ax, mark, seekTo, ui } from "../core.svelte.js";
 import { menu } from "../pop.js";
-import { addClip, addTitle, addTrack, canHear, canPaste, change, closeGaps, copyClips, duplicate, hearClip, inStep, lead, pasteClip, pickAhead, removeClip, reverseClip, setTrack, split, toggleLink } from "./change.js";
-import { adrift, choose, halves, laid, media, picked, scenesTrack, trackOf } from "./clips.svelte.js";
+import { addClip, addTitle, addTrack, canHear, canPaste, change, closeGaps, copyClips, duplicate, freeze, hearClip, inStep, lead, pasteClip, pickAhead, rejoin, removeClip, replaceFile, setTrack, split, toggleLink } from "./change.js";
+import { adrift, choose, halves, laid, media, picked, rate, runs, soundOf, through, scenesTrack, trackOf } from "./clips.svelte.js";
 import { pick, swap } from "./library.js";
 import { MOVED, MOVES, wayOf } from "./looks.js";
 import { toggleKey } from "./overlay.js";
@@ -31,14 +31,23 @@ export function clipMenu(e, c) {
     ["Copy", () => copyClips(), keyOf("copy")],
     ["Duplicate", () => duplicate(c.id), keyOf("duplicate")],
     ["Save to the library", () => import("../elements.svelte.js").then(m => m.saveFavorite())],
-    ["video", "audio"].includes(media(c)?.kind) && [c.unreversed ? "Play it forwards" : "Play it backwards", () => reverseClip(c.id)], "-",
+    runs(c) && [`Speed: ${Math.round(rate(c) * 100)}%`, () => (ui.pace = true), keyOf("speed")],
+    media(c)?.kind === "video" && ["Freeze here", () => freeze(c.id), keyOf("freeze")],
+    canPaste() && ["Paste some of it", () => (ui.some = true), keyOf("paste-some")], "-",
     [n > 1 ? `Remove all ${n}` : "Remove", () => removeClip(), keyOf("clip-remove")],
     ["Remove and close the gap", () => removeClip(picked(), true), keyOf("clip-remove-close")],
   ];
 }
+// A file dropped on a clip with Alt: what it takes its place as.
+export const replaceMenu = (c, f) => [
+  ["From its start", () => replaceFile(c.id, f)],
+  f.len && ["From its start, slower if it is short", () => replaceFile(c.id, f, { slow: true })],
+  f.sound && soundOf(c) && ["Where it sounds the same", () => replaceFile(c.id, f, { by_sound: true })],
+];
 export const cutMenu = id => [ // of a cut: the clip that comes after it
   ["Open the cut", () => { ui.cut = id; }, keyOf("open-cut")], "-",
-  ["Voice first", () => lead(id, 0.5), keyOf("voice-first")], ["Picture first", () => lead(id, -0.5), keyOf("picture-first")], ["Both at once", () => lead(id, 0)],
+  ["Voice first", () => lead(id, 0.5), keyOf("voice-first")], ["Picture first", () => lead(id, -0.5), keyOf("picture-first")], ["Both at once", () => lead(id, 0)], "-",
+  through().has(id) && ["Join them again", () => rejoin([id])], through().size > 1 && ["Join all of these", () => rejoin()],
 ];
 export function laneMenu(e, track, at) {
   const t = app.Q.seq.tracks.find(x => x.id === track), l = laid(track), here = ax(at);

@@ -27,6 +27,26 @@ export const seq = () => app.Q?.seq;
 export const clipsOn = id => (app.Q?.seq.clips ?? []).filter(c => c.track === id);
 // The clip that stands right beside one on its track, at its start or its end.
 export const beside = (c, side) => { const [x, near] = side === "start" ? [toEdit(c.start), o => toEdit(o.end)] : [toEdit(c.end), o => toEdit(o.start)]; return clipsOn(c.track).find(o => o.id !== c.id && Math.abs(near(o) - x) < 0.05); };
+/* ---- time inside a clip: as `source_at` and `shown_at` in ac-render ---- */
+export const runs = c => ["video", "audio"].includes(media(c)?.kind);
+export const rate = c => Math.min(10, Math.max(0.1, c.speed ?? 1));
+export const sourceAt = (c, t) => (c.from || 0) + t * rate(c); // the second of its source that plays `t` seconds after it comes on
+export const shownAt = (c, second) => (second - (c.from || 0)) / rate(c);
+// The cuts one file goes on through, by the clip after each (`through` in ac-render).
+const look = ({ id, label, start, end, from, into, out, group, link, scene, anim_in, anim_out, cross, fade_in, fade_out, keys, ...c }) => JSON.stringify(Object.entries(c).sort(([a], [b]) => (a < b ? -1 : 1)));
+export function through() {
+  const near = (a, b) => Math.abs(a - b) < 0.004, out = new Set();
+  for (const t of app.Q?.seq.tracks ?? []) {
+    const l = clipsOn(t.id).map(c => ({ c, a: toEdit(c.start), b: toEdit(c.end) })).sort((p, r) => p.a - r.a);
+    l.forEach(({ c: r, a }, i) => {
+      if (r.into || !runs(r)) return;
+      const p = l.slice(0, i).findLast(p => near(p.b, a) && near(sourceAt(p.c, p.b - p.a), r.from || 0)); if (!p) return;
+      const k = p.c.keys ?? [], n = r.keys ?? [];
+      if (look(p.c) === look(r) && k.length === n.length && k.every((x, j) => near(x.at - (p.b - p.a), n[j].at))) out.add(r.id);
+    });
+  }
+  return out;
+}
 /* ---- a picture and its sound ---- */
 // The other half of a piece of footage: one with the same link, or from before there were
 // links, one of its group and file beside it (`halves` in ac-render).
@@ -40,7 +60,7 @@ export const soundOf = c => (kindOf(c) === "audio" ? c : halves(c).find(o => kin
 export function adrift(c) {
   const all = [c, ...halves(c)], s = all.find(o => kindOf(o) === "audio"), v = all.find(o => kindOf(o) === "video" && s && o.asset === s.asset && o.file === s.file);
   if (!s || !v) return 0;
-  const at = o => toEdit(o.start) - (o.from || 0), by = at(s) - at(v);
+  const at = o => toEdit(o.start) - ((o.from || 0) - (s.from || 0)) / rate(s), by = at(s) - at(v);
   return Math.abs(by) * (app.Q.seq.fps || 30) > 0.6 ? by : 0;
 }
 // Where the sounds of a track cross: the later one, from `a` to `b` of the video.

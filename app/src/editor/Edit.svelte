@@ -26,6 +26,8 @@
   import Frames from "./Frames.svelte";
   import TrimView from "./TrimView.svelte";
   import Clock from "./Clock.svelte";
+  import Pace from "./clip/Pace.svelte";
+  import Some from "./clip/Some.svelte";
   import Transport from "./Transport.svelte";
 
   let P = $derived(app.P), Q = $derived(app.Q);
@@ -108,6 +110,7 @@
     {#if ui.swap}{#key ui.swap}<Swap />{/key}{/if}
   </div>
   <div class="below"><Timeline bind:detail /></div>
+  {#if ui.pace}<Pace />{/if}{#if ui.some}<Some />{/if}
 </section>
 
 <style>

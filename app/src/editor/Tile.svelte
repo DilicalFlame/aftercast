@@ -16,7 +16,7 @@
 <script>
   // What a clip looks like on the timeline: its picture again and again, its words, or its sound.
   import { C, app, nr } from "./core.svelte.js";
-  import { clipUrl, nameOf } from "./seq.svelte.js";
+  import { clipUrl, nameOf, rate, sourceAt } from "./seq.svelte.js";
   import { loudest } from "./wave.js";
   let { clip: c, m, x, w, full, per, sound } = $props();
 
@@ -31,8 +31,8 @@
     const name = a + (tag ? tag + 18 : 0), len = peaks.length / 100;
     for (let k = Math.ceil(a / 5); k * 5 < b; k++) {
       if (k * 5 < name) continue;
-      let s = (c.from || 0) + k * 5 * per; if (c.loop && len) s %= len; if (s > len) break;
-      const h = Math.max(3 * d, loudest(peaks, s, s + 5 * per) * (H - 10 * d));
+      let s = sourceAt(c, k * 5 * per); if (c.loop && len) s %= len; if (s > len) break;
+      const h = Math.max(3 * d, loudest(peaks, s, s + 5 * per * rate(c)) * (H - 10 * d));
       g.beginPath(); g.roundRect((k * 5 - a) * d, (H - h) / 2, 2 * d, h, d); g.fill();
     }
   });

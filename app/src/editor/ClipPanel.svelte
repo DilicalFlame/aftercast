@@ -5,7 +5,7 @@
   import { everyFrame } from "./frames.js";
   import { onMount } from "svelte";
   import { app, ui, toast, toEdit, audio } from "./core.svelte.js";
-  import { tlx, soundOf, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, MOVES, picked, keyed, into, setKeyed, toggleKey, align, spread, order, dB, gainOf, live, group, setCrop, trySeq, swap, hearClip, canHear, reverseClip, wayOf, trans, MOVED, LOOKS, lookOf, nameOf, clipUrl } from "./seq.svelte.js";
+  import { tlx, rate, soundOf, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, MOVES, picked, keyed, into, setKeyed, toggleKey, align, spread, order, dB, gainOf, live, group, setCrop, trySeq, swap, hearClip, canHear, reverseClip, wayOf, trans, MOVED, LOOKS, lookOf, nameOf, clipUrl } from "./seq.svelte.js";
   import { restyle, fonts, loadFonts, merge, canMerge, redraw, restyled } from "./elements.svelte.js";
   import { menu } from "./pop.js";
   import Icon from "../ui/Icon.svelte";
@@ -167,7 +167,7 @@
           <div class="set"><span>Moves</span><Choose value={c.move ?? "none"} options={MOVES.map(x => [x, MOVED[x]])} pick={v => set("move", v === "none" ? null : v)} label="Moves" /></div>
           <div class="set"><span>Look</span><button class="opens" onclick={e => menu(e, LOOKS.map(([name, g]) => [name, () => set("grade", g), null, lookOf(c.grade) === name]), { under: e.currentTarget })}>{lookOf(c.grade)}<Icon name="down" size={16} /></button></div>
         {/if}
-        {#if m?.kind === "video"}<Switch label="Backwards" on={!!c.unreversed} set={() => reverseClip(c.id)} />{/if}
+        {#if m?.kind === "video"}<div class="set"><span>Speed</span><button class="opens" title="How fast it plays{hint("speed")}" onclick={() => (ui.pace = true)}>{Math.round(rate(c) * 100)}%{c.unreversed ? ", backwards" : ""}<Icon name="right" size={16} /></button></div>{/if}
         {#if !scene}
           <Slide label="See through" value={Math.round((1 - k.opacity) * 100)} say={v => v + "%"} {...live((v, how) => setKeyed(c, "opacity", 1 - v / 100, how))} />
           <Slide label="Fades in over" value={c.fade_in ?? 0} max={3} step={0.1} say={v => v.toFixed(1) + " s"} {...live((v, how) => set("fade_in", v || null, how))} />
@@ -176,6 +176,7 @@
         {#if soundOf(c)}<h3 class="its">Its sound</h3><Sound clip={soundOf(c)} />{/if}
       {:else}
         <div class="row"><button class="btn small raised" onclick={() => swap(c)}><Icon name="swap" size={18} />Swap</button><button class="btn small raised" onclick={() => hearClip(c)}><Icon name="play" size={18} />Play alone</button></div>
+        <div class="set"><span>Speed</span><button class="opens" title="How fast it plays{hint("speed")}" onclick={() => (ui.pace = true)}>{Math.round(rate(c) * 100)}%{c.unreversed ? ", backwards" : ""}<Icon name="right" size={16} /></button></div>
         <Sound clip={c} />
       {/if}
       {#if n > 1}

@@ -43,7 +43,7 @@ export function saveSeq(seq, name) {
   return saving;
 }
 // Changes that are to the voice and the marks too, which the project has.
-const VOICE = new Set(["insert", "lift", "extract", "wait", "marker", "unmark"]);
+const VOICE = new Set(["freeze", "insert", "lift", "extract", "wait", "marker", "unmark"]);
 // One change, made by the core (`Do` in ac-render): the clips it made, or null when it refused.
 export function doSeq(change) {
   const me = ++saves; trying = null;

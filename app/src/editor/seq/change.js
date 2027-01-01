@@ -1,6 +1,6 @@
 // Changes to the timeline: clips put on it, taken off, split, grouped, pasted.
 import { api, app, audio, ax, change as recut, clock, doSeq, fail, load, loadVideos, openPanel, saveSeq, seekTo, start, toast, total, tryDo, ui, un, view } from "../core.svelte.js";
-import { choose, clipById, copy, halves, media, newId, picked, scenesTrack, tlx, trackOf } from "./clips.svelte.js";
+import { choose, clipById, copy, halves, shownAt, sourceAt,  media, newId, picked, scenesTrack, tlx, trackOf } from "./clips.svelte.js";
 
 export function change(id, fn, how = saveSeq) { const s = copy(), c = s.clips.find(x => x.id === id); if (!c) return; fn(c, s); return how(s); }
 const hold = made => { if (made?.length) { tlx.clip = made.at(-1); tlx.sel = made; } return made; }; // what was made is in hand
@@ -83,13 +83,25 @@ export function aim(id, alone) { // the light of a track, or of `voice`; alone: 
   if (s.voice_aim) delete s.voice_aim;
   return saveSeq(s, "Changed the lights");
 }
+/* ---- how it plays ---- */
+// What is seen now stands still for two seconds, and your voice waits for it if you asked that.
+export const freeze = async id => { const made = await doSeq({ do: "freeze", id, at: ax(audio.currentTime) + 1 / (app.Q.seq.fps || 30), len: 2, voice: tlx.waits }); hold(made?.slice(0, 1)); };
+export const rejoin = (ids = []) => doSeq({ do: "rejoin", ids }); // the cuts before these clips, or all where a file goes on
+// What can be given from one clip to another: its name and its fields, as `SOME` in ac-render.
+export const SOME = {
+  place: ["Place and size", ["place", "rotate", "tilt", "flip_x", "flip_y", "fit"]], crop: ["What is cut off", ["crop"]], colours: ["Colours", ["grade", "opacity"]], speed: ["Speed", ["speed", "tape"]],
+  sound: ["Sound", ["gain", "pan", "duck", "pitch"]], fades: ["Fades", ["fade_in", "fade_out"]], movement: ["Movement", ["move", "keys", "anim_in", "anim_out"]], transitions: ["Transitions", ["into", "out"]],
+};
+export const rest = ({ kind, on, off, ...c }) => c; // a copied clip without what only the clipboard says
+// Another file in a clip's place, with all else as it is.
+export const replaceFile = (id, f, how = {}) => doSeq({ do: "replace", id, file: f.file, label: f.name, sound: !!f.sound, ...how });
 /* ---- markers ---- */
 export const PAINT = { yellow: "var(--marigold)", blue: "var(--sky)", green: "var(--moss)", pink: "var(--rose)" }; // their colours, by the names the file has
 export const markers = () => app.Q?.seq.markers ?? [];
 // Where one stands, in seconds of the video; null: on a part of its clip that does not show.
 export function markerAt(m) {
   if (!m.clip) return ax(m.at);
-  const c = clipById(m.clip), at = c && ax(c.start) + m.at - (c.from || 0);
+  const c = clipById(m.clip), at = c && ax(c.start) + shownAt(c, m.at);
   return c && at > ax(c.start) - 0.01 && at < ax(c.end) + 0.01 ? at : null;
 }
 export const byTime = () => markers().map(m => ({ m, at: markerAt(m) })).filter(x => x.at != null).sort((a, b) => a.at - b.at);

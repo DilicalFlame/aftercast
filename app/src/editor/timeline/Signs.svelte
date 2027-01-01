@@ -2,9 +2,9 @@
   // What is drawn on a clip of the timeline: where its sound goes on alone, how far it is out of
   // step, its movement points, its markers, and a sound's level, which is dragged.
   import { app, ax, toEdit, saveSeq } from "../core.svelte.js";
-  import { adrift, choose, copy, dB, gainOf, halves, markerAt, markers, PAINT, picked, trackOf, trySeq } from "../seq.svelte.js";
+  import { adrift, choose, copy, dB, gainOf, halves, markerAt, markers, PAINT, picked, rate, trackOf, trySeq } from "../seq.svelte.js";
   // `X`: a second of the recording in pixels from the left, `per`: seconds a pixel, `x` and `w`: the clip's place.
-  let { clip: c, X, W, per, x, w } = $props();
+  let { clip: c, X, W, per, x, w, goes } = $props(); // `goes`: one file goes on through the cut before it
   let t = $derived(trackOf(c));
   // The markers on a clip, where they stand on it.
   const on = c => { x; w; return markers().filter(m => m.clip === c.id && markerAt(m) != null).map(m => ({ m, x: X(c.start) + (markerAt(m) - ax(c.start)) / per })); };
@@ -29,11 +29,16 @@
 
 {#if t?.kind === "audio"}{#each overhang(c) as [l, wide]}<i class="hang" style:left="{l}px" style:width="{wide}px"></i>{/each}{/if}
 {#if frames(c)}<b class="drift" title="Its sound and its picture are not in step. Right click to bring them together">{frames(c)}</b>{/if}
-{#each c.keys ?? [] as k}<i class="kf" style:left="{k.at / per}px" title="A movement point"></i>{/each}
+{#if rate(c) !== 1 && w > 52}<b class="pace" class:low={t?.kind === "audio"} title="It plays at {Math.round(rate(c) * 100)}% of its speed">{Math.round(rate(c) * 100)}%</b>{/if}
+{#if goes}<i class="same" title="The same file goes on here. Right click to join it again"></i>{/if}
+{#each (c.keys ?? []).filter(k => k.at >= 0 && k.at / per <= w) as k}<i class="kf" style:left="{k.at / per}px" title="A movement point"></i>{/each}
 {#each on(c) as n (n.m.id)}<i class="note" style:left="{n.x - x - 5}px" style:background={PAINT[n.m.colour || "yellow"]} title={n.m.words || "A marker"}></i>{/each}
 {#if t?.kind === "audio" && w > 20 && picked().includes(c.id)}<i class="gain" style:bottom="{lvl(c)}%" title="{dB(c.gain ?? 1)} dB: drag up or down" onpointerdown={e => level(e, c)}></i>{#if showDb?.id === c.id}<b class="db">{showDb.d > 0 ? "+" : ""}{showDb.d} dB</b>{/if}{/if}
 
 <style>
+  .pace { position: absolute; left: 5px; bottom: 3px; padding: 0 6px; border-radius: 6px; font-size: 12px; line-height: 17px; background: var(--ink); color: var(--text); pointer-events: none; z-index: 2; }
+  .pace.low { left: auto; right: 6px; bottom: auto; top: 50%; translate: 0 -50%; }
+  .same { position: absolute; left: -1px; top: 50%; width: 7px; height: 14px; margin-top: -7px; border: 2px solid var(--marigold); border-left: 0; border-radius: 0 7px 7px 0; z-index: 2; }
   .kf { position: absolute; bottom: 4px; width: 8px; height: 8px; margin-left: -4px; rotate: 45deg; background: var(--marigold); border-radius: 1px; }
   .gain { position: absolute; left: 0; right: 0; height: 7px; margin-bottom: -3px; cursor: ns-resize; background: linear-gradient(var(--marigold), var(--marigold)) center / 100% 2px no-repeat; }
   .db { position: absolute; right: 8px; top: 50%; translate: 0 -50%; font-size: 13px; background: var(--ink); padding: 1px 7px; border-radius: 7px; }

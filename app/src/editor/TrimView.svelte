@@ -5,7 +5,7 @@
   import { can, hint } from "../ui/actions.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import { app, audio, ax, clock, doSeq, playSpan, un, ui } from "./core.svelte.js";
-  import { beside, clipById, media, nameOf, seq } from "./seq.svelte.js";
+  import { sourceAt, beside, clipById, media, nameOf, seq } from "./seq.svelte.js";
 
   let right = $derived(clipById(ui.cut)), left = $derived(right && beside(right, "start"));
   let side = $state("both"), looping = $state(false);
@@ -13,7 +13,7 @@
   let fps = $derived(seq()?.fps || 30), at = $derived(right ? ax(right.start) : 0);
   const src = (c, t) => `media/frame?clip=${encodeURIComponent(c.id)}&at=${t.toFixed(4)}&v=${encodeURIComponent(c.file ?? c.asset)}`;
   let frames = $derived(!left || !right ? [] : [
-    { side: "left", c: left, src: src(left, (left.from || 0) + ax(left.end) - ax(left.start) - 1 / fps), name: "Before" },
+    { side: "left", c: left, src: src(left, sourceAt(left, ax(left.end) - ax(left.start) - 1 / fps)), name: "Before" },
     { side: "right", c: right, src: src(right, right.from || 0), name: "After" },
   ]);
   // Pressed again before the last one is done, it goes on from there.

@@ -1,12 +1,16 @@
 // The sound tracks, heard live beside the edit.
-import { app, lineAt, toEdit } from "../core.svelte.js";
+import { app, lineAt, toEdit, ui } from "../core.svelte.js";
 import { curve } from "./curves.js";
-import { clipUrl, crossings, lanes } from "./clips.svelte.js";
+import { pitcher } from "./pitch.js";
+import { clipUrl, crossings, lanes, rate, sourceAt } from "./clips.svelte.js";
 
 /* ---- the sound tracks, heard live ---- */
-export function sync(el, t, playing) {
+// `t`: the second of it that is due, and how fast it plays.
+export function sync(el, t, playing, speed = 1) {
   if (el.readyState < 1) return;
-  if (playing) { if (el.paused) { el.currentTime = Math.max(0, t); el.play().catch(() => {}); } else if (Math.abs(el.currentTime - t) > 0.3) el.currentTime = Math.max(0, t); }
+  speed *= ui.rate || 1; // the speed the video is watched at
+  if (Math.abs(el.playbackRate - speed) > 0.001) el.playbackRate = Math.min(16, Math.max(0.0625, speed));
+  if (playing) { if (el.paused) { el.currentTime = Math.max(0, t); el.play().catch(() => {}); } else if (Math.abs(el.currentTime - t) > 0.3 * Math.max(1, speed)) el.currentTime = Math.max(0, t); }
   else { if (!el.paused) el.pause(); if (Math.abs(el.currentTime - t) > 0.04 && !el.seeking) el.currentTime = Math.max(0, t); }
 }
 // The sounds under the playhead, played beside the voice. Through Web Audio, so a level above 1
@@ -17,8 +21,14 @@ export function mixer() {
   function player(url) {
     out ??= new AudioContext();
     const a = new Audio(url), pan = out.createStereoPanner(), gain = out.createGain();
-    a.preload = "auto"; out.createMediaElementSource(a).connect(pan).connect(gain).connect(out.destination);
-    return { a, pan: pan.pan, gain: gain.gain };
+    a.preload = "auto"; const a_ = out.createMediaElementSource(a); a_.connect(pan).connect(gain).connect(out.destination);
+    return { a, pan: pan.pan, gain: gain.gain, from: a_, to: pan };
+  }
+  // Half tones up or down: what shifts it goes between the player and the rest, once it is asked for.
+  function pitched(p, tones) {
+    if (!tones && !p.shift) return;
+    if (!p.asked) { p.asked = true; pitcher(out, node => { p.from.disconnect(); p.from.connect(node).connect(p.to); p.shift = node.parameters.get("ratio"); }); }
+    if (p.shift) p.shift.value = 2 ** (tones / 12);
   }
   return {
     // `t`: the second of the recording; `live` false: none of them (the render has them in it).
@@ -45,8 +55,9 @@ export function mixer() {
           const fade = Math.max(0, Math.min(1, up) * Math.min(1, down));
           a.loop = !!x.c.loop; p.pan.value = Math.max(-1, Math.min(1, x.c.pan ?? 0));
           p.gain.value = Math.max(0, ((x.c.gain ?? 1) * (track.gain ?? 1) * (x.c.duck && speaking ? 0.55 : 1) * fade) / Math.max(1, Q.seq.voice ?? 1));
-          let want = (x.c.from || 0) + (now - x.a); if (a.loop && a.duration) want %= a.duration;
-          sync(a, want, playing);
+          a.preservesPitch = !x.c.tape; pitched(p, x.c.pitch ?? 0);
+          let want = sourceAt(x.c, now - x.a); if (a.loop && a.duration) want %= a.duration;
+          sync(a, want, playing, rate(x.c));
         }
       }
       for (const [url, p] of sounds) if (!on.has(url) && !p.a.paused) p.a.pause();

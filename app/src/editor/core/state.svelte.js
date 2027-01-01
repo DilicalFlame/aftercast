@@ -55,6 +55,8 @@ export const ui = $state({
   view: "edit", sel: 0, original: false, rate: 1, pick: null, half: null, loop: false, review: 0, spell: -1, checking: false, fixed: false, // fixed: the words already put right are listed
   folder: null, draft: "", pasted: [], fresh: false, steps: -1, noScope: false, // the open project; the talk with Claude
   playing: false,
+  pace: false, // the box for how fast a clip plays
+  some: false, // the list of what to paste of a copied clip
   going: false, // the time under the picture is typed
   note: "", // the marker whose words are written
   pen: null, // the points of an outline being drawn on the canvas, with how: { points, smooth }
