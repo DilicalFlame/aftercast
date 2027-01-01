@@ -1,6 +1,7 @@
 // The sound tracks, heard live beside the edit.
 import { app, lineAt, toEdit } from "../core.svelte.js";
-import { clipUrl, crossings, curve, lanes } from "./clips.svelte.js";
+import { curve } from "./curves.js";
+import { clipUrl, crossings, lanes } from "./clips.svelte.js";
 
 /* ---- the sound tracks, heard live ---- */
 export function sync(el, t, playing) {

@@ -104,6 +104,8 @@ Dependencies go one way: `ac-core` knows none of the others, and nothing but the
 | in, out, markers, lift, extract, insert | `ac-render/src/seq/ops/range.rs` and `marks.rs`, drawn by `app/src/editor/timeline/Notes.svelte` |
 | the voice waiting for a clip | `ac-render/src/edit/waits.rs`: a moment of the recording that lasts. The page's clock for it is in `app/src/editor/player.js` |
 | a trim, or what a drag on the timeline does | `ac-render/src/seq/ops/trim.rs`, and which keys make which: `app/src/editor/timeline/Drag.js` |
+| a picture and its sound as two halves, voice first, out of step, two sounds that cross | `ac-render/src/seq/ops/pair.rs`, heard by `seq/sound.rs`; on the page `halves` in `app/src/editor/seq/clips.svelte.js` and `app/src/editor/timeline/Cross.svelte` |
+| which tracks a change reaches (their lights), and which stay put | `Track::aimed` and `free` in `ac-render/src/seq/clip.rs` |
 | a key, or what Ctrl K finds | `ac-core/defaults/actions.toml` (`ac-core/src/action.rs` reads it), then who does it: `can` of `app/src/ui/actions.svelte.js`, for the editor in `app/src/editor/does.js` |
 | how a video is made | `ac-render/src/make.rs`, the timeline in `ac-render/src/seq/` |
 | a pane or a key in the terminal | `ac-tui/src/panes.rs`, `keys.rs`, `modals.rs` |
