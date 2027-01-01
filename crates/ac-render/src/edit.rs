@@ -475,6 +475,24 @@ pub fn parse_range(text: &str, chunks: &[Chunk], duration: f64) -> Result<[f64; 
     Ok([r[0], r[1].min(duration)])
 }
 
+/// The stretch of a line on one side of `at`, to be cut: from where the line begins to there,
+/// or from there to its end. `words`: in the middle of a word it goes to the word's nearer
+/// edge, so that no word is cut in half.
+pub fn beside(chunks: &[Chunk], at: f64, start: bool, words: bool) -> Result<[f64; 2]> {
+    let line = chunks.iter().find(|c| at > c.start && at < c.end);
+    let line = line.ok_or("Put the playhead inside something you said")?;
+    let word = line.words.iter().find(|w| words && at > w.s && at < w.e);
+    let to = word.map_or(at, |w| if at - w.s < w.e - at { w.s } else { w.e });
+    let cut = match start {
+        true => [line.start, to],
+        false => [to, line.end],
+    };
+    if cut[1] - cut[0] < 0.02 {
+        return Err("There is nothing on that side".into());
+    }
+    Ok(cut)
+}
+
 /// Adds an operation without rendering (the editor renders on export).
 pub fn push(dir: &Path, why: &str, ranges: Vec<[f64; 2]>, kind: Kind) -> Result<Op> {
     let mut cuts = load(dir)?;

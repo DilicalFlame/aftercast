@@ -58,6 +58,32 @@ pub(super) async fn cut(State(app): State<Arc<App>>, Json(req): Json<CutReq>) ->
     project(State(app)).await
 }
 
+#[derive(Deserialize)]
+pub(super) struct CutToReq {
+    /// Seconds of the recording.
+    at: f64,
+    /// The part before it goes, from the start of the line; else the part after it.
+    start: bool,
+    /// No word is cut in half.
+    #[serde(default)]
+    words: bool,
+}
+
+/// What a line says before or after the playhead, cut: with no clip in hand, the trims to
+/// the playhead are for the voice.
+pub(super) async fn cut_to(state: State<Arc<App>>, Json(req): Json<CutToReq>) -> Api {
+    let ctx = state.0.ctx().map_err(refuse)?;
+    let lines: edit::Chunks = ac_post::read_json(&ctx.derived("chunks.json")).map_err(refuse)?;
+    let range = edit::beside(&lines.chunks, req.at, req.start, req.words).map_err(refuse)?;
+    let cut_ = CutReq {
+        ranges: vec![range],
+        chunks: Vec::new(),
+        why: "trimmed to the playhead".into(),
+        kind: edit::Kind::Cut,
+    };
+    cut(state, Json(cut_)).await
+}
+
 /// The stretches of a video less `gone` (sorted and merged). An edge a cut makes is taken as
 /// it is; a piece too short to be a stretch goes with the cut.
 pub(super) fn cut_from(ranges: &[ac_render::Range], gone: &[[f64; 2]]) -> Vec<ac_render::Range> {

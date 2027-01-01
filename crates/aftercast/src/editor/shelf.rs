@@ -19,6 +19,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::stills::still;
 use super::{Api, App, file, find_project, language_code, project_dir, projects, refuse};
 use crate::search::{self, Mode, Search};
 use crate::sessions_view::{dir_size, duration};
@@ -619,8 +620,28 @@ async fn session(State(app): State<Arc<App>>) -> Api {
     })))
 }
 
+#[derive(Deserialize)]
+struct FrameReq {
+    #[serde(default)]
+    t: f64,
+    clip: Option<String>,
+    at: Option<f64>,
+}
+
 /// `/media/frame?t=`: what was on screen then, of the pictures taken after the stream.
-async fn frame(State(app): State<Arc<App>>, Query(req): Query<At>, headers: HeaderMap) -> Response {
+/// With `?clip=&at=` the exact frame that clip shows there.
+async fn frame(
+    State(app): State<Arc<App>>,
+    Query(req): Query<FrameReq>,
+    headers: HeaderMap,
+) -> Response {
+    if let (Some(clip), Some(at)) = (req.clip, req.at) {
+        let made = tokio::task::spawn_blocking(move || still(&app, &clip, at)).await;
+        return match made.map_err(|e| e.to_string()).and_then(|m| m) {
+            Ok(path) => file(&path, &headers),
+            Err(e) => refuse(e).into_response(),
+        };
+    }
     #[derive(Deserialize)]
     struct Frame {
         t: f64,

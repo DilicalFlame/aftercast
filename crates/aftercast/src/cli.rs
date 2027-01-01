@@ -1203,6 +1203,53 @@ pub enum ClipAction {
         #[arg(long)]
         at: String,
     },
+    /// Take away what clips have before or after a moment and close the gap; with no clip
+    /// named, what you say there is cut, from the start of the line or to its end
+    Trim {
+        ids: Vec<String>,
+        #[arg(long, conflicts_with = "end_at", required_unless_present = "end_at")]
+        start_at: Option<String>,
+        #[arg(long)]
+        end_at: Option<String>,
+    },
+    /// Move a clip's end (or start): what comes later comes along
+    Ripple {
+        id: String,
+        #[arg(long, conflicts_with = "start", required_unless_present = "start")]
+        end: Option<String>,
+        #[arg(long)]
+        start: Option<String>,
+    },
+    /// Move the cut at a clip's end: one gives what the other takes
+    Roll {
+        id: String,
+        /// Seconds, minus for earlier
+        #[arg(long, allow_hyphen_values = true)]
+        by: f64,
+        /// The cut at its start
+        #[arg(long)]
+        start: bool,
+    },
+    /// Show another part of a clip's source in the same place
+    Slip {
+        id: String,
+        #[arg(long, allow_hyphen_values = true)]
+        by: f64,
+    },
+    /// Move a clip between its neighbours, which give and take
+    Slide {
+        id: String,
+        #[arg(long, allow_hyphen_values = true)]
+        by: f64,
+    },
+    /// Close the gaps of a track
+    CloseGaps {
+        track: String,
+        #[arg(long, default_value = "0")]
+        from: String,
+        #[arg(long)]
+        to: Option<String>,
+    },
     /// Put clips on once more, after themselves
     Duplicate {
         #[arg(required = true)]

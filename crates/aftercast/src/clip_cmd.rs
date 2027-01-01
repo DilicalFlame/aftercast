@@ -11,7 +11,7 @@ use ac_core::config::Config;
 use ac_core::home::Home;
 use ac_post::Ctx;
 use ac_render::edit::{self, Seg};
-use ac_render::seq::ops::{self, Bench, Do, New, Source};
+use ac_render::seq::ops::{self, Bench, Do, How, New, Side, Source};
 use ac_render::seq::{self, Clip, MediaKind};
 use serde_json::{Map, Value};
 
@@ -141,6 +141,59 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
             ids,
             at: time(&at)?,
         },
+        A::Trim {
+            ids,
+            start_at,
+            end_at,
+        } => {
+            let at = time(
+                start_at
+                    .as_deref()
+                    .or(end_at.as_deref())
+                    .unwrap_or_default(),
+            )?;
+            let side = match start_at {
+                Some(_) => Side::Start,
+                None => Side::End,
+            };
+            if ids.is_empty() {
+                return trim_voice(&mut ctx, at, side);
+            }
+            Do::ToPlayhead { ids, side, at }
+        }
+        A::Ripple { id, end, start } => Do::Edge {
+            id,
+            side: match start {
+                Some(_) => Side::Start,
+                None => Side::End,
+            },
+            to: time(start.or(end).as_deref().unwrap_or_default())?,
+            how: How::Ripple,
+        },
+        A::Roll { id, by, start } => {
+            let side = if start { Side::Start } else { Side::End };
+            let [a, b, _] = stands(&mut ctx, &id)?;
+            let to = by + if start { a } else { b };
+            let how = How::Roll;
+            Do::Edge { id, side, to, how }
+        }
+        A::Slip { id, by } => Do::Edge {
+            to: stands(&mut ctx, &id)?[2] + by,
+            id,
+            side: Side::Start,
+            how: How::Slip,
+        },
+        A::Slide { id, by } => Do::Edge {
+            to: stands(&mut ctx, &id)?[0] + by,
+            id,
+            side: Side::Start,
+            how: How::Slide,
+        },
+        A::CloseGaps { track, from, to } => Do::CloseGaps {
+            track,
+            from: time(&from)?,
+            to: to.as_deref().map(time).transpose()?,
+        },
         A::Duplicate { ids } => Do::Duplicate { ids },
         A::Group { ids, apart } => Do::Group { ids, on: !apart },
         A::Replace { id, asset } => Do::Replace {
@@ -182,6 +235,37 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
     for id in done.made {
         println!("made {id}");
     }
+    Ok(ac_core::exit::OK)
+}
+
+/// Where a clip starts and ends in the edit, and where in its source it begins.
+fn stands(ctx: &mut Ctx, id: &str) -> Result<[f64; 3]> {
+    let s = seq::load(&ctx.dir).map_err(usage)?;
+    let bench = Bench {
+        plan: &edit::plan_for(ctx).map_err(usage)?,
+        recorded: ctx.master().map_err(usage)?.duration_s,
+        source: &|_| None,
+    };
+    let c = s.clips.iter().find(|c| c.id == id);
+    let c = c.ok_or_else(|| usage(format!("There is no clip {id} on the timeline")))?;
+    Ok([bench.edit(c.start), bench.edit(c.end), c.from])
+}
+
+/// With no clip named, the voice is trimmed: a cut of the recording, never the timeline's.
+fn trim_voice(ctx: &mut Ctx, at: f64, side: Side) -> Result<u8> {
+    let lines: edit::Chunks =
+        ac_post::read_json(&ctx.derived("chunks.json")).map_err(|e| usage(e.to_string()))?;
+    let plan = edit::plan_for(ctx).map_err(usage)?;
+    let bench = Bench {
+        plan: &plan,
+        recorded: f64::INFINITY,
+        source: &|_| None,
+    };
+    let range = edit::beside(&lines.chunks, bench.rec(at), side == Side::Start, true);
+    let range = range.map_err(usage)?;
+    let why = "trimmed to the playhead";
+    edit::push(&ctx.dir, why, vec![range], edit::Kind::Cut).map_err(usage)?;
+    println!("Cut {:.2} s of what you said", range[1] - range[0]);
     Ok(ac_core::exit::OK)
 }
 

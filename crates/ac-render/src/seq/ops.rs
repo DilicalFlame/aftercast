@@ -4,6 +4,9 @@
 use super::*;
 use serde_json::{Map, Value};
 
+mod trim;
+pub use trim::{How, Side};
+
 /// One change to a timeline. Times are seconds of the edit, as it is watched.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "kebab-case")]
@@ -79,6 +82,30 @@ pub enum Do {
     /// Put where they are said to lie, each on its track: what a drag sends.
     Lay {
         clips: Vec<Laid>,
+    },
+    /// An edge put elsewhere. `to` is a second of the edit: where the edge goes, or the
+    /// clip's start when it slides; when it slips, the second of its source it starts at.
+    Edge {
+        id: String,
+        #[serde(default)]
+        side: Side,
+        to: f64,
+        #[serde(default)]
+        how: How,
+    },
+    /// What the clips have before or after `at` taken away, and the gap closed.
+    ToPlayhead {
+        ids: Vec<String>,
+        side: Side,
+        at: f64,
+    },
+    /// The gaps of a track closed, all of them or those between two moments.
+    CloseGaps {
+        track: String,
+        #[serde(default)]
+        from: f64,
+        #[serde(default)]
+        to: Option<f64>,
     },
 }
 
@@ -303,6 +330,11 @@ pub fn apply(seq: &Sequence, b: &Bench, what: &Do) -> Result<Sequence> {
         Do::Whole { set } => s = with(&s, set, &["clips", "tracks"])?,
         Do::AddTrack { kind } => add_track(&mut s, *kind),
         Do::Lay { clips } => lay(&mut s, b, clips)?,
+        Do::Edge { id, side, to, how } => trim::trim(&mut s, b, id, *side, *to, *how)?,
+        Do::ToPlayhead { ids, side, at } => trim::to_playhead(&mut s, b, ids, *side, *at)?,
+        Do::CloseGaps { track, from, to } => {
+            trim::close_gaps(&mut s, b, track, *from, to.unwrap_or(f64::INFINITY))?;
+        }
     }
     Ok(s)
 }
@@ -664,6 +696,16 @@ pub fn named(what: &Do, seq: &Sequence, after: &Sequence) -> String {
         let t = seq.tracks.iter().find(|t| t.id == id);
         t.map_or(id.to_owned(), |t| t.name.clone())
     };
+    // How much longer or shorter a clip is now.
+    let longer = |id: &String| {
+        let len = |s: &Sequence| {
+            let c = s.clips.iter().find(|c| c.id == *id);
+            c.map_or(0.0, |c| c.end - c.start)
+        };
+        let by = len(after) - len(seq);
+        let way = if by < 0.0 { "Trimmed" } else { "Made longer:" };
+        (by.abs() > 0.02).then(|| format!("{way} {} by {:.1} s", name(id), by.abs()))
+    };
     match what {
         Do::Remove { ids, close: false } => format!("Removed {}", all(ids)),
         Do::Remove { ids, .. } => format!("Removed {} and closed the gap", all(ids)),
@@ -704,17 +746,27 @@ pub fn named(what: &Do, seq: &Sequence, after: &Sequence) -> String {
             _ => "Changed the whole video".into(),
         },
         Do::AddTrack { .. } => "Added a track".into(),
+        Do::Edge { id, how, .. } => match how {
+            How::Slip => format!("Slipped {}", name(id)),
+            How::Slide => format!("Slid {}", name(id)),
+            How::Roll => format!("Moved the cut at {}", name(id)),
+            _ => longer(id).unwrap_or_else(|| format!("Trimmed {}", name(id))),
+        },
+        Do::ToPlayhead {
+            ids,
+            side: Side::Start,
+            ..
+        } => format!("Trimmed the start of {}", all(ids)),
+        Do::ToPlayhead { ids, .. } => format!("Trimmed the end of {}", all(ids)),
+        Do::CloseGaps { track: id, to, .. } => match to {
+            Some(_) => format!("Closed a gap on {}", track(id)),
+            None => format!("Closed the gaps on {}", track(id)),
+        },
         Do::Lay { clips } => {
-            let len = |s: &Sequence, id: &str| {
-                let c = s.clips.iter().find(|c| c.id == id);
-                c.map_or(0.0, |c| c.end - c.start)
-            };
-            if let [one] = &clips[..] {
-                let by = len(after, &one.id) - len(seq, &one.id);
-                if by.abs() > 0.02 {
-                    let way = if by < 0.0 { "Trimmed" } else { "Made longer" };
-                    return format!("{way} {} by {:.1} s", name(&one.id), by.abs());
-                }
+            if let [one] = &clips[..]
+                && let Some(said) = longer(&one.id)
+            {
+                return said;
             }
             let ids: Vec<String> = clips.iter().map(|l| l.id.clone()).collect();
             format!("Moved {}", all(&ids))

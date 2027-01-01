@@ -43,6 +43,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/api/settings", get(settings).post(set_settings))
         .route("/api/keys", post(set_keys))
         .route("/api/cut", post(cut))
+        .route("/api/cut/to", post(cut_to))
         .route("/api/scope", post(set_scope))
         .route("/api/undo", post(undo))
         .route("/api/history", get(steps).post(history))

@@ -442,3 +442,23 @@ fn lines_follow_the_clip_they_were_heard_from() {
     assert!(follow(&mut lines, &[], &[]).is_empty());
     assert_eq!(lines.len(), 1);
 }
+
+#[test]
+fn a_trim_to_the_playhead_cuts_no_word_in_half() {
+    let mut line = chunks(&["we take the train"]).remove(0);
+    (line.start, line.end) = (10.0, 14.0);
+    line.words = (0..4)
+        .map(|i| ChunkWord {
+            w: "x".into(),
+            s: 10.0 + f64::from(i),
+            e: 10.8 + f64::from(i),
+            p: 1.0,
+        })
+        .collect();
+    let lines = [line];
+    assert_eq!(beside(&lines, 11.1, true, true).unwrap(), [10.0, 11.0]);
+    assert_eq!(beside(&lines, 11.1, true, false).unwrap(), [10.0, 11.1]);
+    assert_eq!(beside(&lines, 11.6, false, true).unwrap(), [11.8, 14.0]);
+    assert_eq!(beside(&lines, 12.9, false, true).unwrap(), [12.9, 14.0]); // between words
+    assert!(beside(&lines, 15.0, true, true).is_err());
+}

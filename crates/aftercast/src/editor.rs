@@ -78,6 +78,7 @@ mod prefs;
 mod seq;
 mod shelf;
 mod start;
+mod stills;
 mod versions;
 
 /// The Hindi typefaces the page offers, each under the SIL Open Font License (`fonts/*-OFL.txt`).
