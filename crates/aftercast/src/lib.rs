@@ -613,7 +613,7 @@ async fn live_session(
         .await
         .map_err(|e| error::AppError::Usage(format!("session task failed: {e}")))?;
     let last = view.borrow_and_update().clone();
-    if let Some(slug) = last.restart_series {
+    if let Some(slug) = last.restart_series.clone() {
         return restart_in_series(&slug, matches!(cli.command, Some(Command::Record)));
     }
     if !last.begun && last.fresh {
@@ -621,7 +621,7 @@ async fn live_session(
         return Ok(exit::OK);
     }
     println!("Session {} saved.", last.session);
-    if let Some(notice) = last.notice {
+    if let Some(notice) = &last.notice {
         println!("{notice}");
     }
     let then = ui.map_err(|e| error::AppError::Usage(format!("TUI task failed: {e}")))??;
@@ -653,7 +653,7 @@ async fn live_session(
 async fn serve_app(
     clock: std::sync::Arc<Clock>,
     commands: tokio::sync::mpsc::UnboundedSender<ac_core::command::Command>,
-    view: tokio::sync::watch::Receiver<view::View>,
+    view: tokio::sync::watch::Receiver<std::sync::Arc<view::View>>,
     external: std::sync::mpsc::Receiver<view::External>,
     mut controller: tokio::task::JoinHandle<()>,
 ) -> Result<u8> {

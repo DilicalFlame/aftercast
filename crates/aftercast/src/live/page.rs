@@ -27,7 +27,7 @@ const WAIT: Duration = Duration::from_secs(25);
 const LATEST: usize = 200;
 
 pub struct Desk {
-    view: watch::Receiver<Option<View>>,
+    view: watch::Receiver<Option<Arc<View>>>,
     commands: mpsc::UnboundedSender<Command>,
     clock: Arc<Clock>,
     /// OBS's latest picture of the scene watched, as an image address.
@@ -40,7 +40,7 @@ pub struct Desk {
 
 impl Desk {
     pub fn new(
-        view: watch::Receiver<Option<View>>,
+        view: watch::Receiver<Option<Arc<View>>>,
         commands: mpsc::UnboundedSender<Command>,
         clock: Arc<Clock>,
         shot: Arc<Mutex<String>>,
@@ -102,7 +102,7 @@ async fn view(State(desk): State<Arc<Desk>>, Query(q): Query<Since>) -> Response
     let mut rx = desk.view.clone();
     let until = tokio::time::Instant::now() + WAIT;
     loop {
-        let body = rx.borrow_and_update().as_ref().map(shown);
+        let body = rx.borrow_and_update().as_deref().map(shown);
         if let Some(mut body) = body {
             let mut hash = std::hash::DefaultHasher::new();
             body.to_string().hash(&mut hash);
@@ -136,7 +136,7 @@ struct Text {
 }
 
 async fn plan(State(desk): State<Arc<Desk>>, Json(p): Json<Text>) -> Response {
-    let path = desk.view.borrow().as_ref().map(outline);
+    let path = desk.view.borrow().as_deref().map(outline);
     write(&desk, path, &p.text)
 }
 

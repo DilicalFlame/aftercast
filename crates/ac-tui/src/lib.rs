@@ -67,7 +67,7 @@ const HOTKEY_TITLE_TIMEOUT_S: f64 = 600.0;
 /// Runs the TUI until the user quits or finalizes. Blocking: call from a dedicated thread.
 pub fn run(
     clock: Arc<Clock>,
-    view: watch::Receiver<View>,
+    view: watch::Receiver<Arc<View>>,
     commands: mpsc::UnboundedSender<Command>,
     external: std::sync::mpsc::Receiver<External>,
 ) -> io::Result<Then> {
@@ -346,7 +346,7 @@ struct App {
     silent_since: Option<Instant>,
     /// The selected line of a recording's Outline.
     outline: ListState,
-    view: watch::Receiver<View>,
+    view: watch::Receiver<Arc<View>>,
     commands: mpsc::UnboundedSender<Command>,
     mode: Mode,
     focus: Pane,
@@ -402,7 +402,7 @@ struct App {
 impl App {
     fn new(
         clock: Arc<Clock>,
-        view: watch::Receiver<View>,
+        view: watch::Receiver<Arc<View>>,
         commands: mpsc::UnboundedSender<Command>,
     ) -> Self {
         Self {
@@ -686,11 +686,23 @@ impl App {
             } else {
                 100
             };
-            if event::poll(Duration::from_millis(frame))?
-                && let event::Event::Key(key) = event::read()?
-                && key.kind == KeyEventKind::Press
-            {
-                self.key(key, &view);
+            // What is pasted, or a key held down, comes as many at once: all of it, then a frame.
+            let mut wait = Duration::from_millis(frame);
+            while event::poll(wait)? {
+                wait = Duration::ZERO;
+                if let event::Event::Key(key) = event::read()?
+                    && key.kind == KeyEventKind::Press
+                {
+                    let mode = std::mem::discriminant(&self.mode);
+                    self.key(key, &view);
+                    // Another thing on the screen: seen before more keys go to it.
+                    if self.exit
+                        || self.edit_readme.is_some()
+                        || mode != std::mem::discriminant(&self.mode)
+                    {
+                        break;
+                    }
+                }
             }
         }
         Ok(())
@@ -4098,7 +4110,7 @@ mod tests {
         view.state
             .retakes
             .push((now.add_secs(-12.0), now.add_secs(-2.0)));
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock.clone(), rx, cmd_tx);
         let press = |app: &mut App, code| app.key(KeyEvent::new(code, KeyModifiers::NONE), &view);
@@ -4151,7 +4163,7 @@ mod tests {
     fn draws_status_chapters_log_and_prompt() {
         let clock = Arc::new(Clock::new());
         let view = sample_view(&clock);
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock.clone(), rx, cmd_tx);
 
@@ -4219,7 +4231,7 @@ mod tests {
     fn hotkey_checkpoints_prompt_in_order_and_save_untitled_after_timeout() {
         let clock = Arc::new(Clock::new());
         let view = sample_view(&clock);
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let (ext_tx, ext_rx) = std::sync::mpsc::channel();
         let mut app = App::new(clock.clone(), rx, cmd_tx);
@@ -4278,7 +4290,7 @@ mod tests {
             };
             view.state.apply(&Event::new(&clock, "bot", kind));
         }
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock, rx, cmd_tx);
         app.mode = Mode::Normal;
@@ -4378,7 +4390,7 @@ mod tests {
     fn number_keys_focus_panes_and_tab_completes_commands() {
         let clock = Arc::new(Clock::new());
         let view = sample_view(&clock);
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock, rx, cmd_tx);
         app.mode = Mode::Normal;
@@ -4425,7 +4437,7 @@ mod tests {
     fn split_glides_to_the_focused_pane() {
         let clock = Arc::new(Clock::new());
         let view = sample_view(&clock);
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, _cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock, rx, cmd_tx);
         app.mode = Mode::Normal;
@@ -4561,7 +4573,7 @@ mod tests {
             clock.advance(Duration::from_secs(secs));
             view.state.apply(&Event::new(&clock, "tui", kind));
         }
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock, rx, cmd_tx);
         app.mode = Mode::Normal;
@@ -4669,7 +4681,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         view.config_path = dir.path().join("aftercast.toml");
         std::fs::write(&view.config_path, "").unwrap();
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock, rx, cmd_tx);
         app.mode = Mode::Normal;
@@ -4735,7 +4747,7 @@ mod tests {
         let mut view = sample_view(&clock);
         let dir = tempfile::tempdir().unwrap();
         view.config_path = dir.path().join("aftercast.toml");
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, _cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock.clone(), rx, cmd_tx);
         app.mode = Mode::Normal;
@@ -4755,7 +4767,7 @@ mute Mic/Aux
 "
         );
         // A fresh TUI reads it back: the newest line is the first suggestion.
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, _cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock, rx, cmd_tx);
         app.mode = Mode::Normal;
@@ -4806,7 +4818,7 @@ mute Mic/Aux
         let mut view = sample_view(&clock);
         view.begun = false;
         view.fresh = true;
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock.clone(), rx, cmd_tx);
         let text = screen(&mut app, &view);
@@ -4860,7 +4872,7 @@ mute Mic/Aux
         let clock = Arc::new(Clock::new());
         let mut view = sample_view(&clock);
         view.begun = false;
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, _cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock.clone(), rx, cmd_tx);
         assert!(screen_sized(&mut app, &view, 120, 30).contains("YOUTUBE"));
@@ -4898,7 +4910,7 @@ mute Mic/Aux
         let mut view = studio_view(&clock);
         view.begun = false;
         view.fresh = true;
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock, rx, cmd_tx);
         let key = |app: &mut App, code, mods| app.key(KeyEvent::new(code, mods), &view);
@@ -4978,7 +4990,7 @@ mute Mic/Aux
 
         // Columns: Checks counts what passes (no Status: the tabs layout has it), Sources and the
         // Mixer carry the scenes as tabs (shortest unique names, the one on air marked).
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, _cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock.clone(), rx, cmd_tx);
         let text = text_at(&mut app, &view, 110, 26);
@@ -4991,7 +5003,7 @@ mute Mic/Aux
         let mut config = ac_core::config::Config::default();
         config.tui.home_layout = HomeLayout::Tabs;
         view.config = Arc::new(config);
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, _cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock.clone(), rx, cmd_tx);
         let text = text_at(&mut app, &view, 110, 30);
@@ -5019,7 +5031,7 @@ mute Mic/Aux
         assert!(text.contains("Camera"), "{text}");
 
         // v writes the other layout and asks for a reload.
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock, rx, cmd_tx);
         app.key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE), &view);
@@ -5043,7 +5055,7 @@ mute Mic/Aux
         let clock = Arc::new(Clock::new());
         let mut view = sample_view(&clock);
         Arc::make_mut(&mut view.obs).audio[0].muted = true;
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, _cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock, rx, cmd_tx);
         app.mode = Mode::Normal;
@@ -5061,7 +5073,7 @@ mute Mic/Aux
         if !scenes.contains(&starting) {
             scenes.push(starting);
         }
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock, rx, cmd_tx);
         app.mode = Mode::Preflight;
@@ -5079,7 +5091,7 @@ mute Mic/Aux
         let mut view = sample_view(&clock);
         view.begun = false;
         view.fresh = true;
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock, rx, cmd_tx);
         app.mode = Mode::Preflight;
@@ -5122,7 +5134,7 @@ mute Mic/Aux
         let clock = Arc::new(Clock::new());
         let mut view = sample_view(&clock);
         view.state.scene = Some("Starting Soon".into());
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock, rx, cmd_tx);
         app.mode = Mode::Normal;
@@ -5144,7 +5156,7 @@ mute Mic/Aux
     fn the_end_prompt_shows_the_banner_and_its_keys() {
         let clock = Arc::new(Clock::new());
         let view = sample_view(&clock);
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock, rx, cmd_tx);
         app.mode = Mode::Ended;
@@ -5192,7 +5204,7 @@ mute Mic/Aux
 ",
         )
         .unwrap();
-        let (_tx, rx) = watch::channel(view.clone());
+        let (_tx, rx) = watch::channel(Arc::new(view.clone()));
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
         let mut app = App::new(clock, rx, cmd_tx);
         app.mode = Mode::Normal;

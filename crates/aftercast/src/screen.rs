@@ -21,7 +21,7 @@ use crate::view::{External, Then, View};
 
 type Run = fn(
     Arc<Clock>,
-    watch::Receiver<View>,
+    watch::Receiver<Arc<View>>,
     UnboundedSender<Ask>,
     mpsc::Receiver<External>,
 ) -> io::Result<Then>;

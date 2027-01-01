@@ -22,6 +22,9 @@ try {
         $start = Get-Date
         pnpm --dir app run build
         $env:TAURI_CONFIG = '{"identifier":"dev.aftercast.local"}'
+        # The time goes to building again soon, not to the last bit of speed.
+        $env:CARGO_PROFILE_RELEASE_LTO = "off"
+        $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16"
         cargo build --release --locked -p aftercast -p ac-app
         New-Item -ItemType File -Force $stamp | Out-Null
         (Get-Item $stamp).LastWriteTime = $start

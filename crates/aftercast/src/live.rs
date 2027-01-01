@@ -95,7 +95,7 @@ pub struct Handles {
     pub clock: Arc<Clock>,
     pub commands: mpsc::UnboundedSender<Command>,
     pub msgs: mpsc::UnboundedSender<Msg>,
-    pub view: watch::Receiver<View>,
+    pub view: watch::Receiver<Arc<View>>,
     /// Subscribed before the first event, so no startup event is missed.
     pub events: broadcast::Receiver<Arc<Event>>,
     pub controller: tokio::task::JoinHandle<()>,
@@ -609,7 +609,7 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         restart_series: None,
         discard: false,
     };
-    let (ui_tx, ui_rx) = watch::channel(controller.snapshot());
+    let (ui_tx, ui_rx) = watch::channel(Arc::new(controller.snapshot()));
     controller.view = Some(ui_tx);
     controller.desk = Some(view_tx);
 
@@ -1072,9 +1072,9 @@ struct Controller {
     log: EventLog,
     renderer: Renderer,
     events: broadcast::Sender<Arc<Event>>,
-    view: Option<watch::Sender<View>>,
+    view: Option<watch::Sender<Arc<View>>>,
     /// The same view, for the desktop app.
-    desk: Option<watch::Sender<Option<View>>>,
+    desk: Option<watch::Sender<Option<Arc<View>>>>,
     viewers: Option<u64>,
     most_viewers: u64,
     chapters: Vec<Chapter>,
@@ -1449,7 +1449,10 @@ impl Controller {
                         self.publish();
                         let _ = ack.send(());
                     }
-                    Msg::Key(raw) => self.on_key(raw),
+                    Msg::Key(raw) => {
+                        self.on_key(raw);
+                        continue; // as with the pointer
+                    }
                     Msg::KeysHook(result) => self.keys_hook(result),
                     Msg::ShellPoll => self.shell_poll(),
                     Msg::Caption(c) => self.on_caption(c),
@@ -1472,7 +1475,11 @@ impl Controller {
                     self.refresh_overlays();
                     self.notice = Some("overlays reloaded in OBS".into());
                 }
-                _ = pointer.tick() => self.pointer_tick(),
+                _ = pointer.tick() => {
+                    self.pointer_tick();
+                    // Ten times a second all day: what it changes shows with the next flush.
+                    continue;
+                }
                 _ = flush.tick() => {
                     self.flush();
                     self.write_keys(false);
@@ -2481,11 +2488,12 @@ impl Controller {
         });
         self.sync_overlays();
         self.state_tx.send_replace(self.state.clone());
-        if let Some(view) = &self.view {
-            view.send_replace(self.snapshot());
-        }
+        let now = Arc::new(self.snapshot());
         if let Some(desk) = &self.desk {
-            desk.send_replace(Some(self.snapshot()));
+            desk.send_replace(Some(now.clone()));
+        }
+        if let Some(view) = &self.view {
+            view.send_replace(now);
         }
     }
 }
