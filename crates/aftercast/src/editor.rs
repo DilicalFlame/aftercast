@@ -168,14 +168,13 @@ type Open = Arc<Mutex<HashMap<String, Arc<App>>>>;
 /// The videos cut from the recording (shorts, clips, topics): what `aftercast render` reads.
 pub(crate) const VIDEOS: &str = "ai/suggestions.json";
 /// Requests that change the edit at once: what stood before is a step to go back to.
-const EDITS: [&str; 14] = [
+const EDITS: [&str; 13] = [
     "/api/favorite",
     "/api/clip/reverse",
     "/api/line",
     "/api/videos",
     "/api/cut",
     "/api/undo",
-    "/api/mark",
     "/api/loudness",
     "/api/pauses",
     "/api/pause",
@@ -617,6 +616,9 @@ async fn font(
 }
 
 async fn project(State(app): State<Arc<App>>) -> Api {
+    if let Ok(ctx) = app.ctx() {
+        let _ = bring_marks(&ctx); // not now: the next time it is looked at
+    }
     state(&app, false).map(Json).map_err(refuse)
 }
 

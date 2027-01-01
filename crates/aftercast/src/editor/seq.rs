@@ -188,8 +188,14 @@ async fn change(State(app): State<Arc<App>>, Json(req): Json<DoReq>) -> Api {
         crate::clip_cmd::change(&app.home, &mut ctx, &req.change, req.original)
     })
     .map_err(refuse)?;
-    if let Some(b) = before {
-        app.changed_as(b, Some(done.name));
+    match before {
+        // In and out are no step to go back to.
+        Some((dir, snap)) if matches!(req.change, Do::Marks { .. }) => {
+            app.history(&dir).notice(&snap);
+            app.settle();
+        }
+        Some(b) => app.changed_as(b, Some(done.name)),
+        None => {}
     }
     let mut now = state(&app).map_err(refuse)?;
     now["made"] = json!(done.made);

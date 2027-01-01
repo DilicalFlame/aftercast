@@ -462,3 +462,32 @@ fn a_trim_to_the_playhead_cuts_no_word_in_half() {
     assert_eq!(beside(&lines, 12.9, false, true).unwrap(), [12.9, 14.0]); // between words
     assert!(beside(&lines, 15.0, true, true).is_err());
 }
+
+/// The voice waits 4 s in the pause between two lines, 1 s of which is shortened away.
+#[test]
+fn a_wait_lasts_and_everything_after_it_comes_later() {
+    let c = chunks(&["a", "b", "c"]); // 1 to 2, 3 to 4, 5 to 6
+    let mut cuts = Cuts {
+        schema_version: 1,
+        pause_max_s: Some(0.5),
+        ..Cuts::default()
+    };
+    let without = plan(&cuts, &c, 7.0);
+    cuts.waits.push(Wait { at: 2.5, len: 4.0 });
+    let with = plan(&cuts, &c, 7.0);
+    let wait: Vec<&Seg> = with.iter().filter(|s| s.waits()).collect();
+    assert_eq!(wait.len(), 1);
+    assert!((length(&with) - length(&without) - 4.0).abs() < 1e-6);
+    // The word at 3 s is 4 s later, and the one before the wait where it was.
+    assert!((on_edit(&with, 3.0) - on_edit(&without, 3.0) - 4.0).abs() < 1e-6);
+    assert!((on_edit(&with, 1.5) - on_edit(&without, 1.5)).abs() < 1e-6);
+    // Cut out with what is around it, it is gone, and back when the cut is taken back.
+    cuts.ops.push(Op {
+        id: 1,
+        why: "a".into(),
+        ranges: vec![[1.9, 3.5]],
+        restore: false,
+        mute: false,
+    });
+    assert!(plan(&cuts, &c, 7.0).iter().all(|s| !s.waits()));
+}

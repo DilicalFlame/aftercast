@@ -22,11 +22,13 @@ mod finds;
 mod hear;
 mod lines;
 mod voice;
+mod waits;
 
 pub use finds::*;
 pub use hear::*;
 pub use lines::*;
 pub use voice::*;
+pub use waits::*;
 
 use std::ffi::OsString;
 use std::fs;
@@ -82,6 +84,9 @@ pub struct Cuts {
     /// The render is brought to this loudness (LUFS, such as -16); none leaves the level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loudness: Option<f64>,
+    /// Where the voice waits, by the second of the recording.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waits: Vec<Wait>,
     pub ops: Vec<Op>,
     /// The `retake` events already made into edits, so one undone stays undone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -130,13 +135,13 @@ pub struct Seg {
     pub speed: f64,
 }
 
-/// How long the stretches play.
 /// Where a second of the recording comes in the edit; one that was cut, where the cut is.
 pub fn on_edit(plan: &[Seg], t: f64) -> f64 {
     let until = |s: &Seg| (t.min(s.end) - s.start) / s.speed;
     plan.iter().take_while(|s| s.start < t).map(until).sum()
 }
 
+/// How long the stretches play.
 pub fn length(plan: &[Seg]) -> f64 {
     plan.iter().map(|s| (s.end - s.start) / s.speed).sum()
 }
@@ -277,7 +282,7 @@ pub fn load(dir: &Path) -> Result<Cuts> {
     }
 }
 
-fn save(dir: &Path, cuts: &Cuts) -> Result<()> {
+pub fn save(dir: &Path, cuts: &Cuts) -> Result<()> {
     let path = dir.join(CUTS);
     fs::create_dir_all(path.parent().expect("has a parent")).map_err(|e| e.to_string())?;
     write_json(&path, cuts)
@@ -313,11 +318,15 @@ pub fn muted(cuts: &Cuts) -> Vec<[f64; 2]> {
 
 /// The render: the source less the cuts, and with `pause_max_s` set (or a pause's own
 /// rule) less the middle of every long pause between the speech that is left, or that
-/// middle played faster.
+/// middle played faster. Where the voice waits, a moment of it that lasts.
 pub fn plan(cuts: &Cuts, chunks: &[Chunk], duration: f64) -> Vec<Seg> {
     let cut = removed(cuts);
     let mut dropped = cut.clone();
-    let mut fast: Vec<([f64; 2], f64)> = Vec::new();
+    let waits: Vec<[f64; 2]> = cuts.waits.iter().map(Wait::span).collect();
+    // What plays at another pace than it was recorded. A wait someone cut out is gone with it.
+    let mut fast: Vec<([f64; 2], f64)> = (cuts.waits.iter())
+        .flat_map(|w| less(&[w.span()], &cut).into_iter().map(|r| (r, w.speed())))
+        .collect();
     for gap in gaps(chunks, &cut, duration) {
         let own = cuts
             .pause_overrides
@@ -328,16 +337,18 @@ pub fn plan(cuts: &Cuts, chunks: &[Chunk], duration: f64) -> Vec<Seg> {
             None => (cuts.pause_max_s, cuts.pause_speed),
         };
         let Some(max_s) = max_s else { continue };
-        let middle = middle(gap, &cut, max_s);
+        let middle = less(&middle(gap, &cut, max_s), &waits);
         match speed.filter(|s| *s > 1.0) {
             Some(s) => fast.extend(middle.into_iter().map(|m| (m, s))),
             None => dropped.extend(middle),
         }
     }
+    fast.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
     let mut out = Vec::new();
     for k in kept(duration, &merge(dropped)) {
         let mut at = k[0];
-        for (f, speed) in fast.iter().filter(|(f, _)| f[0] >= k[0] && f[1] <= k[1]) {
+        for (f, speed) in (fast.iter()).filter(|(f, _)| f[0] >= k[0] - 1e-9 && f[1] <= k[1] + 1e-9)
+        {
             out.push(Seg {
                 start: at,
                 end: f[0],

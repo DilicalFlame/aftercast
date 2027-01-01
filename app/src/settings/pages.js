@@ -89,7 +89,7 @@ export const PAGES = [
   ]], finer: [] },
 
   { id: "addons", name: "Add-ons", icon: "plug", whole: "Addons", finer: [] },
-  { id: "computer", name: "This computer", icon: "screen", top: "Newer", cards: [[["Tools", ["Tools"]]], [["Starting", ["Starts", ["app.updates", "Get newer versions", { line: "You say when they go in" }]]], ["Your things", ["Things"]]]], finer: [] },
+  { id: "computer", name: "This computer", icon: "screen", top: "Newer", cards: [[["Tools", ["Tools"]]], [["Starting", ["Starts", ["app.updates", "Get newer versions", { line: "You say when they go in" }], ["app.timecode", "Times with frames", { line: "00:01:02:12 in the editor, in place of 1:02" }]]], ["Your things", ["Things"]]]], finer: [] },
 ];
 
 export const rows = page => (page.cards ?? []).flat().flatMap(c => c[1]).filter(Array.isArray);

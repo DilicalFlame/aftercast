@@ -53,6 +53,7 @@ pub(super) async fn settings(State(app): State<Arc<App>>) -> Api {
         "first_edit": own.first_edit.unwrap_or(false),
         "clean": p.clean,
         "correct": p.correct,
+        "timecode": ctx.config.app.timecode,
         "emotion": p.emotion,
         "voice": p.voice,
         "online": p.transcriber == Transcriber::Groq,

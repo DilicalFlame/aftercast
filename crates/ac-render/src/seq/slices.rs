@@ -37,7 +37,8 @@ pub(crate) struct Read<'a> {
 
 impl Slices {
     /// Where the edit cut something out of the stretch, its last frame holds in silence.
-    pub(crate) fn cut(&self, start: f64, end: f64) -> Result<Read<'_>> {
+    /// Where the voice waits, what the edit shows there goes as it is.
+    pub(crate) fn cut(&self, start: f64, end: f64, speed: f64) -> Result<Read<'_>> {
         // Read from a little before: a stretch that starts on what was cut out shows the
         // frame before it.
         const LEAD: f64 = 0.2;
@@ -47,8 +48,28 @@ impl Slices {
             .iter()
             .find(|f| f.from <= a + 0.05 && f.to >= b - 0.05)
             .ok_or_else(|| format!("nothing was made at {start:.1} s"))?;
-        let (e0, e1) = ((a - LEAD).max(file.from), (b + LEAD).min(file.to));
+        if edit::waits(speed) {
+            return Ok(Read {
+                path: &file.path,
+                at: a - file.from,
+                sound_at: a,
+                len: b - a,
+                seen: String::new(),
+                heard: String::new(),
+            });
+        }
+        let (mut e0, mut e1) = ((a - LEAD).max(file.from), (b + LEAD).min(file.to));
         let all = starts(&self.plan);
+        // Not from where the voice waits: it stands on a moment of the recording, and sound
+        // pressed into that comes out late.
+        for (at, s) in all.iter().filter(|(_, s)| s.waits()) {
+            let end = at + edit::length(&[**s]);
+            if end < a + 0.001 {
+                e0 = e0.max(end);
+            } else if *at > b - 0.001 {
+                e1 = e1.min(*at);
+            }
+        }
         let near: Vec<(f64, &Seg)> = all
             .into_iter()
             .filter(|(e, s)| *e < e1 && e + (s.end - s.start) / s.speed > e0)
@@ -222,7 +243,14 @@ pub(super) fn hash(text: &str) -> String {
 /// What a video is made from, the timeline and the edit, to tell when it no longer is.
 pub fn made_of(dir: &Path) -> String {
     let read = |f: &str| fs::read_to_string(dir.join(f)).unwrap_or_default();
-    hash(&(read(FILE) + &read(".trash/cuts.json")))
+    let mut seq = read(FILE);
+    // Marks and markers are not seen: the file as it is without them.
+    if seq.contains("\"mark") {
+        seq = load(dir)
+            .and_then(|s| ac_post::json_text(&s.plain()))
+            .unwrap_or(seq);
+    }
+    hash(&(seq + &read(".trash/cuts.json")))
 }
 
 /// What of it is seen: the edit and the video tracks.

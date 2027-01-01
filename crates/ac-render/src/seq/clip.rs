@@ -22,6 +22,15 @@ pub struct Sequence {
     /// what the tracks put there. Clips there are at seconds past the recording's length.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub tail: f64,
+    /// The stretch between in and out.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub marks: Marks,
+    /// Notes for whoever edits: nothing of them is in an export.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<Marker>,
+    /// The marks made while live and while listening are among the markers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub marked: bool,
     /// What a newer Aftercast wrote here and this one does not know: kept as it is.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -37,7 +46,52 @@ impl Default for Sequence {
             clips: Vec::new(),
             voice: 1.0,
             tail: 0.0,
+            marks: Marks::default(),
+            markers: Vec::new(),
+            marked: false,
             extra: Default::default(),
+        }
+    }
+}
+
+/// In and out, in seconds of the recording; either may be missing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Marks {
+    #[serde(default, rename = "in", skip_serializing_if = "Option::is_none")]
+    pub from: Option<f64>,
+    #[serde(default, rename = "out", skip_serializing_if = "Option::is_none")]
+    pub to: Option<f64>,
+}
+
+/// The colours a marker has.
+pub const COLOURS: [&str; 4] = ["yellow", "blue", "green", "pink"];
+
+/// A note at a moment.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Marker {
+    pub id: String,
+    /// Seconds of the recording; of the clip's source, for one on a clip.
+    pub at: f64,
+    /// How long it goes on; 0: one moment.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub len: f64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub words: String,
+    /// One of [`COLOURS`]; none: the first.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub colour: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<String>,
+}
+
+impl Sequence {
+    /// It without what is only for whoever edits: marks and markers.
+    pub fn plain(&self) -> Self {
+        Self {
+            marks: Marks::default(),
+            markers: Vec::new(),
+            marked: false,
+            ..self.clone()
         }
     }
 }

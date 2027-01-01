@@ -1275,6 +1275,86 @@ pub enum ClipAction {
         #[arg(long)]
         text: bool,
     },
+    /// Put something in at a moment: what follows on its tracks makes room
+    Insert {
+        what: String,
+        #[arg(long)]
+        at: String,
+        #[arg(long)]
+        track: Option<String>,
+        #[arg(long)]
+        text: bool,
+        /// The voice waits until it is over
+        #[arg(long)]
+        voice: bool,
+    },
+    /// Put something over what is there, which gives way
+    Overwrite {
+        what: String,
+        #[arg(long)]
+        at: String,
+        #[arg(long)]
+        track: Option<String>,
+        #[arg(long)]
+        text: bool,
+    },
+    /// Take a stretch out and leave the hole (default: from in to out)
+    Lift {
+        #[arg(long)]
+        from: Option<String>,
+        #[arg(long)]
+        to: Option<String>,
+        /// Leave what you say as it is
+        #[arg(long)]
+        pictures: bool,
+    },
+    /// Take a stretch out and close the hole (default: from in to out)
+    Extract {
+        #[arg(long)]
+        from: Option<String>,
+        #[arg(long)]
+        to: Option<String>,
+        /// Leave what you say as it is
+        #[arg(long)]
+        pictures: bool,
+    },
+    /// Make the voice wait at a moment
+    Wait {
+        #[arg(long)]
+        at: String,
+        /// Seconds
+        #[arg(long, default_value_t = 2.0)]
+        len: f64,
+        /// It waits there no more
+        #[arg(long)]
+        none: bool,
+    },
+    /// Set in and out; one left out is taken away
+    Marks {
+        #[arg(long = "in")]
+        from: Option<String>,
+        #[arg(long = "out")]
+        to: Option<String>,
+    },
+    /// Leave a note at a moment, or change or remove one (--id)
+    Marker {
+        words: Option<String>,
+        #[arg(long, required_unless_present = "id")]
+        at: Option<String>,
+        /// The clip it stays on
+        #[arg(long)]
+        on: Option<String>,
+        #[arg(long)]
+        id: Option<String>,
+        /// yellow, blue, green or pink
+        #[arg(long)]
+        colour: Option<String>,
+        /// Seconds it goes on for
+        #[arg(long)]
+        len: Option<f64>,
+        #[arg(long)]
+        remove: bool,
+    },
     /// Play another asset in a clip's place
     Replace { id: String, asset: i64 },
     /// Set fields of a clip as they are in ai/timeline.json: opacity=0.5 into=dissolve (empty: taken away)

@@ -4,7 +4,11 @@
 use super::*;
 use serde_json::{Map, Value};
 
+mod marks;
+mod range;
 mod trim;
+pub use marks::Note;
+pub use range::make_way;
 pub use trim::{How, Side};
 
 /// One change to a timeline. Times are seconds of the edit, as it is watched.
@@ -107,6 +111,64 @@ pub enum Do {
         #[serde(default)]
         to: Option<f64>,
     },
+    /// Put in at `at`: what follows on its tracks makes room. `voice`: the voice waits for it.
+    Insert {
+        what: New,
+        at: f64,
+        #[serde(default)]
+        track: Option<String>,
+        #[serde(default)]
+        voice: bool,
+    },
+    /// Put over what is there, which gives way.
+    Overwrite {
+        what: New,
+        at: f64,
+        #[serde(default)]
+        track: Option<String>,
+    },
+    /// A stretch taken out, and the hole left: of what you said too, unless `voice` is false.
+    Lift {
+        from: f64,
+        to: f64,
+        #[serde(default = "yes")]
+        voice: bool,
+    },
+    /// The same, and the hole closed.
+    Extract {
+        from: f64,
+        to: f64,
+        #[serde(default = "yes")]
+        voice: bool,
+    },
+    /// The voice waits `len` seconds at `at`; none: no more.
+    Wait {
+        at: f64,
+        len: Option<f64>,
+    },
+    /// In and out; either may be missing.
+    Marks {
+        #[serde(default)]
+        from: Option<f64>,
+        #[serde(default)]
+        to: Option<f64>,
+    },
+    /// A marker set or changed; a new one without `id`.
+    Marker {
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        clip: Option<String>,
+        #[serde(flatten)]
+        note: Note,
+    },
+    Unmark {
+        ids: Vec<String>,
+    },
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Where a clip lies after it was dragged.
@@ -200,8 +262,19 @@ impl Bench<'_> {
 
     /// Puts a clip from `a` to `b` of the edit.
     fn lay(&self, c: &mut Clip, a: f64, b: f64) {
-        c.start = ms(self.rec(a));
-        c.end = ms(self.rec(b));
+        (c.start, c.end) = (self.at(a), self.at(b));
+    }
+
+    /// A second of the edit as the file keeps it: to the millisecond, and finer where the
+    /// voice waits, as a moment of the recording stands for all of it.
+    fn at(&self, e: f64) -> f64 {
+        let t = self.rec(e);
+        let waits = (self.plan.iter()).any(|s| s.waits() && t >= s.start && t < s.end);
+        if waits {
+            (t * 1e6).round() / 1e6
+        } else {
+            ms(t)
+        }
     }
 
     /// Whether a clip plays on in its source: a video or a sound does, a picture does not.
@@ -279,7 +352,8 @@ fn grow(seq: &mut Sequence, b: &Bench, end: f64) {
     }
 }
 
-/// `seq` after `what`; the clips it makes are the ones with an id `seq` does not have.
+/// `seq` after `what`, as far as the timeline goes: what the voice does is done by whoever
+/// has the project (`aftercast`'s `clip_cmd::change`). The clips it makes are the ones with an id `seq` does not have.
 pub fn apply(seq: &Sequence, b: &Bench, what: &Do) -> Result<Sequence> {
     let mut s = seq.clone();
     match what {
@@ -335,7 +409,22 @@ pub fn apply(seq: &Sequence, b: &Bench, what: &Do) -> Result<Sequence> {
         Do::CloseGaps { track, from, to } => {
             trim::close_gaps(&mut s, b, track, *from, to.unwrap_or(f64::INFINITY))?;
         }
+        Do::Insert {
+            what, at, track, ..
+        } => range::insert(&mut s, b, what, *at, track.as_deref())?,
+        Do::Overwrite { what, at, track } => {
+            range::overwrite(&mut s, b, what, *at, track.as_deref())?;
+        }
+        Do::Lift { from, to, .. } => range::lift(&mut s, b, *from, *to)?,
+        Do::Extract { from, to, voice } => range::extract(&mut s, b, *from, *to, *voice)?,
+        Do::Wait { .. } => {}
+        Do::Marks { from, to } => marks::marks(&mut s, b, *from, *to)?,
+        Do::Marker { id, clip, note } => {
+            marks::marker(&mut s, b, id.as_deref(), clip.as_deref(), note)?;
+        }
+        Do::Unmark { ids } => marks::unmark(&mut s, ids)?,
     }
+    marks::follow(&mut s, b, seq);
     Ok(s)
 }
 
@@ -373,12 +462,12 @@ fn remove(s: &mut Sequence, b: &Bench, ids: &[String], close: bool) -> Result<()
     // A picture and its sound go together, and close one gap: what followed them moves once.
     let (mut at, mut moved) = (f64::INFINITY, Vec::new());
     for g in gone {
-        if (g.start - at).abs() > 0.01 {
-            (at, moved) = (g.start, Vec::new());
+        if (b.start(&g) - at).abs() > 0.01 {
+            (at, moved) = (b.start(&g), Vec::new());
         }
-        let len = b.end(&g) - b.start(&g);
+        let (end, len) = (b.end(&g), b.end(&g) - b.start(&g));
         let after =
-            |c: &&Clip| c.track == g.track && c.start >= g.end - 0.01 && !moved.contains(&c.id);
+            |c: &&Clip| c.track == g.track && b.start(c) >= end - 0.01 && !moved.contains(&c.id);
         let moves: Vec<_> = (s.clips.iter().filter(after))
             .map(|c| (c.id.clone(), len))
             .collect();
@@ -388,11 +477,11 @@ fn remove(s: &mut Sequence, b: &Bench, ids: &[String], close: bool) -> Result<()
 }
 
 fn split(s: &mut Sequence, b: &Bench, ids: &[String], at: f64) -> Result<()> {
-    let t = ms(b.rec(at));
+    let t = b.at(at);
     let mut done = 0;
     for id in ids {
         let c = find(s, id)?.clone();
-        if !(t > c.start + 0.05 && t < c.end - 0.05) {
+        if !(at > b.start(&c) + 0.05 && at < b.end(&c) - 0.05) {
             continue;
         }
         let mut d = Clip {
@@ -702,6 +791,14 @@ pub fn named(what: &Do, seq: &Sequence, after: &Sequence) -> String {
         let t = seq.tracks.iter().find(|t| t.id == id);
         t.map_or(id.to_owned(), |t| t.name.clone())
     };
+    let new = |what: &New| {
+        let n = if what.text.is_empty() {
+            &what.label
+        } else {
+            &what.text
+        };
+        short(n, 24)
+    };
     // How much longer or shorter a clip is now.
     let longer = |id: &String| {
         let len = |s: &Sequence| {
@@ -724,13 +821,19 @@ pub fn named(what: &Do, seq: &Sequence, after: &Sequence) -> String {
         Do::Group { ids, on: true } => format!("Grouped {} clips", ids.len()),
         Do::Group { .. } => "Took a group apart".into(),
         Do::Crop { id, .. } => format!("Cropped {}", name(id)),
+        Do::Insert { what, .. } => format!("Put in {}", new(what)),
+        Do::Overwrite { what, .. } => format!("Put {} over what was there", new(what)),
+        Do::Lift { from, to, .. } => format!("Lifted out {:.1} s", to - from),
+        Do::Extract { from, to, .. } => format!("Took out {:.1} s", to - from),
+        Do::Wait { len: Some(len), .. } => format!("The voice waits {len:.1} s"),
+        Do::Wait { .. } => "The voice does not wait".into(),
+        Do::Marks { .. } => "Marked a stretch".into(),
+        Do::Marker { id: Some(_), .. } => "Changed a marker".into(),
+        Do::Marker { .. } => "Set a marker".into(),
+        Do::Unmark { ids } if ids.len() == 1 => "Removed a marker".into(),
+        Do::Unmark { ids } => format!("Removed {} markers", ids.len()),
         Do::Add { what, .. } => {
-            let n = if what.text.is_empty() {
-                &what.label
-            } else {
-                &what.text
-            };
-            format!("Added {}", short(n, 24))
+            format!("Added {}", new(what))
         }
         Do::Replace { id, .. } => format!("Swapped {}", name(id)),
         Do::Set { id, set } => format!("{} {}", changed(set), name(id)),

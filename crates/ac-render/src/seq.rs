@@ -143,7 +143,16 @@ pub fn load(dir: &Path) -> Result<Sequence> {
 
 pub fn save(dir: &Path, seq: &Sequence) -> Result<()> {
     let path = dir.join(FILE);
-    ac_post::write_json(&path, seq)
+    // A note is no change to the video: what was made of the timeline is still right, and
+    // that is told by when this file was written.
+    let when = fs::metadata(&path).and_then(|m| m.modified()).ok();
+    let same = load(dir).is_ok_and(|was| was.plain() == seq.plain());
+    ac_post::write_json(&path, seq)?;
+    if let (true, Some(when)) = (same, when) {
+        let file = fs::File::options().write(true).open(&path);
+        let _ = file.and_then(|f| f.set_modified(when));
+    }
+    Ok(())
 }
 
 type Result<T> = std::result::Result<T, String>;
@@ -630,12 +639,16 @@ fn starts(plan: &[Seg]) -> Vec<(f64, &Seg)> {
 }
 
 /// The stretches [`lay_back`] makes together: short groups, so a change on the timeline
-/// encodes only the ones it shows in.
+/// encodes only the ones it shows in. A place where the voice waits is a group of its own.
 fn groups(stretches: &[(f64, &Seg)]) -> Vec<std::ops::Range<usize>> {
     let mut groups = Vec::new();
     let mut first = 0;
     for i in 1..=stretches.len() {
-        if i == stretches.len() || stretches[i].0 - stretches[first].0 >= 30.0 {
+        let waits = |i: usize| stretches[i].1.waits();
+        if i == stretches.len()
+            || waits(i) != waits(i - 1)
+            || stretches[i].0 - stretches[first].0 >= 30.0
+        {
             groups.push(first..i);
             first = i;
         }
@@ -677,6 +690,7 @@ fn lay_back(
     let groups: Vec<&[(f64, &Seg)]> = groups(&stretches)
         .into_iter()
         .map(|g| &stretches[g])
+        .filter(|g| !g[0].1.waits()) // the frame before it is held for that moment
         .collect();
     let codec = look.codec(ctx);
     let (mut list, mut sounds) = (String::new(), String::new());

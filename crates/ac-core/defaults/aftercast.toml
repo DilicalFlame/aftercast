@@ -284,6 +284,7 @@ captions = "srt"                # burn | srt | none
 
 [app]
 updates = true                  # the desktop app looks on GitHub once a day for a newer version; it goes in when you say so
+timecode = false                # times in the editor with frames, 00:01:02:12, in place of 1:02
 
 [keys]
 # The keys of the apps: Settings, Keys changes them. Only what you changed is written here,

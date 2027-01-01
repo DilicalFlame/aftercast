@@ -48,7 +48,6 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/api/undo", post(undo))
         .route("/api/history", get(steps).post(history))
         .route("/api/history/to", post(history_to))
-        .route("/api/mark", post(mark))
         .route("/api/loudness", post(loudness))
         .route("/api/pauses", post(pauses))
         .route("/api/pause", post(pause))

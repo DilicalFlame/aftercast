@@ -347,7 +347,7 @@ pub(super) fn encode(
     let reads = match slices {
         None => Vec::new(),
         Some(s) => {
-            let read = |k: &Cut| s.cut(k.start, k.end);
+            let read = |k: &Cut| s.cut(k.start, k.end, k.speed);
             c.cuts.iter().map(read).collect::<Result<Vec<_>>>()?
         }
     };
@@ -374,7 +374,13 @@ pub(super) fn encode(
             .for_each(|r| input(&s.sound, r.sound_at, r.len));
     } else {
         for cut in &c.cuts {
-            input(master, cut.start, cut.end - cut.start);
+            // Where the voice waits one frame is enough: it is held.
+            let least = if edit::waits(cut.speed) {
+                3.0 / m.fps.max(1.0)
+            } else {
+                0.0
+            };
+            input(master, cut.start, (cut.end - cut.start).max(least));
         }
     }
     if !has_audio && slices.is_none() {
@@ -393,6 +399,9 @@ pub(super) fn encode(
     let mut graph = Vec::new();
     for (i, cut) in c.cuts.iter().enumerate() {
         let s = cut.speed;
+        let waits = edit::waits(s);
+        // Read from the made video as it plays there, a wait has its length and sound already.
+        let as_is = waits && slices.is_some();
         if !audio_only {
             // An upright video is framed stretch by stretch: each may have its own layers.
             let wide = if c.item.upright().is_some() {
@@ -400,11 +409,14 @@ pub(super) fn encode(
             } else {
                 format!("v{i}")
             };
-            let placed = reads.get(i).map_or(String::new(), |r| r.seen.clone() + ",");
-            graph.push(format!(
-                "[{i}:v]{placed}setpts=(PTS-STARTPTS)/{s},fps={}[{wide}]",
-                m.fps
-            ));
+            let placed = (reads.get(i).filter(|r| !r.seen.is_empty()))
+                .map_or(String::new(), |r| r.seen.clone() + ",");
+            let pace = match (waits, as_is) {
+                (_, true) => "setpts=PTS-STARTPTS".to_owned(),
+                (true, _) => edit::still(cut.out_len()),
+                _ => format!("setpts=(PTS-STARTPTS)/{s}"),
+            };
+            graph.push(format!("[{i}:v]{placed}{pace},fps={}[{wide}]", m.fps));
             if let Some((v, shown)) = c.item.framing(i) {
                 graph.push(v.graph(
                     &shown,
@@ -419,8 +431,14 @@ pub(super) fn encode(
         }
         let a = if has_audio { i } else { n + i };
         let mut chain: Vec<String> = reads.get(i).map(|r| r.heard.clone()).into_iter().collect();
+        chain.retain(|f| !f.is_empty());
         chain.push("asetpts=PTS-STARTPTS".to_owned());
-        chain.extend(atempo(s).into_iter().map(|f| format!("atempo={f}")));
+        if waits && !as_is {
+            let len = cut.out_len();
+            chain.push(format!("volume=0,apad,atrim=duration={len:.3}"));
+        } else if !waits {
+            chain.extend(atempo(s).into_iter().map(|f| format!("atempo={f}")));
+        }
         if s > MUTE_ABOVE {
             chain.push("volume=0".into());
         }

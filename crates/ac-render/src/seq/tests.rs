@@ -33,13 +33,13 @@ fn a_short_is_read_from_the_scenes_of_the_edit() {
         }],
     };
     // Over what was cut out: both sides are read, each put where it was recorded.
-    let r = made.cut(8.0, 22.0).unwrap();
+    let r = made.cut(8.0, 22.0, 1.0).unwrap();
     assert!((r.at - 2.8).abs() < 1e-9 && (r.sound_at - 7.8).abs() < 1e-9);
     assert!((r.len - 4.4).abs() < 1e-9);
     let at = "if(lt(T,2.2000),-8.0000+(T-(-7.8000))*1.0000,12.0000+(T-(2.2000))*1.0000)";
     assert!(r.seen.contains(at), "{}", r.seen);
     assert!(r.seen.ends_with("trim=duration=14.0000"));
-    assert!(made.cut(1.0, 3.0).is_err());
+    assert!(made.cut(1.0, 3.0, 1.0).is_err());
 }
 
 #[test]

@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub use correct::{Correction, RAW, ask_model, fix_terms, terms_key, text_model};
-pub use ctx::{Ctx, Master, overlap, read_json, write_json};
+pub use ctx::{Ctx, Master, json_text, overlap, read_json, write_json};
 pub use media::clean_args;
 pub use segments::{Kind as SegmentKind, Segment, Segments};
 pub use sources::keys;

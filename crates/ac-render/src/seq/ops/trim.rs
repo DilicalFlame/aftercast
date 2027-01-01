@@ -69,12 +69,12 @@ fn edge(s: &mut Sequence, b: &Bench, id: &str, side: Side, to: f64) -> Result<()
     let p = span(s, b, id)?;
     let c = find_mut(s, id)?;
     match side {
-        Side::End => c.end = ms(b.rec(to)),
+        Side::End => c.end = b.at(to),
         Side::Start => {
             if b.runs(c) {
                 c.from = ms((c.from + to - p.a).max(0.0));
             }
-            c.start = ms(b.rec(to));
+            c.start = b.at(to);
         }
     }
     Ok(())
@@ -116,7 +116,7 @@ fn beside(s: &Sequence, b: &Bench, id: &str, side: Side) -> Result<Option<String
 
 /// The other half of a piece of footage: its sound, or its picture, lying beside it in the
 /// same group. What is done to the one is done to both, or they would not be in time.
-fn halves(s: &Sequence, id: &str) -> Result<Vec<String>> {
+pub(super) fn halves(s: &Sequence, b: &Bench, id: &str) -> Result<Vec<String>> {
     let c = find(s, id)?;
     let near = |x: f64, y: f64| (x - y).abs() < BESIDE;
     let same = |o: &&Clip| {
@@ -124,8 +124,8 @@ fn halves(s: &Sequence, id: &str) -> Result<Vec<String>> {
             && c.group.is_some()
             && o.group == c.group
             && (o.asset, &o.file) == (c.asset, &c.file)
-            && near(o.start, c.start)
-            && near(o.end, c.end)
+            && near(b.start(o), b.start(c))
+            && near(b.end(o), b.end(c))
             && near(o.from, c.from)
     };
     Ok(s.clips.iter().filter(same).map(|o| o.id.clone()).collect())
@@ -139,7 +139,7 @@ pub(super) fn trim(
     to: f64,
     how: How,
 ) -> Result<()> {
-    let halves = halves(s, id)?;
+    let halves = halves(s, b, id)?;
     one(s, b, id, side, to, how)?;
     if how != How::Ripple {
         // Where it came to lie, its limits and its neighbours' counted.
@@ -162,7 +162,7 @@ pub(super) fn trim(
 /// The edge of a clip, and of its other half, at `t`, and what comes later along with it.
 fn ripple(s: &mut Sequence, b: &Bench, id: &str, side: Side, t: f64) -> Result<()> {
     let p = span(s, b, id)?;
-    let mut both = halves(s, id)?;
+    let mut both = halves(s, b, id)?;
     both.push(id.to_owned());
     match side {
         Side::End => {
@@ -270,7 +270,7 @@ pub(super) fn to_playhead(
 ) -> Result<()> {
     let mut all = ids.to_vec();
     for id in ids {
-        all.extend(halves(s, id)?);
+        all.extend(halves(s, b, id)?);
     }
     all.sort();
     all.dedup();
@@ -302,7 +302,7 @@ pub(super) fn to_playhead(
 pub(super) fn sooner(s: &mut Sequence, b: &Bench, moves: &[(String, f64)]) -> Result<Vec<String>> {
     let mut all = moves.to_vec();
     for (id, by) in moves {
-        for h in halves(s, id)? {
+        for h in halves(s, b, id)? {
             if !all.iter().any(|m| m.0 == h) {
                 all.push((h, *by));
             }

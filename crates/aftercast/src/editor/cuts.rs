@@ -162,48 +162,60 @@ pub(super) async fn set_scope(State(app): State<Arc<App>>, Json(req): Json<Scope
     project(State(app)).await
 }
 
-/// A place the owner marked while listening, with a note: `.trash/marks.json`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(super) struct Mark {
-    /// Source seconds.
-    pub(super) at: f64,
+/// The marks of a project made before there were markers: `.trash/marks.json`, seconds of the
+/// recording and a note.
+#[derive(Deserialize)]
+struct Mark {
+    at: f64,
     #[serde(default)]
-    pub(super) note: String,
+    note: String,
 }
 
 pub(super) const MARKS: &str = ".trash/marks.json";
 
-pub(super) fn marks(dir: &Path) -> Vec<Mark> {
-    ac_post::read_json(&dir.join(MARKS)).unwrap_or_default()
+/// The markers that stand at a moment of the recording, not on a clip.
+pub(super) fn marks(dir: &Path) -> Vec<ac_render::seq::Marker> {
+    let seq = ac_render::seq::load(dir).unwrap_or_default();
+    let of_all = seq.markers.into_iter().filter(|m| m.clip.is_none());
+    of_all.collect()
 }
 
-#[derive(Deserialize)]
-pub(super) struct MarkReq {
-    pub(super) at: f64,
-    pub(super) note: Option<String>,
-    #[serde(default)]
-    pub(super) remove: bool,
-}
-
-/// Adds the mark at `at`, changes its note, or removes it.
-pub(super) async fn mark(State(app): State<Arc<App>>, Json(req): Json<MarkReq>) -> Api {
-    if !(req.at.is_finite() && req.at >= 0.0) {
-        return Err(refuse("a mark is at a second of the recording"));
+/// Brings the marks made while listening, and those and the notes made while live, among the
+/// timeline's markers: once for a project.
+pub(super) fn bring_marks(ctx: &Ctx) -> std::result::Result<(), String> {
+    use ac_core::event::EventKind as E;
+    let mut seq = ac_render::seq::load(&ctx.dir)?;
+    if seq.marked {
+        return Ok(());
     }
-    let dir = app.dir().map_err(refuse)?;
-    let mut all = marks(&dir);
-    let old = all.iter().position(|m| (m.at - req.at).abs() < 0.005);
-    let note = req.note.unwrap_or_default().trim().to_owned();
-    match (old, req.remove) {
-        (Some(i), true) => drop(all.remove(i)),
-        (Some(i), false) => all[i].note = note,
-        (None, false) => all.push(Mark { at: req.at, note }),
-        (None, true) => {}
+    let own: Vec<Mark> = ac_post::read_json(&ctx.dir.join(MARKS)).unwrap_or_default();
+    let mut all: Vec<(f64, String, &str)> =
+        own.into_iter().map(|m| (m.at, m.note, "yellow")).collect();
+    for e in &ctx.events {
+        let (at, words) = match &e.kind {
+            E::Mark {
+                label, pressed_at, ..
+            } => (pressed_at, label.clone().unwrap_or_default()),
+            E::Note { text, pressed_at } => (pressed_at, text.clone()),
+            _ => continue,
+        };
+        all.extend(ctx.rec(*at).map(|t| (t, words, "blue")));
     }
-    all.sort_by(|a, b| a.at.total_cmp(&b.at));
-    fs::create_dir_all(dir.join(".trash")).map_err(refuse)?;
-    ac_post::write_json(&dir.join(MARKS), &all).map_err(refuse)?;
-    project(State(app)).await
+    if all.is_empty() {
+        return Ok(());
+    }
+    for (i, (at, words, colour)) in all.into_iter().enumerate() {
+        seq.markers.push(ac_render::seq::Marker {
+            id: format!("b{}", i + 1),
+            at,
+            words,
+            colour: colour.into(),
+            ..Default::default()
+        });
+    }
+    seq.markers.sort_by(|a, b| a.at.total_cmp(&b.at));
+    seq.marked = true;
+    ac_render::seq::save(&ctx.dir, &seq)
 }
 
 #[derive(Deserialize)]

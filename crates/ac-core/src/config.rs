@@ -60,11 +60,16 @@ pub struct App {
     /// Look on GitHub for a newer version after a start and once a day, and bring it down. It
     /// is put in only when you say so.
     pub updates: bool,
+    /// Times in the editor as hours, minutes, seconds and frames, in place of seconds.
+    pub timecode: bool,
 }
 
 impl Default for App {
     fn default() -> Self {
-        Self { updates: true }
+        Self {
+            updates: true,
+            timecode: false,
+        }
     }
 }
 

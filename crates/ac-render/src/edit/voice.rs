@@ -179,6 +179,13 @@ pub(super) fn render_to(ctx: &mut Ctx, out: &Path) -> Result<()> {
     fs::rename(&part, out).map_err(|e| format!("{}: {e}", out.display()))
 }
 
+/// The first frame of a picture, held for `len` seconds.
+pub(crate) fn still(len: f64) -> String {
+    format!(
+        "trim=end_frame=1,setpts=0,tpad=stop_mode=clone:stop_duration={len:.3},trim=duration={len:.3}"
+    )
+}
+
 /// `ranges` of `src` joined, with a short fade at each join, to an AAC file: `muted`
 /// stretches of the source silent, the whole brought to `loudness` LUFS. With `picture`
 /// (the video and its frame rate) the same ranges of it go along.
@@ -195,6 +202,8 @@ pub(super) fn concat(
         return Err("nothing left to render".into());
     }
     let n = ranges.len();
+    // Where the voice waits nothing is read: silence stands there.
+    let heard: Vec<usize> = (0..n).filter(|i| !ranges[*i].waits()).collect();
     // One input split n ways (not n inputs): hundreds of silence cuts stay one decode, and
     // the graph goes in a file, past the Windows command-line limit.
     // ponytail: the sound is switched off and on at the edges, no fade; fade them if a
@@ -209,11 +218,16 @@ pub(super) fn concat(
         format!("volume=0:enable='{}',", when.join("+"))
     };
     let mut graph = format!(
-        "[0:a]{quiet}asplit={n}{};\n",
-        (0..n).map(|i| format!("[i{i}]")).collect::<String>()
+        "[0:a]{quiet}asplit={}{};\n",
+        heard.len(),
+        heard.iter().map(|i| format!("[i{i}]")).collect::<String>()
     );
     for (i, r) in ranges.iter().enumerate() {
         let len = (r.end - r.start) / r.speed;
+        if r.waits() {
+            graph.push_str(&format!("anullsrc=r=48000:cl=stereo:d={len:.3}[k{i}];\n"));
+            continue;
+        }
         let fade = FADE_S.min(len / 2.0);
         let tempo = if r.speed == 1.0 {
             String::new()
@@ -239,6 +253,15 @@ pub(super) fn concat(
             (0..n).map(|i| format!("[p{i}]")).collect::<String>()
         ));
         for (i, r) in ranges.iter().enumerate() {
+            if r.waits() {
+                graph.push_str(&format!(
+                    "[p{i}]trim=start={:.3}:end={:.3},{}[v{i}];\n",
+                    r.start,
+                    r.start + 3.0 / fps,
+                    still((r.end - r.start) / r.speed)
+                ));
+                continue;
+            }
             graph.push_str(&format!(
                 "[p{i}]trim=start={:.3}:end={:.3},setpts=(PTS-STARTPTS)/{:.3}[v{i}];\n",
                 r.start, r.end, r.speed

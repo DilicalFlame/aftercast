@@ -27,7 +27,7 @@ fn out_words<'a>(words: &'a [Word], cuts: &[Cut]) -> Vec<(usize, f64, f64, &'a W
     let mut out = Vec::new();
     let mut off = 0.0;
     for (i, cut) in cuts.iter().enumerate() {
-        if cut.speed <= MUTE_ABOVE {
+        if cut.speed <= MUTE_ABOVE && !crate::edit::waits(cut.speed) {
             for w in words.iter().filter(|w| {
                 ((w.start + w.end) / 2.0 >= cut.start) && (w.start + w.end) / 2.0 < cut.end
             }) {

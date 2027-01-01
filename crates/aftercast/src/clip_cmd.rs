@@ -31,7 +31,7 @@ pub struct Done {
 /// recording as it was made, with nothing cut out.
 pub fn change(home: &Home, ctx: &mut Ctx, what: &Do, original: bool) -> Words<Done> {
     let recorded = ctx.master()?.duration_s;
-    let plan = if original {
+    let mut plan = if original {
         vec![Seg {
             start: 0.0,
             end: recorded,
@@ -41,6 +41,24 @@ pub fn change(home: &Home, ctx: &mut Ctx, what: &Do, original: bool) -> Words<Do
         edit::plan_for(ctx)?
     };
     let before = seq::load(&ctx.dir)?;
+    let mut from = before.clone();
+    let mut what = what.clone();
+    let cuts = edit::load(&ctx.dir)?; // put back when it does not come to a change
+    if !original && let Some((at, len)) = waits(home, ctx, &before, &plan, recorded, &what)? {
+        // The voice first: what the change is worked out with is the edit that waits.
+        let bench = Bench {
+            plan: &plan,
+            recorded,
+            source: &|_| None,
+        };
+        let at = edit::set_wait(&ctx.dir, bench.rec(at), len, recorded)?;
+        if let Do::Insert { at: to, .. } = &mut what {
+            from = ops::make_way(&from, &bench, at);
+            plan = edit::plan_for(ctx)?;
+            *to = seq::edit_at(&plan, at);
+        }
+    }
+    let what = &what;
     let (dir, ffprobe) = (&ctx.dir, ctx.config.paths.ffmpeg.with_file_name("ffprobe"));
     let source = |c: &Clip| source(home, dir, &ffprobe, c);
     let bench = Bench {
@@ -48,12 +66,75 @@ pub fn change(home: &Home, ctx: &mut Ctx, what: &Do, original: bool) -> Words<Do
         recorded,
         source: &source,
     };
-    let after = ops::apply(&before, &bench, what)?;
+    let after = match ops::apply(&from, &bench, what) {
+        Ok(after) => after,
+        Err(e) => {
+            edit::save(dir, &cuts)?;
+            return Err(e);
+        }
+    };
     seq::save(dir, &after)?;
+    if let Do::Lift {
+        from,
+        to,
+        voice: true,
+    }
+    | Do::Extract {
+        from,
+        to,
+        voice: true,
+    } = what
+    {
+        let (a, b) = (bench.rec(*from), bench.rec(*to).min(recorded));
+        let (why, kind) = match what {
+            Do::Lift { .. } => ("lifted out", edit::Kind::Mute),
+            _ => ("taken out", edit::Kind::Cut),
+        };
+        if b > a {
+            edit::push(dir, why, vec![[a, b]], kind)?;
+        }
+    }
     Ok(Done {
         made: made(&before, &after),
         name: ops::named(what, &before, &after),
     })
+}
+
+/// Where a change makes the voice wait, in seconds of the edit, and how long; none: the voice
+/// goes on as it is.
+fn waits(
+    home: &Home,
+    ctx: &Ctx,
+    seq: &seq::Sequence,
+    plan: &[Seg],
+    recorded: f64,
+    what: &Do,
+) -> Words<Option<(f64, Option<f64>)>> {
+    match what {
+        Do::Wait { at, len } => Ok(Some((*at, *len))),
+        Do::Insert {
+            what,
+            at,
+            track,
+            voice: true,
+        } if *at < edit::length(plan) - 0.05 => {
+            // As long as what is put in: added once to see how long that is.
+            let ffprobe = ctx.config.paths.ffmpeg.with_file_name("ffprobe");
+            let source = |c: &Clip| source(home, &ctx.dir, &ffprobe, c);
+            let bench = Bench {
+                plan,
+                recorded,
+                source: &source,
+            };
+            let (what, at, track) = (what.clone(), *at, track.clone());
+            let with = ops::apply(seq, &bench, &Do::Add { what, at, track })?;
+            let new = made(seq, &with);
+            let ends = with.clips.iter().filter(|c| new.contains(&c.id));
+            let end = ends.map(|c| bench.edit(c.end)).fold(at, f64::max);
+            Ok(Some((at, Some(end - at))))
+        }
+        _ => Ok(None),
+    }
 }
 
 /// The clips of `after` that `before` does not have.
@@ -107,10 +188,12 @@ fn usage(msg: impl Into<String>) -> AppError {
     AppError::Usage(msg.into())
 }
 
-fn time(text: &str) -> Result<f64> {
-    board_cmd::clock(text)
-        .filter(|t| t.is_finite() && *t >= 0.0)
-        .ok_or_else(|| usage(format!("{text:?} is not a time: seconds, or 1:02:03")))
+fn time(text: &str, fps: f64) -> Result<f64> {
+    ac_core::time::read_time(text, fps, 0.0).ok_or_else(|| {
+        usage(format!(
+            "{text:?} is not a time: seconds, 1:02:03, or 00:01:02:12 with frames"
+        ))
+    })
 }
 
 /// `name=value` pairs as fields; a value that is no JSON is words, an empty one takes the
@@ -134,6 +217,8 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
     let config = Config::load(config_path)?;
     let dir = crate::session_dir(home, &config, session)?;
     let mut ctx = Ctx::open(home.clone(), config, &dir).map_err(usage)?;
+    let fps = seq::load(&ctx.dir).map_err(usage)?.fps;
+    let time = |t: &str| time(t, fps);
     let what = match action {
         A::List => return list(&mut ctx),
         A::Remove { ids, close } => Do::Remove { ids, close },
@@ -215,18 +300,77 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
             track,
             text,
         } => Do::Add {
-            what: if text {
-                New {
-                    text: what,
-                    ..New::default()
-                }
-            } else if let Some(id) = what.strip_prefix('a').and_then(|n| n.parse().ok()) {
-                asset_new(home, id)?
-            } else {
-                file_new(&ctx, &what)?
-            },
+            what: new(home, &ctx, what, text)?,
             at: time(&at)?,
             track,
+        },
+        A::Insert {
+            what,
+            at,
+            track,
+            text,
+            voice,
+        } => Do::Insert {
+            what: new(home, &ctx, what, text)?,
+            at: time(&at)?,
+            track,
+            voice,
+        },
+        A::Overwrite {
+            what,
+            at,
+            track,
+            text,
+        } => Do::Overwrite {
+            what: new(home, &ctx, what, text)?,
+            at: time(&at)?,
+            track,
+        },
+        A::Lift { from, to, pictures } => {
+            let (from, to) = between(&mut ctx, from, to)?;
+            Do::Lift {
+                from,
+                to,
+                voice: !pictures,
+            }
+        }
+        A::Extract { from, to, pictures } => {
+            let (from, to) = between(&mut ctx, from, to)?;
+            Do::Extract {
+                from,
+                to,
+                voice: !pictures,
+            }
+        }
+        A::Wait { at, len, none } => Do::Wait {
+            at: time(&at)?,
+            len: (!none).then_some(len),
+        },
+        A::Marks { from, to } => Do::Marks {
+            from: from.as_deref().map(time).transpose()?,
+            to: to.as_deref().map(time).transpose()?,
+        },
+        A::Marker {
+            words,
+            at,
+            on,
+            id,
+            colour,
+            len,
+            remove,
+        } => match (remove, id) {
+            (true, Some(id)) => Do::Unmark { ids: vec![id] },
+            (true, None) => return Err(usage("say which one with --id")),
+            (false, id) => Do::Marker {
+                note: ops::Note {
+                    at: at.as_deref().map(time).transpose()?,
+                    len,
+                    words,
+                    colour,
+                },
+                id,
+                clip: on,
+            },
         },
         A::Do { json } => serde_json::from_str(&json).map_err(|e| usage(e.to_string()))?,
     };
@@ -267,6 +411,36 @@ fn trim_voice(ctx: &mut Ctx, at: f64, side: Side) -> Result<u8> {
     edit::push(&ctx.dir, why, vec![range], edit::Kind::Cut).map_err(usage)?;
     println!("Cut {:.2} s of what you said", range[1] - range[0]);
     Ok(ac_core::exit::OK)
+}
+
+/// From in to out, unless the command says where.
+fn between(ctx: &mut Ctx, from: Option<String>, to: Option<String>) -> Result<(f64, f64)> {
+    let seq::Sequence { marks, fps, .. } = seq::load(&ctx.dir).map_err(usage)?;
+    let bench = Bench {
+        plan: &edit::plan_for(ctx).map_err(usage)?,
+        recorded: ctx.master().map_err(usage)?.duration_s,
+        source: &|_| None,
+    };
+    let at = |said: Option<String>, mark: Option<f64>| match said {
+        Some(t) => time(&t, fps),
+        None => (mark.map(|t| bench.edit(t)))
+            .ok_or_else(|| usage("say --from and --to, or mark a stretch first")),
+    };
+    Ok((at(from, marks.from)?, at(to, marks.to)?))
+}
+
+/// What to add, as it is said: words, an asset (a123) or a file.
+fn new(home: &Home, ctx: &Ctx, what: String, text: bool) -> Result<New> {
+    if text {
+        return Ok(New {
+            text: what,
+            ..New::default()
+        });
+    }
+    match what.strip_prefix('a').and_then(|n| n.parse().ok()) {
+        Some(id) => asset_new(home, id),
+        None => file_new(ctx, &what),
+    }
 }
 
 /// An asset of the library as something to add.
@@ -333,6 +507,16 @@ fn list(ctx: &mut Ctx) -> Result<u8> {
             let (a, b) = (bench.edit(c.start), bench.edit(c.end));
             println!("  {:<10} {a:>9.3} {b:>9.3}  {}", c.id, c.name(60));
         }
+    }
+    for m in &s.markers {
+        // One on a clip is at a second of what it plays.
+        let clip = m
+            .clip
+            .as_ref()
+            .and_then(|id| s.clips.iter().find(|c| c.id == *id));
+        let at = clip.map_or(bench.edit(m.at), |c| bench.edit(c.start) + m.at - c.from);
+        let on = clip.map(|c| format!(" on {}", c.id)).unwrap_or_default();
+        println!("{:<4} marker{on} {at:.3}  {}", m.id, m.words);
     }
     println!("{:.3} s in all", bench.length(&s));
     Ok(ac_core::exit::OK)

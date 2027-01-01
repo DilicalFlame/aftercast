@@ -1,42 +1,53 @@
-// The one player: the recording's sound, and after it the seconds the video goes on for
-// (the timeline's tail). The file has nothing there, so a clock counts them, and everything
-// that follows the playhead goes on as if it played.
+// The one player: the recording's sound, and the stretches of the video that are not in the
+// file: where the voice waits, and the seconds the video goes on for after the recording (the
+// timeline's tail). The file has nothing there, so a clock counts them, and everything that
+// follows the playhead goes on as if it played.
 const el = new Audio(); el.preload = "auto";
-let after = null, since = 0; // seconds into the added end, or null: in the file; when it began counting, or 0: held
-let recorded = Infinity, end = 0;
+// Each stretch from `a` to `b` seconds of the recording, which pass `pace` to a second.
+let still = [], end = 0;
+let at = null, off = 0, since = 0; // the one it is in, or null: in the file; how far into it; when it began counting, or 0: held
 const changed = () => audio.onchange?.();
 function now() {
-  if (after == null) return el.currentTime;
-  const t = recorded + after + (since ? ((performance.now() - since) / 1000) * el.playbackRate : 0);
-  if (since && t >= end) { after = end - recorded; since = 0; changed(); return end; }
-  return t;
+  if (!at) return el.currentTime;
+  const t = at.a + off + (since ? ((performance.now() - since) / 1000) * el.playbackRate * at.pace : 0);
+  if (!since || t < at.b) return t;
+  if (at.b >= end - 0.001) { off = at.b - at.a; since = 0; changed(); return end; } // the end of it all
+  const on = at.b; at = null; since = 0; el.currentTime = on; el.play().catch(() => {}); changed(); // the file goes on
+  return on;
 }
-function beyond(t, on) {
-  el.pause(); after = Math.max(0, Math.min(t, end) - recorded); since = on ? performance.now() : 0; changed();
-}
+function into(s, t, on) { el.pause(); at = s; off = Math.max(0, Math.min(t, s.b) - s.a); since = on ? performance.now() : 0; changed(); }
+const found = t => still.find(s => t >= s.a - 0.0005 && (t < s.b || s.b >= end - 0.001));
 export const audio = {
   onchange: null,
-  // The recording's length and the video's: the same but for an added end.
-  span(r, e) { recorded = r; end = e; if (after != null && (e <= r || r + after > e)) this.currentTime = Math.min(now(), e); },
+  // The recording's length, the video's end, and the stretches where the voice waits.
+  span(recorded, last, waits = []) {
+    const t = now(), on = !this.paused, was = !!at;
+    still = [...waits, ...(last > recorded ? [{ a: recorded, b: last, pace: 1 }] : [])]; end = last;
+    if (was) { at = null; since = 0; this.currentTime = Math.min(t, last || t); if (on && !at) el.play().catch(() => {}); }
+  },
+  // Whether the voice waits at a second of the recording, or as it gets there from `before`.
+  waits(t, before = t) { const s = still.find(s => t >= s.a - 0.01 && before < s.a + 0.001 && t < s.a + 0.3); return !at && s ? s : null; },
+  get waiting() { return !!at; },
   get currentTime() { return now(); },
   set currentTime(t) {
-    const on = !this.paused;
-    if (end > recorded && t >= recorded - 0.001) return beyond(t, on);
-    after = null; since = 0; el.currentTime = t;
+    const on = !this.paused, s = found(t);
+    if (s) return into(s, t, on);
+    at = null; since = 0; el.currentTime = t;
     if (on) el.play().catch(() => {});
   },
-  get paused() { return after == null ? el.paused : !since; },
+  get paused() { return at ? !since : el.paused; },
   play() {
-    if (after == null) return el.play();
-    if (now() >= end - 0.01) { after = null; el.currentTime = 0; return el.play(); }
+    if (!at) return el.play();
+    if (at.b >= end - 0.001 && now() >= end - 0.01) { at = null; el.currentTime = 0; return el.play(); }
     since = performance.now(); changed(); return Promise.resolve();
   },
-  pause() { if (after == null) return el.pause(); after = now() - recorded; since = 0; changed(); },
-  get seeking() { return after == null && el.seeking; },
-  get src() { return el.src; }, set src(v) { after = null; since = 0; el.src = v; },
-  get playbackRate() { return el.playbackRate; }, set playbackRate(v) { el.playbackRate = v; },
+  pause() { if (!at) return el.pause(); off = now() - at.a; since = 0; changed(); },
+  get seeking() { return !at && el.seeking; },
+  get src() { return el.src; }, set src(v) { at = null; since = 0; el.src = v; },
+  get playbackRate() { return el.playbackRate; },
+  set playbackRate(v) { if (at && since) { off = now() - at.a; since = performance.now(); } el.playbackRate = v; el.preservesPitch = v >= 0.5; }, // slower than that only a tape is heard,
   get muted() { return el.muted; }, set muted(v) { el.muted = v; },
   get volume() { return el.volume; }, set volume(v) { el.volume = v; },
 };
-el.onplay = el.onpause = () => { if (after == null) changed(); };
-el.onended = () => { if (end > recorded) beyond(recorded, true); };
+el.onplay = el.onpause = () => { if (!at) changed(); };
+el.onended = () => { const s = still.at(-1); if (s && s.b >= end - 0.001) into(s, s.a, true); };

@@ -1,8 +1,8 @@
-//! A cut, opened: the two frames the editor shows are the two frames of the export. Needs
-//! ffmpeg.
+//! What the editor shows and says is what the export has: the two frames of an open cut, and
+//! when each word is heard after the voice waited. Needs ffmpeg.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use aftercast::editor::Desk;
@@ -36,41 +36,98 @@ fn alike(a: &Path, b: &Path) -> f64 {
     n.parse().unwrap_or(f64::INFINITY)
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn the_frames_of_an_open_cut_are_those_of_the_export() {
-    let tmp = tempfile::tempdir().unwrap();
-    let at = |name: &str| tmp.path().join(name);
-    let root = at("home");
-    let aftercast = |args: &[&str]| {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_aftercast"));
-        ok(c.arg("--home").arg(&root).args(args))
-    };
-    aftercast(&["init"]);
+/// A project of sound alone in a home of its own, its lines written: the home and its folder.
+fn project(tmp: &Path, sound: &str) -> (PathBuf, PathBuf) {
+    let root = tmp.join("home");
+    aftercast(&root, &["init"]);
     let config = root.join("aftercast.toml");
     let toml = fs::read_to_string(&config).unwrap();
     let toml = toml.replace("\nclean = true", "\nclean = false");
     fs::write(&config, toml.replace("\"h264_nvenc\" ", "\"libx264\" ")).unwrap();
-    let wav = at("voice.wav");
+    let wav = tmp.join("voice.wav");
     let wav = wav.to_str().unwrap();
-    ffmpeg(&["-f", "lavfi", "-i", "sine=f=330:d=8:sample_rate=48000", wav]);
-    aftercast(&["project", "new", "--title", "Cut", wav]);
-    fs::write(
-        at("words.json"),
-        r#"{"language":"en","model":"fixture","segments":[]}"#,
-    )
-    .unwrap();
+    ffmpeg(&["-f", "lavfi", "-i", sound, wav]);
+    aftercast(&root, &["project", "new", "--title", "Cut", wav]);
+    let words = tmp.join("words.json");
+    let none = r#"{"language":"en","model":"fixture","segments":[]}"#;
+    fs::write(&words, none).unwrap();
     ok(Command::new(env!("CARGO_BIN_EXE_aftercast"))
         .arg("--home")
         .arg(&root)
         .arg("post")
-        .env("AFTERCAST_TRANSCRIBE_FIXTURE", at("words.json")));
-    let home = ac_core::Home::new(&root);
+        .env("AFTERCAST_TRANSCRIBE_FIXTURE", words));
     let year = fs::read_dir(root.join("sessions")).unwrap().next().unwrap();
     let dir = fs::read_dir(year.unwrap().path()).unwrap().next().unwrap();
     let dir = dir.unwrap().path();
+    fs::create_dir_all(dir.join("imports")).unwrap();
+    (root, dir)
+}
+
+fn aftercast(root: &Path, args: &[&str]) -> String {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_aftercast"));
+    ok(c.arg("--home").arg(root).args(args))
+}
+
+fn video(dir: &Path) -> PathBuf {
+    let out = fs::read_dir(dir.join("out")).unwrap();
+    let mut files = out.map(|e| e.unwrap().path());
+    let found = files.find(|p| p.extension().is_some_and(|x| x == "mp4"));
+    found.unwrap()
+}
+
+/// A "word" of 0.3 s in every second of the recording, and a video put in at 3.7 s, for which
+/// the voice waits.
+#[test]
+fn every_word_after_a_wait_is_heard_when_the_edit_says() {
+    use ac_render::edit;
+    let tmp = tempfile::tempdir().unwrap();
+    let words = "aevalsrc='0.5*sin(2*PI*440*t)*between(mod(t,1),0.2,0.5)':d=9:s=48000";
+    let (root, dir) = project(tmp.path(), words);
+    let to = dir.join("imports/a.mp4");
+    let args = ["-f", "lavfi", "-i", "testsrc=r=30:d=2:s=640x360"];
+    ffmpeg(&[&args[..], &["-pix_fmt", "yuv420p", to.to_str().unwrap()]].concat());
+    let put = ["clip", "insert", "imports/a.mp4", "--at", "3.7", "--voice"];
+    aftercast(&root, &put);
+    aftercast(&root, &["board", "render"]);
+    let plan = edit::plan(&edit::load(&dir).unwrap(), &[], 9.0);
+    assert!((edit::length(&plan) - 10.98).abs() < 0.001, "{plan:?}");
+    // The edit's own file, and the whole video, which is put together from what was made.
+    fs::write(
+        dir.join("derived/chunks.json"),
+        r#"{"language":"en","model":"fixture","chunks":[]}"#,
+    )
+    .unwrap();
+    fs::write(
+        dir.join("ai/suggestions.json"),
+        r#"{"schema_version":1,"session":"x","items":[]}"#,
+    )
+    .unwrap();
+    let edit_file = video(&dir);
+    aftercast(&root, &["board", "render", "--draft"]);
+    aftercast(&root, &["render", "--ids", "full"]);
+    for made in [edit_file, dir.join("out/fulls/full_full/clip.mp4")] {
+        let look = "silencedetect=n=-40dB:d=0.3";
+        let said = ffmpeg(&["-i", made.to_str().unwrap(), "-af", look, "-f", "null", "-"]);
+        let heard: Vec<f64> = (said.split("silence_end: ").skip(1))
+            .map(|s| s.split_whitespace().next().unwrap().parse().unwrap())
+            .collect();
+        for word in 1..9 {
+            let at = edit::on_edit(&plan, f64::from(word) + 0.2);
+            let near = heard.iter().any(|h| (h - at).abs() < 1.0 / 30.0);
+            assert!(near, "{made:?}: {word}.2 s should be at {at:.3}: {heard:?}");
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_frames_of_an_open_cut_are_those_of_the_export() {
+    let tmp = tempfile::tempdir().unwrap();
+    let at = |name: &str| tmp.path().join(name);
+    let (root, dir) = project(tmp.path(), "sine=f=330:d=8:sample_rate=48000");
+    let aftercast = |args: &[&str]| aftercast(&root, args);
+    let (home, config) = (ac_core::Home::new(&root), root.join("aftercast.toml"));
 
     // Two videos that count their frames, joined at the 91st frame.
-    fs::create_dir_all(dir.join("imports")).unwrap();
     for (name, src) in [
         ("a", "testsrc=r=30:d=6:s=640x360"),
         ("b", "testsrc2=r=30:d=6:s=640x360"),
@@ -91,14 +148,10 @@ async fn the_frames_of_an_open_cut_are_those_of_the_export() {
     aftercast(&["clip", "slip", &b, "--by", "0.5"]);
     aftercast(&["board", "render"]);
 
-    let out = fs::read_dir(dir.join("out")).unwrap();
-    let video = out
-        .map(|e| e.unwrap().path())
-        .find(|p| p.extension().is_some_and(|x| x == "mp4"));
     let frames = at("f%d.png");
     ffmpeg(&[
         "-i",
-        video.unwrap().to_str().unwrap(),
+        video(&dir).to_str().unwrap(),
         "-vf",
         "select='between(n,87,92)'",
         "-fps_mode",

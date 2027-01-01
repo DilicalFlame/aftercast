@@ -56,5 +56,15 @@ pub(super) fn rows() -> Vec<Setting> {
             when: When::Now,
             get: |c| Value::Bool(c.app.updates),
         },
+        Setting {
+            section: 3,
+            group: "App",
+            key: "app.timecode",
+            label: "Times with frames",
+            help: "The editor shows 00:01:02:12 in place of 1:02.",
+            kind: Kind::Bool,
+            when: When::Now,
+            get: |c| Value::Bool(c.app.timecode),
+        },
     ]
 }

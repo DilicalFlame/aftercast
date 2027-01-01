@@ -361,7 +361,8 @@ pub fn check(s: &Suggestions, session: &str, tl: &Timeline, cfg: &config::Render
                     ));
                     continue;
                 }
-                if !(0.5..=16.0).contains(&r.speed) {
+                let waits = item.kind == Kind::Full && edit::waits(r.speed);
+                if !(0.5..=16.0).contains(&r.speed) && !waits {
                     errors.push(format!("range {n}: speed {} is outside 0.5 to 16", r.speed));
                 }
                 if !(r.start >= 0.0 && r.start < r.end && r.end <= tl.duration + 0.001) {

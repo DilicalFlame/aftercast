@@ -332,3 +332,175 @@ fn closing_gaps_leaves_the_music() {
     assert_eq!(starts(&one), [0.0, 6.0, 9.0, 7.0, 0.0, 12.0]);
     assert!(run(json!({"do": "close-gaps", "track": "v1", "from": 1.0, "to": 2.0})).is_err());
 }
+
+fn shot(len: f64) -> Value {
+    json!({"file": "n.mp4", "kind": "video", "len": len, "label": "n"})
+}
+
+fn on(s: &Sequence, track: &str) -> Vec<(f64, f64, f64)> {
+    let mut all: Vec<_> = (s.clips.iter().filter(|c| c.track == track))
+        .map(|c| (c.start, c.end, c.from))
+        .collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    all
+}
+
+#[test]
+fn what_is_put_in_pushes_and_what_is_put_over_takes() {
+    let (s, plan) = row();
+    let b = Bench {
+        plan: &plan,
+        recorded: 60.0,
+        source: &by_name,
+    };
+    let run = |v: Value| apply(&s, &b, &serde_json::from_value(v).unwrap()).unwrap();
+    // Over the middle of a long clip: two pieces, the second from where it was.
+    let over = run(json!({"do": "overwrite", "what": shot(1.0), "at": 1.0, "track": "v1"}));
+    assert_eq!(
+        on(&over, "v1")[..4],
+        [
+            (0.0, 1.0, 1.0),
+            (1.0, 2.0, 0.0),
+            (2.0, 3.0, 3.0),
+            (3.0, 6.0, 1.0)
+        ]
+    );
+    // Into the middle: what follows, the second half too, a second later. The rest stays.
+    let into = run(json!({"do": "insert", "what": shot(1.0), "at": 1.0, "track": "v1"}));
+    assert_eq!(
+        on(&into, "v1")[..4],
+        [
+            (0.0, 1.0, 1.0),
+            (1.0, 2.0, 0.0),
+            (2.0, 4.0, 2.0),
+            (4.0, 7.0, 1.0)
+        ]
+    );
+    assert_eq!(on(&into, "v2"), on(&s, "v2"));
+    // A picture with its own sound is cut and pushed with it.
+    let mut pair = s.clone();
+    let mut sound = pair.clips[0].clone();
+    (sound.id, sound.track, sound.group) = ("s1".into(), "a2".into(), Some("g".into()));
+    pair.clips[0].group = sound.group.clone();
+    pair.clips.push(sound);
+    let what = json!({"do": "insert", "what": shot(1.0), "at": 1.0, "track": "v1"});
+    let pushed = apply(&pair, &b, &serde_json::from_value(what).unwrap()).unwrap();
+    assert_eq!(on(&pushed, "a2"), [(0.0, 1.0, 1.0), (2.0, 4.0, 2.0)]);
+    // Where there is room, nothing is pushed.
+    let room = run(json!({"do": "insert", "what": shot(2.0), "at": 3.0, "track": "v2"}));
+    assert_eq!(on(&room, "v2")[1], on(&s, "v2")[0]);
+}
+
+#[test]
+fn a_stretch_is_lifted_out_or_taken_out() {
+    let (s, plan) = row();
+    let b = Bench {
+        plan: &plan,
+        recorded: 60.0,
+        source: &by_name,
+    };
+    let run = |v: Value| apply(&s, &b, &serde_json::from_value(v).unwrap()).unwrap();
+    let lifted = run(json!({"do": "lift", "from": 1.0, "to": 7.5}));
+    assert_eq!(on(&lifted, "v1")[..2], [(0.0, 1.0, 1.0), (7.5, 9.0, 2.5)]);
+    assert_eq!(on(&lifted, "v2"), [(7.5, 8.0, 0.0)]);
+    // The locked track keeps its own.
+    assert_eq!(on(&lifted, "a1"), on(&s, "a1"));
+    let out = run(json!({"do": "extract", "from": 1.0, "to": 7.5, "voice": false}));
+    assert_eq!(on(&out, "v1")[..2], [(0.0, 1.0, 1.0), (1.0, 2.5, 2.5)]);
+    // Cut out of the recording as well, the cut closes it: the clips stand where they do.
+    let cut = run(json!({"do": "extract", "from": 1.0, "to": 7.5}));
+    assert_eq!(on(&cut, "v1"), on(&lifted, "v1"));
+    assert!(
+        apply(
+            &s,
+            &b,
+            &Do::Lift {
+                from: 2.0,
+                to: 2.0,
+                voice: true
+            }
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn a_clip_in_a_wait_lies_where_it_is_put() {
+    let (s, _) = row();
+    let seg = |start, end, speed| Seg { start, end, speed };
+    let one = [seg(0.0, 60.0, 1.0)];
+    let b = Bench {
+        plan: &one,
+        recorded: 60.0,
+        source: &by_name,
+    };
+    let ready = make_way(&s, &b, 4.0);
+    // 5 s of waiting at 4 s: the clip across it is cut, and its second half comes after.
+    let plan = [
+        seg(0.0, 4.0, 1.0),
+        seg(4.0, 4.02, 0.004),
+        seg(4.02, 60.0, 1.0),
+    ];
+    let b = Bench { plan: &plan, ..b };
+    let what = serde_json::from_value(shot(5.0)).unwrap();
+    let put = Do::Insert {
+        what,
+        at: 4.0,
+        track: Some("v1".into()),
+        voice: true,
+    };
+    let after = apply(&ready, &b, &put).unwrap();
+    let mut all: Vec<_> = (after.clips.iter().filter(|c| c.track == "v1"))
+        .map(|c| (ms(b.start(c)), ms(b.end(c))))
+        .collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(
+        all[..5],
+        [
+            (0.0, 3.0),
+            (3.0, 4.0),
+            (4.0, 9.0),
+            (9.0, 10.98),
+            (10.98, 13.98)
+        ]
+    );
+    // Any moment of the wait is kept to less than a millisecond.
+    for e in [4.1, 5.5, 8.999] {
+        assert!((b.edit(b.at(e)) - e).abs() < 0.001, "{e}");
+    }
+}
+
+#[test]
+fn a_marker_on_a_clip_goes_where_it_goes() {
+    let (s, plan) = row();
+    let b = Bench {
+        plan: &plan,
+        recorded: 60.0,
+        source: &by_name,
+    };
+    let run = |s: &Sequence, v: Value| apply(s, &b, &serde_json::from_value(v).unwrap());
+    let s = run(
+        &s,
+        json!({"do": "marker", "at": 5.0, "clip": "c2", "words": "here"}),
+    )
+    .unwrap();
+    let at = |s: &Sequence| {
+        let m = &s.markers[0];
+        let c = find(s, m.clip.as_ref().unwrap()).unwrap();
+        b.start(c) + m.at - c.from
+    };
+    assert_eq!(at(&s), 5.0);
+    let on = s.clips.iter().find(|c| c.id == "c2").unwrap();
+    let moved = json!({"do": "lay", "clips": [{"id": on.id, "on": 20.0, "off": 23.0}]});
+    assert_eq!(at(&run(&s, moved).unwrap()), 22.0);
+    // Split before it, it is on the second piece; removed with its clip.
+    let split = run(&s, json!({"do": "split", "ids": ["c2"], "at": 4.0})).unwrap();
+    assert_ne!(split.markers[0].clip.as_deref(), Some("c2"));
+    assert_eq!(at(&split), 5.0);
+    let gone = run(&s, json!({"do": "remove", "ids": ["c2"]})).unwrap();
+    assert!(gone.markers.is_empty());
+    assert!(run(&s, json!({"do": "marker", "at": 9.0, "clip": "c2"})).is_err());
+    assert!(run(&s, json!({"do": "marker", "id": "m1", "colour": "plaid"})).is_err());
+    // A note is no part of the video.
+    assert_eq!(s.plain(), row().0);
+}
