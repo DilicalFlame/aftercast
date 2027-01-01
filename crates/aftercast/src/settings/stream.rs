@@ -1,0 +1,206 @@
+//! The stream: its checks, chapters and end.
+
+use super::*;
+
+pub(super) fn rows() -> Vec<Setting> {
+    use Kind::*;
+    use When::*;
+    let mut rows = vec![
+        row(
+            7,
+            "Show",
+            "channel.series",
+            "Series name",
+            "The show's name, in titles and the captions prompt.",
+            Text,
+            NextSession,
+            |c| text(&c.channel.series),
+        ),
+        row(
+            7,
+            "Show",
+            "channel.short",
+            "Short name",
+            "Short form of the series, e.g. IDD.",
+            Text,
+            NextSession,
+            |c| text(&c.channel.short),
+        ),
+        row(
+            7,
+            "Show",
+            "channel.episode_prefix",
+            "Episode prefix",
+            "Before the episode number in session folders, e.g. ep.",
+            Text,
+            NextSession,
+            |c| text(&c.channel.episode_prefix),
+        ),
+        row(
+            7,
+            "Show",
+            "channel.episode_pad",
+            "Episode digits",
+            "Episode numbers are padded to this many digits.",
+            Int {
+                min: 1,
+                max: 6,
+                step: 1,
+            },
+            NextSession,
+            |c| Value::Int(c.channel.episode_pad as i64),
+        ),
+        row(
+            7,
+            "Show",
+            "stream.first_chapter_title",
+            "First chapter title",
+            "Title of the 0:00 chapter.",
+            Text,
+            Now,
+            |c| text(&c.stream.first_chapter_title),
+        ),
+        row(
+            7,
+            "Chapters",
+            "stream.chapter_on_brb",
+            "Chapter on BRB",
+            "BRB adds a \"Break\" chapter.",
+            Bool,
+            Now,
+            |c| Value::Bool(c.stream.chapter_on_brb),
+        ),
+        row(
+            7,
+            "Chapters",
+            "stream.chapter_on_question",
+            "Chapter on question",
+            "A question shown on stream adds a \"Q: …\" chapter.",
+            Bool,
+            Now,
+            |c| Value::Bool(c.stream.chapter_on_question),
+        ),
+        row(
+            7,
+            "Chapters",
+            "stream.chapter_on_quest_change",
+            "Chapter on new quest",
+            "A new quest starts a chapter.",
+            Bool,
+            Now,
+            |c| Value::Bool(c.stream.chapter_on_quest_change),
+        ),
+        row(
+            7,
+            "Chapters",
+            "stream.chapter_on_latency",
+            "Chapter on latency check",
+            ":latency adds a \"Latency check\" chapter.",
+            Bool,
+            Now,
+            |c| Value::Bool(c.stream.chapter_on_latency),
+        ),
+        row(
+            7,
+            "Chapters",
+            "stream.auto_latency",
+            "Measure latency by itself",
+            "While live, a small counter stays on the latency overlay and its frame is read from the public stream. Put the overlay's frame in a corner.",
+            Bool,
+            Now,
+            |c| Value::Bool(c.stream.auto_latency),
+        ),
+        row(
+            7,
+            "Chapters",
+            "stream.auto_latency_interval_s",
+            "Latency check every (s)",
+            "Seconds between automatic latency measurements.",
+            Int {
+                min: 60,
+                max: 3600,
+                step: 60,
+            },
+            Now,
+            |c| Value::Int(c.stream.auto_latency_interval_s.into()),
+        ),
+    ];
+    rows.extend(frame!(7, "Now", now));
+    rows.extend(frame!(7, "Chapters", chapters));
+    rows.extend(frame!(7, "BRB", brb));
+    rows.extend(frame!(7, "Latency", latency));
+    rows.extend(frame!(7, "Starting", starting));
+    rows.extend(frame!(7, "Status bar", status));
+    rows.extend(frame!(7, "Alert", alert));
+    rows.extend([
+dock!(7, "Now", now),
+dock!(7, "Chapters", chapters),
+dock!(7, "BRB", brb),
+dock!(7, "Latency", latency),
+        Setting {
+            section: 7,
+            group: "Start",
+            key: "stream.starting_screen",
+            label: "Starting screen",
+            help: "Go Live opens on the starting scene, counting up; Enter in the TUI goes to the main scene.",
+            kind: Kind::Bool,
+            when: When::Now,
+            get: |c| Value::Bool(c.stream.starting_screen),
+        },
+        Setting {
+            section: 7,
+            group: "End",
+            key: "stream.end_screen",
+            label: "End screen",
+            help: ":end shows the ending scene first and asks how long; then the stream ends.",
+            kind: Kind::Bool,
+            when: When::Now,
+            get: |c| Value::Bool(c.stream.end_screen),
+        },
+        Setting {
+            section: 7,
+            group: "End",
+            key: "stream.end_on_youtube",
+            label: "End on YouTube",
+            help: ":end also ends the broadcast on YouTube. Off: only OBS stops and YouTube is left as it is.",
+            kind: Kind::Bool,
+            when: When::Now,
+            get: |c| Value::Bool(c.stream.end_on_youtube),
+        },
+        Setting {
+            section: 7,
+            group: "End",
+            key: "stream.end_screen_s",
+            label: "End screen seconds",
+            help: "What :end offers; type another number at the prompt for this time only.",
+            kind: Kind::Int {
+                min: 1,
+                max: 600,
+                step: 5,
+            },
+            when: When::Now,
+            get: |c| Value::Int(c.stream.end_screen_s.into()),
+        },
+        Setting {
+            section: 7,
+            group: "Chapters",
+            key: "stream.starting_chapter_title",
+            label: "Starting chapter title",
+            help: "The chapter while the starting scene is on air.",
+            kind: Kind::Text,
+            when: When::Now,
+            get: |c| text(&c.stream.starting_chapter_title),
+        },
+        Setting {
+            section: 7,
+            group: "Chapters",
+            key: "stream.ending_chapter_title",
+            label: "Ending chapter title",
+            help: "The chapter while the ending scene is on air.",
+            kind: Kind::Text,
+            when: When::Now,
+            get: |c| text(&c.stream.ending_chapter_title),
+        },
+]);
+    rows
+}
