@@ -122,7 +122,6 @@ export class Play {
     const { snd, vid, free } = this; if (!snd || !vid) return;
     const t = vid.currentTime, c = this.#cuts[this.at];
     snd.muted = !free && (c?.speed > 4 || app.P.muted.some(r => t >= r[0] && t < r[1])); // as exported
-    snd.volume = Math.min(1, app.Q?.seq.voice ?? 1);
     const speed = free ? 1 : Math.min(16, c?.speed ?? 1);
     if (snd.playbackRate !== speed) snd.playbackRate = speed;
     this.#pace = 1;
@@ -135,7 +134,7 @@ export class Play {
       if (Math.abs(behind) > 1.5) vid.currentTime = snd.currentTime;
       else if (Math.abs(behind) > 0.08) this.#pace = behind > 0 ? 1.5 : 0.7;
     }
-    this.#sounds.play(snd.currentTime, !snd.paused, !free);
+    this.#sounds.play(snd.currentTime, !snd.paused, snd, !free);
   }
   seeked() { // a seek by hand; the one at a cut has sent the sound there already
     const { snd, vid } = this;

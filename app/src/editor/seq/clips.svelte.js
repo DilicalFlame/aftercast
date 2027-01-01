@@ -8,6 +8,7 @@ export const tlx = $state({
   carried: null, // a file dragged from Add, over the timeline or on its way: { file, kind, len, name, sound }
   held: null, // what is dragged on the timeline: see `said` in timeline/Drag.js
   mode: "live", // the picture: drawn live, or the rendered preview
+  solo: [], // the strips of the mixer that alone are heard; never saved
   waits: localStorage.getItem("waits") === "on", // the voice waits for what is put in
   snap: localStorage.getItem("snap") !== "off", // what is dragged lines up with what is near
   tight: localStorage.getItem("snap") === "tight", // and what is moved leaves no gap

@@ -19,6 +19,7 @@ function into(s, t, on) { el.pause(); at = s; off = Math.max(0, Math.min(t, s.b)
 const found = t => still.find(s => t >= s.a - 0.0005 && (t < s.b || s.b >= end - 0.001));
 export const audio = {
   onchange: null,
+  el, // for the graph its sound goes through
   // The recording's length, the video's end, and the stretches where the voice waits.
   span(recorded, last, waits = []) {
     const t = now(), on = !this.paused, was = !!at;

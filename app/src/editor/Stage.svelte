@@ -242,12 +242,11 @@
   });
   function step() {
     const now = toEdit(audio.currentTime), playing = !audio.paused && ui.view === view;
-    const vol = rendered ? 1 : Math.min(1, Q?.seq.voice ?? 1); if (ui.view === view && Math.abs(audio.volume - vol) > 0.001) audio.volume = vol;
     if (Math.abs(now - te) > 0.001) te = now;
     if (rendered && pv) sync(pv, now, playing);
     measure();
     for (const v of stage?.querySelectorAll("video[data-at]") ?? []) sync(v, +v.dataset.from + (now - +v.dataset.at) * +v.dataset.rate, playing, +v.dataset.rate);
-    sounds.play(audio.currentTime, playing, !rendered);
+    sounds.play(audio.currentTime, playing, audio.el);
   }
 </script>
 

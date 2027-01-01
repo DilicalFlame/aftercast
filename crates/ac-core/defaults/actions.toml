@@ -384,6 +384,15 @@ premiere = ["s"]
 find = "snap magnet"
 
 [[action]]
+id = "mixer"
+words = "The mixer, or the timeline"
+group = "Sound"
+in = ["video"]
+keys = ["shift+m"]
+premiere = ["shift+6"]
+find = "mixer tone equalizer compressor loudness volume levels"
+
+[[action]]
 id = "closer"
 words = "Closer"
 group = "Looking"

@@ -7,7 +7,7 @@
   import { onMount, untrack } from "svelte";
   import { view, zoom, app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { wayIn, tlx, clipById, beside, clipsOn, media, scenesTrack, clipMenu, cutMenu, replaceMenu, lasts, through, laneMenu, aim, aimed as lit, soundOf, crossings, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, addImport, picked, choose, setWaits, dB, gainOf, setVoice, live, laid, soundOnly, magnet, wayOf, nameOf, MOVED } from "./seq.svelte.js";
+  import { called as name, wayIn, tlx, clipById, beside, clipsOn, media, scenesTrack, clipMenu, cutMenu, replaceMenu, lasts, through, laneMenu, aim, aimed as lit, soundOf, crossings, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, addImport, picked, choose, setWaits, dB, gainOf, setVoice, live, laid, soundOnly, magnet, wayOf, nameOf, MOVED } from "./seq.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import { innerHeight } from "svelte/reactivity/window";
   import { sized } from "../ui/sized.svelte.js";
@@ -21,6 +21,7 @@
   import Notes from "./timeline/Notes.svelte";
   import Cross from "./timeline/Cross.svelte";
   import Band from "./timeline/Band.svelte";
+  import Mixer from "./audio/Mixer.svelte";
   import Signs from "./timeline/Signs.svelte";
   import { aimed, CURSOR, grabber, said } from "./timeline/Drag.js";
   import { saveSeq, openPanel, publish, loadPublish } from "./core.svelte.js";
@@ -137,8 +138,6 @@
   /* ---- the joins between scenes: their transitions, chosen there ---- */
   let joins = $derived.by(() => { axis; const id = scenesTrack(); if (!id) return []; const l = laid(id); return l.slice(1).map((x, i) => (x.a - l[i].b < 0.05 ? x.c : null)).filter(Boolean); });
   let head = $derived.by(() => { axis; return X(now); });
-  const NAMES = { Overlays: "Titles", Scenes: "Pictures", "Voice +": "Added voice" }; // as they are first called
-  const name = t => NAMES[t.name] ?? t.name;
   const icon = t => (t.kind === "video" ? (t.id === pictures ? "pic" : "text") : t.id === "a1" ? "plus" : /music/i.test(t.name) ? "music" : "spark");
   const mk = c => media(c);
   // The ways in, as long as they are, when the timeline is near enough to see them.
@@ -165,6 +164,7 @@
       <button aria-pressed={tlx.waits} title="Your voice waits while what you put in plays" aria-label="Your voice waits" onclick={() => setWaits(!tlx.waits)}><Icon name="pause" size={16} /></button>
       <button title="Further away{hint("further")}, or Ctrl and the wheel. Double click: all of it{hint("see-all")}" aria-label="Further away" onclick={() => zoom(2)} ondblclick={() => view(0, Infinity)}><Icon name="minus" size={18} /></button>
       <button title="Closer{hint("closer")}, or Ctrl and the wheel" aria-label="Closer" onclick={() => zoom(0.5)}><Icon name="plus" size={18} /></button>
+      <button title="The mixer: every sound beside the others{hint("mixer")}" aria-label="The mixer" onclick={() => (ui.mixer = true)}><Icon name="mixer" size={17} /></button>
     </div>
     {#each rows as r (r.t?.id ?? (r.parts ? "parts" : "voice"))}
       {#if r.parts}
@@ -238,6 +238,7 @@
     <Pick {X} {W} top={rows.find(r => r.voice).top} />
   </div>
 </div>
+{#if ui.mixer}<Mixer />{/if}
 </div>
 
 <style>

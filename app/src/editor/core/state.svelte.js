@@ -76,6 +76,8 @@ export const ui = $state({
   moving: false, // the picture in hand is moved about on the canvas
   cut: "", // the clip after the cut that is opened, large
   finding: false, // the words are to be searched
+  strip: "", // the strip of the mixer whose sound is shown at the right
+  mixer: false, // the mixer, in the timeline's place
   join: "", // the clip whose way in is being chosen
   without: false, // the recording is not where it was, and is edited without it
   swap: null, // a picture or a sound is being chosen: { clip, sounds, done, first, at }

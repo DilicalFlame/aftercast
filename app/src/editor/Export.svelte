@@ -6,6 +6,7 @@
   import Choose from "../ui/Choose.svelte";
   import Switch from "../ui/Switch.svelte";
   import Icon from "../ui/Icon.svelte";
+  import Loudness from "./audio/Loudness.svelte";
   import { exportThese } from "./shorts/exports.js";
 
   let P = $derived(app.P), Q = $derived(app.Q), q = $derived(Q.seq), job = $derived(app.job);
@@ -69,7 +70,8 @@
         <span>Frames a second</span><div class="chips">{#each [...new Set([24, 30, 60, q.fps])].sort((a, b) => a - b) as f}<button aria-pressed={q.fps === f} onclick={() => setSeq({ fps: f })}>{f}</button>{/each}</div>
         <span>Kind</span><div class="chips">{#each [["mp4", "MP4"], ["webm", "WebM"], ["mov", "MOV"], ["mkv", "MKV"], ["gif", "GIF"]] as [v, t]}<button aria-pressed={(q.format ?? "mp4") === v} title={v === "mp4" ? null : "Beside an MP4"} onclick={() => setSeq({ format: v === "mp4" ? undefined : v })}>{t}</button>{/each}</div>
         {#if shorts.length && !mine}<Switch label="With {shorts.length} {shorts.length > 1 ? "shorts" : "short"}" on={withShorts} set={v => (withShorts = v)} />{/if}
-      {:else}<div class="set"><span>Kind</span><b>M4A</b></div><div class="set"><span>Loudness</span><b>{P.loudness == null ? "As recorded" : P.loudness + " LUFS"}</b></div>{/if}
+      {:else}<div class="set"><span>Kind</span><b>M4A</b></div>{/if}
+      <Loudness />
     {/if}
   </div>
 </div>

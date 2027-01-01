@@ -60,7 +60,7 @@ async function ended(job) { // what comes after it: said, shown, or the next thi
     if (["video", "preview"].includes(job.kind) && !job.stopped && !app.P?.picture) { ui.pic = ""; ui.scrub = false; wantPicture(); }
     if (job.stopped || job.error) {}
     else if (job.kind === "preview") toast("Preview ready.");
-    else if (!["picture", "calibrate", "export", "video", "videos", "motion"].includes(job.kind)) toast("Done.");
+    else if (!["picture", "calibrate", "export", "video", "videos", "motion", "loud"].includes(job.kind)) toast("Done.");
     if (job.kind === "calibrate") { await loadPublish(); if (!job.error && !job.stopped) toast(`Measured: the video runs ${(app.Pub.offset_ms / 1000).toFixed(1)} s behind. The chapters are moved.`); }
     if (job.kind === "picture") { ui.pic = job.error || job.stopped ? "" : "ok"; if (ui.pic) wantScrub(); }
     await load();
@@ -99,7 +99,7 @@ const STEPS = {
 };
 const KINDS = {
   prepare: "Preparing", export: "Exporting", videos: "Exporting", video: "Making the video", preview: "Making the preview", picture: "Getting the picture ready",
-  fill: "Finding pictures and sounds", hear: "Hearing again", split: "Splitting the line", calibrate: "Measuring the delay", motion: "Animating",
+  fill: "Finding pictures and sounds", hear: "Hearing again", split: "Splitting the line", calibrate: "Measuring the delay", motion: "Animating", loud: "Measuring the loudness",
   assets: "Updating the library", assistant: "Claude is working",
 };
 export function doing(job) {
@@ -108,6 +108,6 @@ export function doing(job) {
     return n > 1 ? `Exporting, ${over} of ${n} done` : "Exporting";
   }
   // The steps inside an export or a render are ffmpeg's business.
-  const own = ["export", "video", "preview", "picture", "split", "assistant"].includes(job.kind);
+  const own = ["export", "video", "preview", "picture", "split", "assistant", "loud"].includes(job.kind);
   return (!own && STEPS[job.label]) || KINDS[job.kind] || "Working";
 }

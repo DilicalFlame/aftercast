@@ -4,6 +4,7 @@
   import Switch from "../../ui/Switch.svelte";
   import Num from "../Num.svelte";
   import { change, dB, gainOf, live } from "../seq.svelte.js";
+  import Steps from "../audio/Steps.svelte";
   let { clip: c } = $props();
   const set = (key, v, how) => change(c.id, x => { if (v == null) delete x[key]; else x[key] = v; }, how);
 </script>
@@ -16,4 +17,5 @@
 <Slide label="Higher or lower" value={c.pitch ?? 0} min={-12} max={12} step={1} say={v => (v ? `${v > 0 ? "+" : ""}${v} half ${Math.abs(v) === 1 ? "tone" : "tones"}` : "As it is")} {...live((v, how) => set("pitch", v || null, how))} />
 <Slide label="Fades in over" value={c.fade_in ?? 0} max={5} step={0.1} say={v => v.toFixed(1) + " s"} {...live((v, how) => set("fade_in", v || null, how))} />
 <Slide label="Fades out over" value={c.fade_out ?? 0} max={5} step={0.1} say={v => v.toFixed(1) + " s"} {...live((v, how) => set("fade_out", v || null, how))} />
+<Steps clip={c.id} chain={c.chain ?? []} set={(v, how) => set("chain", v.length ? v : null, how)} ask={c.id} />
 <div class="set"><span>Starts at</span><Num plain value={c.from ?? 0} min={0} step={0.1} unit=" s" title="Where in its file it starts" {...live((v, how) => set("from", v || null, how))} /></div>

@@ -117,6 +117,9 @@ Dependencies go one way: `ac-core` knows none of the others, and nothing but the
 | the recording closer at every other cut | `ac-render/src/seq/punch.rs`, in the page `near` in `app/src/editor/Edit.svelte` |
 | a clip put in front of another, no gaps left | `ac-render/src/seq/ops/carry.rs` |
 | words said while thinking | the lists and the counts `ac-post/src/fillers.rs`, where they stand alone `ac-render/src/edit/fillers.rs` |
+| how sounds are mixed, and a strip's tone, evenness and sides | the mix is `ac-render/src/seq/sound.rs`, a chain's steps `seq/sound/chain.rs`; the page plays the same in `app/src/editor/audio/`: `graph.js` joins, `nodes.js`, `tone.js`, `even.js` and `sides.js` are the steps, `cases.json` holds both to one result |
+| how loud an export is, and what it measures | `ac-render/src/seq/sound/loud.rs`, routes in `aftercast/src/editor/sound.rs`; while it plays `app/src/editor/audio/loud.js` |
+| the mixer | `app/src/editor/audio/Mixer.svelte`, its values `strips.js` beside it, from the terminal `aftercast/src/clip_cmd/sounds.rs` |
 | a sound higher or lower | `paced_sound` in `ac-render/src/seq/sound.rs`, in the page `app/src/editor/seq/pitch.js` |
 | a key, or what Ctrl K finds | `ac-core/defaults/actions.toml` (`ac-core/src/action.rs` reads it), then who does it: `can` of `app/src/ui/actions.svelte.js`, for the editor in `app/src/editor/does.js` |
 | how a video is made | `ac-render/src/make.rs`, the timeline in `ac-render/src/seq/` |

@@ -16,6 +16,7 @@
   import Sound from "./clip/Sound.svelte";
   import Way from "./Way.svelte";
   import Whole from "./Whole.svelte";
+  import Strip from "./audio/Strip.svelte";
   onMount(() => { loadFonts().catch(() => {}); });
 
   let c = $derived(tlx.clip ? clipById(tlx.clip) : null);
@@ -68,7 +69,8 @@
 {/snippet}
 
 <aside id="clippanel" class="panel" aria-label="What is in hand">
-{#if c && ui.join === c.id}<Way {c} />
+{#if ui.strip && !c}<Strip />
+{:else if c && ui.join === c.id}<Way {c} />
 {:else if !c}<Whole />
 {:else}
   <header>

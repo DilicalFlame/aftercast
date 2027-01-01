@@ -70,7 +70,7 @@ can("video", {
   group: [() => group(true), () => hand() && picked().length > 1], ungroup: [() => group(false), () => hand() && picked().some(id => clipById(id)?.group)],
   swap: [() => swap(clip()), () => hand() && clip() && !clip().text && !clip().style], front: [() => order(true), hand], back: [() => order(false), hand],
   title: () => addTitle(), picture: [put(false), () => free(false).length], sound: [put(true), () => free(true).length], "track-video": () => addTrack("video"), "track-sound": () => addTrack("audio"),
-  snap: magnet, closer: () => zoom(0.5), further: () => zoom(2), "see-all": () => view(0, Infinity),
+  snap: magnet, mixer: () => (ui.mixer = !ui.mixer), closer: () => zoom(0.5), further: () => zoom(2), "see-all": () => view(0, Infinity),
   undo: () => stepBack(false), redo: () => stepBack(true),
   "check-next": [() => look(1), () => app.P.items.length], "check-back": [() => look(-1), () => app.P.items.length], "check-cut": [() => found("cut"), () => app.P.items.length], "check-keep": [() => found("keep"), () => app.P.items.length], "check-play": [() => found("play"), () => app.P.items.length],
   steps: () => openPanel("history"), "find-words": () => { openPanel("words"); ui.finding = true; },

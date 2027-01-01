@@ -145,6 +145,12 @@ export function show(v) {
   if (v !== "prepare") return;
   api("api/settings").then(got => (app.S = got), fail); // what the edit changed since shows
 }
+// The recording's own sound is there, in place of the speech that was transcribed: taken when
+// nothing plays.
+function whole(v) {
+  if (nr.sound !== v) return; if (!audio.paused) return setTimeout(whole, 500, v);
+  const t = audio.currentTime; audio.src = "media/audio?v=" + encodeURIComponent(v + "true"); audio.currentTime = t;
+}
 export async function load() {
   const was = about, p = await api("api/project");
   [app.S, app.A] = await Promise.all([api("api/settings"), api("api/assistant")]);
@@ -154,7 +160,7 @@ export async function load() {
   if (p.ready) await loadSeq();
   if (p.ready) {
     const v = p.name + " " + (p.recorded ?? p.duration); // another project, or more audio in this one: the player loads it
-    if (nr.sound !== v) { nr.sound = v; audio.src = "media/audio?v=" + encodeURIComponent(v); }
+    if (nr.sound !== v) { nr.sound = v; audio.src = "media/audio?v=" + encodeURIComponent(v + p.heard); if (!p.heard) api("api/sound", {}).then(got => got.ok && whole(v), () => {}); }
     const r = await fetch("api/peaks");
     if (r.ok) {
       const peaks = new Uint8Array(await r.arrayBuffer());
