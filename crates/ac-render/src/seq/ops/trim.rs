@@ -114,6 +114,23 @@ fn beside(s: &Sequence, b: &Bench, id: &str, side: Side) -> Result<Option<String
     Ok(found.map(|o| o.id.clone()))
 }
 
+/// The other half of a piece of footage: its sound, or its picture, lying beside it in the
+/// same group. What is done to the one is done to both, or they would not be in time.
+fn halves(s: &Sequence, id: &str) -> Result<Vec<String>> {
+    let c = find(s, id)?;
+    let near = |x: f64, y: f64| (x - y).abs() < BESIDE;
+    let same = |o: &&Clip| {
+        o.id != c.id
+            && c.group.is_some()
+            && o.group == c.group
+            && (o.asset, &o.file) == (c.asset, &c.file)
+            && near(o.start, c.start)
+            && near(o.end, c.end)
+            && near(o.from, c.from)
+    };
+    Ok(s.clips.iter().filter(same).map(|o| o.id.clone()).collect())
+}
+
 pub(super) fn trim(
     s: &mut Sequence,
     b: &Bench,
@@ -122,6 +139,55 @@ pub(super) fn trim(
     to: f64,
     how: How,
 ) -> Result<()> {
+    let halves = halves(s, id)?;
+    one(s, b, id, side, to, how)?;
+    if how != How::Ripple {
+        // Where it came to lie, its limits and its neighbours' counted.
+        let c = find(s, id)?;
+        let to = match (how, side) {
+            (How::Slip, _) => c.from,
+            (How::Slide, _) | (_, Side::Start) => b.start(c),
+            _ => b.end(c),
+        };
+        for h in halves {
+            let alone = how == How::Roll && beside(s, b, &h, side)?.is_none();
+            one(s, b, &h, side, to, if alone { How::Trim } else { how })?;
+        }
+    }
+    let end = s.clips.iter().map(|c| b.end(c)).fold(0.0, f64::max);
+    grow(s, b, end);
+    Ok(())
+}
+
+/// The edge of a clip, and of its other half, at `t`, and what comes later along with it.
+fn ripple(s: &mut Sequence, b: &Bench, id: &str, side: Side, t: f64) -> Result<()> {
+    let p = span(s, b, id)?;
+    let mut both = halves(s, id)?;
+    both.push(id.to_owned());
+    match side {
+        Side::End => {
+            shift(s, b, p.b, t - p.b, t.min(p.b), &both);
+            for id in &both {
+                edge(s, b, id, side, t)?;
+            }
+        }
+        // It begins where it did, and ends sooner or later.
+        Side::Start => {
+            let by = p.a - t;
+            shift(s, b, p.a, by, p.a, &both);
+            for id in &both {
+                let c = find_mut(s, id)?;
+                if b.runs(c) {
+                    c.from = ms((c.from - by).max(0.0));
+                }
+                b.lay(c, p.a, p.b + by);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn one(s: &mut Sequence, b: &Bench, id: &str, side: Side, to: f64, how: How) -> Result<()> {
     let p = span(s, b, id)?;
     let least = least(s);
     // Where the edge may go at all, by its own source.
@@ -131,25 +197,8 @@ pub(super) fn trim(
     };
     match how {
         How::Trim => edge(s, b, id, side, fits(to).max(0.0))?,
-        How::Ripple => {
-            let t = fits(to);
-            match side {
-                Side::End => {
-                    shift(s, b, p.b, t - p.b, t.min(p.b), &[id.to_owned()]);
-                    edge(s, b, id, side, t)?;
-                }
-                // The clip begins where it did, and ends sooner or later.
-                Side::Start => {
-                    let by = p.a - t;
-                    shift(s, b, p.a, by, p.a, &[id.to_owned()]);
-                    let c = find_mut(s, id)?;
-                    if b.runs(c) {
-                        c.from = ms((c.from - by).max(0.0));
-                    }
-                    b.lay(c, p.a, p.b + by);
-                }
-            }
-        }
+        // With what goes along: in `ripple`.
+        How::Ripple => return ripple(s, b, id, side, fits(to)),
         How::Roll => {
             let other = beside(s, b, id, side)?
                 .ok_or("There is no clip right beside this edge to give or take")?;
@@ -208,8 +257,6 @@ pub(super) fn trim(
             b.lay(find_mut(s, id)?, p.a + by, p.b + by);
         }
     }
-    let end = s.clips.iter().map(|c| b.end(c)).fold(0.0, f64::max);
-    grow(s, b, end);
     Ok(())
 }
 
@@ -221,8 +268,14 @@ pub(super) fn to_playhead(
     side: Side,
     at: f64,
 ) -> Result<()> {
-    let mut here = Vec::new();
+    let mut all = ids.to_vec();
     for id in ids {
+        all.extend(halves(s, id)?);
+    }
+    all.sort();
+    all.dedup();
+    let mut here = Vec::new();
+    for id in &all {
         let p = span(s, b, id)?;
         if at > p.a + 0.01 && at < p.b - 0.01 {
             here.push((id.clone(), p));

@@ -198,6 +198,42 @@ fn a_ripple_brings_what_follows_along() {
     assert_eq!(got["c2"], [3.0, 7.0, 1.0]);
 }
 
+/// Footage is a picture and a sound: whatever is done to the one, they stay in time.
+#[test]
+fn the_sound_of_footage_goes_where_its_picture_goes() {
+    let (mut s, plan) = row();
+    let mut sound = s.clips[1].clone();
+    (sound.id, sound.track) = ("s2".into(), "a2".into());
+    s.clips.push(sound);
+    for c in s
+        .clips
+        .iter_mut()
+        .filter(|c| ["c2", "s2"].contains(&c.id.as_str()))
+    {
+        c.group = Some("g1".into());
+    }
+    let b = Bench {
+        plan: &plan,
+        recorded: 60.0,
+        source: &by_name,
+    };
+    for change in [
+        json!({"do": "edge", "id": "c2", "to": 5.0, "how": "ripple"}),
+        json!({"do": "edge", "id": "c2", "side": "start", "to": 4.0, "how": "ripple"}),
+        json!({"do": "edge", "id": "c2", "to": 5.0, "how": "trim"}),
+        json!({"do": "edge", "id": "s2", "side": "start", "to": 4.0, "how": "trim"}),
+        json!({"do": "edge", "id": "c2", "to": 5.5, "how": "roll"}),
+        json!({"do": "edge", "id": "c2", "to": 0.5, "how": "slip"}),
+        json!({"do": "edge", "id": "c2", "to": 3.5, "how": "slide"}),
+        json!({"do": "to-playhead", "ids": ["c2"], "side": "start", "at": 4.0}),
+    ] {
+        let now = apply(&s, &b, &serde_json::from_value(change.clone()).unwrap()).unwrap();
+        let of = |id: &str| find(&now, id).map(|c| (c.start, c.end, c.from)).unwrap();
+        assert_eq!(of("c2"), of("s2"), "{change}");
+        assert_ne!(now, s, "{change}");
+    }
+}
+
 #[test]
 fn a_roll_moves_one_cut_and_nothing_else() {
     let got = after(json!({"do": "edge", "id": "c2", "to": 6.4, "how": "roll"})).unwrap();
