@@ -70,6 +70,7 @@ pub(crate) use videos::*;
 use crate::error::{AppError, Result};
 use crate::{agent, project_cmd, secret, sessions_view};
 
+mod actions;
 mod assets;
 mod elements;
 mod motion;

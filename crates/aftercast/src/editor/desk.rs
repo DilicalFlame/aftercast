@@ -78,6 +78,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/media/cover", get(cover_file))
         .route("/media/out", get(out_file))
         .route("/api/out", post(exported))
+        .merge(actions::routes())
         .merge(assets::routes())
         .merge(elements::routes())
         .merge(motion::routes())

@@ -52,7 +52,7 @@ pub fn change(home: &Home, ctx: &mut Ctx, what: &Do, original: bool) -> Words<Do
     seq::save(dir, &after)?;
     Ok(Done {
         made: made(&before, &after),
-        name: ops::named(what, &before),
+        name: ops::named(what, &before, &after),
     })
 }
 

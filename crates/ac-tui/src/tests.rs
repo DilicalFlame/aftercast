@@ -1432,3 +1432,16 @@ fn thousands_separators() {
     assert_eq!(thousands(-1500), "-1,500");
     assert_eq!(thousands(1_000_000), "1,000,000");
 }
+
+#[test]
+fn a_key_changed_in_the_app_is_changed_here_too() {
+    let mut keys = ac_core::action::Keys::default();
+    keys.own
+        .insert("live-mark".into(), ac_core::action::Own::One("k".into()));
+    let press = |c| keys::usual_key(KeyCode::Char(c), &keys, true);
+    assert_eq!(press('k'), KeyCode::Char('m'));
+    assert_eq!(press('m'), KeyCode::Null);
+    assert_eq!(press('X'), KeyCode::Char('X'));
+    assert_eq!(press(' '), KeyCode::Char(' '));
+    assert_eq!(press('q'), KeyCode::Char('q'));
+}

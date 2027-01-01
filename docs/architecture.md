@@ -100,6 +100,8 @@ Dependencies go one way: `ac-core` knows none of the others, and nothing but the
 | OBS closed with aftercast, and put back after a crash | `aftercast/src/live/obs/keeper.rs`, what was changed in `ac-obs/src/left.rs` |
 | chat, questions, the delay | `aftercast/src/live/chat.rs` and `chat/` |
 | what the editor asks | `aftercast/src/editor/`: `cuts`, `videos`, `projects`, `chat`, `publish`, `seq` ... |
+| a change to a timeline | a `Do` in `ac-render/src/seq/ops.rs`, which the page (`POST /api/seq/do`) and `aftercast clip` (`aftercast/src/clip_cmd.rs`) both send |
+| a key, or what Ctrl K finds | `ac-core/defaults/actions.toml` (`ac-core/src/action.rs` reads it), then who does it: `can` of `app/src/ui/actions.svelte.js`, for the editor in `app/src/editor/does.js` |
 | how a video is made | `ac-render/src/make.rs`, the timeline in `ac-render/src/seq/` |
 | a pane or a key in the terminal | `ac-tui/src/panes.rs`, `keys.rs`, `modals.rs` |
 | a page of the app | `app/src/<page>/` |

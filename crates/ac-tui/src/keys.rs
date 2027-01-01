@@ -247,6 +247,7 @@ impl App {
             self.send(Command::Scene { name });
             return;
         }
+        let code = usual_key(code, &view.config.keys, local(view));
         let pressed_at = self.clock.now_ts();
         let input = |prompt| Mode::Input {
             prompt,
@@ -805,4 +806,47 @@ impl App {
             },
         }
     }
+}
+
+/// The actions the apps and the terminal both have, whose keys the owner may have changed
+/// (`ac_core::action`): the key as the match above knows it. A key given away does nothing.
+pub(super) fn usual_key(code: KeyCode, keys: &ac_core::action::Keys, recording: bool) -> KeyCode {
+    const BOTH: [&str; 8] = [
+        "live-chapter",
+        "live-mark",
+        "live-note",
+        "live-break",
+        "live-hide",
+        "take-cut",
+        "take-cut-mark",
+        "record-pause",
+    ];
+    let name = match code {
+        KeyCode::Char(' ') => "space".to_owned(),
+        KeyCode::Char(c) if c.is_uppercase() => format!("shift+{}", c.to_lowercase()),
+        KeyCode::Char(c) => c.to_string(),
+        _ => return code,
+    };
+    let place = if recording { "record" } else { "live" };
+    let shared = |a: &&ac_core::action::Action| {
+        BOTH.contains(&a.id.as_str()) && a.places.iter().any(|p| p == place)
+    };
+    let usual = ac_core::action::table();
+    let now = ac_core::action::in_force(keys);
+    if let Some(a) = now.iter().filter(shared).find(|a| a.keys.contains(&name)) {
+        let first = usual.iter().find(|u| u.id == a.id);
+        let first = first.and_then(|u| u.keys.first()).map(String::as_str);
+        return match first {
+            Some("space") => KeyCode::Char(' '),
+            Some(k) => match k.strip_prefix("shift+") {
+                Some(c) => KeyCode::Char(c.chars().next().unwrap_or(' ').to_ascii_uppercase()),
+                None => KeyCode::Char(k.chars().next().unwrap_or(' ')),
+            },
+            None => code,
+        };
+    }
+    if usual.iter().filter(shared).any(|a| a.keys.contains(&name)) {
+        return KeyCode::Null;
+    }
+    code
 }

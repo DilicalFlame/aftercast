@@ -19,6 +19,9 @@ Try things on a home of your own, not on your recordings: set `AFTERCAST_HOME` t
 run `aftercast init`. `aftercast rehearse --mock fixtures/basic` is a whole session with a pretend
 OBS and YouTube.
 
+To look at the pages in a browser, without the window of the app:
+`cargo run -p aftercast --example page -- 7990` serves `app/dist` with what the engine answers.
+
 ## Before you send it
 
 ```powershell

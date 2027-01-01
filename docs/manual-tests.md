@@ -412,7 +412,7 @@ Use the session from Phase 5.
 8. Settings, OBS: with OBS open, choose the scenes. Expect: a list of OBS's own scenes. Close OBS
    and look again: "OBS is closed", and the button that opens it.
 9. Settings, YouTube: sign out, then sign in again.
-10. Keys and privacy: add a Groq key and forget it. Expect: never shown again after it is kept.
+10. Privacy: add a Groq key and forget it. Expect: never shown again after it is kept.
 11. Turn on "Open when Windows starts", sign out of Windows and in again.
 12. Write a mistake into `aftercast.toml` and open the app. Expect: it names the line; after putting
     it right, "Look again" goes on.

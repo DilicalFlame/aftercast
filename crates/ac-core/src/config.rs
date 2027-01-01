@@ -50,6 +50,8 @@ pub struct Config {
     pub record: Record,
     /// `[app]`: the desktop app itself.
     pub app: App,
+    /// `[keys]`: which keys the apps have, and those you changed (`action`).
+    pub keys: crate::action::Keys,
 }
 
 #[derive(Debug, Clone, Deserialize)]

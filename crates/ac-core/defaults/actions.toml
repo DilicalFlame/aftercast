@@ -1,0 +1,754 @@
+# Every action: what it is called, where it works and the keys it has from the start.
+#
+# `in`: the places it works in. The editor looks from the closest to the widest, so one key may
+# do one thing to the clip in hand and another to the whole video:
+#   pick   a stretch of the recording is chosen        clip   a clip is in hand
+#   check  the Check panel is open                     words  the Words panel is open
+#   video  the Video part of the editor                shorts, motion   its other parts
+#   live   while you stream     record  while you record     player   what goes out, played
+#   overlays, library, settings   those pages                 app   everywhere
+# `premiere`: its keys in the set like Premiere Pro, where they are others. `find`: other
+# words it is found by. Keys: ctrl, alt and shift in this order, then the key.
+
+[[action]]
+id = "play"
+words = "Play or pause"
+group = "Playing"
+in = ["video", "shorts", "motion", "player"]
+keys = ["space"]
+find = "stop start"
+
+[[action]]
+id = "play-toggle"
+words = "Play or pause, beside J and L"
+group = "Playing"
+in = ["video", "shorts", "player"]
+keys = ["k"]
+
+[[action]]
+id = "faster"
+words = "Play, faster at each press"
+group = "Playing"
+in = ["video"]
+keys = ["l"]
+
+[[action]]
+id = "backwards"
+words = "Play backwards, faster at each press"
+group = "Playing"
+in = ["video"]
+keys = ["j"]
+find = "reverse shuttle"
+
+[[action]]
+id = "frame-back"
+words = "One frame back"
+group = "Playing"
+in = ["clip", "pick", "check", "video", "shorts", "motion"]
+keys = [","]
+premiere = ["arrowleft"]
+
+[[action]]
+id = "frame-on"
+words = "One frame on"
+group = "Playing"
+in = ["clip", "pick", "check", "video", "shorts", "motion"]
+keys = ["."]
+premiere = ["arrowright"]
+
+[[action]]
+id = "second-back"
+words = "One second back"
+group = "Playing"
+in = ["video", "shorts", "motion"]
+keys = ["arrowleft"]
+premiere = ["ctrl+arrowleft"]
+
+[[action]]
+id = "second-on"
+words = "One second on"
+group = "Playing"
+in = ["video", "shorts", "motion"]
+keys = ["arrowright"]
+premiere = ["ctrl+arrowright"]
+
+[[action]]
+id = "five-back"
+words = "Five seconds back"
+group = "Playing"
+in = ["video", "shorts", "motion"]
+keys = ["shift+arrowleft"]
+
+[[action]]
+id = "five-on"
+words = "Five seconds on"
+group = "Playing"
+in = ["video", "shorts", "motion"]
+keys = ["shift+arrowright"]
+
+[[action]]
+id = "edge-back"
+words = "To the cut before"
+group = "Playing"
+in = ["video"]
+keys = ["arrowup"]
+find = "previous edge"
+
+[[action]]
+id = "edge-on"
+words = "To the next cut"
+group = "Playing"
+in = ["video"]
+keys = ["arrowdown"]
+find = "edge"
+
+[[action]]
+id = "line-back"
+words = "To the line before"
+group = "Words"
+in = ["pick", "check", "words"]
+keys = ["arrowup"]
+
+[[action]]
+id = "line-on"
+words = "To the next line"
+group = "Words"
+in = ["pick", "check", "words"]
+keys = ["arrowdown"]
+
+[[action]]
+id = "to-start"
+words = "To the start"
+group = "Playing"
+in = ["video", "shorts"]
+keys = ["home"]
+find = "beginning"
+
+[[action]]
+id = "to-end"
+words = "To the end"
+group = "Playing"
+in = ["video"]
+keys = ["end"]
+
+[[action]]
+id = "fill-screen"
+words = "Fill the screen"
+group = "Looking"
+in = ["clip", "pick", "check", "video", "shorts", "motion", "player"]
+keys = ["f"]
+premiere = ["ctrl+`"]
+find = "full screen fullscreen"
+
+[[action]]
+id = "play-line"
+words = "Play from this line"
+group = "Words"
+in = ["video"]
+keys = ["enter"]
+
+[[action]]
+id = "original"
+words = "Hear it without the cuts, or as edited"
+group = "Looking"
+in = ["video"]
+keys = ["o"]
+premiere = ["shift+o"]
+find = "original before after"
+
+[[action]]
+id = "mark"
+words = "Mark this moment"
+group = "Marking"
+in = ["video"]
+keys = ["m"]
+find = "marker"
+
+[[action]]
+id = "from-here"
+words = "Choose from here"
+group = "Marking"
+in = ["pick", "video", "shorts"]
+keys = ["["]
+premiere = ["i"]
+find = "in point start"
+
+[[action]]
+id = "to-here"
+words = "Choose to here"
+group = "Marking"
+in = ["pick", "video", "shorts"]
+keys = ["]"]
+premiere = ["o"]
+find = "out point end"
+
+[[action]]
+id = "line-cut"
+words = "Cut this line, or put it back"
+group = "Words"
+in = ["video"]
+keys = ["x"]
+
+[[action]]
+id = "line-write"
+words = "Write this line again"
+group = "Words"
+in = ["video"]
+keys = ["f2"]
+find = "edit text correct"
+
+[[action]]
+id = "pick-cut"
+words = "Cut what is chosen"
+group = "Cutting"
+in = ["pick"]
+keys = ["delete", "backspace"]
+find = "remove delete"
+
+[[action]]
+id = "pick-mute"
+words = "Silence what is chosen"
+group = "Cutting"
+in = ["pick"]
+keys = ["q"]
+premiere = ["shift+m"]
+find = "mute"
+
+[[action]]
+id = "pick-preview"
+words = "Hear it with this gone"
+group = "Cutting"
+in = ["pick"]
+keys = ["v"]
+find = "preview join"
+
+[[action]]
+id = "pick-loop"
+words = "Play what is chosen again and again"
+group = "Playing"
+in = ["pick"]
+keys = ["l"]
+find = "loop"
+
+[[action]]
+id = "pick-zoom"
+words = "Come close to what is chosen"
+group = "Looking"
+in = ["pick"]
+keys = ["e"]
+find = "zoom"
+
+[[action]]
+id = "let-go"
+words = "Let it go"
+group = "Cutting"
+in = ["clip", "pick", "video", "overlays", "library"]
+keys = ["escape"]
+find = "deselect nothing"
+
+[[action]]
+id = "clip-split"
+words = "Cut in two at the playhead"
+group = "Clips"
+in = ["clip"]
+keys = ["b"]
+premiere = ["c", "b"]
+find = "split razor"
+
+[[action]]
+id = "clip-remove"
+words = "Remove"
+group = "Clips"
+in = ["clip"]
+keys = ["delete", "backspace"]
+find = "delete take off clear"
+
+[[action]]
+id = "clip-remove-close"
+words = "Remove and close the gap"
+group = "Clips"
+in = ["clip"]
+keys = ["shift+delete", "shift+backspace"]
+find = "ripple delete"
+
+[[action]]
+id = "clip-key"
+words = "A movement point here, or none"
+group = "Clips"
+in = ["clip"]
+keys = ["g"]
+find = "keyframe animate"
+
+[[action]]
+id = "copy"
+words = "Copy"
+group = "Clips"
+in = ["clip", "pick", "overlays"]
+keys = ["ctrl+c"]
+
+[[action]]
+id = "paste"
+words = "Paste at the playhead"
+group = "Clips"
+in = ["clip", "pick", "video", "overlays"]
+keys = ["ctrl+v"]
+
+[[action]]
+id = "duplicate"
+words = "Once more beside it"
+group = "Clips"
+in = ["clip", "overlays"]
+keys = ["ctrl+d"]
+find = "duplicate copy"
+
+[[action]]
+id = "group"
+words = "Move them as one"
+group = "Clips"
+in = ["clip"]
+keys = ["ctrl+g"]
+find = "group"
+
+[[action]]
+id = "ungroup"
+words = "Take the group apart"
+group = "Clips"
+in = ["clip", "video"]
+keys = ["ctrl+shift+g"]
+find = "ungroup"
+
+[[action]]
+id = "swap"
+words = "Play another picture or sound in its place"
+group = "Clips"
+in = ["clip"]
+find = "replace swap"
+
+[[action]]
+id = "front"
+words = "To the front"
+group = "Clips"
+in = ["clip"]
+find = "order layer above"
+
+[[action]]
+id = "back"
+words = "To the back"
+group = "Clips"
+in = ["clip"]
+find = "order layer below"
+
+[[action]]
+id = "title"
+words = "Add a title here"
+group = "Adding"
+in = ["video"]
+find = "text words"
+
+[[action]]
+id = "picture"
+words = "Add a picture here"
+group = "Adding"
+in = ["video"]
+find = "image video library"
+
+[[action]]
+id = "sound"
+words = "Add a sound here"
+group = "Adding"
+in = ["video"]
+find = "music effect library audio"
+
+[[action]]
+id = "track-video"
+words = "One more row of pictures"
+group = "Adding"
+in = ["video"]
+find = "track layer"
+
+[[action]]
+id = "track-sound"
+words = "One more row of sound"
+group = "Adding"
+in = ["video"]
+find = "track audio"
+
+[[action]]
+id = "snap"
+words = "Line things up as they are dragged, or not"
+group = "Looking"
+in = ["video"]
+premiere = ["s"]
+find = "snap magnet"
+
+[[action]]
+id = "closer"
+words = "Closer"
+group = "Looking"
+in = ["video"]
+keys = ["+", "="]
+find = "zoom in timeline"
+
+[[action]]
+id = "further"
+words = "Further away"
+group = "Looking"
+in = ["video"]
+keys = ["-"]
+find = "zoom out timeline"
+
+[[action]]
+id = "see-all"
+words = "See all of the timeline"
+group = "Looking"
+in = ["video"]
+keys = ["0"]
+premiere = ["0", "\\"]
+find = "zoom fit"
+
+[[action]]
+id = "undo"
+words = "Undo"
+group = "Edit"
+in = ["video", "shorts", "overlays"]
+keys = ["ctrl+z"]
+
+[[action]]
+id = "redo"
+words = "Redo"
+group = "Edit"
+in = ["video", "shorts", "overlays"]
+keys = ["ctrl+shift+z", "ctrl+y"]
+
+[[action]]
+id = "check-next"
+words = "The next thing Check found"
+group = "Checking"
+in = ["pick", "check"]
+keys = ["j"]
+
+[[action]]
+id = "check-back"
+words = "The thing before it"
+group = "Checking"
+in = ["pick", "check"]
+keys = ["k"]
+
+[[action]]
+id = "check-cut"
+words = "Cut what Check found"
+group = "Checking"
+in = ["check"]
+keys = ["c"]
+
+[[action]]
+id = "check-keep"
+words = "Keep what Check found"
+group = "Checking"
+in = ["check"]
+keys = ["s"]
+
+[[action]]
+id = "check-play"
+words = "Play what Check found"
+group = "Checking"
+in = ["check"]
+keys = ["p"]
+
+[[action]]
+id = "export"
+words = "Export"
+group = "Going to"
+in = ["video", "shorts"]
+find = "save render share youtube file mp4"
+
+[[action]]
+id = "steps"
+words = "The steps you took"
+group = "Going to"
+in = ["video"]
+find = "history undo"
+
+[[action]]
+id = "find-words"
+words = "Find in the words"
+group = "Going to"
+in = ["video"]
+find = "search transcript"
+
+[[action]]
+id = "open-prepare"
+words = "Prepare"
+group = "Going to"
+in = ["video", "shorts", "motion"]
+find = "transcribe listen"
+
+[[action]]
+id = "open-video"
+words = "Video"
+group = "Going to"
+in = ["video", "shorts", "motion"]
+find = "edit timeline"
+
+[[action]]
+id = "open-shorts"
+words = "Shorts"
+group = "Going to"
+in = ["video", "shorts", "motion"]
+find = "clips vertical"
+
+[[action]]
+id = "open-motion"
+words = "Motion"
+group = "Going to"
+in = ["video", "shorts", "motion"]
+find = "animation graphics"
+
+[[action]]
+id = "stretch-split"
+words = "Cut the stretch in two"
+group = "Cutting"
+in = ["shorts"]
+keys = ["s"]
+premiere = ["c", "b"]
+find = "split razor"
+
+[[action]]
+id = "short-back"
+words = "One second back, beside K"
+group = "Playing"
+in = ["shorts"]
+keys = ["j"]
+
+[[action]]
+id = "short-on"
+words = "One second on, beside K"
+group = "Playing"
+in = ["shorts"]
+keys = ["l"]
+
+[[action]]
+id = "search"
+words = "Search anything"
+group = "The app"
+in = ["app"]
+keys = ["ctrl+k"]
+
+[[action]]
+id = "tab-new"
+words = "New tab"
+group = "The app"
+in = ["app"]
+keys = ["ctrl+t"]
+
+[[action]]
+id = "tab-close"
+words = "Close this tab"
+group = "The app"
+in = ["app"]
+keys = ["ctrl+w"]
+
+[[action]]
+id = "tab-next"
+words = "Next tab"
+group = "The app"
+in = ["app"]
+keys = ["ctrl+tab"]
+
+[[action]]
+id = "tab-back"
+words = "The tab before"
+group = "The app"
+in = ["app"]
+keys = ["ctrl+shift+tab"]
+
+[[action]]
+id = "settings"
+words = "Settings"
+group = "The app"
+in = ["app"]
+keys = ["ctrl+,"]
+find = "options preferences"
+
+[[action]]
+id = "live-chapter"
+words = "New chapter"
+group = "While you stream or record"
+in = ["live", "record"]
+keys = ["c"]
+
+[[action]]
+id = "live-mark"
+words = "Mark this moment"
+group = "While you stream or record"
+in = ["live", "record", "player"]
+keys = ["m"]
+
+[[action]]
+id = "live-note"
+words = "Write a note"
+group = "While you stream or record"
+in = ["live", "record"]
+keys = ["n"]
+
+[[action]]
+id = "live-break"
+words = "Take a break"
+group = "While you stream or record"
+in = ["live"]
+keys = ["b"]
+find = "brb"
+
+[[action]]
+id = "live-hide"
+words = "Hide my screen"
+group = "While you stream or record"
+in = ["live", "record"]
+keys = ["p"]
+find = "privacy"
+
+[[action]]
+id = "live-description"
+words = "The description"
+group = "While you stream or record"
+in = ["live"]
+keys = ["d"]
+
+[[action]]
+id = "live-delay"
+words = "Measure the delay"
+group = "While you stream or record"
+in = ["live"]
+keys = ["l"]
+find = "latency"
+
+[[action]]
+id = "live-scene"
+words = "Change the scene"
+group = "While you stream or record"
+in = ["live", "record"]
+keys = ["o"]
+find = "overlay editor"
+
+[[action]]
+id = "live-captions"
+words = "Show or hide captions"
+group = "While you stream or record"
+in = ["live"]
+keys = ["t"]
+
+[[action]]
+id = "take-cut"
+words = "Cut the last take"
+group = "While you stream or record"
+in = ["record"]
+keys = ["x"]
+find = "retake"
+
+[[action]]
+id = "take-cut-mark"
+words = "Cut since the last mark"
+group = "While you stream or record"
+in = ["record"]
+keys = ["shift+x"]
+find = "retake"
+
+[[action]]
+id = "record-pause"
+words = "Pause and go on"
+group = "While you stream or record"
+in = ["record"]
+keys = ["space"]
+
+[[action]]
+id = "ten-back"
+words = "Ten seconds back"
+group = "Playing"
+in = ["player"]
+keys = ["arrowleft"]
+
+[[action]]
+id = "ten-on"
+words = "Ten seconds on"
+group = "Playing"
+in = ["player"]
+keys = ["arrowright"]
+
+[[action]]
+id = "to-live"
+words = "To what is on now"
+group = "Playing"
+in = ["player"]
+keys = ["l"]
+find = "live end"
+
+[[action]]
+id = "layer-hide"
+words = "Hide it, or show it"
+group = "Overlays"
+in = ["overlays"]
+keys = ["h"]
+find = "eye"
+
+[[action]]
+id = "layer-lock"
+words = "Lock it, or unlock it"
+group = "Overlays"
+in = ["overlays"]
+keys = ["l"]
+
+[[action]]
+id = "layer-name"
+words = "Give it another name"
+group = "Overlays"
+in = ["overlays"]
+keys = ["f2"]
+find = "rename"
+
+[[action]]
+id = "layer-remove"
+words = "Take it out of the scene"
+group = "Overlays"
+in = ["overlays"]
+keys = ["delete", "backspace"]
+find = "remove delete"
+
+[[action]]
+id = "choose-all"
+words = "Choose all"
+group = "Edit"
+in = ["overlays", "library"]
+keys = ["ctrl+a"]
+find = "select"
+
+[[action]]
+id = "see-whole"
+words = "See the whole picture"
+group = "Looking"
+in = ["overlays"]
+keys = ["ctrl+0"]
+find = "zoom fit"
+
+[[action]]
+id = "file-remove"
+words = "Delete what is chosen"
+group = "Library"
+in = ["library"]
+keys = ["delete"]
+find = "remove"
+
+[[action]]
+id = "file-words"
+words = "Say what it shows"
+group = "Library"
+in = ["library"]
+keys = ["e"]
+find = "describe"
+
+[[action]]
+id = "find-here"
+words = "Find on this page"
+group = "Looking"
+in = ["library", "settings"]
+keys = ["ctrl+f"]
+find = "search"

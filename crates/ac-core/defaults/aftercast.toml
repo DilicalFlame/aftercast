@@ -285,6 +285,11 @@ captions = "srt"                # burn | srt | none
 [app]
 updates = true                  # the desktop app looks on GitHub once a day for a newer version; it goes in when you say so
 
+[keys]
+# The keys of the apps: Settings, Keys changes them. Only what you changed is written here,
+# by the action's name: mark = "shift+m", or a list of keys.
+# set = "premiere"              # before (Aftercast's own) | premiere (like Premiere Pro)
+
 [external]
 # Optional: a future quest app writes the current quest here; aftercast watches it.
 current_quest_file = ""         # e.g. "P:/quests/current.json"

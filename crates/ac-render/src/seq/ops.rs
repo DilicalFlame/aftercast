@@ -651,7 +651,7 @@ fn lay(s: &mut Sequence, b: &Bench, clips: &[Laid]) -> Result<()> {
 }
 
 /// Names the change in plain words, for the list of steps: what it did, and to what.
-pub fn named(what: &Do, seq: &Sequence) -> String {
+pub fn named(what: &Do, seq: &Sequence, after: &Sequence) -> String {
     let name = |id: &String| {
         let c = seq.clips.iter().find(|c| c.id == *id);
         c.map_or_else(|| "a clip".to_owned(), |c| c.name(24))
@@ -705,6 +705,17 @@ pub fn named(what: &Do, seq: &Sequence) -> String {
         },
         Do::AddTrack { .. } => "Added a track".into(),
         Do::Lay { clips } => {
+            let len = |s: &Sequence, id: &str| {
+                let c = s.clips.iter().find(|c| c.id == id);
+                c.map_or(0.0, |c| c.end - c.start)
+            };
+            if let [one] = &clips[..] {
+                let by = len(after, &one.id) - len(seq, &one.id);
+                if by.abs() > 0.02 {
+                    let way = if by < 0.0 { "Trimmed" } else { "Made longer" };
+                    return format!("{way} {} by {:.1} s", name(&one.id), by.abs());
+                }
+            }
             let ids: Vec<String> = clips.iter().map(|l| l.id.clone()).collect();
             format!("Moved {}", all(&ids))
         }

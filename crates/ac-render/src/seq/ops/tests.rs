@@ -72,10 +72,10 @@ fn the_changes_of_1_8_give_the_same_file() {
             source: &by_name,
         };
         for c in &f.cases {
-            let got = apply(&f.seq, &bench, &c.change).unwrap();
-            let (got, want) = (same_ids(&got, &f.seq), same_ids(&c.after, &f.seq));
+            let got_seq = apply(&f.seq, &bench, &c.change).unwrap();
+            let (got, want) = (same_ids(&got_seq, &f.seq), same_ids(&c.after, &f.seq));
             assert_eq!(got, want, "{name}: {:?}", c.change);
-            assert!(!named(&c.change, &f.seq).is_empty());
+            assert!(!named(&c.change, &f.seq, &got_seq).is_empty());
             n += 1;
         }
     }
