@@ -27,6 +27,31 @@ export const seq = () => app.Q?.seq;
 export const clipsOn = id => (app.Q?.seq.clips ?? []).filter(c => c.track === id);
 // The clip that stands right beside one on its track, at its start or its end.
 export const beside = (c, side) => { const [x, near] = side === "start" ? [toEdit(c.start), o => toEdit(o.end)] : [toEdit(c.end), o => toEdit(o.start)]; return clipsOn(c.track).find(o => o.id !== c.id && Math.abs(near(o) - x) < 0.05); };
+/* ---- a picture and its sound ---- */
+// The other half of a piece of footage: one with the same link, or from before there were
+// links, one of its group and file beside it (`halves` in ac-render).
+export function halves(c) {
+  const near = (a, b) => Math.abs(a - b) < 0.05;
+  return (app.Q?.seq.clips ?? []).filter(o => o.id !== c.id && (c.link || o.link ? c.link === o.link : !!c.group && o.group === c.group && o.track !== c.track && o.asset === c.asset && o.file === c.file && near(toEdit(o.start), toEdit(c.start)) && near(toEdit(o.end), toEdit(c.end)) && near(o.from || 0, c.from || 0)));
+}
+const kindOf = c => trackOf(c)?.kind;
+export const soundOf = c => (kindOf(c) === "audio" ? c : halves(c).find(o => kindOf(o) === "audio"));
+// How many seconds its sound is late (below 0: early), when it is a frame or more.
+export function adrift(c) {
+  const all = [c, ...halves(c)], s = all.find(o => kindOf(o) === "audio"), v = all.find(o => kindOf(o) === "video" && s && o.asset === s.asset && o.file === s.file);
+  if (!s || !v) return 0;
+  const at = o => toEdit(o.start) - (o.from || 0), by = at(s) - at(v);
+  return Math.abs(by) * (app.Q.seq.fps || 30) > 0.6 ? by : 0;
+}
+// Where the sounds of a track cross: the later one, from `a` to `b` of the video.
+export function crossings(track) {
+  const l = lanes(track).sort((p, r) => p.a - r.a), out = [];
+  for (const x of l) for (const y of l) if (x.a < y.a && x.b > y.a + 0.005 && x.b < y.b) out.push({ c: y.c, a: y.a, b: x.b });
+  return out;
+}
+export const CURVES = { even: "As loud all the way", straight: "Straight", soft: "Soft at both ends", quick: "Most of it at once", none: "Both in full" };
+// As `afade` has them: qsin, tri, hsin and cbr.
+export const curve = (shape = "even", x) => ({ even: Math.sin((x * Math.PI) / 2), straight: x, soft: (1 - Math.cos(x * Math.PI)) / 2, quick: Math.cbrt(x), none: 1 })[shape];
 export const clipById = id => app.Q?.seq.clips.find(c => c.id === id);
 export const trackOf = c => app.Q?.seq.tracks.find(t => t.id === c.track);
 export const media = c => app.Q?.media[c.id];
@@ -58,7 +83,8 @@ export const laid = (track, sec = toEdit) => lanes(track, sec).filter(x => !x.la
 export const picked = () => (tlx.sel.includes(tlx.clip) ? tlx.sel : tlx.clip ? [tlx.clip] : []).filter(id => clipById(id));
 export function choose(id, more) {
   ui.join = ""; if (!id) ui.moving = false;
-  const g = id && clipById(id)?.group, all = g ? app.Q.seq.clips.filter(c => c.group === g).map(c => c.id) : id ? [id] : [];
+  const own = id && clipById(id), g = own?.group, all = g ? app.Q.seq.clips.filter(c => c.group === g).map(c => c.id) : id ? [id] : [];
+  if (own) for (const o of halves(own)) if (!all.includes(o.id)) all.push(o.id);
   if (!more) { tlx.clip = id; tlx.sel = all; return; }
   const have = picked();
   tlx.sel = have.includes(id) ? have.filter(x => !all.includes(x)) : [...have, ...all.filter(x => !have.includes(x))];

@@ -119,6 +119,40 @@ fn every_word_after_a_wait_is_heard_when_the_edit_says() {
     }
 }
 
+/// Two different sounds on one track crossed for a second: as loud in the middle as beside it.
+#[test]
+fn two_sounds_cross_without_a_dip() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, dir) = project(tmp.path(), "sine=f=100:d=8:sample_rate=48000,volume=0.01");
+    let mut ids = Vec::new();
+    for (name, hertz, at) in [("a", 440, "0"), ("b", 1000, "3")] {
+        let to = dir.join(format!("imports/{name}.wav"));
+        let sound = format!("sine=f={hertz}:d=6:sample_rate=48000");
+        ffmpeg(&["-f", "lavfi", "-i", &sound, to.to_str().unwrap()]);
+        let file = format!("imports/{name}.wav");
+        let said = aftercast(&root, &["clip", "add", &file, "--at", at, "--track", "a2"]);
+        ids.push(said.rsplit(' ').next().unwrap().trim().to_owned());
+    }
+    // The one ends at 3 and the other begins there, a second into its file.
+    aftercast(&root, &["clip", "trim", &ids[0], "--end-at", "3"]);
+    aftercast(&root, &["clip", "slip", &ids[1], "--by", "1"]);
+    aftercast(&root, &["clip", "cross", &ids[1], "--len", "1"]);
+    aftercast(&root, &["board", "render"]);
+    let made = video(&dir);
+    let level = |from: f64| -> f64 {
+        let cut = format!("atrim={from}:{},volumedetect", from + 0.1);
+        let said = ffmpeg(&["-i", made.to_str().unwrap(), "-af", &cut, "-f", "null", "-"]);
+        let (_, db) = said.split_once("mean_volume: ").unwrap();
+        db.split(' ').next().unwrap().parse().unwrap()
+    };
+    let beside = level(2.2);
+    for k in 0..10 {
+        let at = 2.5 + f64::from(k) / 10.0;
+        let now = level(at);
+        assert!((now - beside).abs() < 1.0, "{at}: {now} beside {beside}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_frames_of_an_open_cut_are_those_of_the_export() {
     let tmp = tempfile::tempdir().unwrap();

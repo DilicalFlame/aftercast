@@ -922,3 +922,25 @@ words = "Type where to go"
 group = "Playing"
 in = ["video"]
 find = "timecode go to time jump"
+
+[[action]]
+id = "link"
+words = "Join a picture and its sound, or let them go"
+group = "Clips"
+in = ["clip"]
+keys = ["ctrl+l"]
+find = "unlink detach audio"
+
+[[action]]
+id = "voice-first"
+words = "Voice first at this cut"
+group = "Clips"
+in = ["clip", "video"]
+find = "j cut audio lead"
+
+[[action]]
+id = "picture-first"
+words = "Picture first at this cut"
+group = "Clips"
+in = ["clip", "video"]
+find = "l cut"

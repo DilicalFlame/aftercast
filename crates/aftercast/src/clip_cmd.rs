@@ -43,6 +43,9 @@ pub fn change(home: &Home, ctx: &mut Ctx, what: &Do, original: bool) -> Words<Do
     let before = seq::load(&ctx.dir)?;
     let mut from = before.clone();
     let mut what = what.clone();
+    if let Do::Lift { voice, .. } | Do::Extract { voice, .. } = &mut what {
+        *voice &= before.voice_aim;
+    }
     let cuts = edit::load(&ctx.dir)?; // put back when it does not come to a change
     if !original && let Some((at, len)) = waits(home, ctx, &before, &plan, recorded, &what)? {
         // The voice first: what the change is worked out with is the edit that waits.
@@ -254,25 +257,38 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
             },
             to: time(start.or(end).as_deref().unwrap_or_default())?,
             how: How::Ripple,
+            alone: false,
         },
         A::Roll { id, by, start } => {
             let side = if start { Side::Start } else { Side::End };
             let [a, b, _] = stands(&mut ctx, &id)?;
             let to = by + if start { a } else { b };
             let how = How::Roll;
-            Do::Edge { id, side, to, how }
+            Do::Edge {
+                id,
+                side,
+                to,
+                how,
+                alone: false,
+            }
         }
+        A::Link { ids, apart } => Do::Link { ids, on: !apart },
+        A::Lead { id, sound } => Do::Lead { id, sound },
+        A::Step { id, slip } => Do::Step { id, slip },
+        A::Cross { id, len } => Do::Cross { id, len },
         A::Slip { id, by } => Do::Edge {
             to: stands(&mut ctx, &id)?[2] + by,
             id,
             side: Side::Start,
             how: How::Slip,
+            alone: false,
         },
         A::Slide { id, by } => Do::Edge {
             to: stands(&mut ctx, &id)?[0] + by,
             id,
             side: Side::Start,
             how: How::Slide,
+            alone: false,
         },
         A::CloseGaps { track, from, to } => Do::CloseGaps {
             track,

@@ -1,6 +1,6 @@
 // Changes to the timeline: clips put on it, taken off, split, grouped, pasted.
 import { api, app, audio, ax, change as recut, clock, doSeq, fail, load, loadVideos, openPanel, saveSeq, seekTo, start, toast, total, tryDo, ui, un, view } from "../core.svelte.js";
-import { choose, clipById, copy, media, newId, picked, scenesTrack, tlx, trackOf } from "./clips.svelte.js";
+import { choose, clipById, copy, halves, media, newId, picked, scenesTrack, tlx, trackOf } from "./clips.svelte.js";
 
 export function change(id, fn, how = saveSeq) { const s = copy(), c = s.clips.find(x => x.id === id); if (!c) return; fn(c, s); return how(s); }
 const hold = made => { if (made?.length) { tlx.clip = made.at(-1); tlx.sel = made; } return made; }; // what was made is in hand
@@ -66,6 +66,23 @@ const asFile = f => ({ file: f.file, label: f.name, kind: f.kind, len: f.len ?? 
 export const addImport = async (f, at = ax(audio.currentTime), track, how = "add") => { const made = await act({ do: how, what: asFile(f), at, track, ...(how === "insert" ? { voice: tlx.waits } : {}) }); if (made) tlx.clip = made[0]; };
 // The voice waits `len` seconds at a second of the video; null: no more.
 export const setWait = (at, len) => doSeq({ do: "wait", at, len });
+/* ---- a picture and its sound ---- */
+// Let go of, or joined again: what is picked, or the clip in hand with its other half.
+export function toggleLink() {
+  const c = clipById(tlx.clip), ids = picked(); if (!c) return;
+  if (halves(c).length) return doSeq({ do: "link", ids: [c.id], on: false }).then(() => { tlx.sel = [c.id]; });
+  return doSeq({ do: "link", ids, on: true });
+}
+export const lead = (id, seconds) => doSeq({ do: "lead", id, sound: seconds }); // its sound so much before its picture
+export const inStep = (id, slip) => doSeq({ do: "step", id, slip });
+export const aimed = t => !t.lock && (t.aim ?? t.id !== "a3"); // as `Track::aimed` in ac-render
+export function aim(id, alone) { // the light of a track, or of `voice`; alone: only that one
+  const s = copy(), on = id === "voice" ? s.voice_aim ?? true : aimed(s.tracks.find(t => t.id === id));
+  if (alone) { s.voice_aim = id === "voice"; for (const t of s.tracks) t.aim = t.id === id; }
+  else if (id === "voice") s.voice_aim = !on; else s.tracks.find(t => t.id === id).aim = !on;
+  if (s.voice_aim) delete s.voice_aim;
+  return saveSeq(s, "Changed the lights");
+}
 /* ---- markers ---- */
 export const PAINT = { yellow: "var(--marigold)", blue: "var(--sky)", green: "var(--moss)", pink: "var(--rose)" }; // their colours, by the names the file has
 export const markers = () => app.Q?.seq.markers ?? [];

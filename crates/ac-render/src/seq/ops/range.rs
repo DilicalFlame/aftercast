@@ -3,9 +3,9 @@
 
 use super::*;
 
-/// The tracks a stretch is taken from: those that are not locked.
-fn open(s: &Sequence) -> Vec<String> {
-    let all = s.tracks.iter().filter(|t| !t.lock);
+/// The tracks a stretch is taken from: those with their light on.
+fn aimed(s: &Sequence) -> Vec<String> {
+    let all = s.tracks.iter().filter(|t| t.aimed());
     all.map(|t| t.id.clone()).collect()
 }
 
@@ -61,9 +61,12 @@ fn fits(from: f64, to: f64) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn lift(s: &mut Sequence, b: &Bench, from: f64, to: f64) -> Result<()> {
+pub(super) fn lift(s: &mut Sequence, b: &Bench, from: f64, to: f64, cut: bool) -> Result<()> {
     fits(from, to)?;
-    let (tracks, beds) = (open(s), beds(s));
+    let (tracks, beds) = (aimed(s), beds(s));
+    if tracks.is_empty() && !cut {
+        return Err("Put the light of a track on first: it says what this is taken from".into());
+    }
     hole(s, b, &tracks, (from, to), &beds);
     Ok(())
 }
@@ -71,7 +74,7 @@ pub(super) fn lift(s: &mut Sequence, b: &Bench, from: f64, to: f64) -> Result<()
 /// The same, and what follows closes up: by itself when the stretch is cut out of the
 /// recording too (`cut`), as every clip stands at a moment of it.
 pub(super) fn extract(s: &mut Sequence, b: &Bench, from: f64, to: f64, cut: bool) -> Result<()> {
-    lift(s, b, from, to)?;
+    lift(s, b, from, to, cut)?;
     let end = edit::length(b.plan);
     // What lies after the recording's end stands at no moment of it, and is moved in any case.
     let (gone, after) = match cut {
@@ -81,13 +84,7 @@ pub(super) fn extract(s: &mut Sequence, b: &Bench, from: f64, to: f64, cut: bool
     if gone <= 0.0 {
         return Ok(());
     }
-    let (tracks, beds) = (open(s), beds(s));
-    for c in &mut s.clips {
-        let (x, y) = (b.start(c), b.end(c));
-        if x > after - 0.01 && tracks.contains(&c.track) && !beds.contains(&c.id) {
-            b.lay(c, (x - gone).max(after.min(from)), y - gone);
-        }
-    }
+    trim::shift(s, b, after.max(to), -gone, after, &beds(s));
     if cut {
         s.tail = ms((s.tail - gone).max(0.0));
     }
@@ -96,10 +93,27 @@ pub(super) fn extract(s: &mut Sequence, b: &Bench, from: f64, to: f64, cut: bool
 
 /// Adds `what` and says what it made, and where that lies.
 fn put(s: &mut Sequence, b: &Bench, what: &New, at: f64, track: Option<&str>) -> Result<Vec<Clip>> {
-    let old: Vec<String> = s.clips.iter().map(|c| c.id.clone()).collect();
+    let new = |s: &Sequence, was: &Sequence| -> Vec<Clip> {
+        let old = |id: &str| was.clips.iter().any(|c| c.id == id);
+        let new = s.clips.iter().filter(|c| !old(&c.id));
+        new.cloned().collect()
+    };
+    let was = s.clone();
     add(s, b, what, at, track)?;
-    let new = s.clips.iter().filter(|c| !old.contains(&c.id));
-    Ok(new.cloned().collect())
+    let made = new(s, &was);
+    // Nobody said where: on the track it belongs to, if its light is on.
+    let (None, Some(first)) = (track, made.first()) else {
+        return Ok(made);
+    };
+    let on = s.tracks.iter().find(|t| t.id == first.track);
+    match on.filter(|t| !t.aimed()).map(|t| t.kind) {
+        None => Ok(made),
+        Some(kind) => {
+            *s = was.clone();
+            add(s, b, what, at, Some(&lit(&was, kind)?))?;
+            Ok(new(s, &was))
+        }
+    }
 }
 
 /// Puts it there, and what is under it on its tracks gives way.
@@ -124,7 +138,7 @@ pub(super) fn overwrite(
     Ok(())
 }
 
-/// Puts it there, and what follows on its tracks makes room, as much as is missing. A clip it
+/// Puts it there, and what follows makes room, as much as is missing on its own tracks. A clip it
 /// falls into is cut in two.
 pub(super) fn insert(
     s: &mut Sequence,
@@ -150,17 +164,13 @@ pub(super) fn insert(
     across.sort();
     across.dedup();
     let _ = split(s, b, &across, from); // none across it: nothing to do
-    let mut by = 0.0_f64;
-    let after: Vec<String> = (s.clips.iter())
+    let missing = (s.clips.iter())
         .filter(|c| tracks.contains(&c.track) && !ids.contains(&c.id) && b.start(c) > from - 0.01)
-        .map(|c| {
-            by = by.max(to - b.start(c));
-            c.id.clone()
-        })
-        .collect();
-    if by > 0.01 {
-        let moves: Vec<_> = after.into_iter().map(|id| (id, -by)).collect();
-        trim::sooner(s, b, &moves)?;
+        .map(|c| to - b.start(c))
+        .fold(0.0, f64::max);
+    if missing > 0.01 {
+        let not = [ids, beds(s)].concat();
+        trim::shift(s, b, from, missing, 0.0, &not);
     }
     let end = s.clips.iter().map(|c| b.end(c)).fold(0.0, f64::max);
     grow(s, b, end);

@@ -80,13 +80,13 @@ fn edge(s: &mut Sequence, b: &Bench, id: &str, side: Side, to: f64) -> Result<()
     Ok(())
 }
 
-/// Moves what begins at `at` or later by `by`, on tracks that are not locked. Nothing lands
+/// Moves what begins at `at` or later by `by`, on tracks that are not locked or free. Nothing lands
 /// before `least`, the place the gap closes to.
-fn shift(s: &mut Sequence, b: &Bench, at: f64, by: f64, least: f64, not: &[String]) {
+pub(super) fn shift(s: &mut Sequence, b: &Bench, at: f64, by: f64, least: f64, not: &[String]) {
     let locked: Vec<String> = s
         .tracks
         .iter()
-        .filter(|t| t.lock)
+        .filter(|t| t.lock || t.free)
         .map(|t| t.id.clone())
         .collect();
     for c in &mut s.clips {
@@ -100,7 +100,7 @@ fn shift(s: &mut Sequence, b: &Bench, at: f64, by: f64, least: f64, not: &[Strin
 }
 
 /// The clip right beside one, on its track: the one after it, or the one before.
-fn beside(s: &Sequence, b: &Bench, id: &str, side: Side) -> Result<Option<String>> {
+pub(super) fn beside(s: &Sequence, b: &Bench, id: &str, side: Side) -> Result<Option<String>> {
     let c = find(s, id)?;
     let (x, y) = (b.start(c), b.end(c));
     let mut all = s
@@ -114,21 +114,42 @@ fn beside(s: &Sequence, b: &Bench, id: &str, side: Side) -> Result<Option<String
     Ok(found.map(|o| o.id.clone()))
 }
 
-/// The other half of a piece of footage: its sound, or its picture, lying beside it in the
-/// same group. What is done to the one is done to both, or they would not be in time.
+/// The other half of a piece of footage, its sound or its picture: one with the same link, or
+/// in a timeline from before there were links, one of the same group and source beside it.
+/// What is done to the one is done to both, or they would not be in time.
 pub(super) fn halves(s: &Sequence, b: &Bench, id: &str) -> Result<Vec<String>> {
     let c = find(s, id)?;
     let near = |x: f64, y: f64| (x - y).abs() < BESIDE;
     let same = |o: &&Clip| {
         o.id != c.id
-            && c.group.is_some()
-            && o.group == c.group
-            && (o.asset, &o.file) == (c.asset, &c.file)
-            && near(b.start(o), b.start(c))
-            && near(b.end(o), b.end(c))
-            && near(o.from, c.from)
+            && match (&c.link, &o.link) {
+                (Some(l), Some(m)) => l == m,
+                (None, None) => {
+                    c.group.is_some()
+                        && o.group == c.group
+                        && o.track != c.track
+                        && (o.asset, &o.file) == (c.asset, &c.file)
+                        && near(b.start(o), b.start(c))
+                        && near(b.end(o), b.end(c))
+                        && near(o.from, c.from)
+                }
+                _ => false,
+            }
     };
     Ok(s.clips.iter().filter(same).map(|o| o.id.clone()).collect())
+}
+
+/// Those of its halves whose edge is where its own is: an edge pulled over the other's is
+/// moved alone from then on.
+fn level(s: &Sequence, b: &Bench, id: &str, side: Side) -> Result<Vec<String>> {
+    let at = |c: &Clip| match side {
+        Side::Start => b.start(c),
+        Side::End => b.end(c),
+    };
+    let own = at(find(s, id)?);
+    let mut all = halves(s, b, id)?;
+    all.retain(|h| find(s, h).is_ok_and(|h| (at(h) - own).abs() < BESIDE));
+    Ok(all)
 }
 
 pub(super) fn trim(
@@ -137,20 +158,31 @@ pub(super) fn trim(
     id: &str,
     side: Side,
     to: f64,
-    how: How,
+    (how, alone): (How, bool),
 ) -> Result<()> {
-    let halves = halves(s, b, id)?;
-    one(s, b, id, side, to, how)?;
-    if how != How::Ripple {
-        // Where it came to lie, its limits and its neighbours' counted.
+    let others = match how {
+        _ if alone => Vec::new(),
+        How::Slip | How::Slide => halves(s, b, id)?,
+        _ => level(s, b, id, side)?,
+    };
+    // Where it is, and after it came to lie, its limits and its neighbours' counted.
+    let place = |s: &Sequence, id: &str| -> Result<f64> {
         let c = find(s, id)?;
-        let to = match (how, side) {
+        Ok(match (how, side) {
             (How::Slip, _) => c.from,
             (How::Slide, _) | (_, Side::Start) => b.start(c),
             _ => b.end(c),
-        };
-        for h in halves {
+        })
+    };
+    let was = place(s, id)?;
+    if how == How::Ripple {
+        ripple(s, b, id, side, to, others)?;
+    } else {
+        one(s, b, id, side, to, how)?;
+        let by = place(s, id)? - was;
+        for h in others {
             let alone = how == How::Roll && beside(s, b, &h, side)?.is_none();
+            let to = place(s, &h)? + by;
             one(s, b, &h, side, to, if alone { How::Trim } else { how })?;
         }
     }
@@ -159,10 +191,17 @@ pub(super) fn trim(
     Ok(())
 }
 
-/// The edge of a clip, and of its other half, at `t`, and what comes later along with it.
-fn ripple(s: &mut Sequence, b: &Bench, id: &str, side: Side, t: f64) -> Result<()> {
+/// The edge of a clip, and of its `other` half, at `t`, and what comes later along with it.
+fn ripple(
+    s: &mut Sequence,
+    b: &Bench,
+    id: &str,
+    side: Side,
+    t: f64,
+    mut both: Vec<String>,
+) -> Result<()> {
     let p = span(s, b, id)?;
-    let mut both = halves(s, b, id)?;
+    let t = fits(&p, least(s), side, t);
     both.push(id.to_owned());
     match side {
         Side::End => {
@@ -180,25 +219,27 @@ fn ripple(s: &mut Sequence, b: &Bench, id: &str, side: Side, t: f64) -> Result<(
                 if b.runs(c) {
                     c.from = ms((c.from - by).max(0.0));
                 }
-                b.lay(c, p.a, p.b + by);
+                let end = b.end(c) + by;
+                b.lay(c, p.a, end);
             }
         }
     }
     Ok(())
 }
 
+/// Where an edge may go at all, by its clip's own source.
+fn fits(p: &Span, least: f64, side: Side, t: f64) -> f64 {
+    match side {
+        Side::Start => t.min(p.b - least).max(p.a - p.before),
+        Side::End => t.max(p.a + least).min(p.b + p.after),
+    }
+}
+
 fn one(s: &mut Sequence, b: &Bench, id: &str, side: Side, to: f64, how: How) -> Result<()> {
     let p = span(s, b, id)?;
     let least = least(s);
-    // Where the edge may go at all, by its own source.
-    let fits = |t: f64| match side {
-        Side::Start => t.min(p.b - least).max(p.a - p.before),
-        Side::End => t.max(p.a + least).min(p.b + p.after),
-    };
     match how {
-        How::Trim => edge(s, b, id, side, fits(to).max(0.0))?,
-        // With what goes along: in `ripple`.
-        How::Ripple => return ripple(s, b, id, side, fits(to)),
+        How::Trim | How::Ripple => edge(s, b, id, side, fits(&p, least, side, to).max(0.0))?,
         How::Roll => {
             let other = beside(s, b, id, side)?
                 .ok_or("There is no clip right beside this edge to give or take")?;

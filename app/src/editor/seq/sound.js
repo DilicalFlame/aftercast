@@ -1,6 +1,6 @@
 // The sound tracks, heard live beside the edit.
 import { app, lineAt, toEdit } from "../core.svelte.js";
-import { clipUrl, lanes } from "./clips.svelte.js";
+import { clipUrl, crossings, curve, lanes } from "./clips.svelte.js";
 
 /* ---- the sound tracks, heard live ---- */
 export function sync(el, t, playing) {
@@ -26,6 +26,7 @@ export function mixer() {
       const Q = app.Q, now = toEdit(t), on = new Set();
       if (Q && live) for (const track of Q.seq.tracks) {
         if (track.kind !== "audio" || track.off) continue;
+        const over = crossings(track.id);
         for (const x of lanes(track.id)) {
           if (now < x.a || now >= x.b) continue;
           const url = clipUrl(x.c) + "#" + x.c.id; // two of one sound at once are two players
@@ -37,7 +38,10 @@ export function mixer() {
           // Its level, its track's, against the voice's (a voice above 1 is heard as the rest lower).
           const line = app.P.chunks[lineAt(t) - 1], speaking = line && !line.cut && t < line.e + 0.5;
           const k = now - x.a, len = x.b - x.a, ease = (f, min) => Math.max(min, Math.min(f ?? 0, len / 2));
-          const fade = Math.max(0, Math.min(1, k / ease(x.c.fade_in, 0.01), (len - k) / ease(x.c.fade_out, 0.02)));
+          // Where it crosses another, in that shape. ponytail: set on every frame, as its level is; on the audio's own clock (setValueCurveAtTime) if a step is ever heard.
+          const into = over.find(o => o.c === x.c && o.c.cross !== "none"), out_ = over.find(o => o.c !== x.c && o.c.cross !== "none" && Math.abs(o.b - x.b) < 1e-6);
+          const up = into ? curve(into.c.cross, Math.min(1, k / (into.b - into.a))) : k / ease(x.c.fade_in, 0.01), down = out_ ? curve(out_.c.cross, Math.min(1, (len - k) / (out_.b - out_.a))) : (len - k) / ease(x.c.fade_out, 0.02);
+          const fade = Math.max(0, Math.min(1, up) * Math.min(1, down));
           a.loop = !!x.c.loop; p.pan.value = Math.max(-1, Math.min(1, x.c.pan ?? 0));
           p.gain.value = Math.max(0, ((x.c.gain ?? 1) * (track.gain ?? 1) * (x.c.duck && speaking ? 0.55 : 1) * fade) / Math.max(1, Q.seq.voice ?? 1));
           let want = (x.c.from || 0) + (now - x.a); if (a.loop && a.duration) want %= a.duration;

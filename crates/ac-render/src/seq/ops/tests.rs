@@ -54,6 +54,8 @@ fn same_ids(seq: &Sequence, before: &Sequence) -> Value {
     };
     for c in &mut s.clips {
         c.id = name(&c.id);
+        // A picture and its sound were a group then, and have a link now.
+        c.group = c.group.take().or(c.link.take());
         c.group = c.group.as_deref().map(&mut name);
     }
     serde_json::to_value(s).unwrap()
@@ -376,7 +378,8 @@ fn what_is_put_in_pushes_and_what_is_put_over_takes() {
             (4.0, 7.0, 1.0)
         ]
     );
-    assert_eq!(on(&into, "v2"), on(&s, "v2"));
+    assert_eq!(on(&into, "v2"), [(8.0, 9.0, 0.0)]);
+    assert_eq!(on(&into, "a1"), on(&s, "a1")); // locked
     // A picture with its own sound is cut and pushed with it.
     let mut pair = s.clone();
     let mut sound = pair.clips[0].clone();
@@ -503,4 +506,150 @@ fn a_marker_on_a_clip_goes_where_it_goes() {
     assert!(run(&s, json!({"do": "marker", "id": "m1", "colour": "plaid"})).is_err());
     // A note is no part of the video.
     assert_eq!(s.plain(), row().0);
+}
+
+/// Two videos of 4 s with their sound, side by side at 0 and 4, each from 1 s of a file of 10.
+fn pairs() -> (Sequence, Vec<Seg>) {
+    let (mut s, plan) = row();
+    s.clips.clear();
+    let b = Bench {
+        plan: &plan,
+        recorded: 60.0,
+        source: &by_name,
+    };
+    for (at, file) in [(0.0, "x.mp4"), (4.0, "y.mp4")] {
+        let what = json!({"file": file, "kind": "video", "len": 4.0, "sound": true});
+        let add = json!({"do": "add", "what": what, "at": at, "track": "v1"});
+        s = apply(&s, &b, &serde_json::from_value(add).unwrap()).unwrap();
+    }
+    s.clips.iter_mut().for_each(|c| c.from = 1.0);
+    (s, plan)
+}
+
+/// A file of 10 s, its sound beside it.
+fn ten(c: &Clip) -> Option<Source> {
+    Some(Source {
+        kind: by_name(c)?.kind,
+        len: Some(10.0),
+    })
+}
+
+#[test]
+fn a_pair_keeps_step_until_it_is_let_go() {
+    let (s, plan) = pairs();
+    let b = Bench {
+        plan: &plan,
+        recorded: 60.0,
+        source: &ten,
+    };
+    let run = |s: &Sequence, v: Value| apply(s, &b, &serde_json::from_value(v).unwrap()).unwrap();
+    let id = |s: &Sequence, i: usize| s.clips[i].id.clone(); // picture, sound, picture, sound
+    let (seen, heard) = (id(&s, 0), id(&s, 1));
+    assert!(s.clips[0].link.is_some() && s.clips[0].link == s.clips[1].link);
+    for how in ["trim", "ripple", "roll", "slip"] {
+        for which in [&seen, &heard] {
+            let v = json!({"do": "edge", "id": which, "to": 3.0, "how": how});
+            let after = run(&s, v);
+            assert_eq!(on(&after, "v1"), on(&after, "a4"), "{how} {which}");
+            assert_ne!(on(&after, "v1"), on(&s, "v1"), "{how} {which}");
+            assert_eq!(adrift(&after, &b, which), Ok(0.0));
+        }
+    }
+    // One half alone, and both again from there: each keeps what it has over the other.
+    let alone = json!({"do": "edge", "id": heard, "to": 3.0, "how": "trim", "alone": true});
+    let after = run(&s, alone);
+    assert_eq!((on(&after, "v1")[0].1, on(&after, "a4")[0].1), (4.0, 3.0));
+    let split = run(&s, json!({"do": "split", "ids": [seen, heard], "at": 2.0}));
+    let links: std::collections::HashSet<_> = split.clips.iter().map(|c| &c.link).collect();
+    assert_eq!(links.len(), 3);
+    // By one half, and a pair of before there were links: the same.
+    let mut old = s.clone();
+    for c in &mut old.clips[..2] {
+        (c.link, c.group) = (None, Some("g1".into()));
+    }
+    let by_one = run(&old, json!({"do": "split", "ids": [heard], "at": 2.0}));
+    assert_eq!(on(&by_one, "v1"), on(&split, "v1"));
+    assert_eq!(on(&by_one, "a4"), on(&split, "a4"));
+    assert!(by_one.clips.iter().all(|c| c.group.is_none()));
+    let free = run(&s, json!({"do": "link", "ids": [heard], "on": false}));
+    let moved = run(
+        &free,
+        json!({"do": "edge", "id": seen, "to": 3.0, "how": "trim"}),
+    );
+    assert_eq!((on(&moved, "v1")[0].1, on(&moved, "a4")[0].1), (3.0, 4.0));
+    let joined = run(
+        &moved,
+        json!({"do": "link", "ids": [seen, heard], "on": true}),
+    );
+    assert!(joined.clips[0].link.is_some() && joined.clips[0].link == joined.clips[1].link);
+}
+
+#[test]
+fn a_sound_leads_and_comes_back_in_step() {
+    let (s, plan) = pairs();
+    let b = Bench {
+        plan: &plan,
+        recorded: 60.0,
+        source: &ten,
+    };
+    let run = |s: &Sequence, v: Value| apply(s, &b, &serde_json::from_value(v).unwrap()).unwrap();
+    let (seen, heard) = (s.clips[2].id.clone(), s.clips[3].id.clone());
+    // The next voice before its picture: both are heard for half a second.
+    let first = run(&s, json!({"do": "lead", "id": seen, "sound": 0.5}));
+    assert_eq!(on(&first, "a4"), [(0.0, 4.0, 1.0), (3.5, 8.0, 0.5)]);
+    assert_eq!(on(&first, "v1"), on(&s, "v1"));
+    // The last voice goes on over the next picture.
+    let late = run(&s, json!({"do": "lead", "id": seen, "sound": -0.5}));
+    assert_eq!(on(&late, "a4"), [(0.0, 4.5, 1.0), (4.5, 8.0, 1.5)]);
+    assert_eq!(adrift(&late, &b, &seen), Ok(0.0));
+    // Moved by three frames on its own it is late, and is moved or slipped back.
+    let lay = json!({"do": "lay", "clips": [{"id": heard, "on": 4.1, "off": 8.1}]});
+    let off = run(&s, lay);
+    assert!((adrift(&off, &b, &seen).unwrap() - 0.1).abs() < 1e-9);
+    let moved = run(&off, json!({"do": "step", "id": seen}));
+    assert_eq!(on(&moved, "a4"), on(&s, "a4"));
+    let slipped = run(&off, json!({"do": "step", "id": heard, "slip": true}));
+    assert_eq!(on(&slipped, "a4")[1], (4.1, 8.1, 1.1));
+    assert_eq!(adrift(&slipped, &b, &seen), Ok(0.0));
+    // Two sounds crossed for a second about their cut.
+    let crossed = run(&s, json!({"do": "cross", "id": heard, "len": 1.0}));
+    assert_eq!(on(&crossed, "a4"), [(0.0, 4.5, 1.0), (3.5, 8.0, 0.5)]);
+}
+
+#[test]
+fn lights_say_where_and_a_free_track_stays() {
+    let (mut s, plan) = row();
+    let b = Bench {
+        plan: &plan,
+        recorded: 60.0,
+        source: &by_name,
+    };
+    let run = |s: &Sequence, v: Value| apply(s, &b, &serde_json::from_value(v).unwrap());
+    let set = |s: &mut Sequence, id: &str, f: &dyn Fn(&mut Track)| {
+        f(s.tracks.iter_mut().find(|t| t.id == id).unwrap());
+    };
+    // Only the pictures: the title over them stays.
+    set(&mut s, "v2", &|t| t.aim = Some(false));
+    let out = run(&s, json!({"do": "lift", "from": 1.0, "to": 9.0})).unwrap();
+    assert_eq!(on(&out, "v2"), on(&s, "v2"));
+    assert_eq!(on(&out, "v1").len(), 3);
+    // Free, it stays while the others close up; else it comes along.
+    let close = json!({"do": "extract", "from": 1.0, "to": 2.0, "voice": false});
+    assert_eq!(
+        on(&run(&s, close.clone()).unwrap(), "v2"),
+        [(6.0, 7.0, 0.0)]
+    );
+    set(&mut s, "v2", &|t| t.free = true);
+    assert_eq!(on(&run(&s, close).unwrap(), "v2"), on(&s, "v2"));
+    // No light on: it says so.
+    s.tracks.iter_mut().for_each(|t| t.aim = Some(false));
+    let none = json!({"do": "overwrite", "what": shot(1.0), "at": 1.0});
+    assert!(run(&s, none).unwrap_err().contains("light"));
+    assert!(
+        run(
+            &s,
+            json!({"do": "lift", "from": 1.0, "to": 2.0, "voice": false})
+        )
+        .is_err()
+    );
 }

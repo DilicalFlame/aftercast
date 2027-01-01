@@ -18,6 +18,9 @@ pub struct Sequence {
     /// The voice's level (the edit, track A1): 1 as it is.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub voice: f64,
+    /// Whether what is lifted or taken out is so of what you said too.
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub voice_aim: bool,
     /// Seconds the video goes on after the recording ends: silence and black, but for
     /// what the tracks put there. Clips there are at seconds past the recording's length.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -45,6 +48,7 @@ impl Default for Sequence {
             tracks: tracks(),
             clips: Vec::new(),
             voice: 1.0,
+            voice_aim: true,
             tail: 0.0,
             marks: Marks::default(),
             markers: Vec::new(),
@@ -127,6 +131,13 @@ pub struct Track {
     /// Its clips cannot be moved in the editor.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lock: bool,
+    /// Whether what is put in, lifted or taken out is on this track; none: as [`Track::aimed`]
+    /// has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aim: Option<bool>,
+    /// It stays where it is when what is on other tracks is pushed or closes up.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub free: bool,
     /// A sound track's level, over each clip's own: 1 as it is.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub gain: f64,
@@ -143,9 +154,46 @@ impl Track {
             name: name.into(),
             off: false,
             lock: false,
+            aim: None,
+            free: false,
             gain: 1.0,
             extra: Default::default(),
         }
+    }
+}
+
+impl Track {
+    /// Music plays on under what is lifted and taken out, until its light is put on.
+    pub fn aimed(&self) -> bool {
+        !self.lock && self.aim.unwrap_or(self.id != "a3")
+    }
+}
+
+/// The shape two sounds cross in, as `afade` names it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Cross {
+    /// As loud all the way through, for two sounds that are not the same.
+    #[default]
+    Even,
+    Straight,
+    /// Slow to begin and to end.
+    Soft,
+    /// Most of it at once.
+    Quick,
+    /// Both in full.
+    None,
+}
+
+impl Cross {
+    pub(super) fn curve(self) -> Option<&'static str> {
+        Some(match self {
+            Cross::Even => "qsin",
+            Cross::Straight => "tri",
+            Cross::Soft => "hsin",
+            Cross::Quick => "cbr",
+            Cross::None => return None,
+        })
     }
 }
 
@@ -205,6 +253,14 @@ pub(super) fn one() -> f64 {
 
 pub(super) fn is_one(v: &f64) -> bool {
     *v == 1.0
+}
+
+pub(super) fn yes() -> bool {
+    true
+}
+
+pub(super) fn is_yes(v: &bool) -> bool {
+    *v
 }
 
 pub(super) fn is_zero(v: &f64) -> bool {
@@ -281,6 +337,13 @@ pub struct Clip {
     /// Clips of one group are picked and moved together in the editor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// The other half of a piece of footage has the same: its picture and its sound, which are
+    /// moved and trimmed as one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// How a sound comes in over the one it overlaps on its track.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub cross: Cross,
     /// Played again from the start when it runs out (music under a long stretch).
     #[serde(default, rename = "loop", skip_serializing_if = "std::ops::Not::not")]
     pub repeat: bool,
@@ -589,6 +652,8 @@ impl Clip {
             anim_out: None,
             unreversed: None,
             group: None,
+            link: None,
+            cross: Cross::default(),
             repeat: false,
             duck: false,
             text: String::new(),

@@ -2,8 +2,8 @@
 import { keyOf } from "../../ui/actions.svelte.js";
 import { app, audio, ax, mark, seekTo, ui } from "../core.svelte.js";
 import { menu } from "../pop.js";
-import { addClip, addTitle, addTrack, canHear, canPaste, change, closeGaps, copyClips, duplicate, hearClip, pasteClip, pickAhead, removeClip, reverseClip, setTrack, split } from "./change.js";
-import { choose, laid, media, picked, scenesTrack, trackOf } from "./clips.svelte.js";
+import { addClip, addTitle, addTrack, canHear, canPaste, change, closeGaps, copyClips, duplicate, hearClip, inStep, lead, pasteClip, pickAhead, removeClip, reverseClip, setTrack, split, toggleLink } from "./change.js";
+import { adrift, choose, halves, laid, media, picked, scenesTrack, trackOf } from "./clips.svelte.js";
 import { pick, swap } from "./library.js";
 import { MOVED, MOVES, wayOf } from "./looks.js";
 import { toggleKey } from "./overlay.js";
@@ -23,6 +23,8 @@ export function clipMenu(e, c) {
     k === "audio" && [c.duck ? "Stay as loud when you speak" : "Go down when you speak", set(x => { x.duck = !x.duck; })],
     k === "audio" && [c.loop ? "Play once" : "Start again at its end", set(x => { x.loop = !x.loop; })],
     k === "video" && !scene && ["A movement point here", () => toggleKey(c), keyOf("clip-key")], "-",
+    halves(c).length ? ["Let its sound go", toggleLink, keyOf("link")] : n > 1 && ["Join picture and sound", toggleLink, keyOf("link")],
+    !!adrift(c) && ["Move its sound into step", () => inStep(c.id, false)], !!adrift(c) && ["Slip its sound into step", () => inStep(c.id, true)],
     ["Split here", () => split(c.id), keyOf("clip-split")],
     ["A marker on it here", () => mark(Math.max(c.start, Math.min(c.end, audio.currentTime)), { clip: c.id })],
     canHear(c) && ["Add its words to the lines", () => hearClip(c.id)],
@@ -34,6 +36,10 @@ export function clipMenu(e, c) {
     ["Remove and close the gap", () => removeClip(picked(), true), keyOf("clip-remove-close")],
   ];
 }
+export const cutMenu = id => [ // of a cut: the clip that comes after it
+  ["Open the cut", () => { ui.cut = id; }, keyOf("open-cut")], "-",
+  ["Voice first", () => lead(id, 0.5), keyOf("voice-first")], ["Picture first", () => lead(id, -0.5), keyOf("picture-first")], ["Both at once", () => lead(id, 0)],
+];
 export function laneMenu(e, track, at) {
   const t = app.Q.seq.tracks.find(x => x.id === track), l = laid(track), here = ax(at);
   const gap = l.some(x => x.a > here) && !l.some(x => x.a <= here && x.b > here) ? here : null, spaced = !t.lock && l.some((x, i) => x.a - (l[i - 1]?.b ?? 0) > 0.01);

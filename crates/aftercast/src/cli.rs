@@ -1230,6 +1230,35 @@ pub enum ClipAction {
         #[arg(long)]
         start: bool,
     },
+    /// Join a picture and its sound, so they are moved and trimmed as one
+    Link {
+        #[arg(required = true)]
+        ids: Vec<String>,
+        /// Let them go
+        #[arg(long)]
+        apart: bool,
+    },
+    /// Let a clip's sound come in before its picture, or after it
+    Lead {
+        id: String,
+        /// Seconds before the picture, minus for after it
+        #[arg(long, allow_hyphen_values = true)]
+        sound: f64,
+    },
+    /// Bring a clip's sound back in step with its picture
+    Step {
+        id: String,
+        /// Leave it where it is and play another part of it
+        #[arg(long)]
+        slip: bool,
+    },
+    /// Let a sound cross the one before it on its track
+    Cross {
+        id: String,
+        /// Seconds
+        #[arg(long)]
+        len: f64,
+    },
     /// Show another part of a clip's source in the same place
     Slip {
         id: String,

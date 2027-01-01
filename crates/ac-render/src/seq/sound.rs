@@ -2,6 +2,29 @@
 
 use super::*;
 
+/// How long two sounds cross, and the curve they do it in.
+pub(super) type Crossing = Option<(f64, &'static str)>;
+
+/// Where a sound crosses the one before it on its track, and the one after it: they overlap,
+/// and neither lies whole within the other.
+pub(super) fn crossings(clips: &[Clip], i: usize, plan: &[Seg]) -> (Crossing, Crossing) {
+    let of = |c: &Clip| (edit_at(plan, c.start), edit_at(plan, c.end));
+    let (c, (a, b)) = (&clips[i], of(&clips[i]));
+    let (mut into, mut out) = (None, None);
+    for (j, o) in clips.iter().enumerate() {
+        if j == i || o.track != c.track {
+            continue;
+        }
+        let (x, y) = of(o);
+        if x < a && y > a + 0.005 && y < b {
+            into = c.cross.curve().map(|k| (y - a, k));
+        } else if a < x && b > x + 0.005 && b < y {
+            out = o.cross.curve().map(|k| (b - x, k));
+        }
+    }
+    (into, out)
+}
+
 /// The graph that mixes the sounds under the voice (input `from`), to `[aout]`.
 pub(super) fn sound(
     g: &mut String,
@@ -32,8 +55,13 @@ pub(super) fn sound(
             if dur < 0.02 {
                 continue;
             }
-            let fi = c.fade_in.max(0.01).min(dur / 2.0);
-            let fo = c.fade_out.max(0.02).min(dur / 2.0);
+            let (into, out) = crossings(&seq.clips, i, plan);
+            let side = |own: f64, least: f64, over: Option<(f64, &str)>| match over {
+                Some((len, curve)) => (len.min(dur), format!(":curve={curve}")),
+                None => (own.max(least).min(dur / 2.0), String::new()),
+            };
+            let (fi, ci) = side(c.fade_in, 0.01, into);
+            let (fo, co) = side(c.fade_out, 0.02, out);
             let ms = (a * 1000.0).round();
             let pan = if c.pan.abs() > 0.01 {
                 format!(",stereotools=balance_out={:.3}", c.pan.clamp(-1.0, 1.0))
@@ -43,7 +71,7 @@ pub(super) fn sound(
             let label = format!("s{}", plain.len() + ducked.len());
             let _ = writeln!(
                 g,
-                "amovie={}{},atrim=start={:.3}:duration={dur:.3},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,volume={:.3}{pan},afade=t=in:d={fi:.3},afade=t=out:st={:.3}:d={fo:.3},adelay={ms}:all=1[{label}];",
+                "amovie={}{},atrim=start={:.3}:duration={dur:.3},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,volume={:.3}{pan},afade=t=in:d={fi:.3}{ci},afade=t=out:st={:.3}:d={fo:.3}{co},adelay={ms}:all=1[{label}];",
                 quoted(&m.path),
                 if c.repeat { ":loop=0" } else { "" },
                 m.from,

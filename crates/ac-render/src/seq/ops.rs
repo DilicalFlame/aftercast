@@ -3,13 +3,16 @@
 
 use super::*;
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 
 mod add;
 mod marks;
+mod pair;
 mod range;
 mod trim;
 use add::add;
 pub use marks::Note;
+pub use pair::adrift;
 pub use range::make_way;
 pub use trim::{How, Side};
 
@@ -98,6 +101,31 @@ pub enum Do {
         to: f64,
         #[serde(default)]
         how: How,
+        /// Only this half of a piece of footage, its picture or its sound.
+        #[serde(default)]
+        alone: bool,
+    },
+    /// A picture and its sound moved and trimmed as one from here on, or each by itself.
+    Link {
+        ids: Vec<String>,
+        on: bool,
+    },
+    /// The sound of a clip comes in so many seconds before its picture; below 0, after it.
+    Lead {
+        id: String,
+        sound: f64,
+    },
+    /// The sound of a clip brought back in step with its picture: moved, or with `slip` where
+    /// it is, playing another part.
+    Step {
+        id: String,
+        #[serde(default)]
+        slip: bool,
+    },
+    /// A sound and the one before it on its track overlap for so long.
+    Cross {
+        id: String,
+        len: f64,
     },
     /// What the clips have before or after `at` taken away, and the gap closed.
     ToPlayhead {
@@ -297,9 +325,8 @@ fn fine(v: f64) -> f64 {
 /// An id no clip, track or group has yet.
 fn fresh(seq: &Sequence, letter: &str) -> String {
     let taken = |id: &str| {
-        seq.clips
-            .iter()
-            .any(|c| c.id == id || c.group.as_deref() == Some(id))
+        let used = |of: &Option<String>| of.as_deref() == Some(id);
+        (seq.clips.iter()).any(|c| c.id == id || used(&c.group) || used(&c.link))
     };
     (seq.clips.len() + 1..)
         .map(|n| format!("{letter}{n}"))
@@ -367,9 +394,9 @@ pub fn apply(seq: &Sequence, b: &Bench, what: &Do) -> Result<Sequence> {
                 .map(|id| find(seq, id).cloned())
                 .collect::<Result<_>>()?;
             let end = clips.iter().map(|c| b.end(c)).fold(0.0, f64::max);
-            paste(&mut s, b, &clips, end);
+            paste(&mut s, b, &clips, end)?;
         }
-        Do::Paste { clips, at } => paste(&mut s, b, clips, *at),
+        Do::Paste { clips, at } => paste(&mut s, b, clips, *at)?,
         Do::Group { ids, on } => {
             if *on && ids.len() < 2 {
                 return Err("Pick two or more first (Shift click)".into());
@@ -406,7 +433,17 @@ pub fn apply(seq: &Sequence, b: &Bench, what: &Do) -> Result<Sequence> {
         Do::Whole { set } => s = with(&s, set, &["clips", "tracks"])?,
         Do::AddTrack { kind } => add_track(&mut s, *kind),
         Do::Lay { clips } => lay(&mut s, b, clips)?,
-        Do::Edge { id, side, to, how } => trim::trim(&mut s, b, id, *side, *to, *how)?,
+        Do::Edge {
+            id,
+            side,
+            to,
+            how,
+            alone,
+        } => trim::trim(&mut s, b, id, *side, *to, (*how, *alone))?,
+        Do::Link { ids, on } => pair::link(&mut s, b, ids, *on)?,
+        Do::Lead { id, sound } => pair::lead(&mut s, b, id, *sound)?,
+        Do::Step { id, slip } => pair::step(&mut s, b, id, *slip)?,
+        Do::Cross { id, len } => pair::cross(&mut s, b, id, *len)?,
         Do::ToPlayhead { ids, side, at } => trim::to_playhead(&mut s, b, ids, *side, *at)?,
         Do::CloseGaps { track, from, to } => {
             trim::close_gaps(&mut s, b, track, *from, to.unwrap_or(f64::INFINITY))?;
@@ -417,7 +454,7 @@ pub fn apply(seq: &Sequence, b: &Bench, what: &Do) -> Result<Sequence> {
         Do::Overwrite { what, at, track } => {
             range::overwrite(&mut s, b, what, *at, track.as_deref())?;
         }
-        Do::Lift { from, to, .. } => range::lift(&mut s, b, *from, *to)?,
+        Do::Lift { from, to, voice } => range::lift(&mut s, b, *from, *to, *voice)?,
         Do::Extract { from, to, voice } => range::extract(&mut s, b, *from, *to, *voice)?,
         Do::Wait { .. } => {}
         Do::Marks { from, to } => marks::marks(&mut s, b, *from, *to)?,
@@ -481,7 +518,17 @@ fn remove(s: &mut Sequence, b: &Bench, ids: &[String], close: bool) -> Result<()
 fn split(s: &mut Sequence, b: &Bench, ids: &[String], at: f64) -> Result<()> {
     let t = b.at(at);
     let mut done = 0;
+    let mut links = HashMap::new(); // the second halves are a pair of their own
+    let mut all: Vec<String> = Vec::new();
     for id in ids {
+        pair::tie(s, b, id)?;
+        for id in [vec![id.clone()], trim::halves(s, b, id)?].concat() {
+            if !all.contains(&id) {
+                all.push(id);
+            }
+        }
+    }
+    for id in &all {
         let c = find(s, id)?.clone();
         if !(at > b.start(&c) + 0.05 && at < b.end(&c) - 0.05) {
             continue;
@@ -496,6 +543,10 @@ fn split(s: &mut Sequence, b: &Bench, ids: &[String], at: f64) -> Result<()> {
         if b.runs(&c) {
             d.from = ms(c.from + (at - b.start(&c)));
         }
+        if let Some(l) = &c.link {
+            let new = links.entry(l.clone()).or_insert_with(|| fresh(s, "l"));
+            d.link = Some(new.clone());
+        }
         let c = find_mut(s, id)?;
         (c.end, c.out) = (t, None);
         s.clips.push(d);
@@ -507,7 +558,7 @@ fn split(s: &mut Sequence, b: &Bench, ids: &[String], at: f64) -> Result<()> {
     }
 }
 
-fn paste(s: &mut Sequence, b: &Bench, clips: &[Clip], at: f64) {
+fn paste(s: &mut Sequence, b: &Bench, clips: &[Clip], at: f64) -> Result<()> {
     // Where each stood: in the other video when it says so, else here.
     let (mut list, mut kinds) = (Vec::new(), Vec::new());
     for c in clips {
@@ -523,7 +574,7 @@ fn paste(s: &mut Sequence, b: &Bench, clips: &[Clip], at: f64) {
         list.push((c, span));
     }
     let base = list.iter().map(|(_, s)| s.0).fold(f64::MAX, f64::min);
-    let mut groups = std::collections::HashMap::new();
+    let (mut groups, mut links) = (HashMap::new(), HashMap::new());
     let mut end = 0.0_f64;
     for ((mut c, (x, y)), kind) in list.into_iter().zip(kinds) {
         // Its own track, or one of the same kind: another project may not have it.
@@ -537,6 +588,15 @@ fn paste(s: &mut Sequence, b: &Bench, clips: &[Clip], at: f64) {
             let new = groups.entry(g.clone()).or_insert_with(|| fresh(s, "g"));
             c.group = Some(new.clone());
         }
+        if let Some(l) = &c.link {
+            let new = links.entry(l.clone()).or_insert_with(|| fresh(s, "l"));
+            c.link = Some(new.clone());
+        }
+        // Where its light was put off it does not go.
+        let on = s.tracks.iter().find(|t| t.id == c.track);
+        if let Some(t) = on.filter(|t| t.aim == Some(false)) {
+            c.track = lit(s, t.kind)?;
+        }
         c.id = fresh(s, "c");
         (c.into, c.scene) = (None, None);
         b.lay(&mut c, x - base + at, y - base + at);
@@ -544,6 +604,18 @@ fn paste(s: &mut Sequence, b: &Bench, clips: &[Clip], at: f64) {
         s.clips.push(c);
     }
     grow(s, b, end);
+    Ok(())
+}
+
+/// The first track of a kind with its light on.
+fn lit(s: &Sequence, kind: TrackKind) -> Result<String> {
+    let on = |t: &&Track| t.kind == kind && t.aimed() && t.id != VOICEOVER;
+    let what = match kind {
+        TrackKind::Video => "a picture track",
+        TrackKind::Audio => "a sound track",
+    };
+    let found = s.tracks.iter().find(on).map(|t| t.id.clone());
+    found.ok_or_else(|| format!("Put the light of {what} on first: it says where this goes"))
 }
 
 /// A boxed picture keeps what stays of it where it was.
@@ -646,6 +718,12 @@ pub fn named(what: &Do, seq: &Sequence, after: &Sequence) -> String {
             [one] => format!("Pasted {}", one.name(24)),
             _ => format!("Pasted {} clips", clips.len()),
         },
+        Do::Link { ids, on: true } => format!("Joined {} clips", ids.len()),
+        Do::Link { .. } => "Let a picture and its sound go".into(),
+        Do::Lead { id, sound } if *sound >= 0.0 => format!("Voice first: {}", name(id)),
+        Do::Lead { id, .. } => format!("Picture first: {}", name(id)),
+        Do::Step { id, .. } => format!("Brought {} in step", name(id)),
+        Do::Cross { .. } => "Changed how two sounds cross".into(),
         Do::Group { ids, on: true } => format!("Grouped {} clips", ids.len()),
         Do::Group { .. } => "Took a group apart".into(),
         Do::Crop { id, .. } => format!("Cropped {}", name(id)),

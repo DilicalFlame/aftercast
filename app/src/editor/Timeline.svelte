@@ -7,7 +7,7 @@
   import { onMount, untrack } from "svelte";
   import { view, zoom, app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, beside, clipsOn, trackOf, media, scenesTrack, copy, clipMenu, laneMenu, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, addImport, picked, choose, markers, markerAt, PAINT, setWaits, dB, gainOf, setVoice, live, trySeq, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
+  import { tlx, beside, clipsOn, trackOf, media, scenesTrack, copy, clipMenu, cutMenu, laneMenu, aim, aimed as lit, adrift, soundOf, halves, crossings, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, addImport, picked, choose, markers, markerAt, PAINT, setWaits, dB, gainOf, setVoice, live, trySeq, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import { innerHeight } from "svelte/reactivity/window";
   import { sized } from "../ui/sized.svelte.js";
@@ -19,6 +19,7 @@
   import { everyFrame } from "./frames.js";
   import { add } from "./elements.svelte.js";
   import Notes from "./timeline/Notes.svelte";
+  import Cross from "./timeline/Cross.svelte";
   import { aimed, CURSOR, grabber, said } from "./timeline/Drag.js";
   import { saveSeq, openPanel, publish, loadPublish } from "./core.svelte.js";
 
@@ -100,7 +101,14 @@
   // The markers on a clip, where they stand on it.
   const on = c => { axis; return markers().filter(m => m.clip === c.id && markerAt(m) != null).map(m => ({ m, x: X(c.start) + ((markerAt(m) - ax(c.start)) / axis.span) * W })); };
   function laneCtx(e, t) { e.preventDefault(); e.stopPropagation(); if (e.target.closest(".clip")) return; menu(e, laneMenu(e, t.id, at(e))); }
-  function clipCtx(e, c) { e.preventDefault(); e.stopPropagation(); menu(e, clipMenu(e, c)); }
+  function clipCtx(e, c) { // at a cut, what can be done with the cut comes first
+    e.preventDefault(); e.stopPropagation();
+    const { side } = aimed(e, c), by = side && beside(c, side), next = side === "start" ? c : by, own = clipMenu(e, c);
+    menu(e, by && soundOf(next) ? [...cutMenu(next.id), "-", ...own] : own);
+  }
+  // Where a sound goes on over what is not its picture, in pixels from its start: [left, width].
+  const overhang = c => { axis; const v = halves(c).find(o => trackOf(o)?.kind === "video"); if (!v) return []; const a = X(c.start), b = X(c.end), x = X(v.start), y = X(v.end); return [[0, x - a], [y - a, b - y]].filter(([, w]) => w > 2); };
+  const frames = c => { axis; const n = Math.round(adrift(c) * (app.Q.seq.fps || 30)); return n && `${n > 0 ? "+" : ""}${n} ${Math.abs(n) === 1 ? "frame" : "frames"}`; };
   function headCtx(e, t) { e.preventDefault(); e.stopPropagation(); menu(e, laneMenu(e, t.id, audio.currentTime)); }
 
   /* ---- the video's end, dragged: longer than the recording, or back to it ---- */
@@ -154,6 +162,8 @@
   });
 </script>
 
+{#snippet light(id, on, what)}<button class="light" class:lit={on} title="{on ? `Lift, take out and put in reach ${what}` : `Lift, take out and put in leave ${what} alone`}. With Alt, only this one" aria-pressed={on} aria-label="Reach {what}" onclick={e => aim(id, e.altKey)}></button>{/snippet}
+
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="hold">
 <Edge size={high} way={-1} flat label="The timeline's height" style="left: 0; right: 0; top: -14px" />
@@ -169,15 +179,17 @@
       {#if r.parts}
         <button class="head parts" style:height="{r.h}px" title="Name what begins at the playhead" onclick={addPart}><Icon name="list" size={17} /><span>Chapters</span></button>
       {:else if r.voice}
-        <div class="head" style:height="{r.h}px"><Icon name="mic" size={17} /><span>Voice</span>
+        <div class="head" style:height="{r.h}px">{@render light("voice", app.Q?.seq.voice_aim ?? true, "what you say")}<Icon name="mic" size={17} /><span>Voice</span>
           <Num value={dB(app.Q?.seq.voice ?? 1)} min={-30} max={12} step={0.5} unit=" dB" title="How loud your voice is. Drag or type" {...live(setVoice)} plain /><span class="spare"></span>
         </div>
       {:else}
         <div class="head" class:off={r.t.off} class:quiet_={!r.clips.length} style:height="{r.h}px" oncontextmenu={e => headCtx(e, r.t)}>
+          {@render light(r.t.id, lit(r.t), name(r.t))}
           <button class="kind" title={r.t.kind === "audio" ? "Add a sound here" : r.t.id === pictures ? "Add a picture here" : "Add words here"} aria-label="Add to {name(r.t)}"
             onclick={() => (r.t.kind === "video" && r.t.id !== pictures ? addTitle(audio.currentTime, r.t.id) : pick(r.t.kind === "audio", a => addClip(r.t.id, audio.currentTime, a)))}><i class="own"><Icon name={icon(r.t)} size={17} /></i><i class="plus"><Icon name="plus" size={17} /></i></button>
           <span title={r.t.id === "a1" ? "Sound here goes on as your voice after the recording: its words join the lines" : name(r.t)}>{name(r.t)}</span>
           <button class="ic" class:held={r.t.off} title={r.t.kind === "audio" ? (r.t.off ? "Sound back on" : "Silence it") : r.t.off ? "Show it" : "Hide it"} aria-label={r.t.off ? "Back on" : "Off"} onclick={() => setTrack(r.t.id, { off: !r.t.off })}><Icon name={r.t.kind === "audio" ? (r.t.off ? "mute" : "vol") : r.t.off ? "eyeoff" : "eye"} size={16} /></button>
+          <button class="ic" class:held={r.t.free} title={r.t.free ? "It stays when others are pushed. Press to let it go along" : "It goes along when others are pushed. Press to keep it where it is"} aria-label={r.t.free ? "Go along with the others" : "Stay where it is"} onclick={() => setTrack(r.t.id, { free: r.t.free ? undefined : true })}><Icon name="link" size={16} /></button>
           {#if r.t.lock}<button class="ic lock held" title="Unlock it" aria-label="Unlock" onclick={() => setTrack(r.t.id, { lock: false })}><Icon name="lock" size={16} /></button>{/if}
           {#if r.t.kind === "audio"}<Num value={dB(r.t.gain ?? 1)} min={-40} max={12} step={0.5} unit=" dB" title="How loud all of it is, over each sound's own. Drag or type" {...live((d, how) => setTrack(r.t.id, { gain: gainOf(d) === 1 ? undefined : gainOf(d) }, how))} plain />{/if}
         </div>
@@ -209,16 +221,19 @@
               style="{spot(r, at_)}" style:left="{x + 1}px" style:width="{Math.max(3, w - 3)}px" title={tip(c)}
               onpointerdown={e => grab(e, c)} onpointermove={e => point(e, c)} oncontextmenu={e => clipCtx(e, c)} ondblclick={e => twice(e, c)}>
               <Tile clip={c} {m} {x} {w} full={W} per={axis.span / W} sound={t.kind === "audio"} />
+              {#if t.kind === "audio"}{#each overhang(c) as [l, wide]}<i class="hang" style:left="{l}px" style:width="{wide}px"></i>{/each}{/if}
+              {#if frames(c)}<b class="drift" title="Its sound and its picture are not in step. Right click to bring them together">{frames(c)}</b>{/if}
               {#each c.keys ?? [] as k}<i class="kf" style:left="{(k.at / axis.span) * W}px" title="A movement point"></i>{/each}
               {#each on(c) as n (n.m.id)}<i class="note" style:left="{n.x - x - 5}px" style:background={PAINT[n.m.colour || "yellow"]} title={n.m.words || "A marker"}></i>{/each}
               {#if t.kind === "audio" && w > 20 && picked().includes(c.id)}<i class="gain" style:bottom="{lvl(c)}%" title="{dB(c.gain ?? 1)} dB: drag up or down" onpointerdown={e => level(e, c)}></i>{#if showDb?.id === c.id}<b class="db">{showDb.d > 0 ? "+" : ""}{showDb.d} dB</b>{/if}{/if}
             </div>
           {/if}
         {/each}
+        {#if t.kind === "audio"}{#each (axis, crossings(t.id)) as o (o.c.id)}{@const x = ((o.a - axis.start) / axis.span) * W}{@const w = ((o.b - o.a) / axis.span) * W}{#if w > 4 && x < W && x + w > 0}<Cross c={o.c} a={o.a} b={o.b} {x} {w} per={axis.span / W} />{/if}{/each}{/if}
         {#if scenes}
           {#each joins as c (c.id)}
             {@const jx = X(c.start)}
-            {#if jx > -10 && jx < W + 10}<button class="join" class:set={!!c.into} class:at={ui.join === c.id} style:left="{jx - 11}px" style:top="{(r.n > 1 ? r.h - GAP - (r.h - GAP) / r.n / 2 : (r.h - GAP) / 2) - 11}px" title="Comes in: {wayOf(c.into)}" aria-label="How it comes in" onpointerdown={e => e.stopPropagation()} onclick={() => { choose(c.id); ui.join = c.id; }}><Icon name="trans" size={15} /></button>{/if}
+            {#if jx > -10 && jx < W + 10}<button class="join" class:set={!!c.into} class:at={ui.join === c.id} style:left="{jx - 11}px" style:top="{(r.n > 1 ? r.h - GAP - (r.h - GAP) / r.n / 2 : (r.h - GAP) / 2) - 11}px" title="Comes in: {wayOf(c.into)}" aria-label="How it comes in" onpointerdown={e => e.stopPropagation()} oncontextmenu={e => { e.preventDefault(); e.stopPropagation(); menu(e, soundOf(c) ? cutMenu(c.id) : cutMenu(c.id).slice(0, 1)); }} onclick={() => { choose(c.id); ui.join = c.id; }}><Icon name="trans" size={15} /></button>{/if}
           {/each}
         {/if}
       </div>
@@ -245,6 +260,7 @@
   .tools button { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: var(--dim); } .tools button:hover { background: var(--raised); color: var(--text); } .tools [aria-pressed="true"] { color: var(--text); } .tools [aria-pressed="false"] { opacity: .5; }
   .head { display: flex; align-items: center; gap: 7px; padding-bottom: 8px; font-weight: 600; font-size: 14.5px; } .head > :global(svg) { color: var(--dim); }
   .head > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .head { position: relative; } .light { position: absolute; left: -12px; top: 0; bottom: 8px; width: 12px; display: grid; place-items: center; } .light::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--line); } .light.lit::before { background: var(--marigold); } .light:hover::before { outline: 2px solid var(--faint); }
   .head > :global(.num) { flex: none; } .head > .spare { flex: none; width: 16px; }
   .quiet_, .head.off { color: var(--faint); font-weight: 500; }
   .kind { display: grid; width: 17px; color: var(--dim); } .kind i { grid-area: 1/1; } .plus { opacity: 0; } .kind:hover { color: var(--marigold-text); } .kind:hover .own { opacity: 0; } .kind:hover .plus { opacity: 1; }
@@ -261,6 +277,8 @@
   .db { position: absolute; right: 8px; top: 50%; translate: 0 -50%; font-size: 13px; background: var(--ink); padding: 1px 7px; border-radius: 7px; }
   .join { position: absolute; min-height: 0; z-index: 2; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--text); color: var(--page); opacity: 0; } .join.set, .join:hover, .join:focus-visible, .join.at { opacity: 1; } .join.at { background: var(--marigold); color: var(--on-marigold); }
   .hole { position: absolute; top: 0; border: 1.5px dashed var(--faint); border-radius: 13px; display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 14.5px; font-weight: 500; color: var(--dim); min-width: 0; overflow: hidden; } .hole :global(svg) { color: var(--marigold-text); flex: none; } .hole:hover { background: var(--panel); color: var(--text); }
+  .hang { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--ink) 45%, transparent); pointer-events: none; }
+  .drift { position: absolute; right: 5px; top: 3px; padding: 0 6px; border-radius: 6px; font-size: 12px; line-height: 17px; background: var(--red); color: var(--on-red); z-index: 2; }
   .note { position: absolute; top: 0; width: 10px; height: 9px; clip-path: polygon(0 0, 100% 0, 100% 50%, 50% 100%, 0 50%); z-index: 2; }
   .ghost { position: absolute; z-index: 5; pointer-events: none; border-radius: 10px; } .overwrite { border: 2px solid var(--marigold); background: color-mix(in srgb, var(--marigold) 30%, transparent); } .insert { border-left: 3px solid var(--marigold); border-radius: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--marigold) 32%, transparent), transparent); }
   .tail { position: absolute; z-index: 3; top: 0; bottom: 0; width: 8px; cursor: ew-resize; touch-action: none; border-left: 2px solid var(--line); } .tail:hover, .tail.pulled { border-color: var(--marigold); }

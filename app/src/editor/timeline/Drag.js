@@ -7,13 +7,13 @@ import { beside, choose, clipById, copy, media, picked, tlx, trackOf } from "../
 const EDGE = 7; // pixels at each end of a clip that take hold of its edge
 const runs = c => ["video", "audio"].includes(media(c)?.kind);
 
-// What a press at `x` of a clip's box would do: { side, how }, with the keys held. An edge
-// ripples with the magnet on, Alt trims it alone, Ctrl rolls the cut. Inside, Alt slips and
+// What a press at `x` of a clip's box would do: { side, how, alone }, with the keys held. An
+// edge ripples with the magnet on, Alt trims it alone, without its other half too, Ctrl rolls the cut. Inside, Alt slips and
 // Alt with Shift slides.
 export function aimed(e, c, box = e.currentTarget.getBoundingClientRect()) {
   const near = Math.min(EDGE, box.width / 3);
   const side = e.clientX - box.left < near ? "start" : box.right - e.clientX < near ? "end" : null, ctrl = e.ctrlKey || e.metaKey;
-  if (side) return { side, how: ctrl && beside(c, side) ? "roll" : e.altKey || !tlx.snap ? "trim" : "ripple" };
+  if (side) return { side, how: ctrl && beside(c, side) ? "roll" : e.altKey || !tlx.snap ? "trim" : "ripple", alone: e.altKey };
   if (e.altKey) return e.shiftKey ? { side: "start", how: "slide" } : runs(c) ? { side: "start", how: "slip" } : { how: "move" };
   return { how: "move" };
 }
@@ -25,7 +25,7 @@ export function grabber(place) {
   return function grab(e, c) {
     if (e.button) return;
     e.stopPropagation();
-    const { side, how } = aimed(e, c), more = (e.ctrlKey || e.metaKey || e.shiftKey) && !e.altKey;
+    const { side, how, alone = false } = aimed(e, c), more = (e.ctrlKey || e.metaKey || e.shiftKey) && !e.altKey;
     if (more && how !== "roll") return choose(c.id, true);
     if (!more) { if (!picked().includes(c.id)) choose(c.id); else { tlx.clip = c.id; ui.join = ""; } }
     if (trackOf(c)?.lock) return;
@@ -43,7 +43,7 @@ export function grabber(place) {
       place.hold({ id: c.id, how, side, x: ev.clientX, y: ev.clientY, was: { a: a0, b: b0, from: c0.from || 0 } });
       if (how === "slip") return say({ do: "edge", id: c.id, how, side, to: Math.max(0, (c0.from || 0) - dt) }); // the picture is pulled along under the clip
       if (how === "slide") return say({ do: "edge", id: c.id, how, side, to: Math.max(0, a0 + dt) });
-      if (how !== "move") return say({ do: "edge", id: c.id, how, side, to: Math.max(0, snap((side === "start" ? a0 : b0) + dt, ev)) });
+      if (how !== "move") return say({ do: "edge", id: c.id, how, side, alone, to: Math.max(0, snap((side === "start" ? a0 : b0) + dt, ev)) });
       const top = Math.max(0, ax(0));
       // The start or the end, whichever is nearer something to snap to.
       let a = a0 + dt; const da = snap(a, ev) - a, db = snap(b0 + dt, ev) - (b0 + dt);

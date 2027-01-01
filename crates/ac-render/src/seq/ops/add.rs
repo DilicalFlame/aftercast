@@ -172,9 +172,9 @@ fn add_file(
         return Err("It has no sound for a sound track".into());
     }
     if made.len() > 1 {
-        let g = fresh(s, "g");
+        let l = fresh(s, "l");
         for c in &mut made {
-            c.group = Some(g.clone());
+            c.link = Some(l.clone());
         }
     }
     s.clips.extend(made);
