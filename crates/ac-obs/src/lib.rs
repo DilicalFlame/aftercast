@@ -7,6 +7,12 @@ mod once;
 mod raw;
 mod scenes;
 
+mod delay;
+mod folder;
+
+pub use delay::*;
+use folder::*;
+
 use media::*;
 pub use once::*;
 use raw::*;
@@ -230,26 +236,6 @@ pub enum Request {
     Delay(Delay),
 }
 
-/// `[stream] delay_ms` as OBS applies it.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Delay {
-    /// 0 to 500 (OBS's Render Delay filter stops at 500 ms).
-    pub ms: u32,
-    /// Browser sources with these URL prefixes (aftercast's overlays) stay on time.
-    pub overlays: Vec<String>,
-    /// Scenes switched to at once (privacy); every other switch waits `ms`, so the delayed
-    /// picture never shows what was on screen before it.
-    pub instant_scenes: Vec<String>,
-    /// The audio sync offset aftercast added per input, so a crash is undone next run.
-    pub ledger: std::path::PathBuf,
-}
-
-/// Whether the last facecam place request failed (so a failure is logged once).
-static PLACE_FAILING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Name of the Render Delay filter aftercast adds to video sources.
-const DELAY_FILTER: &str = "aftercast delay";
-
 /// Where OBS listens.
 #[derive(Clone)]
 pub struct Target {
@@ -354,95 +340,6 @@ async fn connect(target: &Target) -> Result<obws::Client, String> {
     obws::Client::connect(&target.host, target.port, target.password.as_deref())
         .await
         .map_err(|e| error_chain(&e))
-}
-
-/// Reports the snapshot, then forwards events and performs requests until the connection
-/// drops (`Err`) or the request channel closes (`Ok`).
-/// The record folder aftercast wants, and the one OBS had before (to put back).
-#[derive(Default)]
-struct RecordFolder {
-    wanted: Option<String>,
-    original: Option<String>,
-    /// The recording format OBS had (its settings category and value), put back at the end.
-    format: Option<(&'static str, String)>,
-}
-
-impl RecordFolder {
-    /// Points OBS at the wanted folder, remembering OBS's own the first time.
-    async fn apply(&mut self, client: &obws::Client, send: &impl Fn(Update)) {
-        let Some(dir) = self.wanted.clone() else {
-            return;
-        };
-        if self.original.is_none() {
-            match client.config().record_directory().await {
-                Ok(original) => self.original = Some(original),
-                Err(e) => {
-                    send(Update::Failed(format!(
-                        "reading the record folder: {}",
-                        error_chain(&e)
-                    )));
-                    return;
-                }
-            }
-        }
-        self.fragment(client).await;
-        match client.config().set_record_directory(&dir).await {
-            Ok(()) => send(Update::RecordDirectory(dir)),
-            Err(e) => send(Update::Failed(format!(
-                "recording into {dir}: {} (needs OBS 30.2 or newer)",
-                error_chain(&e)
-            ))),
-        }
-    }
-
-    /// Records fragmented mp4: the file plays while it grows, so the app's player can
-    /// go back in it. Takes effect with the next recording.
-    async fn fragment(&mut self, client: &obws::Client) {
-        if self.format.is_some() {
-            return;
-        }
-        let profiles = client.profiles();
-        let advanced = profiles
-            .parameter("Output", "Mode")
-            .await
-            .ok()
-            .and_then(|p| p.value)
-            .is_some_and(|m| m == "Advanced");
-        let category = if advanced { "AdvOut" } else { "SimpleOutput" };
-        let Some(current) = profiles
-            .parameter(category, "RecFormat2")
-            .await
-            .ok()
-            .and_then(|p| p.value)
-        else {
-            return;
-        };
-        if current != "fragmented_mp4" {
-            let set = obws::requests::profiles::SetParameter {
-                category,
-                name: "RecFormat2",
-                value: Some("fragmented_mp4"),
-            };
-            if profiles.set_parameter(set).await.is_ok() {
-                self.format = Some((category, current));
-            }
-        }
-    }
-
-    /// Puts OBS's own folder (and recording format) back.
-    async fn restore(&mut self, client: &obws::Client) {
-        if let Some((category, value)) = self.format.take() {
-            let set = obws::requests::profiles::SetParameter {
-                category,
-                name: "RecFormat2",
-                value: Some(&value),
-            };
-            let _ = client.profiles().set_parameter(set).await;
-        }
-        if let Some(original) = self.original.take() {
-            let _ = client.config().set_record_directory(&original).await;
-        }
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -845,116 +742,6 @@ async fn serve(
             },
         }
     }
-}
-
-impl Delay {
-    /// Sets every source's delay to `ms` (0 removes it): a Render Delay filter on video
-    /// sources, the audio sync offset on audio ones, minus what aftercast added before.
-    async fn apply(&self, client: &obws::Client, ms: u32, send: &impl Fn(Update)) {
-        if self.ledger.as_os_str().is_empty() {
-            return; // never asked for
-        }
-        if let Err(e) = self.try_apply(client, ms.min(500)).await {
-            send(Update::Failed(format!("stream delay: {}", error_chain(&e))));
-        }
-    }
-
-    async fn try_apply(&self, client: &obws::Client, ms: u32) -> obws::error::Result<()> {
-        let mut added: std::collections::BTreeMap<String, i64> =
-            std::fs::read_to_string(&self.ledger)
-                .ok()
-                .and_then(|s| serde_json::from_str(&s).ok())
-                .unwrap_or_default();
-        let want = i64::from(ms);
-        for input in client.inputs().list(None).await? {
-            let name = input.id.name.as_str();
-            if input.kind == "browser_source" && self.is_overlay(client, name).await {
-                continue;
-            }
-            // Inputs without audio refuse this.
-            if let Ok(offset) = client.inputs().audio_sync_offset(name.into()).await {
-                let had = added.get(name).copied().unwrap_or(0);
-                if had != want {
-                    let base = offset.whole_milliseconds() as i64 - had;
-                    let to = time::Duration::milliseconds(base + want);
-                    client
-                        .inputs()
-                        .set_audio_sync_offset(name.into(), to)
-                        .await?;
-                    if want == 0 {
-                        added.remove(name);
-                    } else {
-                        added.insert(name.to_owned(), want);
-                    }
-                    let json = serde_json::to_string(&added).unwrap_or_default();
-                    let _ = std::fs::write(&self.ledger, json);
-                }
-            }
-            if !has_live_video(&input.kind) {
-                continue;
-            }
-            let filters = client.filters();
-            let settings = serde_json::json!({ "delay_ms": ms });
-            match filters.get(name.into(), DELAY_FILTER).await.ok() {
-                Some(_) if ms == 0 => filters.remove(name.into(), DELAY_FILTER).await?,
-                Some(f) if f.settings.get("delay_ms") != Some(&settings["delay_ms"]) => {
-                    filters
-                        .set_settings(obws::requests::filters::SetSettings {
-                            source: name.into(),
-                            filter: DELAY_FILTER,
-                            settings,
-                            overlay: Some(true),
-                        })
-                        .await?;
-                }
-                None if ms > 0 => {
-                    filters
-                        .create(obws::requests::filters::Create {
-                            source: name.into(),
-                            filter: DELAY_FILTER,
-                            kind: "gpu_delay",
-                            settings: Some(settings),
-                        })
-                        .await?;
-                }
-                _ => {}
-            }
-        }
-        Ok(())
-    }
-
-    async fn is_overlay(&self, client: &obws::Client, name: &str) -> bool {
-        #[derive(serde::Deserialize)]
-        struct Browser {
-            url: Option<String>,
-        }
-        client
-            .inputs()
-            .settings::<Browser>(name.into())
-            .await
-            .ok()
-            .and_then(|s| s.settings.url)
-            .is_some_and(|u| self.overlays.iter().any(|p| u.starts_with(p.as_str())))
-    }
-}
-
-/// Sources whose picture moves on its own (cameras, captures, media, other pages) get the
-/// Render Delay filter. Audio-only and still sources (images, colors, text) do not: each
-/// filter holds up to 500 ms of frames in video memory.
-fn has_live_video(kind: &str) -> bool {
-    const STILL_OR_AUDIO: [&str; 10] = [
-        "wasapi",
-        "coreaudio",
-        "pulse",
-        "alsa",
-        "jack",
-        "sck_audio",
-        "image_source",
-        "color_source",
-        "text_",
-        "slideshow",
-    ];
-    !STILL_OR_AUDIO.iter().any(|p| kind.starts_with(p))
 }
 
 async fn refresh_browsers(client: &obws::Client, prefixes: &[String]) -> obws::error::Result<()> {
