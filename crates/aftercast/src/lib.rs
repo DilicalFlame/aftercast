@@ -16,6 +16,7 @@ mod move_home;
 mod plugin_cmd;
 mod plugin_pkg;
 mod project_cmd;
+mod scenes;
 mod screen;
 mod script;
 mod search;
@@ -300,6 +301,7 @@ fn run(cli: Cli) -> Result<u8> {
         Some(Command::Assets { action }) => assets_cmd::run(&home, &config_path, action),
         Some(Command::Motion { action }) => motion_cmd::run(&home, &config_path, action),
         Some(Command::Skills { action }) => skills_cmd::run(action),
+        Some(Command::Scene { action }) => scenes::run(&home, &config_path, action),
         Some(Command::Overlay {
             action: OverlayAction::Edit,
         }) => {

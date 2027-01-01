@@ -18,7 +18,7 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 
 /// Canned YouTube and OBS in place of the real ones, for trying the pages.
-const MOCK_ENV: &str = "AFTERCAST_APP_MOCK";
+pub const MOCK_ENV: &str = "AFTERCAST_APP_MOCK";
 const TOKEN: &str = "x-aftercast-token";
 
 pub struct Engine {

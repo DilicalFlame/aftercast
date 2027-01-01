@@ -608,6 +608,21 @@ pub struct ObsScenes {
 }
 
 impl ObsScenes {
+    /// The settings that name `scene`, each with what it is for.
+    pub fn roles(&self, scene: &str) -> Vec<(&'static str, &'static str)> {
+        let all = [
+            (&self.main, "obs.scenes.main", "main"),
+            (&self.brb, "obs.scenes.brb", "break"),
+            (&self.privacy, "obs.scenes.privacy", "privacy"),
+            (&self.starting, "obs.scenes.starting", "starting"),
+            (&self.ending, "obs.scenes.ending", "ending"),
+        ];
+        all.into_iter()
+            .filter(|(name, ..)| *name == scene)
+            .map(|(_, key, word)| (key, word))
+            .collect()
+    }
+
     pub fn all(&self) -> [&str; 5] {
         [
             &self.main,

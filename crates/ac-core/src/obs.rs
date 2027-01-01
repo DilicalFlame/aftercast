@@ -119,6 +119,77 @@ pub struct Media {
     pub devices: Vec<Device>,
     /// OBS Virtual Camera runs: the overlay editor shows the program scene through it.
     pub camera: bool,
+    pub transitions: Transitions,
+    /// OBS's studio mode: what is changed in the scene that is on waits until it is put on
+    /// again.
+    pub studio: bool,
+    pub collections: Collections,
+}
+
+/// OBS's scene collections: each has scenes and sources of its own.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Collections {
+    pub all: Vec<String>,
+    pub current: String,
+}
+
+/// How OBS goes from one scene to the next.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Transitions {
+    pub all: Vec<Transition>,
+    /// The one every scene without its own comes on with, and how long it takes.
+    pub current: String,
+    pub ms: u32,
+    /// Scenes that come on with their own.
+    pub own: std::collections::BTreeMap<String, OwnTransition>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Transition {
+    pub name: String,
+    pub kind: String,
+    /// It has a length of its own (a cut, a stinger).
+    pub fixed: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct OwnTransition {
+    pub name: String,
+    pub ms: Option<u32>,
+}
+
+/// A change to the scenes themselves, or to how they come on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum SceneEdit {
+    New {
+        name: String,
+    },
+    /// All of `scene` in a new one: its sources are shared, their places its own.
+    Copy {
+        scene: String,
+        name: String,
+    },
+    Rename {
+        scene: String,
+        name: String,
+    },
+    /// `instead` takes over what the scene is for (the break, privacy, ...).
+    Remove {
+        scene: String,
+        #[serde(default)]
+        instead: Option<String>,
+    },
+    /// The transition of `scene`, or with none of every scene without its own. For a scene, no
+    /// `name` gives it back to that of all.
+    Transition {
+        #[serde(default)]
+        scene: Option<String>,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        ms: Option<u32>,
+    },
 }
 
 impl Media {
@@ -283,6 +354,9 @@ pub struct ItemDetail {
     pub bounds_h: f32,
     /// Left, right, top, bottom, in source pixels.
     pub crop: [u32; 4],
+    /// How it mixes with what is behind it: `normal`, `additive`, `subtract`, `screen`,
+    /// `multiply`, `lighten` or `darken`.
+    pub blend: String,
 }
 
 /// The sources of the scene the editor is watching, and OBS's canvas size.
@@ -307,6 +381,8 @@ pub struct ItemEdit {
     pub bounds_w: Option<f32>,
     pub bounds_h: Option<f32>,
     pub crop: Option<[u32; 4]>,
+    /// As [`ItemDetail::blend`].
+    pub blend: Option<String>,
     pub enabled: Option<bool>,
     pub locked: Option<bool>,
     pub index: Option<u32>,

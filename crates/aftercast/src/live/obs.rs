@@ -17,14 +17,14 @@ pub enum ObsLink {
     /// `--mock`: scene switches are echoed back through the controller's own queue, in
     /// order with script commands, like OBS reports them.
     Fake {
-        scenes: Vec<String>,
         msgs: mpsc::UnboundedSender<Msg>,
-        obs: super::fake::Fake,
+        obs: Box<super::fake::Fake>,
     },
 }
 
 /// `[obs] launch`: starts OBS when its WebSocket is on this computer and it is not running.
-/// Never in safe mode (OBS asks after a crash and waits), and detached: it keeps running
+/// Unseen: its window shows from the app, or from its icon in the tray. Never in safe mode
+/// (OBS asks after a crash and waits), and detached: it keeps running
 /// when aftercast exits, and Ctrl+C in aftercast's terminal does not reach it. The
 /// connection retries on its own until OBS is up.
 pub(crate) fn launch(config: &ac_core::config::Obs) {
@@ -47,6 +47,7 @@ pub(crate) fn open_obs(config: &ac_core::config::Obs) -> Result<(), String> {
         ));
     }
     if running() {
+        show_obs(config, true);
         return Err(
             "OBS is open already, but does not answer. If it has just opened, give it a moment. \
              Else, in OBS: Tools, WebSocket Server Settings, turn the server on."
@@ -64,7 +65,7 @@ fn spawn(path: &std::path::Path) -> Result<(), String> {
     if let Some(dir) = exe.parent().filter(|d| !d.as_os_str().is_empty()) {
         cmd.current_dir(dir);
     }
-    cmd.arg("--disable-shutdown-check")
+    cmd.args(["--disable-shutdown-check", "--minimize-to-tray"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
@@ -81,6 +82,16 @@ fn spawn(path: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Shows or hides the window of OBS; whether it has one.
+pub(crate) fn show_obs(config: &ac_core::config::Obs, on: bool) -> bool {
+    ac_capture::obs_window::show(exe(&config.path).as_deref(), on)
+}
+
+/// Whether the window of OBS shows; `None` while it has none.
+pub(crate) fn obs_shown(config: &ac_core::config::Obs) -> Option<bool> {
+    ac_capture::obs_window::shown(exe(&config.path).as_deref())
+}
+
 /// Whether OBS is on this computer.
 pub(crate) fn has_obs(config: &ac_core::config::Obs) -> bool {
     exe(&config.path).is_some_and(|p| p.is_file())
@@ -95,7 +106,7 @@ fn is_local(url: &str) -> bool {
     })
 }
 
-fn running() -> bool {
+pub(crate) fn running() -> bool {
     #[cfg(windows)]
     let out = std::process::Command::new("tasklist")
         .args(["/FI", "IMAGENAME eq obs64.exe", "/NH"])
@@ -182,10 +193,13 @@ impl Controller {
                     self.scene_changed(to, true);
                 }
             }
-            Update::Media(media) => {
+            Update::Media(mut media) => {
+                media.scenes = crate::scenes::ordered(&self.home, media.scenes);
                 self.obs_scenes = Some(media.scenes.clone());
                 self.obs_media = Arc::new(media);
             }
+            Update::SceneRenamed { from, to } => self.scene_renamed(from, to),
+            Update::Studio(on) => Arc::make_mut(&mut self.obs_media).studio = on,
             Update::Camera(on) => Arc::make_mut(&mut self.obs_media).camera = on,
             Update::Mute { input, muted } => {
                 let media = Arc::make_mut(&mut self.obs_media);
@@ -264,6 +278,122 @@ impl Controller {
         }
     }
 
+    /// Everything that knows the scene by its name goes on knowing it: what it is for (the
+    /// privacy scene must stay the privacy scene), its folders, and where a break returns to.
+    fn scene_renamed(&mut self, from: String, to: String) {
+        if !self.config.obs.scenes.roles(&from).is_empty() {
+            match crate::scenes::hand_over(&self.config_path, &self.config, &from, &to) {
+                Ok(()) => self.scenes_reloaded(),
+                Err(e) => self.notice = Some(format!("settings cannot follow the scene: {e}")),
+            }
+        }
+        crate::scenes::rename_kept(&self.home, &from, &to);
+        for name in [&mut self.privacy_return, &mut self.state.brb_return] {
+            if name.as_ref() == Some(&from) {
+                *name = Some(to.clone());
+            }
+        }
+        for name in self.pending_scenes.iter_mut().filter(|n| **n == from) {
+            name.clone_from(&to);
+        }
+        // The same picture goes on: only the name it is known by changes.
+        if self.state.scene.as_ref() == Some(&from) {
+            let from = Some(from);
+            self.emit("obs", EventKind::ObsScene { from, to });
+        }
+    }
+
+    /// The settings name other scenes now. A switch to the privacy scene never waits for the
+    /// stream delay, whatever that scene is called.
+    fn scenes_reloaded(&mut self) {
+        self.reload();
+        self.notice = None;
+        if crate::live::stream_delay_ms(&self.config) > 0 {
+            let delay = crate::live::obs_delay(&self.home, &self.config);
+            self.obs_request(Request::Delay(delay));
+        }
+    }
+
+    /// Makes, copies, renames or deletes a scene, or sets how it comes on (the editor).
+    pub(super) fn edit_scene(&mut self, mut edit: ac_core::obs::SceneEdit) {
+        use ac_core::obs::SceneEdit as E;
+        let Some(scenes) = self.obs_scenes.clone() else {
+            self.notice = Some("OBS is not connected".into());
+            return;
+        };
+        if let E::New { name } | E::Copy { name, .. } | E::Rename { name, .. } = &mut edit {
+            *name = name.trim().to_owned();
+            // OBS has one list of names for its scenes and its sources.
+            let taken =
+                scenes.contains(name) || self.obs_media.items.iter().any(|i| i.source == *name);
+            if name.is_empty() || taken {
+                self.notice = Some(if taken {
+                    format!("{name:?} is the name of something in OBS already")
+                } else {
+                    "a scene cannot be without a name".into()
+                });
+                return;
+            }
+        }
+        if let E::Remove { scene, instead } = &edit {
+            let airing =
+                self.begun && !self.state.ended && self.state.scene.as_ref() == Some(scene);
+            if let Err(why) =
+                crate::scenes::may_go(&self.config, &scenes, scene, instead.as_deref(), airing)
+            {
+                self.notice = Some(why);
+                return;
+            }
+            if let Some(instead) = instead {
+                if let Err(e) =
+                    crate::scenes::hand_over(&self.config_path, &self.config, scene, instead)
+                {
+                    self.notice = Some(format!("{scene:?} cannot be deleted: {e}"));
+                    return;
+                }
+                self.scenes_reloaded();
+            }
+        }
+        self.obs_request(Request::Scene(edit));
+    }
+
+    pub(super) fn collection(&mut self, name: &str, new: bool) {
+        let name = name.trim();
+        let on = |s: Option<OutputState>| s.is_some_and(|s| !matches!(s, OutputState::Stopped));
+        let airing = self.begun && !self.state.ended && !self.samples;
+        let has = self.obs_media.collections.all.iter().any(|c| c == name);
+        self.notice = Some(if self.obs_scenes.is_none() {
+            "OBS is not connected".into()
+        } else if airing || on(self.state.obs_stream) || on(self.state.obs_record) {
+            "every scene changes with the collection: stop the stream or the recording first".into()
+        } else if name.is_empty() {
+            "a collection cannot be without a name".into()
+        } else if new && has {
+            format!("there is a collection {name:?} already")
+        } else if !new && !has {
+            format!("OBS has no scene collection {name:?}")
+        } else {
+            self.obs_request(Request::Collection {
+                name: name.to_owned(),
+                new,
+            });
+            return;
+        });
+    }
+
+    /// The order the scenes are listed in, here and in the terminal.
+    pub(super) fn order_scenes(&mut self, order: &[String]) {
+        if let Err(e) = crate::scenes::save_order(&self.home, order) {
+            self.notice = Some(format!("the order of the scenes cannot be kept: {e}"));
+            return;
+        }
+        let media = Arc::make_mut(&mut self.obs_media);
+        media.scenes = crate::scenes::ordered(&self.home, std::mem::take(&mut media.scenes));
+        if self.obs_scenes.is_some() {
+            self.obs_scenes = Some(media.scenes.clone());
+        }
+    }
+
     /// Quitting from Home waited for this: OBS has stopped the stream and let go of the
     /// recording's file.
     fn quit_ready(&mut self) {
@@ -287,7 +417,9 @@ impl Controller {
     }
 
     /// Reconciles session state with what OBS reports after a (re)connect.
-    fn obs_connected(&mut self, snap: Snapshot) {
+    fn obs_connected(&mut self, mut snap: Snapshot) {
+        snap.scenes = crate::scenes::ordered(&self.home, snap.scenes);
+        snap.media.scenes.clone_from(&snap.scenes);
         self.service_state("obs", ServiceStatus::Ok);
         self.obs_scenes = Some(snap.scenes);
         self.obs_media = Arc::new(snap.media);
@@ -732,6 +864,9 @@ impl Controller {
     /// Asks OBS to switch; the resulting `obs.scene` event comes from OBS's echo.
     pub(super) fn switch_scene(&mut self, name: String) {
         if self.state.scene.as_ref() == Some(&name) {
+            if self.obs_media.studio {
+                self.obs_request(Request::PutAgain);
+            }
             return;
         }
         if self.obs_scenes.is_none() {
@@ -741,8 +876,8 @@ impl Controller {
         self.pending_scenes.push_back(name.clone());
         let sent = match &self.obs {
             ObsLink::Real(tx) => tx.send(Request::SetScene(name)).is_ok(),
-            ObsLink::Fake { scenes, msgs, .. } => {
-                let update = if scenes.contains(&name) {
+            ObsLink::Fake { obs, msgs } => {
+                let update = if obs.has(&name) {
                     Update::Scene(name)
                 } else {
                     Update::Failed(format!("no scene named {name:?}"))
@@ -917,7 +1052,8 @@ impl Controller {
             }
         }
         let cam = &self.config.obs.facecam;
-        if !cam.enabled || self.obs_scenes.is_none() {
+        // In studio mode viewers would get it only with everything else that waits to be put on.
+        if !cam.enabled || self.obs_scenes.is_none() || self.obs_media.studio {
             // Switched off meanwhile: the camera must not stay hidden.
             if self.facecam_hidden.is_some() {
                 self.facecam_release();

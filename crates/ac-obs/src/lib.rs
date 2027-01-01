@@ -49,6 +49,8 @@ pub enum Update {
     Media(Media),
     /// OBS Virtual Camera started or stopped.
     Camera(bool),
+    /// Studio mode went on or off.
+    Studio(bool),
     Mute {
         input: String,
         muted: bool,
@@ -61,6 +63,11 @@ pub enum Update {
         scene: String,
         id: i64,
         enabled: bool,
+    },
+    /// A scene has another name, given here or in OBS itself.
+    SceneRenamed {
+        from: String,
+        to: String,
     },
     /// Where an item shows on the canvas (the answer to [`Request::Place`]).
     Place {
@@ -166,6 +173,16 @@ pub enum Request {
     /// Lists the sources of `scene` with their places; answered with [`Update::Items`].
     Items {
         scene: String,
+    },
+    /// Changes the scenes themselves, or how they come on; answered with [`Update::Media`].
+    Scene(ac_core::obs::SceneEdit),
+    Studio(bool),
+    /// In studio mode: the scene that is on, again, with what was changed in it since.
+    PutAgain,
+    /// Another scene collection, or a new one.
+    Collection {
+        name: String,
+        new: bool,
     },
     /// Changes a source of `scene` (then the list comes again).
     EditItem {
@@ -279,6 +296,7 @@ pub async fn run(
                 backoff = BACKOFF_MIN;
                 match serve(
                     &client,
+                    &target,
                     &mut requests,
                     &send,
                     &mut meters,
@@ -417,8 +435,10 @@ impl RecordFolder {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn serve(
     client: &obws::Client,
+    target: &Target,
     requests: &mut mpsc::UnboundedReceiver<Request>,
     send: &impl Fn(Update),
     meters: &mut bool,
@@ -449,8 +469,32 @@ async fn serve(
         tokio::select! {
             event = events.next() => match event {
                 Some(ObsEvent::ExitStarted) => return Err("OBS is shutting down".into()),
+                // OBS answers nothing until the other scenes are there.
+                Some(ObsEvent::CurrentSceneCollectionChanging { .. }) => {
+                    let there = async {
+                        while let Some(event) = events.next().await {
+                            if matches!(event, ObsEvent::CurrentSceneCollectionChanged { .. }) {
+                                return true;
+                            }
+                        }
+                        false
+                    };
+                    if !tokio::time::timeout(Duration::from_secs(60), there).await.unwrap_or(false) {
+                        return Err("OBS did not finish changing its scene collection".into());
+                    }
+                    pending_scene = None;
+                    saved_transition = None;
+                    delay.apply(client, delay.ms, send).await;
+                    if let Ok(now) = client.scenes().current_program_scene().await {
+                        send(Update::Scene(now.id.name));
+                    }
+                    send(Update::Media(media(client).await.map_err(|e| error_chain(&e))?));
+                }
                 // Something was added, removed or renamed: list everything again.
                 Some(event) if structural(&event) => {
+                    if let ObsEvent::SceneNameChanged { old_name, new_name, .. } = &event {
+                        send(Update::SceneRenamed { from: old_name.clone(), to: new_name.clone() });
+                    }
                     // A new camera or microphone gets the delay too.
                     if matches!(event, ObsEvent::InputCreated { .. }) {
                         delay.apply(client, delay.ms, send).await;
@@ -550,6 +594,14 @@ async fn serve(
                     if let Err(e) = client.scene_items().set_enabled(set).await {
                         send(Update::Failed(format!("showing a source in {scene:?}: {}", error_chain(&e))));
                     }
+                    // Hidden or shown for the viewers, now: studio mode would keep it waiting.
+                    let now = client.scenes().current_program_scene().await;
+                    if now.is_ok_and(|now| now.id.name == scene)
+                        && client.ui().studio_mode_enabled().await.unwrap_or(false)
+                        && let Err(e) = put_again(client, true).await
+                    {
+                        send(Update::Failed(format!("putting the scene on: {}", error_chain(&e))));
+                    }
                 }
                 Some(Request::AddSource { scene, kind, name, settings }) => {
                     let done = if kind == "scene" {
@@ -601,6 +653,27 @@ async fn serve(
                     Ok(d) => send(Update::Items(d)),
                     Err(e) => send(Update::Failed(format!("listing {scene:?}: {}", error_chain(&e)))),
                 },
+                Some(Request::Studio(on)) => {
+                    if let Err(e) = client.ui().set_studio_mode_enabled(on).await {
+                        send(Update::Failed(format!("studio mode: {}", error_chain(&e))));
+                    }
+                }
+                Some(Request::PutAgain) => {
+                    if let Err(e) = put_again(client, false).await {
+                        send(Update::Failed(format!("putting the scene on: {}", error_chain(&e))));
+                    }
+                }
+                Some(Request::Collection { name, new }) => {
+                    if let Err(e) = collection(client, &name, new).await {
+                        send(Update::Failed(format!("the scene collection {name:?}: {e}")));
+                    }
+                }
+                Some(Request::Scene(edit)) => {
+                    if let Err(e) = scene_edit(client, target, &edit).await {
+                        send(Update::Failed(e));
+                    }
+                    send(Update::Media(media(client).await.map_err(|e| error_chain(&e))?));
+                }
                 Some(Request::EditItem { scene, id, edit }) => {
                     if let Err(e) = edit_item(client, &scene, id, &edit).await {
                         send(Update::Failed(format!("editing a source in {scene:?}: {}", error_chain(&e))));
@@ -1022,17 +1095,18 @@ async fn scene_detail(
     .await;
     let video = video?;
     let rows = futures_util::future::try_join_all(list?.into_iter().map(|it| async {
-        let (t, enabled, locked) = futures_util::future::try_join3(
+        let (t, enabled, locked, blend) = futures_util::future::try_join4(
             items.transform(scene.into(), it.id),
             items.enabled(scene.into(), it.id),
             items.locked(scene.into(), it.id),
+            items.blend_mode(scene.into(), it.id),
         )
         .await?;
-        Ok::<_, obws::error::Error>((it, t, enabled, locked))
+        Ok::<_, obws::error::Error>((it, t, enabled, locked, blend))
     }))
     .await?;
     let mut out = Vec::new();
-    for (it, t, enabled, locked) in rows {
+    for (it, t, enabled, locked, blend) in rows {
         let kind = match (it.is_group, it.input_kind) {
             (Some(true), _) => "group".to_owned(),
             (_, Some(kind)) => kind,
@@ -1059,6 +1133,7 @@ async fn scene_detail(
             bounds_w: t.bounds_width,
             bounds_h: t.bounds_height,
             crop: [t.crop_left, t.crop_right, t.crop_top, t.crop_bottom],
+            blend: blend_name(blend),
         });
     }
     Ok(ac_core::obs::SceneDetail {
@@ -1066,6 +1141,318 @@ async fn scene_detail(
         canvas: [video.base_width as f32, video.base_height as f32],
         items: out,
         input_kinds: kinds.unwrap_or_default(),
+    })
+}
+
+/// OBS's `OBS_BLEND_NORMAL` is our `normal`.
+fn blend_name(mode: obws::common::BlendMode) -> String {
+    let name = serde_json::to_value(mode).unwrap_or_default();
+    let name = name.as_str().unwrap_or("OBS_BLEND_NORMAL");
+    name.trim_start_matches("OBS_BLEND_").to_lowercase()
+}
+
+fn blend_mode(name: &str) -> Option<obws::common::BlendMode> {
+    serde_json::from_value(format!("OBS_BLEND_{}", name.to_uppercase()).into()).ok()
+}
+
+/// Changes the scenes, or how they come on.
+async fn scene_edit(
+    client: &obws::Client,
+    target: &Target,
+    edit: &ac_core::obs::SceneEdit,
+) -> Result<(), String> {
+    use ac_core::obs::SceneEdit as E;
+    let scenes = client.scenes();
+    let millis = |ms: &u32| time::Duration::milliseconds((*ms).clamp(50, 20_000).into());
+    let (what, done) = match edit {
+        E::New { name } => ("making", scenes.create(name).await.map(|_| ())),
+        E::Copy { scene, name } => ("copying", copy_scene(client, scene, name).await),
+        E::Rename { scene, name } => (
+            "renaming",
+            scenes.set_name(scene.as_str().into(), name).await,
+        ),
+        E::Remove { scene, .. } => ("deleting", scenes.remove(scene.as_str().into()).await),
+        E::Transition {
+            scene: Some(scene),
+            name: None,
+            ..
+        } => {
+            return clear_transition(target, scene)
+                .await
+                .map_err(|e| format!("the transition of {scene:?}: {e}"));
+        }
+        E::Transition {
+            scene: Some(scene),
+            name: Some(name),
+            ms,
+        } => {
+            let set = obws::requests::scenes::SetTransitionOverride {
+                scene: scene.as_str().into(),
+                transition: Some(name),
+                duration: ms.as_ref().map(millis),
+            };
+            (
+                "the transition of",
+                scenes.set_transition_override(set).await,
+            )
+        }
+        E::Transition {
+            scene: None,
+            name,
+            ms,
+        } => {
+            let transitions = client.transitions();
+            let mut done = Ok(());
+            if let Some(name) = name {
+                done = transitions.set_current(name).await;
+            }
+            if let (Ok(()), Some(ms)) = (&done, ms) {
+                done = transitions.set_current_duration(millis(ms)).await;
+            }
+            ("the transition of", done)
+        }
+    };
+    let of = match edit {
+        E::New { name } => name,
+        E::Copy { scene, .. } | E::Rename { scene, .. } | E::Remove { scene, .. } => scene,
+        E::Transition { scene, .. } => scene.as_deref().unwrap_or("every scene"),
+    };
+    done.map_err(|e| format!("{what} {of:?}: {}", error_chain(&e)))
+}
+
+/// A new scene with everything `scene` has: the same sources in the same places, its filters
+/// and its transition. One that cannot be finished is taken away again.
+async fn copy_scene(client: &obws::Client, scene: &str, name: &str) -> obws::error::Result<()> {
+    client.scenes().create(name).await?;
+    let done = fill_scene(client, scene, name).await;
+    if done.is_err() {
+        let _ = client.scenes().remove(name.into()).await;
+    }
+    done
+}
+
+async fn fill_scene(client: &obws::Client, from: &str, to: &str) -> obws::error::Result<()> {
+    use obws::requests::{filters, scene_items as r, scenes};
+    let items = client.scene_items();
+    let mut list = items.list(from.into()).await?;
+    list.sort_by_key(|i| i.index); // each new one lands in front
+    for item in list {
+        let blend = items.blend_mode(from.into(), item.id).await?;
+        let locked = items.locked(from.into(), item.id).await?;
+        let dup = r::Duplicate {
+            scene: from.into(),
+            item_id: item.id,
+            destination: Some(to.into()),
+        };
+        let item_id = items.duplicate(dup).await?;
+        items
+            .set_blend_mode(r::SetBlendMode {
+                scene: to.into(),
+                item_id,
+                mode: blend,
+            })
+            .await?;
+        if locked {
+            let set = r::SetLocked {
+                scene: to.into(),
+                item_id,
+                locked,
+            };
+            items.set_locked(set).await?;
+        }
+    }
+    for f in client.filters().list(from.into()).await? {
+        let create = filters::Create {
+            source: to.into(),
+            filter: &f.name,
+            kind: &f.kind,
+            settings: Some(&f.settings),
+        };
+        client.filters().create(create).await?;
+        if !f.enabled {
+            let set = filters::SetEnabled {
+                source: to.into(),
+                filter: &f.name,
+                enabled: false,
+            };
+            client.filters().set_enabled(set).await?;
+        }
+    }
+    let own = client.scenes().transition_override(from.into()).await?;
+    if own.name.is_some() {
+        let set = scenes::SetTransitionOverride {
+            scene: to.into(),
+            transition: own.name.as_deref(),
+            duration: own.duration,
+        };
+        client.scenes().set_transition_override(set).await?;
+    }
+    Ok(())
+}
+
+/// A scene comes on as all the others again. OBS wants a `null` for that, which obws leaves out
+/// of what it sends, so this one request goes over a connection of its own.
+async fn clear_transition(target: &Target, scene: &str) -> Result<(), String> {
+    let ask = async {
+        let url = format!("ws://{}:{}", target.host, target.port);
+        let (mut ws, _) = tokio_tungstenite::connect_async(url)
+            .await
+            .map_err(|e| e.to_string())?;
+        let hello = answer(&mut ws, 0).await?;
+        let mut identify = serde_json::json!({ "rpcVersion": 1, "eventSubscriptions": 0 });
+        if let (Some(salt), Some(challenge)) = (
+            hello["authentication"]["salt"].as_str(),
+            hello["authentication"]["challenge"].as_str(),
+        ) {
+            let password = target.password.as_deref().unwrap_or_default();
+            identify["authentication"] = proof(password, salt, challenge).into();
+        }
+        tell(&mut ws, 1, identify).await?;
+        answer(&mut ws, 2).await?;
+        let request = serde_json::json!({
+            "requestType": "SetSceneSceneTransitionOverride", "requestId": "1",
+            "requestData": { "sceneName": scene, "transitionName": null, "transitionDuration": null },
+        });
+        tell(&mut ws, 6, request).await?;
+        let status = &answer(&mut ws, 7).await?["requestStatus"];
+        match status["result"].as_bool() {
+            Some(true) => Ok(()),
+            _ => Err(status["comment"]
+                .as_str()
+                .unwrap_or("OBS refused")
+                .to_owned()),
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(3), ask)
+        .await
+        .unwrap_or_else(|_| Err("OBS did not answer".into()))
+}
+
+type Socket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn tell(ws: &mut Socket, op: u8, d: serde_json::Value) -> Result<(), String> {
+    use futures_util::SinkExt;
+    let text = serde_json::json!({ "op": op, "d": d }).to_string();
+    ws.send(text.into()).await.map_err(|e| e.to_string())
+}
+
+/// What the next message of kind `op` says.
+async fn answer(ws: &mut Socket, op: u8) -> Result<serde_json::Value, String> {
+    use futures_util::StreamExt;
+    while let Some(m) = ws.next().await {
+        let m = m.map_err(|e| e.to_string())?;
+        let Ok(mut v) = serde_json::from_slice::<serde_json::Value>(&m.into_data()) else {
+            continue;
+        };
+        if v["op"] == op {
+            return Ok(v["d"].take());
+        }
+    }
+    Err("OBS closed the connection".into())
+}
+
+/// The password as obs-websocket wants to see it.
+fn proof(password: &str, salt: &str, challenge: &str) -> String {
+    use base64::Engine;
+    use sha2::Digest;
+    let hash = |text: String| {
+        base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(text.as_bytes()))
+    };
+    hash(hash(format!("{password}{salt}")) + challenge)
+}
+
+/// In studio mode viewers see the scene as it was put on: puts it on as it is now. `cut`
+/// without its transition.
+async fn put_again(client: &obws::Client, cut: bool) -> obws::error::Result<()> {
+    let transitions = client.transitions();
+    let mut back = None;
+    if cut && let (Ok(now), Ok(all)) = (transitions.current().await, transitions.list().await) {
+        let cut = all.transitions.iter().find(|t| t.kind == "cut_transition");
+        if let Some(cut) = cut.filter(|_| now.kind != "cut_transition") {
+            transitions.set_current(&cut.id.name).await?;
+            back = Some(now.id.name);
+        }
+    }
+    let scene = client.scenes().current_program_scene().await?.id.name;
+    let done = client
+        .scenes()
+        .set_current_program_scene(scene.as_str())
+        .await;
+    if let Some(back) = back {
+        transitions.set_current(&back).await?;
+    }
+    done
+}
+
+async fn collection(client: &obws::Client, name: &str, new: bool) -> Result<(), String> {
+    let all = client.scene_collections();
+    let done = if new {
+        all.create(name).await
+    } else {
+        all.set_current(name).await
+    };
+    done.map_err(|e| error_chain(&e))
+}
+
+/// Goes to another scene collection, or a new one (the command line).
+pub async fn set_collection(target: &Target, name: &str, new: bool) -> Result<(), String> {
+    collection(&connect(target).await?, name, new).await
+}
+
+/// Studio mode on or off (the command line).
+pub async fn set_studio(target: &Target, on: bool) -> Result<(), String> {
+    let client = connect(target).await?;
+    let done = client.ui().set_studio_mode_enabled(on).await;
+    done.map_err(|e| error_chain(&e))
+}
+
+/// One change to the scenes, over a connection of its own (the command line).
+pub async fn edit_scenes(target: &Target, edit: &ac_core::obs::SceneEdit) -> Result<(), String> {
+    let client = connect(target).await?;
+    scene_edit(&client, target, edit).await
+}
+
+/// Puts a scene on (the command line).
+pub async fn set_scene(target: &Target, name: &str) -> Result<(), String> {
+    let client = connect(target).await?;
+    let done = client.scenes().set_current_program_scene(name).await;
+    done.map_err(|e| error_chain(&e))
+}
+
+async fn transitions(
+    client: &obws::Client,
+    scenes: &[String],
+) -> obws::error::Result<ac_core::obs::Transitions> {
+    use ac_core::obs::{OwnTransition, Transition, Transitions};
+    let millis = |d: time::Duration| d.whole_milliseconds() as u32;
+    let list = client.transitions().list().await?;
+    // None is chosen while OBS changes its scene collection.
+    let now = client.transitions().current().await.ok();
+    let mut own = std::collections::BTreeMap::new();
+    for scene in scenes {
+        let o = client
+            .scenes()
+            .transition_override(scene.as_str().into())
+            .await?;
+        if let Some(name) = o.name {
+            let ms = o.duration.map(millis);
+            own.insert(scene.clone(), OwnTransition { name, ms });
+        }
+    }
+    Ok(Transitions {
+        ms: now.as_ref().and_then(|n| n.duration).map_or(300, millis),
+        current: now.map(|n| n.id.name).unwrap_or_default(),
+        all: list
+            .transitions
+            .into_iter()
+            .map(|t| Transition {
+                name: t.id.name,
+                kind: t.kind,
+                fixed: t.fixed,
+            })
+            .collect(),
+        own,
     })
 }
 
@@ -1114,6 +1501,15 @@ async fn edit_item(
                 scene: scene.into(),
                 item_id: id,
                 index,
+            })
+            .await?;
+    }
+    if let Some(mode) = e.blend.as_deref().and_then(blend_mode) {
+        items
+            .set_blend_mode(r::SetBlendMode {
+                scene: scene.into(),
+                item_id: id,
+                mode,
             })
             .await?;
     }
@@ -1346,6 +1742,17 @@ async fn media(client: &obws::Client) -> obws::error::Result<Media> {
     }
     Ok(Media {
         camera: client.virtual_cam().status().await.unwrap_or(false),
+        transitions: transitions(client, &scenes).await?,
+        studio: client.ui().studio_mode_enabled().await.unwrap_or(false),
+        collections: client
+            .scene_collections()
+            .list()
+            .await
+            .map(|c| ac_core::obs::Collections {
+                all: c.collections,
+                current: c.current,
+            })
+            .unwrap_or_default(),
         scenes,
         audio,
         items,
@@ -1402,6 +1809,9 @@ fn structural(event: &ObsEvent) -> bool {
             | ObsEvent::SceneRemoved { .. }
             | ObsEvent::SceneNameChanged { .. }
             | ObsEvent::SceneListChanged { .. }
+            | ObsEvent::SceneCollectionListChanged { .. }
+            | ObsEvent::CurrentSceneTransitionChanged { .. }
+            | ObsEvent::CurrentSceneTransitionDurationChanged { .. }
     )
 }
 
@@ -1445,6 +1855,7 @@ fn translate(event: ObsEvent) -> Option<Update> {
             id: item_id as i64,
             enabled,
         },
+        ObsEvent::StudioModeStateChanged { enabled } => Update::Studio(enabled),
         ObsEvent::VirtualcamStateChanged { active, .. } => Update::Camera(active),
         ObsEvent::StreamStateChanged { state, .. } => Update::Stream(output_state(state)?),
         ObsEvent::RecordStateChanged { state, path, .. } => Update::Record {
@@ -1500,6 +1911,27 @@ mod tests {
         assert_eq!((t.host.as_str(), t.port), ("localhost", 4455));
         assert!(Target::parse("ws://h:x", None).is_err());
         assert!(Target::parse("wss://h:1", None).is_err());
+    }
+
+    #[test]
+    fn answers_the_challenge() {
+        // The example in the obs-websocket protocol's own description.
+        let salt = "lM1GncleQOaCu9lT1yeUZhFYnqhsLLP1G5lAGo3ixaI=";
+        let challenge = "+IxH4CnCiqpX1rM9scsNynZzbOe4KhDeYcTNS3PDaeY=";
+        assert_eq!(
+            proof("supersecretpassword", salt, challenge),
+            "1Ct943GAT+6YQUUX47Ia/ncufilbe6+oD6lY+5kaCu4="
+        );
+    }
+
+    #[test]
+    fn blend_modes_there_and_back() {
+        for name in [
+            "normal", "additive", "subtract", "screen", "multiply", "lighten", "darken",
+        ] {
+            assert_eq!(blend_name(blend_mode(name).unwrap()), name);
+        }
+        assert!(blend_mode("else").is_none());
     }
 
     #[test]

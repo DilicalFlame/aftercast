@@ -153,6 +153,73 @@ fn the_overlays_and_obs_are_edited_without_a_session() {
             .any(|i| i["source"] == "Camera" && i["x"] == 40.0 && i["enabled"] == false)
     });
 
+    // A scene that is used for something keeps its use under another name, and is deleted only
+    // when another takes over.
+    let scenes = |body: Value, right: &dyn Fn(&Value) -> bool| {
+        assert_eq!(send("/api/command", &body.to_string()), 202);
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            let view = ask(port, &token, "GET", "/live/view", "").unwrap().1;
+            if right(&view) {
+                break;
+            }
+            assert!(
+                Instant::now() < until,
+                "{body}: {} {}",
+                view["notice"],
+                view["obs"]
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let edit = |edit: Value| serde_json::json!({ "cmd": "edit_scene", "edit": edit });
+    let has = |v: &Value, name: &str| {
+        let all = v["obs"]["scenes"].as_array().unwrap();
+        all.iter().any(|s| s == name)
+    };
+    let copy = serde_json::json!({ "do": "copy", "scene": main, "name": "Second" });
+    scenes(edit(copy), &|v| has(v, "Second"));
+    let rename = serde_json::json!({ "do": "rename", "scene": "Privacy", "name": "Hidden" });
+    scenes(edit(rename), &|v| {
+        has(v, "Hidden") && v["scenes"]["privacy"] == "Hidden"
+    });
+    let alone = serde_json::json!({ "do": "remove", "scene": "Hidden" });
+    scenes(edit(alone), &|v| {
+        has(v, "Hidden")
+            && v["notice"]
+                .as_str()
+                .is_some_and(|n| n.contains("privacy scene"))
+    });
+    let with = serde_json::json!({ "do": "remove", "scene": "Hidden", "instead": "Second" });
+    scenes(edit(with), &|v| {
+        !has(v, "Hidden") && v["scenes"]["privacy"] == "Second"
+    });
+    let order = serde_json::json!({ "cmd": "order_scenes", "scenes": ["Second", main] });
+    scenes(order, &|v| v["obs"]["scenes"][0] == "Second");
+    let slow =
+        serde_json::json!({ "do": "transition", "scene": "BRB", "name": "Swipe", "ms": 900 });
+    scenes(edit(slow), &|v| {
+        v["obs"]["transitions"]["own"]["BRB"]["ms"] == 900
+    });
+    // Studio mode, and another collection and back.
+    let studio = |on: bool| serde_json::json!({ "cmd": "studio", "on": on });
+    scenes(studio(true), &|v| v["obs"]["studio"] == true);
+    scenes(studio(false), &|v| v["obs"]["studio"] == false);
+    let was = ask(port, &token, "GET", "/live/view", "").unwrap().1;
+    let was = was["obs"]["collections"]["current"].clone();
+    let to = |name: &Value, new: bool| serde_json::json!({ "cmd": "collection", "name": name, "new": new });
+    scenes(to(&"Nowhere".into(), false), &|v| {
+        v["notice"]
+            .as_str()
+            .is_some_and(|n| n.contains("no scene collection"))
+    });
+    scenes(to(&"Talks".into(), true), &|v| {
+        !has(v, main.as_str().unwrap()) && v["obs"]["collections"]["current"] == "Talks"
+    });
+    scenes(to(&was, false), &|v| {
+        has(v, main.as_str().unwrap()) && v["obs"]["collections"]["all"][1] == "Talks"
+    });
+
     // An overlay's place goes into the config, for who has the token.
     let place = r#"{"name":"keys","x":12}"#;
     assert_eq!(

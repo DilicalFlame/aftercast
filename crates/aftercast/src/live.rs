@@ -9,7 +9,7 @@ mod latency;
 mod obs;
 pub mod page;
 
-pub(crate) use obs::{has_obs, open_obs};
+pub(crate) use obs::{has_obs, launch, obs_shown, open_obs, running, show_obs};
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs;
@@ -697,24 +697,16 @@ fn connect_obs(
     msgs: &mpsc::UnboundedSender<Msg>,
 ) -> (obs::ObsLink, Option<tokio::task::JoinHandle<()>>) {
     if let Some(dir) = mock {
-        let scenes: Vec<String> = config
-            .obs
-            .scenes
-            .all()
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        let fake = fake::Fake::new(&config.obs.scenes, dir.to_path_buf());
+        let fake = Box::new(fake::Fake::new(&config.obs.scenes, dir.to_path_buf()));
         let media = fake.media();
         let _ = msgs.send(Msg::Obs(ac_obs::Update::Connected(ac_obs::Snapshot {
             scene: Some(config.obs.scenes.main.clone()),
-            scenes: scenes.clone(),
+            scenes: media.scenes.clone(),
             media,
             ..Default::default()
         })));
         return (
             obs::ObsLink::Fake {
-                scenes,
                 obs: fake,
                 msgs: msgs.clone(),
             },
@@ -1705,6 +1697,11 @@ impl Controller {
                 self.watch_scene = Some((scene.clone(), Instant::now() + Duration::from_secs(10)));
                 self.obs_request(ac_obs::Request::Items { scene });
             }
+            Command::Studio { on } => self.obs_request(ac_obs::Request::Studio(on)),
+            Command::Collection { name, new } => self.collection(&name, new),
+            Command::EditScene { edit } => self.edit_scene(edit),
+            Command::OrderScenes { scenes } => self.order_scenes(&scenes),
+            Command::Camera => self.obs_request(ac_obs::Request::StartVirtualCam),
             Command::AddSource {
                 scene,
                 kind,

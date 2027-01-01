@@ -21,6 +21,7 @@ use crate::secret;
 pub(super) fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/api/start/obs", get(obs).post(open_obs))
+        .route("/api/start/obs/window", get(window).post(show_window))
         .route("/api/start/obs/password", post(obs_password))
         .route("/api/start/youtube", get(youtube).post(sign_in))
         .route("/api/start/youtube/key", post(key))
@@ -56,6 +57,8 @@ async fn obs(State(app): State<Arc<App>>) -> Api {
             Err(e) => json!({
                 "ok": false,
                 "installed": crate::live::has_obs(&config.obs),
+                // It is there and may only be getting ready.
+                "running": crate::live::running(),
                 // Answered, but not to us.
                 "password": e.to_lowercase().contains("auth"),
                 "error": e,
@@ -66,6 +69,31 @@ async fn obs(State(app): State<Arc<App>>) -> Api {
 
 async fn open_obs(State(app): State<Arc<App>>) -> Api {
     crate::live::open_obs(&config(&app)?.obs).map_err(refuse)?;
+    Ok(Json(json!({})))
+}
+
+/// The window of OBS, which runs unseen: whether it shows.
+async fn window(State(app): State<Arc<App>>) -> Api {
+    let config = config(&app)?;
+    let shown = crate::live::obs_shown(&config.obs);
+    Ok(Json(json!({
+        "installed": crate::live::has_obs(&config.obs),
+        "open": shown.is_some(),
+        "shown": shown == Some(true),
+    })))
+}
+
+#[derive(Deserialize)]
+struct WindowReq {
+    show: bool,
+}
+
+async fn show_window(State(app): State<Arc<App>>, Json(req): Json<WindowReq>) -> Api {
+    if !crate::live::show_obs(&config(&app)?.obs, req.show) {
+        return Err(refuse(
+            "OBS has no window yet: it is closed or still opening",
+        ));
+    }
     Ok(Json(json!({})))
 }
 

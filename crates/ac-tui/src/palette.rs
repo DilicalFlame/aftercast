@@ -522,6 +522,9 @@ mod tests {
     fn world_media() -> Media {
         Media {
             camera: false,
+            transitions: Default::default(),
+            studio: false,
+            collections: Default::default(),
             scenes: vec!["Code".into(), "BRB".into(), "Chatting".into()],
             audio: vec![
                 Audio {

@@ -137,7 +137,12 @@ fn main() {
             });
         })
         .setup(move |app| {
-            app.manage(Desk::new(&home, &config));
+            let desk = Desk::new(&home, &config);
+            // The first time the welcome page asks about OBS.
+            if !first && std::env::var_os(engine::MOCK_ENV).is_none() {
+                desk.start_obs();
+            }
+            app.manage(desk);
             app.manage(Engine::new(&home, &config));
             let handle = app.handle().clone();
             if first {

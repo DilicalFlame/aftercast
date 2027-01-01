@@ -102,6 +102,27 @@ pub enum Command {
     WatchScene {
         scene: String,
     },
+    /// Makes, copies, renames or deletes a scene of OBS, or sets its transition (the editor).
+    /// OBS's studio mode, on or off.
+    Studio {
+        on: bool,
+    },
+    /// Goes to another scene collection of OBS, or to a `new` one. Not while it streams or
+    /// records: every scene goes with it.
+    Collection {
+        name: String,
+        #[serde(default)]
+        new: bool,
+    },
+    EditScene {
+        edit: crate::obs::SceneEdit,
+    },
+    /// The order the scenes are listed in. OBS keeps its own: it cannot be told.
+    OrderScenes {
+        scenes: Vec<String>,
+    },
+    /// The editor shows the scene that is on through OBS Virtual Camera: start it.
+    Camera,
     /// Adds a new source to a scene of OBS (the editor): an input of `kind` called `name`, or
     /// (kind `scene`) an existing scene named `name` as a source.
     AddSource {

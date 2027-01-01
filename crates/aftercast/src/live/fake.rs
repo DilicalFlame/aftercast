@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use ac_core::obs::{Audio, FilterDetail, Item, ItemDetail, ItemEdit, Media};
-use ac_core::obs::{SceneDetail, SourceDetail, SourceEdit};
+use ac_core::obs::{OwnTransition, SceneDetail, SceneEdit, SourceDetail, SourceEdit};
+use ac_core::obs::{Transition, Transitions};
 use ac_obs::{Request, Update};
 use serde_json::{Value, json};
 
@@ -28,10 +29,18 @@ const KINDS: [&str; 9] = [
     "wasapi_input_capture",
 ];
 
+type Scenes = BTreeMap<String, Vec<ItemDetail>>;
+
 pub struct Fake {
-    scenes: BTreeMap<String, Vec<ItemDetail>>,
+    scenes: Scenes,
     sources: BTreeMap<String, SourceDetail>,
     names: Vec<String>,
+    transitions: Transitions,
+    camera: bool,
+    studio: bool,
+    collection: String,
+    /// The names and scenes of the other collections.
+    shelf: BTreeMap<String, (Vec<String>, Scenes)>,
     next: i64,
     /// `obs.jpg` is what a scene shows, `obs/<source>.jpg` or `.png` one source.
     dir: PathBuf,
@@ -50,6 +59,26 @@ impl Fake {
             scenes: names.iter().map(|n| (n.clone(), Vec::new())).collect(),
             sources: BTreeMap::new(),
             names,
+            camera: false,
+            studio: false,
+            collection: "Streaming".into(),
+            shelf: BTreeMap::new(),
+            transitions: Transitions {
+                all: [
+                    ("Cut", "cut_transition"),
+                    ("Fade", "fade_transition"),
+                    ("Swipe", "swipe_transition"),
+                ]
+                .map(|(name, kind)| Transition {
+                    name: name.into(),
+                    kind: kind.into(),
+                    fixed: name == "Cut",
+                })
+                .to_vec(),
+                current: "Fade".into(),
+                ms: 300,
+                own: BTreeMap::new(),
+            },
             next: 1,
             dir,
         };
@@ -78,6 +107,10 @@ impl Fake {
         fake
     }
 
+    pub fn has(&self, scene: &str) -> bool {
+        self.names.iter().any(|n| n == scene)
+    }
+
     fn overlay(&mut self, scene: &str, id: &str) {
         let url = json!({ "url": format!("/overlay/{id}"), "width": 1920, "height": 1080 });
         self.add(scene, "browser_source", &format!("aftercast {id}"), url);
@@ -100,6 +133,7 @@ impl Fake {
             source_w: 1920.0,
             source_h: 1080.0,
             alignment: 5,
+            blend: "normal".into(),
             ..ItemDetail::default()
         });
         let choices = match kind {
@@ -140,7 +174,16 @@ impl Fake {
             ("Desktop Audio", "wasapi_output_capture"),
         ];
         Media {
-            camera: false,
+            camera: self.camera,
+            studio: self.studio,
+            collections: ac_core::obs::Collections {
+                all: std::iter::once(&self.collection)
+                    .chain(self.shelf.keys())
+                    .cloned()
+                    .collect(),
+                current: self.collection.clone(),
+            },
+            transitions: self.transitions.clone(),
             scenes: self.names.clone(),
             audio: audio
                 .map(|(name, kind)| Audio {
@@ -215,6 +258,7 @@ impl Fake {
             i.crop = e.crop.unwrap_or(i.crop);
             i.enabled = e.enabled.unwrap_or(i.enabled);
             i.locked = e.locked.unwrap_or(i.locked);
+            i.blend = e.blend.unwrap_or_else(|| i.blend.clone());
             i.width = i.source_w * i.scale_x;
             i.height = i.source_h * i.scale_y;
             if let Some(to) = e.index {
@@ -225,6 +269,59 @@ impl Fake {
         for (n, i) in items.iter_mut().enumerate() {
             i.index = n as u32;
         }
+    }
+
+    fn edit_scene(&mut self, edit: SceneEdit) -> Vec<Update> {
+        let mut out = Vec::new();
+        match edit {
+            SceneEdit::New { name } => {
+                self.names.push(name.clone());
+                self.scenes.insert(name, Vec::new());
+            }
+            SceneEdit::Copy { scene, name } => {
+                let mut items = self.scenes.get(&scene).cloned().unwrap_or_default();
+                for i in &mut items {
+                    i.id = self.next;
+                    self.next += 1;
+                }
+                self.names.push(name.clone());
+                self.scenes.insert(name, items);
+            }
+            SceneEdit::Rename { scene, name } => {
+                if let Some(at) = self.names.iter().position(|n| *n == scene) {
+                    self.names[at].clone_from(&name);
+                    let items = self.scenes.remove(&scene).unwrap_or_default();
+                    self.scenes.insert(name.clone(), items);
+                    if let Some(own) = self.transitions.own.remove(&scene) {
+                        self.transitions.own.insert(name.clone(), own);
+                    }
+                    out.push(Update::SceneRenamed {
+                        from: scene,
+                        to: name,
+                    });
+                }
+            }
+            SceneEdit::Remove { scene, .. } => {
+                self.names.retain(|n| *n != scene);
+                self.scenes.remove(&scene);
+            }
+            SceneEdit::Transition { scene, name, ms } => match (scene, name) {
+                (Some(scene), Some(name)) => {
+                    let own = OwnTransition { name, ms };
+                    self.transitions.own.insert(scene, own);
+                }
+                (Some(scene), None) => {
+                    self.transitions.own.remove(&scene);
+                }
+                (None, name) => {
+                    let t = &mut self.transitions;
+                    t.current = name.unwrap_or_else(|| t.current.clone());
+                    t.ms = ms.unwrap_or(t.ms);
+                }
+            },
+        }
+        out.push(Update::Media(self.media()));
+        out
     }
 
     fn edit_source(&mut self, name: &str, e: SourceEdit) {
@@ -289,6 +386,23 @@ impl Fake {
                 vec![Update::ItemEnabled { scene, id, enabled }]
             }
             Request::Items { scene } => vec![self.detail(&scene)],
+            Request::Scene(edit) => self.edit_scene(edit),
+            Request::Studio(on) => {
+                self.studio = on;
+                vec![Update::Studio(on)]
+            }
+            Request::Collection { name, .. } => {
+                let empty = || (vec!["Scene".to_owned()], [("Scene".into(), vec![])].into());
+                let (names, scenes) = self.shelf.remove(&name).unwrap_or_else(empty);
+                let was = std::mem::replace(&mut self.collection, name);
+                let names = std::mem::replace(&mut self.names, names);
+                let scenes = std::mem::replace(&mut self.scenes, scenes);
+                self.shelf.insert(was, (names, scenes));
+                vec![
+                    Update::Scene(self.names[0].clone()),
+                    Update::Media(self.media()),
+                ]
+            }
             Request::EditItem { scene, id, edit } => {
                 self.edit(&scene, id, edit);
                 vec![Update::Media(self.media()), self.detail(&scene)]
@@ -307,6 +421,18 @@ impl Fake {
             } => {
                 self.add(&scene, "browser_source", &source, json!({ "url": url }));
                 vec![Update::Media(self.media()), self.detail(&scene)]
+            }
+            // A scene has filters too.
+            Request::Source { name } if self.has(&name) && !self.sources.contains_key(&name) => {
+                self.sources.insert(
+                    name.clone(),
+                    SourceDetail {
+                        source: name.clone(),
+                        filter_kinds: FILTERS.map(String::from).to_vec(),
+                        ..SourceDetail::default()
+                    },
+                );
+                self.answer(Request::Source { name })
             }
             Request::Source { name } => self
                 .sources
@@ -334,8 +460,10 @@ impl Fake {
                 use ac_core::event::OutputState as S;
                 vec![Update::Stream(if on { S::Started } else { S::Stopped })]
             }
-            Request::StartVirtualCam => vec![Update::Camera(true)],
-            Request::StopVirtualCam => vec![Update::Camera(false)],
+            Request::StartVirtualCam | Request::StopVirtualCam => {
+                self.camera = matches!(request, Request::StartVirtualCam);
+                vec![Update::Camera(self.camera)]
+            }
             Request::Shot { scene, .. } => self.shot(&scene).into_iter().collect(),
             // The fake OBS has no audio to measure.
             _ => Vec::new(),

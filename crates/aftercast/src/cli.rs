@@ -295,6 +295,11 @@ pub enum Command {
     Mcp,
     /// Print the shell integration snippet
     ShellHook { shell: Shell },
+    /// The scenes of OBS: list, put on, make, copy, rename, delete, and how they come on
+    Scene {
+        #[command(subcommand)]
+        action: SceneAction,
+    },
     /// Make overlays (specs/2026-11-23-overlay-plugins.md)
     Overlay {
         #[command(subcommand)]
@@ -697,6 +702,61 @@ pub enum ProjectAction {
         /// Folder name, episode or path (default: the last session or project)
         #[arg(long)]
         project: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SceneAction {
+    /// Every scene, what it is for and how it comes on (the one that is on is starred)
+    List {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Put a scene on
+    Show { scene: String },
+    /// Make an empty scene
+    New { name: String },
+    /// Make a new scene with everything another has
+    Copy { scene: String, name: String },
+    /// Give a scene another name; settings that name it follow
+    Rename { scene: String, name: String },
+    /// Delete a scene from OBS. This cannot be undone
+    Delete {
+        scene: String,
+        /// The scene that takes over what this one is for (the break, privacy, ...)
+        #[arg(long)]
+        instead: Option<String>,
+        /// Do not ask
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+    /// How scenes come on: `scene transition Fade --ms 300`, or `--scene BRB` for that one only
+    Transition {
+        /// One of OBS's transitions (default: list them)
+        name: Option<String>,
+        /// How long it takes, in milliseconds (50 to 20000)
+        #[arg(long, value_parser = clap::value_parser!(u32).range(50..=20_000))]
+        ms: Option<u32>,
+        /// Only for this scene
+        #[arg(long)]
+        scene: Option<String>,
+        /// The scene comes on as all the others again
+        #[arg(long, requires = "scene", conflicts_with_all = ["name", "ms"])]
+        same: bool,
+    },
+    /// Studio mode: what you change in the scene that is on waits until you put it on again
+    Studio {
+        /// on or off (default: say which it is)
+        #[arg(value_parser = ["on", "off"])]
+        to: Option<String>,
+    },
+    /// Go to another scene collection of OBS. Not while it streams or records
+    Collection {
+        /// Its name (default: list them)
+        name: Option<String>,
+        /// Make it, with one empty scene
+        #[arg(long, requires = "name")]
+        new: bool,
     },
 }
 

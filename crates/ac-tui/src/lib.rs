@@ -3938,6 +3938,9 @@ mod tests {
             samples: false,
             obs: Arc::new(ac_core::obs::Media {
                 camera: false,
+                transitions: Default::default(),
+                studio: false,
+                collections: Default::default(),
                 scenes: vec!["Code".into(), "BRB".into()],
                 audio: vec![ac_core::obs::Audio {
                     name: "Mic/Aux".into(),
