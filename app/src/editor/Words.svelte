@@ -55,6 +55,7 @@
     if (r) reveal(r.c?.n ?? P.chunks.findLast(c => c.cut && !c.noise && c.s <= t && c.n <= r.last).n, true);
   }
   function look() { looking = !looking; sought = ""; if (looking) tick().then(() => box?.focus()); }
+  $effect(() => { if (ui.finding) untrack(() => { ui.finding = false; if (!looking) look(); else box?.focus(); }); });
   const letterMenu = e => menu(e, [...FONTS.map(([name]) => [name, () => setLetters({ font: name }), null, letters.font === name]), "-",
     ["Larger", () => setLetters({ size: Math.min(28, letters.size + 1) })], ["Smaller", () => setLetters({ size: Math.max(13, letters.size - 1) })]], { under: e.currentTarget });
   let alone = $derived(!P.picture && !app.Q?.seq.clips.length); // sound alone: there is room for more beside the line

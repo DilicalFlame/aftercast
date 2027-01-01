@@ -2,7 +2,9 @@
   // Motion: the project's animations (ai/motion/<name>). The page plays here in a sandboxed
   // frame, told which moment to draw; a click on a still frame pins a note there; notes and
   // the storyboard's approval go to Claude, who builds; drafts and renders run as the job.
-  import { onDestroy } from "svelte";
+  import { can, hint, onKey } from "../ui/actions.svelte.js";
+  import { parts } from "./does.js";
+  import { onDestroy, onMount } from "svelte";
   import Chat from "./Chat.svelte";
   import Icon from "../ui/Icon.svelte";
   import Full, { fillScreen } from "../ui/Full.svelte";
@@ -67,14 +69,9 @@
   onDestroy(pause);
   const seek = at => { if (playing) pause(); t = Math.max(0, Math.min(info?.total ?? 0, at)); };
   const byFrame = n => seek(t + n / set.fps);
-  function keys(e) {
-    if (ui.view !== "motion" || e.target.closest("input:not([type=range]), textarea, select")) return;
-    if (e.key === " ") { e.preventDefault(); playing ? pause() : play(); }
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === "," || e.key === ".") byFrame(e.key === "," ? -1 : 1);
-    if (e.key.toLowerCase() === "f") fillScreen();
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); seek(t + (e.key === "ArrowLeft" ? -1 : 1) / (e.shiftKey ? 5 : 25)); }
-  }
+  onMount(() => can("motion", { play: () => (playing ? pause() : play()), "frame-back": () => byFrame(-1), "frame-on": () => byFrame(1), "fill-screen": fillScreen,
+    "second-back": () => seek(t - 1), "second-on": () => seek(t + 1), "five-back": () => seek(t - 5), "five-on": () => seek(t + 5), ...parts }));
+  function keys(e) { if (ui.view === "motion" && !e.target.closest("input:not([type=range]), textarea, select") && onKey(e)) e.preventDefault(); }
 
   // The frame scaled to fit its place.
   let k = $derived(info ? Math.min(box.w / info.size[0], box.h / info.size[1]) || 0 : 0);
@@ -149,9 +146,9 @@
     </div>
     {#if show === "page" && info}
       <div class="play">
-        <button class="tool" title="One frame back (the comma)" aria-label="One frame back" onclick={() => byFrame(-1)}><Icon name="stepb" /></button>
-        <button class="go" aria-label={playing ? "Pause" : "Play"} title="{playing ? 'Pause' : 'Play'} (Space)" onclick={() => (playing ? pause() : play())}><Icon name={playing ? "pause" : "play"} size={22} /></button>
-        <button class="tool" title="One frame on (the full stop)" aria-label="One frame on" onclick={() => byFrame(1)}><Icon name="stepf" /></button>
+        <button class="tool" title="One frame back{hint("frame-back")}" aria-label="One frame back" onclick={() => byFrame(-1)}><Icon name="stepb" /></button>
+        <button class="go" aria-label={playing ? "Pause" : "Play"} title="{playing ? 'Pause' : 'Play'}{hint("play")}" onclick={() => (playing ? pause() : play())}><Icon name={playing ? "pause" : "play"} size={22} /></button>
+        <button class="tool" title="One frame on{hint("frame-on")}" aria-label="One frame on" onclick={() => byFrame(1)}><Icon name="stepf" /></button>
         <b>{clock(t)}</b>
         <div class="time">
           <input type="range" min="0" max={info.total} step="0.01" value={t} aria-label="Time" style:--p="{(t / info.total) * 100}%" oninput={e => seek(+e.target.value)}>

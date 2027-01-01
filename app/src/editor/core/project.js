@@ -1,5 +1,6 @@
 // The project as the server sent it, what the page works out from it, and the timeline kept.
 import { audio } from "../player.js";
+import { differ } from "../seq/differ.js";
 import { poll } from "./jobs.js";
 import { api, app, esc, fail, nr, skipped, tl, toast, ui, unfolded } from "./state.svelte.js";
 import { lineAt, overlap, view } from "./time.js";
@@ -9,7 +10,7 @@ export async function change(path, body) { try { apply(await api(path, body)); }
 // One step back through the edit, or forward again.
 export async function stepBack(redo) { try { apply(await api("api/history", { redo })); await loadSeq(); toast(redo ? "Redone" : "Undone", false, 1200); } catch (e) { toast(esc(e.message || e)); } }
 /* ---- the timeline: clips on tracks over the edit, in recording seconds (ai/timeline.json) ---- */
-export async function loadSeq() { try { app.Q = await api("api/seq"); syncVoice(); } catch (e) { fail(e); } }
+export async function loadSeq() { try { app.Q = await api("api/seq"); kept = app.Q.seq; syncVoice(); } catch (e) { fail(e); } }
 // What plays after the recording ends is in the transcript: its lines move and go with their
 // clips, and what is new on the voiceover track is listened to.
 let voiced = "";
@@ -26,14 +27,41 @@ async function syncVoice() {
   } catch (e) { fail(e); }
 }
 let saving = Promise.resolve();
-// At once in the page, then on the server, where each save is one step of undo.
+let kept = null; // the timeline as the file has it: what is tried under a dragger is not in it
 let saves = 0; // the saves asked for: only the last one's answer replaces what the page has
-export function saveSeq(seq) {
+function took(got, me) { if (me !== saves) return; const grown = got.seq.tail !== kept?.tail; app.Q = got; kept = got.seq; syncVoice(); return grown && load().then(loadVideos); }
+// At once in the page, then on the server, where each save is one step of undo. A change to
+// one clip, one track or the whole goes as that, so that the step says what it was.
+export function saveSeq(seq, name) {
+  const one = kept && differ(kept, seq);
   app.Q = { ...app.Q, seq };
-  const me = ++saves;
-  saving = saving.then(() => api("api/seq", { seq })).then(got => { if (me === saves) { app.Q = got; syncVoice(); } }, fail);
+  if (one === "same") return saving;
+  const me = ++saves; kept = seq;
+  saving = saving.then(() => (one ? api("api/seq/do", { change: one }) : api("api/seq", { seq, name }))).then(got => { if (me === saves) { app.Q = got; kept = got.seq; syncVoice(); } }, fail);
   return saving;
 }
+// One change, made by the core (`Do` in ac-render): the clips it made, or null when it refused.
+export function doSeq(change) {
+  const me = ++saves; trying = null;
+  const done = saving.then(() => api("api/seq/do", { change, original: ui.original })).then(async got => { await took(got, me); return got.made; });
+  saving = done.catch(() => {});
+  return done.catch(e => { if (me === saves && kept) app.Q = { ...app.Q, seq: kept }; fail(e); return null; });
+}
+// The same, only looked at while something is dragged: one question at a time, the newest next.
+let trying = null, asking = false;
+export async function tryDo(change) {
+  trying = change; if (asking) return;
+  asking = true;
+  while (trying) {
+    const c = trying, P = app.P; trying = null;
+    const plan = ui.original ? [{ start: 0, end: P.recorded, speed: 1 }] : P.plan.filter(s => s.start < P.recorded);
+    const media = Object.fromEntries(Object.entries(app.Q.media).map(([id, m]) => [id, { kind: m.kind, len: m.len }]));
+    const me = saves, got = await api("api/seq/do", { change: c, try: { seq: kept, plan, recorded: P.recorded, media } }).catch(() => null);
+    if (got && me === saves) app.Q = { ...app.Q, seq: got.seq, preview: { ...app.Q.preview, stale: true } };
+  }
+  asking = false;
+}
+export function dropTry() { trying = null; saves++; if (kept) app.Q = { ...app.Q, seq: kept }; } // back to what is kept
 /* ---- the project as the server sent it, and what the page works out from it ---- */
 function gapInfo(g) { // one pause: how long it is, and how long it plays
   const P = app.P, quiet = g[1] - g[0] - overlap(g[0], g[1], P.removed);

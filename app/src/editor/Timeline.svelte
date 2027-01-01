@@ -3,10 +3,11 @@
   // (the waveform, with its own tools), sound tracks under it. Clips are dragged to move
   // (across tracks of their kind too), their ends to trim; they snap to the playhead, to
   // lines and to each other (Alt: they do not).
+  import { hint } from "../ui/actions.svelte.js";
   import { onMount, untrack } from "svelte";
   import { view, zoom, app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, clipsOn, trackOf, media, scenesTrack, copy, clipMenu, laneMenu, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, recAt, saveGrown, addImport, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
+  import { tlx, clipsOn, trackOf, media, scenesTrack, copy, clipMenu, laneMenu, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, addImport, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import { innerHeight } from "svelte/reactivity/window";
   import { sized } from "../ui/sized.svelte.js";
@@ -17,7 +18,7 @@
   import { wheelAlong, RULER } from "./wave.js";
   import { everyFrame } from "./frames.js";
   import { add } from "./elements.svelte.js";
-  import { saveSeq, openPanel, publish, loadPublish } from "./core.svelte.js";
+  import { saveSeq, doSeq, tryDo, openPanel, publish, loadPublish } from "./core.svelte.js";
 
   let { detail = $bindable() } = $props();
   // The chapters of a recording of sound: they stand where the pictures would.
@@ -79,40 +80,27 @@
     // What a clip's edges snap to: the playhead, the other clips, the lines' starts.
     const marks = [ax(audio.currentTime), ...s0.clips.filter(x => x.id !== c.id).flatMap(x => [ax(x.start), ax(x.end)]), ...app.P.chunks.filter(x => !x.cut && !x.noise).map(x => ax(x.s))];
     const snap = (t, ev) => { if (ev.altKey || !tlx.snap) return t; let best = t, d = 7 * len; for (const m of marks) if (Math.abs(m - t) < d) { d = Math.abs(m - t); best = m; } return best; };
-    let moved = false;
+    let to = null; // what the drag would do, asked of the core on the way
+    const say = clips => tryDo((to = { do: "lay", clips }));
     const move = ev => {
-      const dt = (ev.clientX - x0) * len; if (!moved && Math.abs(ev.clientX - x0) < 3) return;
-      moved = true; held = { id: c.id, what };
-      const s = copy(), x = s.clips.find(y => y.id === c.id); if (!x) return;
-      // Moved or drawn out past the end, a clip takes the video with it.
-      const top = Math.max(0, ax(0)), end = Infinity;
+      const dt = (ev.clientX - x0) * len; if (!to && Math.abs(ev.clientX - x0) < 3) return;
+      held = { id: c.id, what };
+      const top = Math.max(0, ax(0));
       if (what === "move") {
         // The start or the end, whichever is nearer something to snap to.
         let a = a0 + dt; const da = snap(a, ev) - a, db = snap(b0 + dt, ev) - (b0 + dt);
-        a += da && (!db || Math.abs(da) <= Math.abs(db)) ? da : db;
-        a = Math.max(top, Math.min(end - (b0 - a0), a));
-        x.start = +recAt(a).toFixed(3); x.end = +recAt(a + (b0 - a0)).toFixed(3);
-        // The others picked go as far; one clip alone may go across tracks of its kind.
-        for (const id of group) {
-          const g0 = s0.clips.find(y => y.id === id), g = s.clips.find(y => y.id === id), d = a - a0;
-          g.start = +recAt(Math.max(top, ax(g0.start) + d)).toFixed(3); g.end = +recAt(Math.min(end, ax(g0.end) + d)).toFixed(3);
-        }
+        a = Math.max(top, a + (da && (!db || Math.abs(da) <= Math.abs(db)) ? da : db));
+        // One clip alone may go across tracks of its kind; the others picked go as far as it.
         const y = ev.clientY - body.getBoundingClientRect().top, row = rows.find(r => r.t && y >= r.top && y < r.top + r.h);
-        if (!group.length && row && row.t.kind === kind && !row.t.lock) x.track = row.t.id;
+        const track = !group.length && row && row.t.kind === kind && !row.t.lock ? row.t.id : undefined;
+        say([{ id: c.id, on: a, off: a + (b0 - a0), track }, ...group.map(id => { const g = s0.clips.find(y => y.id === id); return { id, on: Math.max(top, ax(g.start) + a - a0), off: ax(g.end) + a - a0 }; })]);
       } else if (what === "start") {
-        const a = Math.max(top, Math.min(b0 - 0.1, snap(a0 + dt, ev)));
-        x.start = +recAt(a).toFixed(3);
-        const k = media(c0)?.kind; if (k === "video" || k === "audio") x.from = +Math.max(0, (c0.from || 0) + (a - a0)).toFixed(3);
-      } else {
-        const b = Math.min(end, Math.max(a0 + 0.1, snap(b0 + dt, ev)));
-        x.end = +recAt(b).toFixed(3);
-      }
-      app.Q = { ...app.Q, seq: s };
+        const a = Math.max(top, Math.min(b0 - 0.1, snap(a0 + dt, ev))), k = media(c0)?.kind;
+        say([{ id: c.id, on: a, off: b0, from: k === "video" || k === "audio" ? (c0.from || 0) + (a - a0) : undefined }]);
+      } else say([{ id: c.id, on: a0, off: Math.max(a0 + 0.1, snap(b0 + dt, ev)) }]);
     };
-    const up = () => {
-      removeEventListener("pointermove", move); held = null;
-      if (moved) { const seq = JSON.parse(JSON.stringify(app.Q.seq)); saveGrown(seq, Math.max(...seq.clips.map(x => ax(x.end)))); }
-    };
+    // Moved or drawn out past the end, a clip takes the video with it.
+    const up = () => { removeEventListener("pointermove", move); held = null; if (to) doSeq(to); };
     addEventListener("pointermove", move); addEventListener("pointerup", up, { once: true });
   }
   function lane(e, t) { // a click on a track's empty place: the playhead goes there
@@ -190,8 +178,8 @@
   <div class="heads">
     <div class="tools" style:height="{RULER}px">
       <button aria-pressed={tlx.snap} title="Line things up as they are dragged (hold Alt: not this once)" aria-label="Line things up" onclick={() => setSnap(!tlx.snap)}><Icon name="magnet" size={16} /></button>
-      <button title="Further away (-, or Ctrl and the wheel). Double click: all of it (0)" aria-label="Further away" onclick={() => zoom(2)} ondblclick={() => view(0, Infinity)}><Icon name="minus" size={18} /></button>
-      <button title="Closer (+, or Ctrl and the wheel)" aria-label="Closer" onclick={() => zoom(0.5)}><Icon name="plus" size={18} /></button>
+      <button title="Further away{hint("further")}, or Ctrl and the wheel. Double click: all of it{hint("see-all")}" aria-label="Further away" onclick={() => zoom(2)} ondblclick={() => view(0, Infinity)}><Icon name="minus" size={18} /></button>
+      <button title="Closer{hint("closer")}, or Ctrl and the wheel" aria-label="Closer" onclick={() => zoom(0.5)}><Icon name="plus" size={18} /></button>
     </div>
     {#each rows as r (r.t?.id ?? (r.parts ? "parts" : "voice"))}
       {#if r.parts}

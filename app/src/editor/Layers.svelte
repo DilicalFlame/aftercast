@@ -1,6 +1,7 @@
 <script>
   // What shows at the playhead, the front one first: picked by a click, put over or under
   // by dragging a row onto another.
+  import { hint } from "../ui/actions.svelte.js";
   import { everyFrame } from "./frames.js";
   import Icon from "../ui/Icon.svelte";
   import { app, audio, ax, clock, saveSeq, keepVideo } from "./core.svelte.js";
@@ -28,14 +29,14 @@
       const next = i + Math.sign(to - from);
       swap(s, order[i], order[next]); [order[i], order[next]] = [order[next], order[i]];
     }
-    saveSeq(s);
+    saveSeq(s, "Changed the order of the layers");
   }
   let at = $derived(layers.findIndex(l => l.c.id === tlx.clip)), many = $derived(picked().length);
 </script>
 
 <div class="phead"><h2>Layers</h2>
-  <button class="tool" disabled={many < 2 && !layers[at]?.c.group} title={layers[at]?.c.group ? "Take the group apart (Ctrl Shift G)" : "Make those chosen one group (Ctrl G)"} aria-label="Group" onclick={() => group(!layers[at]?.c.group)}><Icon name="folderplus" size={18} /></button>
-  <button class="tool" disabled={!many} title="Remove (Delete)" aria-label="Remove" onclick={() => removeClip()}><Icon name="trash" size={18} /></button></div>
+  <button class="tool" disabled={many < 2 && !layers[at]?.c.group} title={layers[at]?.c.group ? "Take the group apart" + hint("ungroup") : "Make those chosen one group" + hint("group")} aria-label="Group" onclick={() => group(!layers[at]?.c.group)}><Icon name="folderplus" size={18} /></button>
+  <button class="tool" disabled={!many} title="Remove{hint("clip-remove")}" aria-label="Remove" onclick={() => removeClip()}><Icon name="trash" size={18} /></button></div>
 <p class="what">What shows at {clock(ax(now), 0)}, the front one first</p>
 <div class="pbox" role="listbox" aria-label="Layers at the playhead" aria-multiselectable="true">
   {#each layers as { c, track }, i (c.id)}

@@ -2,6 +2,8 @@
   // Shorts, clips and topic videos cut from the whole one. Each is a title and stretches of
   // the recording in order; it plays here straight from the recording, as it will be
   // exported, and is exported on its own or with the rest. Its parts are in shorts/.
+  import { can, hint, onKey } from "../ui/actions.svelte.js";
+  import { parts } from "./does.js";
   import { onMount, untrack } from "svelte";
   import { innerWidth, innerHeight } from "svelte/reactivity/window";
   import { everyFrame } from "./frames.js";
@@ -49,21 +51,14 @@
 
   const fresh = () => short.fresh(play.vid?.currentTime || 0);
   const find = () => { side = "chat"; sendAsk(app.Prompts.find(p => p.id === "first0")?.text ?? "Find the shorts, clips and topic videos in this recording. Frame every short with layers."); };
-  function key(e) {
-    if (typingIn(e) || e.ctrlKey || e.metaKey || e.altKey || !play.vid) return;
-    const k = e.key.toLowerCase(), inIt = sel && !play.free;
-    if (k === " " || k === "k") play.toggle();
-    else if (k === "arrowleft" || k === "j") play.move(e.shiftKey ? -5 : -1);
-    else if (k === "arrowright" || k === "l") play.move(e.shiftKey ? 5 : 1);
-    else if (k === ",") play.byFrame(-1); else if (k === ".") play.byFrame(1);
-    else if (k === "f") fillScreen();
-    else if (k === "home" && sel) play.seekItem(0);
-    else if (k === "[" && inIt) short.setRange(play.at, { start: +play.source.toFixed(2) });
-    else if (k === "]" && inIt) short.setRange(play.at, { end: +play.source.toFixed(2) });
-    else if (k === "s" && inIt) short.split(play.at, play.source);
-    else return;
-    e.preventDefault(); letGo(e);
-  }
+  const inIt = () => !!sel && !play.free && !!play.vid, vid = () => !!play.vid;
+  onMount(() => can("shorts", {
+    play: [play.toggle, vid], "play-toggle": [play.toggle, vid], "second-back": [() => play.move(-1), vid], "second-on": [() => play.move(1), vid], "short-back": [() => play.move(-1), vid], "short-on": [() => play.move(1), vid],
+    "five-back": [() => play.move(-5), vid], "five-on": [() => play.move(5), vid], "frame-back": [() => play.byFrame(-1), vid], "frame-on": [() => play.byFrame(1), vid], "fill-screen": fillScreen, "to-start": [() => play.seekItem(0), () => !!sel && vid()],
+    "from-here": [() => short.setRange(play.at, { start: +play.source.toFixed(2) }), inIt], "to-here": [() => short.setRange(play.at, { end: +play.source.toFixed(2) }), inIt], "stretch-split": [() => short.split(play.at, play.source), inIt],
+    undo: () => stepBack().then(loadVideos), redo: () => stepBack(true).then(loadVideos), ...parts,
+  }));
+  function key(e) { if (!typingIn(e) && onKey(e)) { e.preventDefault(); letGo(e); } }
 </script>
 
 <svelte:document onkeydown={key} />
@@ -79,8 +74,8 @@
     <Picture {short} {play} {frame} animating={bottom === "animate"} />
     <div class="play">
       <div class="time"><b>{clock(play.free ? play.source : play.pos, 0)}</b><small>{play.free ? "in the recording" : "of " + clock(sel.length, 0)}</small></div>
-      <div role="group" aria-label="Playback"><button class="tool five" title="Back five seconds (Shift and the left arrow)" aria-label="Back five seconds" onclick={() => play.step(-5)}><Icon name="b10" /></button><button class="tool" title="One frame back (the comma)" aria-label="One frame back" onclick={() => play.byFrame(-1)}><Icon name="stepb" /></button><button class="go" title="Play or pause (Space)" aria-label={play.playing ? "Pause" : "Play"} onclick={play.toggle}><Icon name={play.playing ? "pause" : "play"} size={22} /></button><button class="tool" title="One frame on (the full stop)" aria-label="One frame on" onclick={() => play.byFrame(1)}><Icon name="stepf" /></button><button class="tool five" title="On five seconds (Shift and the right arrow)" aria-label="On five seconds" onclick={() => play.step(5)}><Icon name="f10" /></button><button class="tool" class:lit={play.round} aria-pressed={play.round} title="Play it round and round" aria-label="Round and round" onclick={() => (play.round = !play.round)}><Icon name="loop" size={18} /></button></div>
-      <div class="end"><Full /><button class="tool" title="Undo (Ctrl Z)" aria-label="Undo" onclick={() => stepBack().then(loadVideos)}><Icon name="undo" /></button><button class="tool" title="Redo (Ctrl Y)" aria-label="Redo" onclick={() => stepBack(true).then(loadVideos)}><Icon name="redo" /></button></div>
+      <div role="group" aria-label="Playback"><button class="tool five" title="Back five seconds{hint("five-back")}" aria-label="Back five seconds" onclick={() => play.step(-5)}><Icon name="b10" /></button><button class="tool" title="One frame back{hint("frame-back")}" aria-label="One frame back" onclick={() => play.byFrame(-1)}><Icon name="stepb" /></button><button class="go" title="Play or pause{hint("play")}" aria-label={play.playing ? "Pause" : "Play"} onclick={play.toggle}><Icon name={play.playing ? "pause" : "play"} size={22} /></button><button class="tool" title="One frame on{hint("frame-on")}" aria-label="One frame on" onclick={() => play.byFrame(1)}><Icon name="stepf" /></button><button class="tool five" title="On five seconds{hint("five-on")}" aria-label="On five seconds" onclick={() => play.step(5)}><Icon name="f10" /></button><button class="tool" class:lit={play.round} aria-pressed={play.round} title="Play it round and round" aria-label="Round and round" onclick={() => (play.round = !play.round)}><Icon name="loop" size={18} /></button></div>
+      <div class="end"><Full /><button class="tool" title="Undo{hint("undo")}" aria-label="Undo" onclick={() => stepBack().then(loadVideos)}><Icon name="undo" /></button><button class="tool" title="Redo{hint("redo")}" aria-label="Redo" onclick={() => stepBack(true).then(loadVideos)}><Icon name="redo" /></button></div>
     </div>
     <Dock {short} {play} {frame} {bottom} ondock={dock} />
   </div>

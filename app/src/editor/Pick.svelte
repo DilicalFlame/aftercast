@@ -1,5 +1,6 @@
 <script>
   // What can be done with the stretch chosen: a bar over it.
+  import { hint, keyOf } from "../ui/actions.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import { app, ui, ax, pickOn, pickDo, overlap, askAbout, videoFrom, start } from "./core.svelte.js";
   import { copyPart } from "./seq.svelte.js";
@@ -14,21 +15,21 @@
     const [a, b] = ui.pick, at = { clientX: e.clientX, clientY: e.clientY };
     menu(e, [["Hear it again, write the words anew", () => start("api/hear", { range: [a, b] })], ["Hear it again with another ear", () => menu(at, hearItems([a, b]))], app.A?.claude && ["Ask Claude about it", () => askAbout(a, b)],
       ["Make a short of it", () => videoFrom(a, b)], ui.video && ui.video !== "full" && ["Add it to the short that is open", () => videoFrom(a, b, true)],
-      overlap(a, b, app.P.removed) >= 0.05 && ["Put back what was cut here", () => pickDo("restore")], "-", ["Zoom to it", () => pickDo("zoom"), "E"]], { under: e.currentTarget });
+      overlap(a, b, app.P.removed) >= 0.05 && ["Put back what was cut here", () => pickDo("restore")], "-", ["Zoom to it", () => pickDo("zoom"), keyOf("pick-zoom")]], { under: e.currentTarget });
   }
 </script>
 
 {#if on}
   <div class="pick" bind:this={me} bind:clientWidth={wide} role="toolbar" tabindex="-1" aria-label="The stretch chosen" style:left="{left}px" style:top="{Math.max(34, top - 54)}px" onpointerdown={e => e.stopPropagation()}>
     <b>{len.toFixed(1)} s</b>
-    <button title="Play it (Space)" onclick={() => pickDo("play")}><Icon name="play" size={17} />Play</button>
-    <button aria-pressed={ui.loop} title="Again and again (L)" onclick={() => pickDo("loop")}><Icon name="loop" size={17} />Loop</button>
-    <button title="How it sounds with this gone (V)" onclick={() => pickDo("preview")}><Icon name="trans" size={17} />Hear the join</button>
-    <button class="cut" title="Cut it (Delete)" onclick={() => pickDo("cut")}><Icon name="cut" size={17} />Cut</button>
-    <button title="No sound, the same time (Q)" onclick={() => pickDo("mute")}><Icon name="mute" size={17} />Silence</button>
-    <button title="Its picture and sound, to paste anywhere (Ctrl C)" onclick={copyPart}><Icon name="copy" size={17} />Copy</button>
+    <button title="Play it{hint("play")}" onclick={() => pickDo("play")}><Icon name="play" size={17} />Play</button>
+    <button aria-pressed={ui.loop} title="Again and again{hint("pick-loop")}" onclick={() => pickDo("loop")}><Icon name="loop" size={17} />Loop</button>
+    <button title="How it sounds with this gone{hint("pick-preview")}" onclick={() => pickDo("preview")}><Icon name="trans" size={17} />Hear the join</button>
+    <button class="cut" title="Cut it{hint("pick-cut")}" onclick={() => pickDo("cut")}><Icon name="cut" size={17} />Cut</button>
+    <button title="No sound, the same time{hint("pick-mute")}" onclick={() => pickDo("mute")}><Icon name="mute" size={17} />Silence</button>
+    <button title="Its picture and sound, to paste anywhere{hint("copy")}" onclick={copyPart}><Icon name="copy" size={17} />Copy</button>
     <button aria-label="More" title="More" onclick={more}><Icon name="more" size={18} /></button>
-    <button aria-label="Let it go" title="Let it go (Esc)" onclick={() => pickDo("clear")}><Icon name="close" size={16} /></button>
+    <button aria-label="Let it go" title="Let it go{hint("let-go")}" onclick={() => pickDo("clear")}><Icon name="close" size={16} /></button>
   </div>
 {/if}
 

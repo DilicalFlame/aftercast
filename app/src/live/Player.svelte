@@ -5,6 +5,7 @@
   import { clock } from "../lib/time.js";
   import { go, name, say } from "../shell/shell.svelte.js";
   import { read } from "../shell/places.js";
+  import { can, onKey } from "../ui/actions.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import Full, { fillScreen } from "../ui/Full.svelte";
   import { menu } from "../ui/Menu.svelte";
@@ -49,10 +50,11 @@
   function up(e) { if (dragging) { dragging = false; to(at(e)); } }
   const show = s => (s < zero ? "-" + clock(zero - s) : clock(s - zero));
   function keys(e) {
-    if (!on || !film || e.ctrlKey || e.metaKey || e.altKey || e.target.closest("input, textarea, dialog, [popover]")) return;
-    const act = { " ": play, k: play, arrowleft: () => to(t - 10), arrowright: () => to(t + 10), m: mark, f: full, l: back }[e.key.toLowerCase()];
-    if (act) { e.preventDefault(); act(); }
+    if (!on || !film || e.target.closest("input, textarea, dialog, [popover]")) return;
+    if (onKey(e, ["player"])) e.preventDefault();
   }
+  const there = () => !!film;
+  onMount(() => can("player", { play: [play, there], "play-toggle": [play, there], "ten-back": [() => to(t - 10), there], "ten-on": [() => to(t + 10), there], "live-mark": [mark, there], "fill-screen": [full, there], "to-live": [back, there] }));
 </script>
 
 <svelte:window onkeydown={keys} />

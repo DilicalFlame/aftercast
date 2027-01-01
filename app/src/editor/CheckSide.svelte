@@ -1,5 +1,6 @@
 <script>
   // Beside what Check found: where it is, what it saves, and the keys for doing it quickly.
+  import { keyOf } from "../ui/actions.svelte.js";
   import { app, ui, skipped, clock, toEdit, kept, load } from "./core.svelte.js";
   import { laid, scenesTrack, media, clipUrl } from "./seq.svelte.js";
   import Icon from "../ui/Icon.svelte";
@@ -14,7 +15,7 @@
   {#if face}<img src={face} alt="">{/if}
   <dl><dt>Starts at</dt><dd>{clock(toEdit(it.at), 0)}</dd>{#if saves}<dt>Saves</dt><dd>{saves.toFixed(1)} s</dd><dt>All of it after</dt><dd>{clock(P.length - saves, 0)}</dd>{/if}</dl>
   <h3>Without the mouse</h3>
-  <dl>{#each [["Cut it", "C"], ["Keep it", "S"], ["Play it", "P"], ["Next, back", "J K"], ["Undo", "Ctrl Z"]] as [n, k]}<dt>{n}</dt><dd><kbd>{k}</kbd></dd>{/each}</dl>
+  <dl>{#each [["Cut it", "check-cut"], ["Keep it", "check-keep"], ["Play it", "check-play"], ["Next", "check-next"], ["Back", "check-back"], ["Undo", "undo"]] as [n, id]}{#if keyOf(id)}<dt>{n}</dt><dd><kbd>{keyOf(id)}</kbd></dd>{/if}{/each}</dl>
   <span class="grow"></span>
   {#if skipped.size}<button class="btn small raised" onclick={unskip}><Icon name="eye" size={18} />Show {skipped.size} you kept</button>{/if}
 </aside>

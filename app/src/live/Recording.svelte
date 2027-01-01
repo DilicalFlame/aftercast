@@ -1,9 +1,11 @@
 <script>
   // While it records: the chapter you are in and what comes next, what was marked, and the takes
   // so far. Nothing is ever cut from the file, only left out of the edit.
+  import { onMount } from "svelte";
   import { api } from "../lib/api.js";
   import { clock } from "../lib/time.js";
   import { fail } from "../shell/shell.svelte.js";
+  import { act, can, hint, keyOf, onKey } from "../ui/actions.svelte.js";
   import Dialog from "../ui/Dialog.svelte";
   import { editScene } from "../overlays/store.svelte.js";
   import Icon from "../ui/Icon.svelte";
@@ -33,15 +35,15 @@
   let fine = $state(Date.now()), quiet = $derived(m && !still && recording(v) ? (L.now, (Date.now() - Math.max(L.heard, fine)) / 1000) : 0);
   $effect(() => { if (still) fine = Date.now(); });
   let deaf = $derived(v.record.silent_mic_s > 0 && quiet > v.record.silent_mic_s);
-  const ACTS = {
-    c: () => (box = { do: "chapter", t: stamp() }), m: () => tell("mark", { pressed_at: stamp(), ...by }), n: () => field.focus(),
-    x: () => tell("retake", { pressed_at: stamp(), ...by }), X: () => tell("retake", { since_mark: true, pressed_at: stamp(), ...by }),
-    " ": () => tell("record", { action: still ? "resume" : "pause" }), p: () => tell("privacy", by), o: () => editScene(v.state.scene ?? v.scenes.main),
-  };
+  const pause = () => tell("record", { action: still ? "resume" : "pause" });
+  onMount(() => can("record", {
+    "live-chapter": () => (box = { do: "chapter", t: stamp() }), "live-mark": () => tell("mark", { pressed_at: stamp(), ...by }), "live-note": () => field.focus(),
+    "take-cut": () => tell("retake", { pressed_at: stamp(), ...by }), "take-cut-mark": () => tell("retake", { since_mark: true, pressed_at: stamp(), ...by }),
+    "record-pause": pause, "live-hide": () => tell("privacy", by), "live-scene": () => editScene(v.state.scene ?? v.scenes.main),
+  }));
   function keys(e) {
-    if (!on || box || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest("input, textarea, [contenteditable], dialog, [popover]")) return;
-    const act = ACTS[e.key] ?? ACTS[e.key.toLowerCase()];
-    if (act) { e.preventDefault(); act(); }
+    if (!on || box || e.repeat || e.target.closest("input, textarea, [contenteditable], dialog, [popover]")) return;
+    if (onKey(e, ["record"])) e.preventDefault();
   }
   let noted = null; // when the note was begun
   function write(e) { if (e.key === "Escape") { note = ""; field.blur(); } if (e.key !== "Enter" || !note.trim()) return; tell("note", { text: note.trim(), pressed_at: noted ?? stamp(), ...by }); note = ""; noted = null; field.blur(); }
@@ -57,13 +59,13 @@
         <h1 title={here?.title}>{here?.title ?? "No chapter yet"}</h1>
         {#if min}<div class="gauge" class:late={into > min * 60}><i style:width="{Math.min(100, into / min / 0.6)}%"></i></div>{/if}
         <p class="dim">{here ? `${clock(into)} into this.` : `${clock(now)} so far.`}{min ? ` You planned about ${min} minutes.` : ""}</p>
-        {#if still}<div class="halt"><b>Paused</b><p>Nothing is being kept. OBS and your mic stay ready.</p><button class="btn big" onclick={ACTS[" "]}><Icon name="play" size={18} />Go on</button></div>
+        {#if still}<div class="halt"><b>Paused</b><p>Nothing is being kept. OBS and your mic stay ready.</p><button class="btn big" onclick={pause}><Icon name="play" size={18} />Go on</button></div>
         {:else}<div class="after"><div>{#if next[0]}<small>Next</small><h2>{next[0].title}</h2>{#if next[1]}<p>Then {next[1].title}</p>{/if}{/if}</div>
           <span>{#if next[0]}<button class="btn raised" onclick={() => tell("checkpoint", { title: next[0].title, pressed_at: stamp(), ...by })}><Icon name="flag" size={16} />Start this chapter</button>{/if}<button class="btn" onclick={() => (box = "plan")}><Icon name="note" size={16} />{items.length ? "Change the plan" : "Plan the chapters"}</button></span></div>{/if}
       </section>
       <section class="panel marks"><h2>Marks and notes</h2>
         <div class="list">{#each list as [t, icon, w]}<div><time>{clock(at(v, t) ?? 0)}</time><Icon name={icon} size={16} /><span title={w}>{w}</span></div>{:else}<p class="dim">Nothing yet</p>{/each}</div>
-        <label><input bind:this={field} bind:value={note} placeholder="Write a note" aria-label="Write a note" maxlength="500" onfocus={() => (noted = stamp())} onkeydown={write}><kbd>N</kbd></label></section>
+        <label><input bind:this={field} bind:value={note} placeholder="Write a note" aria-label="Write a note" maxlength="500" onfocus={() => (noted = stamp())} onkeydown={write}><kbd>{keyOf("live-note")}</kbd></label></section>
       <Takes {own} />
       {#if deaf}<div class="deaf" role="alert"><Icon name="mute" size={38} /><div><h1>I cannot hear you</h1><p>{m.name.replace(/^Microphone \((.*)\)$/, "$1")} {m.muted ? "is off" : `has been silent for ${Math.round(quiet)} seconds`}. Still recording.</p></div>
         {#if m.muted}<button class="btn big" onclick={() => { tell("mute", { input: m.name, on: false }); fine = Date.now(); }}><Icon name="mic" size={18} />Turn it on</button>{/if}<button class="btn big" onclick={() => (fine = Date.now() + 60000)}>I am just quiet</button></div>{/if}
@@ -72,10 +74,10 @@
       {#if m}<div class="heard"><p><span>Mic was heard</span><b class:red={deaf}>{m.muted ? "It is off" : quiet < 3 ? "Just now" : `${Math.round(quiet)} s ago`}</b></p>{#if v.record.silent_mic_s}<p><span>If it goes quiet</span><b>Warns after {v.record.silent_mic_s} s</b></p>{/if}</div>{/if}<OnScreen h="On screen" /></aside>
   </div>
   <nav aria-label="What to do now">
-    <button onclick={ACTS.c}><Icon name="flag" size={17} />New chapter<kbd>C</kbd></button><button onclick={ACTS.m}><Icon name="star" size={17} />Mark<kbd>M</kbd></button><button onclick={ACTS.n}><Icon name="note" size={17} />Note<kbd>N</kbd></button><hr>
-    <button title="Leaves it out of the edit. The file keeps it" onclick={ACTS.x}><Icon name="cut" size={17} />Cut last {v.record.retake_s} s<kbd>X</kbd></button><button title="Leaves out everything since the last mark, chapter or cut  Shift X" onclick={ACTS.X}><Icon name="undo" size={17} />Back to last mark</button><hr>
-    <button onclick={ACTS[" "]}><Icon name={still ? "play" : "pause"} size={17} />{still ? "Go on" : "Pause"}<kbd>Space</kbd></button>
-    <button aria-pressed={v.state.privacy} onclick={ACTS.p}><Icon name={v.state.privacy ? "eye" : "lock"} size={17} />{v.state.privacy ? "Show my screen" : "Hide my screen"}<kbd>P</kbd></button>
+    <button onclick={() => act("live-chapter", null, ["record"])}><Icon name="flag" size={17} />New chapter<kbd>{keyOf("live-chapter")}</kbd></button><button onclick={() => act("live-mark", null, ["record"])}><Icon name="star" size={17} />Mark<kbd>{keyOf("live-mark")}</kbd></button><button onclick={() => act("live-note", null, ["record"])}><Icon name="note" size={17} />Note<kbd>{keyOf("live-note")}</kbd></button><hr>
+    <button title="Leaves it out of the edit. The file keeps it" onclick={() => act("take-cut", null, ["record"])}><Icon name="cut" size={17} />Cut last {v.record.retake_s} s<kbd>{keyOf("take-cut")}</kbd></button><button title="Leaves out everything since the last mark, chapter or cut{hint("take-cut-mark")}" onclick={() => act("take-cut-mark", null, ["record"])}><Icon name="undo" size={17} />Back to last mark</button><hr>
+    <button onclick={pause}><Icon name={still ? "play" : "pause"} size={17} />{still ? "Go on" : "Pause"}<kbd>{keyOf("record-pause")}</kbd></button>
+    <button aria-pressed={v.state.privacy} onclick={() => act("live-hide", null, ["record"])}><Icon name={v.state.privacy ? "eye" : "lock"} size={17} />{v.state.privacy ? "Show my screen" : "Hide my screen"}<kbd>{keyOf("live-hide")}</kbd></button>
     {#if m}<button class:off={m.muted} onclick={() => tell("mute", { input: m.name, on: !m.muted })}><Icon name={m.muted ? "mute" : "mic"} size={17} />{m.muted ? "Mic off" : "Mic on"}</button>{/if}
     <button class="btn next bare" onclick={() => tell("record", { action: "stop" })}>Stop</button>
   </nav>

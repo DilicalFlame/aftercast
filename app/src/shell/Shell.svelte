@@ -1,6 +1,7 @@
 <script>
   import { onMount, untrack } from "svelte";
   import { api, win } from "../lib/api.js";
+  import { can, hint, keyOf, loadActions, onKey, placed } from "../ui/actions.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import Ring from "../ui/Ring.svelte";
   import Menu, { menu } from "../ui/Menu.svelte";
@@ -22,7 +23,7 @@
   import Opener from "./Opener.svelte";
   import Search from "./Search.svelte";
   import Settings from "../settings/Settings.svelte";
-  import { shell, go, close, closeOthers, seen, step, say } from "./shell.svelte.js";
+  import { shell, go, close, closeOthers, seen, step, say, fail } from "./shell.svelte.js";
   import { read } from "./places.js";
   import { U, follow as newer } from "./update.svelte.js";
 
@@ -45,10 +46,10 @@
   onMount(() => { window.asked = asked; asked(); follow(); newer(); followObs(); });
 
   const tabMenu = (e, t, i) => menu(e, [
-    t.id !== "home" && ["Close", () => close(t.id), { icon: "close", key: "Ctrl W" }],
+    t.id !== "home" && ["Close", () => close(t.id), { icon: "close", key: keyOf("tab-close") }],
     shell.tabs.length > (t.id === "home" ? 1 : 2) && [t.id === "home" ? "Close all tabs" : "Close the others", () => closeOthers(t.id), { icon: "layers" }],
     t.id !== "home" && i < shell.tabs.length - 1 && ["Close those after it", () => closeOthers(t.id, true), { icon: "right" }],
-    ["Open a tab", () => document.getElementById("opener").togglePopover(), { icon: "plus", key: "Ctrl T" }]].filter(Boolean));
+    ["Open a tab", () => document.getElementById("opener").togglePopover(), { icon: "plus", key: keyOf("tab-new") }]].filter(Boolean));
   const obsMenu = e => menu(e, [[obs.window.shown ? "Hide its window" : obs.window.open ? "Show its window" : "Open OBS", () => showObs(), { icon: "window" }], ["Scenes and overlays", () => go("overlays"), { icon: "layers" }], ["OBS settings", () => go("settings/obs"), { icon: "gear" }]]);
 
   // Whether the window fills the screen. Also changed by a double click, a drag to the edge or Win and an arrow.
@@ -56,16 +57,13 @@
   const size = () => { clearTimeout(sized); sized = setTimeout(async () => { try { full = (await win("look")).maximized; } catch { /* the next time */ } }, 50); };
   onMount(size);
 
+  loadActions().catch(fail);
+  const PLACE = { rehearse: "live", addons: "settings", update: "settings" };
+  placed(() => { const k = read(shell.tabs.find(t => t.id === shell.at)?.place ?? "home").kind; return [PLACE[k] ?? k, "app"]; });
+  can("app", { search: () => go("search"), "tab-new": () => document.getElementById("opener").togglePopover(), "tab-close": () => close(shell.at), "tab-next": () => step(1), "tab-back": () => step(-1), settings: () => go("settings") });
   function keys(e) {
-    if (!e.ctrlKey || e.altKey) return;
-    const k = e.key.toLowerCase();
-    if (k === "tab") step(e.shiftKey ? -1 : 1);
-    else if (k === "w") close(shell.at);
-    else if (k === "t") document.getElementById("opener").togglePopover();
-    else if (k === ",") go("settings");
-    else if (k === "k") go("search");
-    else if (k >= "1" && k <= "9") { const t = shell.tabs[k === "9" ? shell.tabs.length - 1 : k - 1]; if (t) shell.at = t.id; }
-    else return;
+    if (e.ctrlKey && !e.altKey && e.key >= "1" && e.key <= "9") { const t = shell.tabs[e.key === "9" ? shell.tabs.length - 1 : e.key - 1]; if (t) shell.at = t.id; }
+    else if (!onKey(e, ["app"])) return;
     e.preventDefault();
   }
 </script>
@@ -84,12 +82,12 @@
         {#if t.busy != null}<i class="going" role="progressbar" aria-label="Working" aria-valuenow={Math.round(t.busy * 100)} style:width="{Math.max(4, t.busy * 100)}%"></i>{/if}
       </div>
     {/each}
-    <button class="tool plus" title="Open a tab  Ctrl T" aria-label="Open a tab" popovertarget="opener"><Icon name="plus" size={16} /></button>
+    <button class="tool plus" title="Open a tab{hint("tab-new")}" aria-label="Open a tab" popovertarget="opener"><Icon name="plus" size={16} /></button>
   </div>
   {#if U.v?.ready && shell.at !== "settings"}<button class="new" title="Aftercast {U.v.next} is ready" onclick={() => go("update")}><Icon name="down2" size={15} />Update</button>{/if}
   {#if obs.window.installed}<button class="obs" class:on={obs.window.shown} class:there={obs.window.open} aria-pressed={!!obs.window.shown} disabled={obs.opening} title={obs.window.shown ? "Hide the window of OBS. It goes on running" : obs.window.open ? "OBS runs unseen. Show its window" : obs.opening ? "OBS is opening" : "OBS is closed. Open it"} onclick={() => showObs()} oncontextmenu={obsMenu}><i></i>OBS</button>{/if}
-  <button class="tool" title="Search anything  Ctrl K" aria-label="Search anything" onclick={() => go("search")}><Icon name="search" /></button>
-  <button class="tool" title="Settings  Ctrl ," aria-label="Settings" onclick={() => go("settings")}><Icon name="gear" /></button>
+  <button class="tool" title="Search anything{hint("search")}" aria-label="Search anything" onclick={() => go("search")}><Icon name="search" /></button>
+  <button class="tool" title="Settings{hint("settings")}" aria-label="Settings" onclick={() => go("settings")}><Icon name="gear" /></button>
   <span class="gap" data-tauri-drag-region></span>
   <button class="tool" title="Minimise" aria-label="Minimise" onclick={() => win("minimize")}><Icon name="minus" size={15} /></button>
   <button class="tool" title={full ? "Restore" : "Maximise"} aria-label={full ? "Restore" : "Maximise"} onclick={() => win("maximize")}><Icon name={full ? "restore" : "max"} size={13} /></button>

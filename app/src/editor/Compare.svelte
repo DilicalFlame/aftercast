@@ -1,6 +1,7 @@
 <script>
   // What Check found, close up, in the picture's place: the two tries, which goes out, and
   // the cut with its two edges to drag.
+  import { hint } from "../ui/actions.svelte.js";
   import { app, ui, nr, C, KIND, clock, toEdit, ax, kept, change, start, reviewDo, playSpan, un, total, audio } from "./core.svelte.js";
   import { fit, loudest } from "./wave.js";
   import Icon from "../ui/Icon.svelte";
@@ -38,7 +39,7 @@
 
 <div class="cmp">
   <header><h2>{TITLE[it.kind]}</h2><small>{ui.review + 1} of {P.items.length}</small>
-    <button class="tool" aria-label="Back one" title="Back one (K)" onclick={() => go(-1)}><Icon name="left" size={18} /></button><button class="tool" aria-label="Next" title="Next (J)" onclick={() => go(1)}><Icon name="right" size={18} /></button>
+    <button class="tool" aria-label="Back one" title="Back one{hint("check-back")}" onclick={() => go(-1)}><Icon name="left" size={18} /></button><button class="tool" aria-label="Next" title="Next{hint("check-next")}" onclick={() => go(1)}><Icon name="right" size={18} /></button>
     <button class="tool" aria-label="Back to the picture" title="Back to the picture" onclick={() => (ui.compare = false)}><Icon name="close" size={18} /></button></header>
   {#if it.kind === "mark"}
     <div class="try"><button class="play" aria-label="Play it" onclick={() => reviewDo("play", it)}><Icon name="play" /></button>

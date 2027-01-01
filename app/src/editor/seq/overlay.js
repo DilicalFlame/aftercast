@@ -47,7 +47,7 @@ export function transform(id, box, rotate, how) {
 export function place(list, how = saveSeq) {
   const s = copy();
   for (const { id, box } of list) { const x = s.clips.find(c => c.id === id); if (x) boxed(x, box); }
-  return how(s);
+  return how(s, "Placed the pictures");
 }
 // The boxes of the pictures in hand, as the monitor that shows draws them.
 function shown() {
@@ -80,7 +80,7 @@ export function spread(axis) {
 // To the front or the back of what it overlaps: its place in the list is its lane.
 export function order(front) {
   const s = copy(), ids = picked(), mine = s.clips.filter(c => ids.includes(c.id)), rest = s.clips.filter(c => !ids.includes(c.id));
-  s.clips = front ? [...rest, ...mine] : [...mine, ...rest]; saveSeq(s);
+  s.clips = front ? [...rest, ...mine] : [...mine, ...rest]; saveSeq(s, front ? "Brought to the front" : "Sent to the back");
 }
 export const saveNow = () => saveSeq(app.Q.seq); // after a drag that was tried
 export function toggleKey(c) { // a key at the playhead: made, or taken away

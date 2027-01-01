@@ -1,6 +1,7 @@
 <script>
   // Check: what was found that may want cutting, and the marks. The one in hand is shown
   // large in the picture's place (Compare.svelte).
+  import { hint } from "../ui/actions.svelte.js";
   import { app, ui, skipped, KIND, clock, toEdit, kept, change, load, reviewDo } from "./core.svelte.js";
   import Icon from "../ui/Icon.svelte";
 
@@ -23,7 +24,7 @@
       <div class="prow" class:at={i === ui.review && ui.compare} data-i={i} onclick={e => act(e, i, "show")}>
         <time>{clock(toEdit(it.at), 0)}</time>
         <span class="grow say">{kind === "mark" ? it.note || "Marked" : kept(it.first, it.last).map(c => c.t).join(" ")}</span>
-        <button class="go" aria-label="Play it" title="Play it (P)" onclick={e => act(e, i, "play")}><Icon name="play" size={16} /></button>
+        <button class="go" aria-label="Play it" title="Play it{hint("check-play")}" onclick={e => act(e, i, "play")}><Icon name="play" size={16} /></button>
       </div>
     {/each}
   {:else}

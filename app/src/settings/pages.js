@@ -63,7 +63,7 @@ export const PAGES = [
     ["Listening", [["captions.device", "Microphone", { as: "mic", none: "Choose one" }], ["captions.model", "How well it listens", { of: [["tiny.en", "Fastest, English"], ["base.en", "Fast, English"], ["small.en", "Well, English"], ["small", "Well, any language"], ["medium", "Better, slower"], ["distil-large-v3", "Very well, English"], ["large-v3-turbo", "Best"]] }]]],
   ]], finer: ["captions."] },
 
-  { id: "keys", name: "Keys and privacy", icon: "shield", line: "What the stream may show of what you type and open", cards: [[
+  { id: "keys", name: "Privacy", icon: "shield", line: "What the stream may show of what you type and open", cards: [[
     ["Never shown", [["capture.keys_deny_apps", "Apps", { as: "apps", add: "An app" }], ["capture.keys_deny_title_patterns", "Windows with these words in the name", { as: "words", add: "A word" }], "Secrets"]],
   ], [
     ["Keys on the stream", [["capture.keys", "Show the keys I press"], ["capture.keys_trusted_apps", "Editors and terminals", { as: "apps", add: "An app", line: "No password boxes to look out for in these" }]]],
@@ -82,13 +82,10 @@ export const PAGES = [
     ["By itself", [["post.auto_after_finalize", "Do all of this when a stream ends"]]],
   ]], finer: ["post.", "render."] },
 
-  { id: "shortcuts", name: "Shortcuts", icon: "keys", cards: [[
-    ["Anywhere, even in another app", [["hotkeys.mark", "Mark this moment", { as: "hotkey" }], ["hotkeys.checkpoint", "New chapter", { as: "hotkey" }], ["hotkeys.privacy", "Hide my screen", { as: "hotkey" }], ["hotkeys.brb", "Take a break", { as: "hotkey" }]]],
-    ["While you stream", [{ keys: "C", label: "New chapter" }, { keys: "M", label: "Mark this moment" }, { keys: "N", label: "Write a note" }, { keys: "B", label: "Take a break" }, { keys: "P", label: "Hide my screen" }]],
-    ["While you record", [{ keys: "X", label: "Cut the last take" }, { keys: "Space", label: "Pause and go on" }, { keys: "C", label: "New chapter" }, { keys: "M", label: "Mark this moment" }, { keys: "N", label: "Write a note" }]],
+  { id: "shortcuts", name: "Keys", icon: "keys", line: "Press a key in the picture to see what it does, or one in the list to change it", whole: "Keys", cards: [[
+    ["Anywhere, even in another app", [["hotkeys.mark", "Mark this moment", { as: "hotkey" }], ["hotkeys.checkpoint", "New chapter", { as: "hotkey" }]]],
   ], [
-    ["In the editor", [{ keys: "Space", label: "Play and stop" }, { keys: ", .", label: "One frame back, one on" }, { keys: "F", label: "Fill the screen" }, { keys: "X", label: "Cut this line" }, { keys: "[ ]", label: "From here, to here" }, { keys: "Delete", label: "Cut what is chosen" }, { keys: "B", label: "Split the clip in hand" }, { keys: "J K", label: "Next and last thing to check" }, { keys: "M", label: "Mark this moment" }, { keys: "O", label: "Hear it without the cuts" }, { keys: "Ctrl Z", label: "Undo" }]],
-    ["In every tab", [{ keys: "Ctrl K", label: "Search anything" }, { keys: "Ctrl T", label: "New tab" }, { keys: "Ctrl W", label: "Close this tab" }, { keys: "Ctrl Tab", label: "Next tab" }, { keys: "Ctrl ,", label: "Settings" }]],
+    ["", [["hotkeys.privacy", "Hide my screen", { as: "hotkey" }], ["hotkeys.brb", "Take a break", { as: "hotkey" }]]],
   ]], finer: [] },
 
   { id: "addons", name: "Add-ons", icon: "plug", whole: "Addons", finer: [] },

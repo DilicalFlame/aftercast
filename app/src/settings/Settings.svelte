@@ -1,6 +1,7 @@
 <script>
   // Every setting, by page. "settings/obs/privacy_cut" opens the page a setting is on and shows it.
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
+  import { can, onKey } from "../ui/actions.svelte.js";
   import { go } from "../shell/shell.svelte.js";
   import { read } from "../shell/places.js";
   import Icon from "../ui/Icon.svelte";
@@ -8,6 +9,7 @@
   import AllSeries from "./AllSeries.svelte";
   import Banner from "./Banner.svelte";
   import Broken from "./Broken.svelte";
+  import Keys from "./Keys.svelte";
   import Newer from "./Newer.svelte";
   import Part from "./Part.svelte";
   import Pref from "./Pref.svelte";
@@ -33,7 +35,8 @@
     return [p, all.map(r => [r[0], r[1], r[2] ?? {}]).filter(fits)];
   }).filter(([p, r]) => r.length || words.every(w => p.name.toLowerCase().includes(w))));
   const open = id => { q = ""; go("settings/" + id); };
-  function keys(e) { if (on && e.ctrlKey && e.key.toLowerCase() === "f") { e.preventDefault(); side.querySelector("input").select(); } }
+  onMount(() => can("settings", { "find-here": () => side.querySelector("input").select() }));
+  function keys(e) { if (on && onKey(e, ["settings"])) e.preventDefault(); }
 </script>
 
 <svelte:window onkeydown={keys} />
@@ -59,15 +62,14 @@
         {:else}
           <div class="head"><div><h2>{page.name}</h2>{#if page.line}<p>{page.line}</p>{/if}</div>{#if page.act}<button class="btn raised" onclick={() => go(page.act[2])}><Icon name={page.act[1]} size={18} />{page.act[0]}</button>{/if}</div>
           {#if page.top === "Themes"}<Themes />{:else if page.top === "Newer"}<Newer />{:else if page.top}<Banner what={page.top} />{/if}
-          {#if page.whole === "AllSeries"}<AllSeries {on} />{/if}
+          {#if page.whole === "AllSeries"}<AllSeries {on} />{:else if page.whole === "Keys"}<Keys />{/if}
           <div class="cols">
             {#each page.cards ?? [] as col}
               <div>{#each col as [title, all]}
-                <section class="panel card"><h3>{title}</h3>
+                <section class="panel card"><h3>{title || "\u00a0"}</h3>
                   {#each all as r}
                     {#if typeof r === "string"}<Part what={r} setting={to[1]} />
-                    {:else if Array.isArray(r)}<Pref {r} lit={r[0] === lit} />
-                    {:else}<div class="key"><span>{r.label}</span>{#each r.keys.split(" ") as k}<kbd>{k}</kbd>{/each}</div>{/if}
+                    {:else}<Pref {r} lit={r[0] === lit} />{/if}
                   {/each}
                 </section>
               {/each}</div>
@@ -94,7 +96,6 @@
   .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; } .cols > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .card { padding: 20px 24px 10px; } h3 { font-size: 20px; margin-bottom: 6px; }
   .card > h3 + :global(*) { border-top-color: transparent; }
-  .key { min-height: 42px; display: flex; align-items: center; gap: 4px; } .key span { flex: 1; font-weight: 500; } kbd { min-width: 28px; height: 27px; padding: 0 8px; border-radius: 8px; background: var(--raised); font: 600 13px var(--ui); display: grid; place-items: center; }
   .finer { display: flex; align-items: center; gap: 8px; height: 44px; margin: 16px 0 6px 6px; font-weight: 600; color: var(--dim); } .finer:hover { color: var(--text); }
   .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 48px; } .two > :global(:nth-child(2)) { border-top-color: transparent; }
   .to { display: flex; align-items: center; gap: 11px; height: 40px; font: 700 20px var(--head); margin: 0 0 8px 4px; } .to:hover { color: var(--marigold-text); } .to + .card { padding-top: 6px; margin-bottom: 26px; }

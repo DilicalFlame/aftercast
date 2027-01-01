@@ -1,9 +1,11 @@
 <script>
   import { onMount, untrack } from "svelte";
-  import { app, ui, nr, tab, clock, toast, fail, load, poll, start, startAgain, show, openPanel, seekTo, audio, onSelection, stepBack, loadVideos, scope, scoped, typingIn } from "./core.svelte.js";
+  import { app, ui, nr, tab, clock, toast, fail, load, poll, start, startAgain, show, openPanel, seekTo, audio, onSelection, loadVideos, scope, scoped } from "./core.svelte.js";
   import { menu } from "./pop.js";
   import { picked, putAsset, soundOnly } from "./seq.svelte.js";
   import { menuFor, editKey } from "./menus.js";
+  import "./does.js";
+  import { act, actionOf, loadActions, possible } from "../ui/actions.svelte.js";
   import { inSight } from "./frames.js";
   import Prepare from "./Prepare.svelte";
   import Edit from "./Edit.svelte";
@@ -20,12 +22,14 @@
   let shorts = $derived(app.V?.items.filter(x => x.item.kind !== "full").length);
   $effect(() => { if (P) tab.title(P.title || P.name, P.ready && soundOnly() ? "mic" : "film"); });
   $effect(() => { tab.busy(job?.running ? job.fraction : null); }); // the tab shows how far it is
+  loadActions().catch(fail);
   const loaded = load().then(() => { poll(); if (app.P?.ready) loadVideos(); }, fail);
   onMount(() => tab.ready({
     asked: (part, q) => loaded.then(() => { // a link: "editor/<project>/spelling?t=8"
       if (part) { if (["prepare", "edit", "videos", "shorts", "motion"].includes(part)) open(part === "shorts" ? "videos" : part); else if (app.P?.ready) { open("edit"); openPanel(part); } }
       if (q.t && app.P?.ready) seekTo(+q.t);
     }),
+    actions: possible, act, // for Ctrl K, which is the window's
     put: a => loaded.then(() => putAsset(a)),
     shown: on => { inSight(on); if (!on) { audio.pause(); if (document.fullscreenElement) document.exitFullscreen(); } },
   }));
@@ -42,10 +46,7 @@
     show(v);
   }
   function keys(e) {
-    const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
-    if (ctrl && !e.altKey && (["k", "w", "t", "tab", ","].includes(k) || (k >= "1" && k <= "9"))) { e.preventDefault(); return tab.key(e); } // the app's own
-    // A slider or a button in focus is no place to type: Ctrl Z and Ctrl Y are the edit's.
-    if (ui.view === "videos" && ctrl && ["z", "y"].includes(k) && !typingIn(e)) { e.preventDefault(); return stepBack(e.shiftKey || k === "y").then(loadVideos); }
+    if (actionOf(e, ["app"]) || (e.ctrlKey && !e.altKey && e.key >= "1" && e.key <= "9")) { e.preventDefault(); return tab.key(e); } // the app's own
     editKey(e);
   }
   function context(e) { e.preventDefault(); const items = menuFor(e); if (items) menu(e, items); }

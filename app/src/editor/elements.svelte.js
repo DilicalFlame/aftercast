@@ -156,7 +156,7 @@ export async function addTemplate(name) {
       s.clips.push(clip); ids.push(clip.id);
     }
     tlx.clip = ids.at(-1); tlx.sel = ids;
-    await saveSeq(s);
+    await saveSeq(s, `Added ${name}`);
     arrived(now);
   } catch (e) { fail(e); }
 }
@@ -195,7 +195,7 @@ function put(clip, { at = audio.currentTime, track } = {}) {
   const s = copy(), id = "e" + Date.now().toString(36);
   s.clips.push({ id, track: top(s, track), start: +at.toFixed(3), end: +un(Math.min(toEdit(app.P.duration), ax(at) + 5)).toFixed(3), ...clip });
   tlx.clip = id; tlx.sel = [id];
-  return saveSeq(s);
+  return saveSeq(s, `Added ${(clip.label || "something").split("\n")[0].slice(0, 24)}`);
 }
 const middle = ([x, y], w, h) => [x - w / 2, y - h / 2, w, h].map(v => +v.toFixed(4));
 
@@ -303,7 +303,7 @@ export async function merge(op) {
     s.clips = s.clips.filter(c => !list.includes(c));
     s.clips.push({ id, track: first.track, start: first.start, end: first.end, file, label: op, style: { kind: "draw", w: w / WIDE, drawing }, place: [x0 / WIDE, y0 / tall(), w / WIDE, h / tall()].map(v => +v.toFixed(4)) });
     tlx.clip = id; tlx.sel = [id];
-    await saveSeq(s);
+    await saveSeq(s, "Merged the shapes");
   } catch (e) { fail(e); }
 }
 // The pen's points (fractions of the frame) as a shape of its own. `smooth`: curves

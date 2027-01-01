@@ -2,6 +2,7 @@
   // What is done to the picture and to what is chosen in it.
   import { L } from "../live/live.svelte.js";
   import { go } from "../shell/shell.svelte.js";
+  import { hint } from "../ui/actions.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import { menu } from "../ui/Menu.svelte";
   import { align, cover, flip, spread } from "./geometry.js";
@@ -34,10 +35,10 @@
     {@render tool("fit", "Fit, turn, mirror", fits, { off: !some })}
     {@render tool("layers", "Front and back", orders, { off: !list.length })}
     {@render tool("link", "Keep the shape of a source when its size changes", () => see({ keep: !v.keep }), { on: v.keep, press: true })}
-    {@render tool("copy", "Make a copy  Ctrl D", () => copy(list), { off: !sources.length })}
-    {@render tool("trash", "Take it out of the scene  Del", onremove, { off: !list.some(l => l.item) })}<i></i>
-    {@render tool("undo", "Undo  Ctrl Z", undo, { off: !O.past.length })}
-    {@render tool("redo", "Do it again  Ctrl Y", redo, { off: !O.next.length })}
+    {@render tool("copy", "Make a copy" + hint("duplicate"), () => copy(list), { off: !sources.length })}
+    {@render tool("trash", "Take it out of the scene" + hint("layer-remove"), onremove, { off: !list.some(l => l.item) })}<i></i>
+    {@render tool("undo", "Undo" + hint("undo"), undo, { off: !O.past.length })}
+    {@render tool("redo", "Do it again" + hint("redo"), redo, { off: !O.next.length })}
   </div>
   <button class="btn watch" title={L.v?.kind === "live" && L.v.begun ? "Open the player" : "Try the whole stream, only for you"} onclick={() => go(L.v?.begun && L.v.kind !== "overlays" ? "player" : "rehearse")}><Icon name="play" size={16} /><span>Watch as a viewer</span></button>
 </div>

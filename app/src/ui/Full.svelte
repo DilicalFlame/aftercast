@@ -9,9 +9,10 @@
 
 <script>
   // The button for it. In the full screen it leads out again.
+  import { hint } from "./actions.svelte.js";
   import Icon from "./Icon.svelte";
   let { size = 18, class: cls = "tool", go = () => fillScreen() } = $props();
   let label = $derived(now.on ? "Leave the full screen" : "Fill the screen");
 </script>
 
-<button class={cls} title="{label} (F)" aria-label={label} onclick={go}><Icon name={now.on ? "unfull" : "full"} {size} /></button>
+<button class={cls} title="{label}{hint("fill-screen")}" aria-label={label} onclick={go}><Icon name={now.on ? "unfull" : "full"} {size} /></button>

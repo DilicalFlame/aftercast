@@ -49,6 +49,7 @@ body { font-size: 15px; }
 .num:hover, .num.live { background: var(--hover); }
 .num i { font-style: normal; font-size: 13.5px; color: var(--dim); } .num b { font-weight: 600; font-size: 14.5px; font-variant-numeric: tabular-nums; }
 .num input { width: 100%; min-width: 0; border: 0; background: none; outline: none; text-align: right; font-weight: 600; font-size: 14.5px; }
+.num small { white-space: nowrap; color: var(--marigold-text); font-weight: 600; font-size: 13px; }
 .num.off { opacity: .45; cursor: default; }
 .num.plain { background: none; padding: 0; height: 24px; justify-content: flex-end; } .num.plain b { font-weight: 500; font-size: 14px; color: var(--dim); } .num.plain:hover b { color: var(--text); }
 .nums { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }

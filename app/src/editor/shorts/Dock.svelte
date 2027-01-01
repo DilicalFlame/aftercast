@@ -1,5 +1,6 @@
 <script>
   // What is under the player: the short as a timeline, and the panel that is chosen there.
+  import { hint } from "../../ui/actions.svelte.js";
   import { app, ui, nr, C, clock } from "../core.svelte.js";
   import { fit, loudest } from "../wave.js";
   import { lim } from "../layers.js";
@@ -56,7 +57,7 @@
 
 <div class="dock">
   <div class="chips">{#each DOCK as [k, name]}<button aria-pressed={bottom === k} disabled={k === "animate" && !frame.moves} title={k === "animate" && !frame.moves ? "Only a part of the picture, or layers, can move" : null} onclick={() => ondock(k)}>{name}</button>{/each}</div>
-  {#if bottom === "timeline"}<div class="acts"><button class="tx" disabled={play.free} title="The stretch here becomes two (S)" onclick={() => short.split(play.at, play.source)}><Icon name="split" size={16} />Split</button><button class="btn small raised" title="A stretch from where you are" onclick={() => short.addRange(play.source)}><Icon name="plus" size={16} />Add a stretch</button></div>{/if}
+  {#if bottom === "timeline"}<div class="acts"><button class="tx" disabled={play.free} title="The stretch here becomes two{hint("stretch-split")}" onclick={() => short.split(play.at, play.source)}><Icon name="split" size={16} />Split</button><button class="btn small raised" title="A stretch from where you are" onclick={() => short.addRange(play.source)}><Icon name="plus" size={16} />Add a stretch</button></div>{/if}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="scroll" class:tall={bottom === "timeline"}><div class="track" bind:this={track} onpointerdown={scrubTrack}>{#each sel.cuts as c, i}<button class:on={i === play.cur && !play.free} style:flex-grow={span(c)} aria-label="Stretch {i + 1}" onclick={e => { if (!e.detail && !trimmed) play.toStretch(i); }}><b>{i + 1}</b><small>{trimmed?.i === i ? clock(trimmed.t) : clock(span(c), 0) + (c.speed !== 1 ? ", " + c.speed + "x" : "")}</small>
     {#if bottom === "timeline"}<canvas use:wave={() => sel.cuts[i] ?? c}></canvas><em class="say">{P.chunks.filter(l => !l.noise && l.e > c.start && l.s < c.end).map(l => l.t).join(" ")}</em>{/if}

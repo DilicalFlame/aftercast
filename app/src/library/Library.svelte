@@ -7,6 +7,7 @@
   import { fail, say, shell } from "../shell/shell.svelte.js";
   import { read } from "../shell/places.js";
   import Choose from "../ui/Choose.svelte";
+  import { can, keyOf, onKey } from "../ui/actions.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import { menu } from "../ui/Menu.svelte";
   import Card from "./Card.svelte";
@@ -97,9 +98,9 @@
     const list = picks.map(id => all.find(x => x.id === id)).filter(Boolean), many = list.length > 1;
     menu(e, [...(many ? [] : projects.map(p => [`Use in ${p.title}`, () => use(a, p)])),
       ...(many ? [] : [["Open the file", () => openFile(a)], ["Show it in its folder", () => openFile(a, true)], ...(a.page ? [["Open its page", () => window.open(a.page)]] : []), null]),
-      ...(many || a.kind === "audio" ? [] : [["Say what it shows", () => (writing = true), { key: "E" }]]), ...(many || !a.ready ? [] : [["Find others like it", () => meaning(a)]]),
+      ...(many || a.kind === "audio" ? [] : [["Say what it shows", () => (writing = true), { key: keyOf("file-words") }]]), ...(many || !a.ready ? [] : [["Find others like it", () => meaning(a)]]),
       ["Move to another folder", () => moving(e, list)], ...(!many && a.credit ? [["Copy the credit", () => navigator.clipboard.writeText(a.credit).then(() => say("Copied"), fail)]] : []), null,
-      [many ? `Delete these ${list.length}` : "Delete", () => remove(list), { bad: true, key: "Del" }]]);
+      [many ? `Delete these ${list.length}` : "Delete", () => remove(list), { bad: true, key: keyOf("file-remove") }]]);
   }
   const moving = (e, list) => menu(e, ["Keep it in", ...[...folders.keys()].sort().map(f => [f, () => move(list, f), { on: list.length === 1 && list[0].branch === f }])]);
 
@@ -109,14 +110,12 @@
   }
   function keys(e) {
     if (!on || online || e.target.closest?.("input, textarea, dialog, .menu")) return;
-    if (e.ctrlKey && e.key === "f") box.focus();
-    else if (e.key === "Delete" && picked.length) remove(picked);
-    else if (e.key === "Escape" && picks.length) picks = [];
-    else if (e.key.toLowerCase() === "e" && !e.ctrlKey && picked.length === 1 && picked[0].kind !== "audio") writing = true;
-    else if (e.ctrlKey && e.key === "a") picks = shown.map(a => a.id);
-    else return;
-    e.preventDefault();
+    if (onKey(e, ["library"])) e.preventDefault();
   }
+  onMount(() => can("library", {
+    "find-here": () => box.focus(), "file-remove": [() => remove(picked), () => picked.length], "let-go": [() => (picks = []), () => picks.length],
+    "file-words": [() => (writing = true), () => picked.length === 1 && picked[0].kind !== "audio"], "choose-all": () => (picks = shown.map(a => a.id)),
+  }));
   const more = el => { const io = new IntersectionObserver(s => { if (s[0].isIntersecting) limit += 120; }, { root: scroller, rootMargin: "900px" }); io.observe(el); return () => io.disconnect(); };
   const KINDS = [["", "All kinds"], ["image", "Pictures"], ["video", "Videos"], ["gif", "GIFs"], ["audio", "Sounds"]];
 </script>

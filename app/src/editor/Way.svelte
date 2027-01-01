@@ -18,7 +18,7 @@
   const pickKind = k => use(app.Q.transitions.find(n => n === k) ?? app.Q.transitions.find(n => n.split("-")[0] === k));
   const FROM = { left: "To the left", right: "To the right", up: "Upwards", down: "Downwards" };
   function hear() { seekTo(un(Math.max(0, toEdit(c.start) - 1))); play(); const end = ax(c.start) + 1.2, id = setInterval(() => { if (audio.paused || ax(audio.currentTime) > end) { clearInterval(id); if (!audio.paused) audio.pause(); } }, 60); }
-  function everywhere() { const s = copy(), ids = new Set(row.slice(1).map(x => x.id)); for (const x of s.clips) if (ids.has(x.id)) { if (c.into) x.into = c.into; else delete x.into; } saveSeq(s); }
+  function everywhere() { const s = copy(), ids = new Set(row.slice(1).map(x => x.id)); for (const x of s.clips) if (ids.has(x.id)) { if (c.into) x.into = c.into; else delete x.into; } saveSeq(s, "Changed every join"); }
 </script>
 
 <header>

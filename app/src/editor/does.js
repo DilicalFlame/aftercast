@@ -1,0 +1,63 @@
+// What each action does in the Video part of the editor, and where the page is: the keys, the
+// menus and Ctrl K all come here (`actions.toml` has their names).
+import { tick } from "svelte";
+import { can, placed } from "../ui/actions.svelte.js";
+import { fillScreen } from "../ui/Full.svelte";
+import { app, audio, ax, cutLines, lineAt, mark, openPanel, panelShown, pickDo, pickOn, play, q, reveal, reviewDo, scriptRows, seekTo, select, setMode, setPick, show, shuttle, stepBack, stepFrame, toEdge, toggle, total, ui, un, view, zoom } from "./core.svelte.js";
+import { closePop } from "./pop.js";
+import { addClip, addTitle, addTrack, canPaste, choose, clipById, copyClips, copyPart, duplicate, group, order, pasteClip, pick, picked, removeClip, setSnap, soundOnly, split, swap, tlx, toggleKey } from "./seq.svelte.js";
+
+// Where the page is, the closest first. A stretch chosen comes before a clip in hand.
+placed(() => {
+  if (ui.view === "motion") return ["motion"];
+  if (ui.view === "videos") return ["shorts"];
+  if (ui.view !== "edit" || !app.P?.ready) return ["elsewhere"];
+  return [pickOn() && "pick", !pickOn() && picked().length && "clip", panelShown("review") && "check", panelShown("words") && "words", "video"].filter(Boolean);
+});
+
+const now = () => audio.currentTime;
+const by = d => seekTo(un(Math.max(0, Math.min(total(), ax(now()) + d))));
+const here = () => app.P.chunks[(ui.sel || lineAt(now())) - 1];
+function line(d) {
+  const P = app.P, shown = new Set(scriptRows(P).filter(r => r.c).map(r => r.c.n)), list = P.chunks.filter(c => shown.has(c.n));
+  const i = list.findIndex(c => c.n === (ui.sel || lineAt(now()))), c = list[Math.max(0, Math.min(list.length - 1, i + d))];
+  if (c) { select(c.n, true); reveal(c.n); }
+}
+function look(d) { // through what Check found
+  const P = app.P; if (!P.items.length) return;
+  openPanel("review"); ui.compare = true; ui.review = Math.max(0, Math.min(P.items.length - 1, ui.review + d)); reviewDo("show", P.items[ui.review]);
+  tick().then(() => q("aside .at")?.scrollIntoView({ block: "nearest" }));
+}
+const found = what => { const it = app.P.items[ui.review]; reviewDo(what === "play" ? "play" : it?.kind === "mark" ? "show" : what === "keep" ? "skip" : it?.kind === "slow" ? "split" : "cut", it); };
+const unpicked = () => !String(getSelection()); // words chosen in the page are copied as words
+const clip = () => clipById(tlx.clip), hand = () => !pickOn() && picked().length > 0;
+const free = sound => app.Q?.seq.tracks.filter(t => t.kind === (sound ? "audio" : "video") && !t.lock && t.id !== "a1") ?? [];
+const put = sound => () => pick(sound, a => { const t = sound ? free(true).at(-1) : free(false).at(-1); if (t) addClip(t.id, now(), a); });
+
+export const parts = { // the parts of the editor, from each of them
+  "open-prepare": [() => show("prepare"), () => ui.view !== "prepare"], "open-video": [() => show("edit"), () => app.P?.ready && ui.view !== "edit"],
+  "open-shorts": [() => show("videos"), () => app.P?.ready && app.P.videos && ui.view !== "videos"], "open-motion": [() => show("motion"), () => ui.view !== "motion"],
+  export: [() => { show("edit"); openPanel("export"); }, () => app.P?.ready],
+};
+can("video", {
+  play: toggle, "play-toggle": toggle, faster: () => shuttle(1), backwards: () => shuttle(-1), "frame-back": () => stepFrame(-1), "frame-on": () => stepFrame(1),
+  "second-back": () => by(-1), "second-on": () => by(1), "five-back": () => by(-5), "five-on": () => by(5),
+  "edge-back": () => toEdge(-1), "edge-on": () => toEdge(1), "line-back": () => line(-1), "line-on": () => line(1), "to-start": () => seekTo(un(0)), "to-end": () => seekTo(un(total())),
+  "fill-screen": [fillScreen, () => !soundOnly()],
+  "play-line": [() => { const c = app.P.chunks[ui.sel - 1]; if (c) seekTo(c.s); play(); }, e => !e?.target?.closest?.("button")], // Enter still presses a button
+  original: () => setMode(!ui.original), mark: () => mark(),
+  "from-here": () => setPick(now(), ui.pick && ui.pick[1] > now() ? ui.pick[1] : now()), "to-here": () => setPick(ui.pick && ui.pick[0] < now() ? ui.pick[0] : now(), now()),
+  "line-cut": [() => { const c = here(); cutLines(c.n, c.n, c.cut); }, () => here() && !here().noise], "line-write": [() => { const n = here().n; ui.sel = n; ui.rewrite = n; }, here],
+  "pick-cut": [() => pickDo("cut"), pickOn], "pick-mute": [() => pickDo("mute"), pickOn], "pick-preview": [() => pickDo("preview"), pickOn], "pick-loop": [() => pickDo("loop"), pickOn], "pick-zoom": [() => pickDo("zoom"), pickOn],
+  "let-go": () => { if (hand()) choose(null); else pickDo("clear"); closePop(); },
+  "clip-split": [() => split(), hand], "clip-remove": [() => removeClip(), hand], "clip-remove-close": [() => removeClip(picked(), true), hand], "clip-key": [() => toggleKey(clip()), () => hand() && clip()],
+  copy: [() => (pickOn() ? copyPart() : copyClips()), () => unpicked() && (pickOn() || hand())], paste: [() => pasteClip(), canPaste], duplicate: [() => duplicate(), hand],
+  group: [() => group(true), () => hand() && picked().length > 1], ungroup: [() => group(false), () => hand() && picked().some(id => clipById(id)?.group)],
+  swap: [() => swap(clip()), () => hand() && clip() && !clip().text && !clip().style], front: [() => order(true), hand], back: [() => order(false), hand],
+  title: () => addTitle(), picture: [put(false), () => free(false).length], sound: [put(true), () => free(true).length], "track-video": () => addTrack("video"), "track-sound": () => addTrack("audio"),
+  snap: () => setSnap(!tlx.snap), closer: () => zoom(0.5), further: () => zoom(2), "see-all": () => view(0, Infinity),
+  undo: () => stepBack(false), redo: () => stepBack(true),
+  "check-next": [() => look(1), () => app.P.items.length], "check-back": [() => look(-1), () => app.P.items.length], "check-cut": [() => found("cut"), () => app.P.items.length], "check-keep": [() => found("keep"), () => app.P.items.length], "check-play": [() => found("play"), () => app.P.items.length],
+  steps: () => openPanel("history"), "find-words": () => { openPanel("words"); ui.finding = true; },
+  ...parts,
+});

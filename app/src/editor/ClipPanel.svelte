@@ -1,6 +1,7 @@
 <script>
   // What is in hand, at the right: a picture, a title, a shape, a sound, the way one picture
   // comes in after another, or with nothing chosen the whole video.
+  import { hint } from "../ui/actions.svelte.js";
   import { everyFrame } from "./frames.js";
   import { onMount } from "svelte";
   import { app, ui, toast, toEdit, audio } from "./core.svelte.js";
@@ -107,7 +108,7 @@
       {#if open.colour}<div class="nums">{#each [["brightness", "Light", 1, 200], ["contrast", "Contrast", 1, 200], ["saturation", "Colour", 1, 300], ["blur", "Blur", 0, 60]] as [key, label, plain, top]}<Num {label} value={plain ? Math.round((c.grade?.[key] ?? 1) * 100) : c.grade?.blur ?? 0} min={0} max={top} unit={plain ? "%" : ""} base={plain * 100} {...live(grade(key, plain))} />{/each}</div>{/if}
       {#if !scene}
         {@render part("points", "Movement points")}
-        {#if open.points}<div class="row"><button class="btn small raised bare" title="It moves from one point to the next (G)" onclick={() => toggleKey(c)}>{onKey ? "Take this point away" : "A point here"}</button>{#if c.keys?.length}<button class="quiet" onclick={() => set("keys", null)}>Clear all {c.keys.length}</button>{/if}</div>{/if}
+        {#if open.points}<div class="row"><button class="btn small raised bare" title="It moves from one point to the next{hint("clip-key")}" onclick={() => toggleKey(c)}>{onKey ? "Take this point away" : "A point here"}</button>{#if c.keys?.length}<button class="quiet" onclick={() => set("keys", null)}>Clear all {c.keys.length}</button>{/if}</div>{/if}
       {/if}
       {#if c.place || c.rotate || c.keys?.length || c.crop || c.tilt}<button class="quiet" onclick={() => change(c.id, x => { for (const y of ["place", "rotate", "keys", "crop", "tilt", "flip_x", "flip_y"]) delete x[y]; })}><Icon name="undo" size={16} />As it was at first</button>{/if}
     {:else}
@@ -194,9 +195,9 @@
     {/if}
   </div>
   <footer>
-    <button title="At the playhead (S)" onclick={() => split()}><Icon name="split" size={18} />Split</button>
-    <button title="Another beside it (Ctrl D)" onclick={() => duplicate()}><Icon name="copy" size={18} />Copy</button>
-    <button title="Delete" onclick={() => removeClip()}><Icon name="trash" size={18} />Remove</button>
+    <button title="At the playhead{hint("clip-split")}" onclick={() => split()}><Icon name="split" size={18} />Split</button>
+    <button title="Another beside it{hint("duplicate")}" onclick={() => duplicate()}><Icon name="copy" size={18} />Copy</button>
+    <button title="Take it off{hint("clip-remove")}" onclick={() => removeClip()}><Icon name="trash" size={18} />Remove</button>
   </footer>
 {/if}
 </aside>

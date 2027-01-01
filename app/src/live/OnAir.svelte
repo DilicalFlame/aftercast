@@ -1,11 +1,13 @@
 <script>
   // While it is live, or rehearsed: the chat, who waits for an answer, the chapters, what
   // viewers see and hear, and the few things to do about it.
+  import { onMount } from "svelte";
   import { api } from "../lib/api.js";
   import { tint, seriesOf } from "../lib/projects.js";
   import { clock } from "../lib/time.js";
   import { go, fail, say } from "../shell/shell.svelte.js";
   import { editScene } from "../overlays/store.svelte.js";
+  import { act, can, keyOf, onKey } from "../ui/actions.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import { menu } from "../ui/Menu.svelte";
   import { L, at, by, length, mic, overlay, since, stamp, tell } from "./live.svelte.js";
@@ -35,24 +37,23 @@
 
   function more(e) {
     menu(e, [
-      ["The description", () => (box = "description"), { key: "D" }],
+      ["The description", () => (box = "description"), { key: keyOf("live-description") }],
       ["The name of the stream", () => (box = "name")],
-      ["Measure the delay", () => (box = "delay"), { key: "L" }],
-      [overlay(v, "captions") ? "Hide captions" : "Show captions", () => tell("overlay", { name: "captions", on: !overlay(v, "captions") }), { key: "T" }], null,
-      ["Edit the scene", ACTS.o, { key: "O" }],
+      ["Measure the delay", () => (box = "delay"), { key: keyOf("live-delay") }],
+      [overlay(v, "captions") ? "Hide captions" : "Show captions", captions, { key: keyOf("live-captions") }], null,
+      ["Edit the scene", scene, { key: keyOf("live-scene") }],
       v.state.obs_record === "started" || v.state.obs_record === "resumed" ? ["Stop OBS recording", () => tell("record", { action: "stop" })] : ["Start OBS recording", () => tell("record", { action: "start" })],
       ...(pretend ? [] : [["Copy the link", () => navigator.clipboard.writeText("https://youtu.be/" + v.video_id).then(() => say("Copied"))], ["Open on YouTube", () => window.open("https://youtu.be/" + v.video_id)]]),
     ]);
   }
-  const ACTS = {
-    c: () => (box = { do: "chapter", t: stamp() }), m: () => (box = { do: "mark", t: stamp() }), n: () => (box = { do: "note", t: stamp() }),
-    b: () => tell("brb", by), p: () => tell("privacy", by), d: () => (box = "description"), l: () => (box = "delay"), o: () => editScene(v.state.scene ?? v.scenes.main),
-    t: () => tell("overlay", { name: "captions", on: !overlay(v, "captions") }),
-  };
+  const chapter = () => (box = { do: "chapter", t: stamp() }), scene = () => editScene(v.state.scene ?? v.scenes.main), captions = () => tell("overlay", { name: "captions", on: !overlay(v, "captions") });
+  onMount(() => can("live", {
+    "live-chapter": chapter, "live-mark": () => (box = { do: "mark", t: stamp() }), "live-note": () => (box = { do: "note", t: stamp() }),
+    "live-break": () => tell("brb", by), "live-hide": () => tell("privacy", by), "live-description": () => (box = "description"), "live-delay": () => (box = "delay"), "live-scene": scene, "live-captions": captions,
+  }));
   function keys(e) {
-    if (!on || box || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest("input, textarea, [contenteditable], dialog, [popover]")) return;
-    const act = ACTS[e.key.toLowerCase()];
-    if (act) { e.preventDefault(); act(); }
+    if (!on || box || e.repeat || e.target.closest("input, textarea, [contenteditable], dialog, [popover]")) return;
+    if (onKey(e, ["live"])) e.preventDefault();
   }
 </script>
 
@@ -62,7 +63,7 @@
   <div class="cols" class:staged={stage}>
     <Chat />
     {#if stage}<Stand {stage} away={() => (weak = false)} />
-    {:else}<Waiting /><Chapters name={ACTS.c} />{/if}
+    {:else}<Waiting /><Chapters name={chapter} />{/if}
     <aside>
       <Monitor {on} word={pretend ? "Rehearsal" : "Live"} />
       <Scenes /><Sound />
@@ -73,11 +74,11 @@
     </aside>
   </div>
   <nav aria-label="What to do now">
-    <button onclick={ACTS.c}><Icon name="flag" size={17} />New chapter<kbd>C</kbd></button>
-    <button onclick={ACTS.m}><Icon name="star" size={17} />Mark<kbd>M</kbd></button>
-    <button onclick={ACTS.n}><Icon name="note" size={17} />Note<kbd>N</kbd></button><hr>
-    <button aria-pressed={v.state.brb} onclick={ACTS.b}><Icon name="cup" size={17} />{v.state.brb ? "Come back" : "Take a break"}<kbd>B</kbd></button>
-    <button aria-pressed={v.state.privacy} onclick={ACTS.p}><Icon name={v.state.privacy ? "eye" : "lock"} size={17} />{v.state.privacy ? "Show my screen" : "Hide my screen"}<kbd>P</kbd></button><hr>
+    <button onclick={() => act("live-chapter", null, ["live"])}><Icon name="flag" size={17} />New chapter<kbd>{keyOf("live-chapter")}</kbd></button>
+    <button onclick={() => act("live-mark", null, ["live"])}><Icon name="star" size={17} />Mark<kbd>{keyOf("live-mark")}</kbd></button>
+    <button onclick={() => act("live-note", null, ["live"])}><Icon name="note" size={17} />Note<kbd>{keyOf("live-note")}</kbd></button><hr>
+    <button aria-pressed={v.state.brb} onclick={() => act("live-break", null, ["live"])}><Icon name="cup" size={17} />{v.state.brb ? "Come back" : "Take a break"}<kbd>{keyOf("live-break")}</kbd></button>
+    <button aria-pressed={v.state.privacy} onclick={() => act("live-hide", null, ["live"])}><Icon name={v.state.privacy ? "eye" : "lock"} size={17} />{v.state.privacy ? "Show my screen" : "Hide my screen"}<kbd>{keyOf("live-hide")}</kbd></button><hr>
     {#if m}<button class:off={m.muted} title={m.name} onclick={() => tell("mute", { input: m.name, on: !m.muted })}><Icon name={m.muted ? "mute" : "mic"} size={17} />{m.muted ? "Mic off" : "Mic on"}</button>{/if}
     <button class="tool" title="More to do" aria-label="More to do" onclick={more}><Icon name="more" size={18} /></button>
     <button class="btn {pretend ? 'next' : 'stop'} bare" onclick={() => (box = "end")}>{pretend ? "End rehearsal" : "End stream"}</button>

@@ -4,8 +4,9 @@
   // With both ends known it fills to show how far along it is. `ontry` hears every value
   // on the way, `onchange` the one that is kept.
   import { tick } from "svelte";
+  import { sum } from "../lib/sum.js";
   let { value, min = -Infinity, max = Infinity, step = 1, unit = "", label = "", title = "", base, disabled = false, plain = false, ontry, onchange } = $props();
-  let typing = $state(false), live = $state(null), box = $state();
+  let typing = $state(false), said = $state(""), live = $state(null), box = $state();
   let ends = $derived(Number.isFinite(min) && Number.isFinite(max)), shown = $derived(live ?? value);
   const fit = (v, q = step) => +Math.min(max, Math.max(min, Math.round(v / q) * q)).toFixed(4);
   const text = v => String(+v.toFixed(3));
@@ -28,11 +29,14 @@
     const esc = ev => { if (ev.key !== "Escape") return; ev.stopPropagation(); stop(); live = null; ontry?.(from); onchange?.(from); }; // back to where it was
     addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("keydown", esc, true);
   }
-  async function type() { typing = true; await tick(); box?.select(); }
+  async function type() { said = text(shown); typing = true; await tick(); box?.select(); }
+  // What is typed may be a sum. Its result is there before Enter, when it is not plainly the same.
+  let meant = $derived(sum(said.trim().replace(unit.trim(), m => (m === "%" ? m : "")), value, { percent: unit.trim() === "%" }));
+  let result = $derived(!typing || said.trim() === "" || /^-?[\d.]+$/.test(said.trim()) ? "" : meant == null ? "?" : "= " + text(fit(meant, step / 100)));
   function typed(ok) {
     if (!typing) return;
-    const v = parseFloat(box.value); typing = false;
-    if (ok && Number.isFinite(v)) keep(fit(v, step / 100));
+    typing = false;
+    if (ok && meant != null) keep(fit(meant, step / 100)); // nonsense leaves it as it was
   }
   function keys(e) {
     if (typing || disabled) return;
@@ -49,8 +53,8 @@
   aria-label={label} aria-valuenow={shown} aria-disabled={disabled} title="{title || label}. Drag to change, click to type, Alt click to reset."
   style:--fill={ends ? `${((shown - min) / (max - min)) * 100}%` : null} onpointerdown={down} onkeydown={keys}>
   {#if typing}
-    <input bind:this={box} type="text" inputmode="decimal" aria-label={label} value={text(shown)} onblur={() => typed(true)}
-      onkeydown={e => { if (e.key === "Enter") typed(true); else if (e.key === "Escape") typed(false); e.stopPropagation(); }}>
+    <input bind:this={box} type="text" aria-label={label} bind:value={said} onblur={() => typed(true)}
+      onkeydown={e => { if (e.key === "Enter") typed(true); else if (e.key === "Escape") typed(false); e.stopPropagation(); }}>{#if result}<small aria-live="polite">{result}</small>{/if}
   {:else}
     {#if label}<i>{label}</i>{/if}<b>{text(shown)}{unit}</b>
   {/if}

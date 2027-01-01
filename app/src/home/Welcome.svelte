@@ -2,6 +2,7 @@
   // Getting the computer ready the first time. Everything can be skipped and is in Settings too.
   import { api, pathsOf } from "../lib/api.js";
   import { go, fail } from "../shell/shell.svelte.js";
+  import { setKeys, table } from "../ui/actions.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import Ring from "../ui/Ring.svelte";
 
@@ -79,6 +80,7 @@
         {:else if !open}<button class="btn" onclick={() => (chosen = s.id)}>Open</button>{/if}
       </article>
     {/each}
+    <p class="also keys">Keys like <span class="chips" role="group" aria-label="Keys">{#each [["before", "Aftercast"], ["premiere", "Premiere Pro"]] as [id, name]}<button aria-pressed={table().set === id} onclick={() => setKeys(id).catch(fail)}>{name}</button>{/each}</span></p>
     <p class="also">Everything here is also in Settings.</p>
   </div>
 </div>
@@ -95,5 +97,5 @@
   .what { flex: 1; min-width: 0; } h2 { font-size: 25px; color: var(--dim); } .open h2, .done h2 { color: var(--text); } .what p { color: var(--dim); font-size: 16px; margin-top: 5px; }
   .do, form { display: flex; gap: 8px; margin: 26px 0 10px; } form .field { width: 260px; height: 46px; background: var(--panel); font-size: 16px; } .do .btn, form .btn { height: 46px; border-radius: 14px; padding: 0 18px; } a { text-decoration: none; }
   small { font-size: 14px; color: var(--dim); display: block; margin-top: 8px; } em { font-style: normal; font-weight: 600; font-size: 16px; color: var(--moss-text); display: flex; align-items: center; gap: 8px; } em :global(svg) { width: 18px; }
-  .also { color: var(--dim); font-size: 15px; margin: 24px 28px; }
+  .also { color: var(--dim); font-size: 15px; margin: 24px 28px; } .keys { display: flex; align-items: center; gap: 12px; margin-bottom: 0; }
 </style>

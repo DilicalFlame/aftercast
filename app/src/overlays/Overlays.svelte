@@ -8,6 +8,7 @@
   import { L, leave, start, tell as order, want as need } from "../live/live.svelte.js";
   import { lookScreens, pictureMenu } from "../live/picture.js";
   import Dialog from "../ui/Dialog.svelte";
+  import { can, keyOf, onKey } from "../ui/actions.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import { innerWidth } from "svelte/reactivity/window";
   import { sized } from "../ui/sized.svelte.js";
@@ -100,7 +101,7 @@
   const adding = (e, under) => menu(e, addable(), { under });
   const taking = () => { const list = picked().filter(l => l.item); if (list.length) leaving = list; };
   const everything = () => (O.picks = all.filter(l => !l.locked).map(l => l.key));
-  const pasting = () => (O.clip.length && O.scene !== ALL ? [[O.clip.length > 1 ? `Paste ${O.clip.length}` : `Paste ${O.clip[0].name}`, paste, { icon: "board", key: "Ctrl V" }]] : []);
+  const pasting = () => (O.clip.length && O.scene !== ALL ? [[O.clip.length > 1 ? `Paste ${O.clip.length}` : `Paste ${O.clip[0].name}`, paste, { icon: "board", key: keyOf("paste") }]] : []);
   // Twice on something opens it: the status bar shows what is in it, anything else its settings.
   function twice(l) {
     pick(l.key);
@@ -111,13 +112,13 @@
   function onempty(e) {
     const some = all.length > 0, free = all.filter(l => l.item);
     menu(e, [["Add something", addable(), { icon: "plus" }], ...pasting(), ["New folder", () => (naming = newFolder([])), { icon: "folderplus" }],
-      ...(some ? [null, ["Choose all", everything, { icon: "check", key: "Ctrl A" }], ["Show all", () => show(all, true), { icon: "eye" }], ["Hide all", () => show(all, false), { icon: "eyeoff" }]] : []),
+      ...(some ? [null, ["Choose all", everything, { icon: "check", key: keyOf("choose-all") }], ["Show all", () => show(all, true), { icon: "eye" }], ["Hide all", () => show(all, false), { icon: "eyeoff" }]] : []),
       ...(free.length ? [["Lock all", () => lock(free, true), { icon: "lock" }], ["Unlock all", () => lock(free, false), { icon: "unlock" }]] : [])]);
   }
   // On the picture where nothing is.
-  const onpaper = e => menu(e, [["Add something", addable(), { icon: "plus" }], ...pasting(), ["Choose all", everything, { icon: "check", key: "Ctrl A" }],
+  const onpaper = e => menu(e, [["Add something", addable(), { icon: "plus" }], ...pasting(), ["Choose all", everything, { icon: "check", key: keyOf("choose-all") }],
     ...(linked() && O.scene !== ALL && O.scene !== v.scenes.privacy ? [null, ...pictureMenu(O.scene, { viewers: true })] : []), null,
-    ["How close", [["All of it", () => (O.zoom = 1), { on: O.zoom === 1, key: "Ctrl 0" }], ...[1.5, 2, 4].map(n => [`${n * 100}%`, () => (O.zoom = n), { on: O.zoom === n }]), null, ["Ctrl and the wheel does it too", () => {}]], { icon: "search" }],
+    ["How close", [["All of it", () => (O.zoom = 1), { on: O.zoom === 1, key: keyOf("see-whole") }], ...[1.5, 2, 4].map(n => [`${n * 100}%`, () => (O.zoom = n), { on: O.zoom === n }]), null, ["Ctrl and the wheel does it too", () => {}]], { icon: "search" }],
     [O.view.still ? "Unlock the picture" : "Lock the picture", () => see({ still: !O.view.still }), { icon: O.view.still ? "unlock" : "lock" }]]);
   function onmenu(e, l) {
     const list = picked();
@@ -125,13 +126,13 @@
     const many = list.length > 1, them = many ? "them" : "it", id = l.overlay, missing = id && linked() ? v.obs.scenes.filter(s => !v.obs.items.some(i => i.scene === s && i.overlay === id)) : [];
     const into = [...folders().list.map(f => [f.name, () => file(list, f.id), { icon: "folder" }]), ...(folders().list.length ? [null] : []), ["A new one", () => (naming = newFolder(list)), { icon: "folderplus" }]];
     menu(e, [!many && ["Settings", () => { twice(l); }, { icon: "gear", key: "Double click" }], !many && !id && ["Filters", () => (O.part = "filters"), { icon: "spark" }], !many && null,
-      [l.on ? `Hide ${them}` : `Show ${them}`, () => show(list, !l.on), { icon: l.on ? "eyeoff" : "eye", key: "H" }], l.item && [l.locked ? `Unlock ${them}` : `Lock ${them}`, () => lock(list, !l.locked), { icon: l.locked ? "unlock" : "lock", key: "L" }],
-      !id && !many && ["Rename", () => (naming = l.key), { icon: "note", key: "F2" }], null,
-      l.item && ["Copy", () => clipOf(list), { icon: "copy", key: "Ctrl C" }], ...pasting(), list.some(l => !l.overlay) && ["Make a copy here", () => copy(list), { icon: "copy", key: "Ctrl D" }],
+      [l.on ? `Hide ${them}` : `Show ${them}`, () => show(list, !l.on), { icon: l.on ? "eyeoff" : "eye", key: keyOf("layer-hide") }], l.item && [l.locked ? `Unlock ${them}` : `Lock ${them}`, () => lock(list, !l.locked), { icon: l.locked ? "unlock" : "lock", key: keyOf("layer-lock") }],
+      !id && !many && ["Rename", () => (naming = l.key), { icon: "note", key: keyOf("layer-name") }], null,
+      l.item && ["Copy", () => clipOf(list), { icon: "copy", key: keyOf("copy") }], ...pasting(), list.some(l => !l.overlay) && ["Make a copy here", () => copy(list), { icon: "copy", key: keyOf("duplicate") }],
       !many && missing.length && O.scene !== ALL && ["Put on every scene", async () => { for (const s of missing) await addOverlay(id, s); }, { icon: "screen" }], null,
       ["Order", [["To the front", () => front(list), { icon: "front" }], ["To the back", () => behind(list), { icon: "layers" }]], { icon: "layers" }], ["Folder", [...into, ...(inFolder(l) ? [null, ["Take out of its folder", () => file(list, null), { icon: "out" }]] : [])], { icon: "folder" }],
       ...(!many && !id && !heard(l.item.kind) ? [null, ...pictureMenu(l.item.source)] : []),
-      l.item && null, l.item && [`Take ${them} out`, taking, { icon: "trash", bad: true, key: "Del" }]].filter(x => x !== false && x !== undefined && x !== 0 && x !== ""));
+      l.item && null, l.item && [`Take ${them} out`, taking, { icon: "trash", bad: true, key: keyOf("layer-remove") }]].filter(x => x !== false && x !== undefined && x !== 0 && x !== ""));
   }
 
   let nudged = null, rest = 0;
@@ -143,22 +144,15 @@
       nudged ??= hold(free);
       for (const l of free) { const b = box(l); put(l, { ...b, cx: b.cx + by[0] * n, cy: b.cy + by[1] * n }); }
       clearTimeout(rest); rest = setTimeout(() => { keep(nudged); nudged = null; }, 600);
-    } else if (e.ctrlKey && k === "z") e.shiftKey ? redo() : undo();
-    else if (e.ctrlKey && k === "y") redo();
-    else if (e.ctrlKey && k === "d") copy(list);
-    else if (e.ctrlKey && k === "c" && list.length) clipOf(list);
-    else if (e.ctrlKey && k === "v") paste();
-    else if (e.ctrlKey && k === "0") O.zoom = 1;
-    else if (e.ctrlKey && k === "a") everything();
-    else if (e.ctrlKey || e.altKey || !list.length) return;
-    else if (k === "h") show(list, !list.every(l => l.on));
-    else if (k === "l") lock(list, !list.every(l => l.locked));
-    else if (k === "delete" || k === "backspace") taking();
-    else if (k === "f2" && list.length === 1 && !list[0].overlay) naming = list[0].key;
-    else if (k === "escape") pick(null);
-    else return;
+    } else if (!onKey(e, ["overlays"])) return;
     e.preventDefault();
   }
+  const some = () => !!O.d && picked().length > 0;
+  onMount(() => can("overlays", {
+    undo, redo, duplicate: [() => copy(picked()), some], copy: [() => clipOf(picked()), some], paste: [paste, () => O.clip.length], "see-whole": () => (O.zoom = 1), "choose-all": everything,
+    "layer-hide": [() => show(picked(), !picked().every(l => l.on)), some], "layer-lock": [() => lock(picked(), !picked().every(l => l.locked)), some], "layer-remove": [taking, some],
+    "layer-name": [() => (naming = picked()[0].key), () => some() && picked().length === 1 && !picked()[0].overlay], "let-go": [() => pick(null), some],
+  }));
 </script>
 
 <svelte:window onkeydown={keys} />

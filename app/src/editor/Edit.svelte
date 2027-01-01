@@ -1,6 +1,7 @@
 <script>
   // The whole video: the panels at the left, the picture with its player, what is in hand at
   // the right, and the timeline under them all.
+  import { hint, keyOf } from "../ui/actions.svelte.js";
   import { onMount, untrack } from "svelte";
   import { app, ui, dock, audio, wantPicture, frame, clock, setMode, loadVideos, keepVideo, stepBack, panelShown } from "./core.svelte.js";
   import { wire } from "./wave.js";
@@ -62,7 +63,7 @@
   function looks(e) {
     menu(e, [
       ["As edited", () => { setMode(false); show("live"); }, null, !ui.original && !made],
-      ["As recorded", () => { show("live"); setMode(true); }, "O", ui.original],
+      ["As recorded", () => { show("live"); setMode(true); }, keyOf("original"), ui.original],
       !P.picture && Q?.seq.clips.length && ["As it will be made", () => { setMode(false); show("rendered"); if (Q.preview.stale || !Q.preview.at) preview(); }, null, made && !ui.original],
     ], { under: e.currentTarget });
   }
@@ -90,8 +91,8 @@
         <p class="clock"><b id="now">0:00</b> <span>of {clock(ui.original ? P.duration : P.length, 0)}{#if !ui.original && P.duration - P.length > 1}<span class="was">, was {clock(P.duration, 0)}</span>{/if}</span></p>
         <Transport />
         <div class="end">
-          <button class="tool" title="Undo (Ctrl Z)" aria-label="Undo" onclick={() => stepBack(false)}><Icon name="undo" /></button>
-          <button class="tool" title="Redo (Ctrl Shift Z)" aria-label="Redo" onclick={() => stepBack(true)}><Icon name="redo" /></button>
+          <button class="tool" title="Undo{hint("undo")}" aria-label="Undo" onclick={() => stepBack(false)}><Icon name="undo" /></button>
+          <button class="tool" title="Redo{hint("redo")}" aria-label="Redo" onclick={() => stepBack(true)}><Icon name="redo" /></button>
         </div>
       </div>
       <canvas id="overview" aria-label="The whole recording" title="The whole recording. Click to go there." bind:this={overview}></canvas>

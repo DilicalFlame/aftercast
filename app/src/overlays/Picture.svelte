@@ -1,6 +1,7 @@
 <script>
   // The picture as viewers get it, with every layer in its place: pressed to choose, dragged to
   // move, pulled at its handles. Alt while pulling a source cuts from it, Shift frees its shape.
+  import { hint } from "../ui/actions.svelte.js";
   import { L, watch } from "../live/live.svelte.js";
   import { onMount, tick } from "svelte";
   import Camera from "./Camera.svelte";
@@ -153,7 +154,7 @@
     {/if}
   </div>
 </div>
-{#if O.zoom > 1 || O.view.still}<div class="notes">{#if O.view.still}<button title="Nothing can be dragged in the picture. Press to unlock it" onclick={() => see({ still: false })}><Icon name="lock" size={14} />Locked</button>{/if}{#if O.zoom > 1}<button title="Show all of the picture  Ctrl 0" onclick={() => (O.zoom = 1)}>{Math.round(O.zoom * 100)}%<Icon name="fit" size={14} /></button>{/if}</div>{/if}
+{#if O.zoom > 1 || O.view.still}<div class="notes">{#if O.view.still}<button title="Nothing can be dragged in the picture. Press to unlock it" onclick={() => see({ still: false })}><Icon name="lock" size={14} />Locked</button>{/if}{#if O.zoom > 1}<button title="Show all of the picture{hint("see-whole")}" onclick={() => (O.zoom = 1)}>{Math.round(O.zoom * 100)}%<Icon name="fit" size={14} /></button>{/if}</div>{/if}
 </div>
 
 <style>
