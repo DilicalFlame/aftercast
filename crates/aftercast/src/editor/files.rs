@@ -44,12 +44,7 @@ pub(super) fn wav_peaks(wav: &[u8], step: usize) -> Vec<u8> {
 
 /// What the edit is cut from, for the page to play.
 pub(super) async fn audio(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
-    let heard = app.ctx().and_then(|ctx| {
-        let source = edit::source(&ctx)?;
-        // A recording with a picture is gigabytes: the page plays the speech taken from it.
-        let video = ctx.master()?.width > 0 && source == ctx.master_video()?;
-        Ok(if video { ctx.speech() } else { source })
-    });
+    let heard = app.ctx().and_then(|ctx| Ok(sound::heard(&ctx)?.0));
     match heard {
         Ok(path) => file(&path, &headers),
         Err(e) => (StatusCode::NOT_FOUND, e).into_response(),

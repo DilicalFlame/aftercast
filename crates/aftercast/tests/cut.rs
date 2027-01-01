@@ -728,3 +728,33 @@ async fn the_frames_of_an_open_cut_are_those_of_the_export() {
         assert_eq!(best, Some(frame), "{clip}");
     }
 }
+
+/// An export lands on the loudness that was asked for, whatever it starts from, and its peaks
+/// stay below -1 dB. A sound on one side is in both after one change.
+#[test]
+fn an_export_is_as_loud_as_it_is_asked() {
+    let tmp = tempfile::tempdir().unwrap();
+    // Loud and quiet by turns, with sharp peaks, on the left alone.
+    let sound = "aevalsrc='(0.05+0.3*gt(mod(t,4),2))*sin(2*PI*220*t)*(1+2*gt(mod(t,0.5),0.48))|0':s=48000:d=12";
+    let (root, dir) = project(tmp.path(), sound);
+    aftercast(&root, &["clip", "track", "voice", "--sides", "left"]);
+    for target in [-14.0, -23.0] {
+        aftercast(&root, &["edit", "loudness", &target.to_string()]);
+        aftercast(&root, &["edit", "render"]);
+        let out = fs::read_dir(dir.join("out")).unwrap().next().unwrap();
+        let out = out.unwrap().path();
+        let look = "ebur128=peak=true:framelog=quiet,astats=measure_perchannel=RMS_level:measure_overall=none";
+        let said = ffmpeg(&["-i", out.to_str().unwrap(), "-af", look, "-f", "null", "-"]);
+        let after = |key: &str| -> Vec<f64> {
+            let found = said.split(key).skip(1);
+            found
+                .filter_map(|s| s.split_whitespace().next()?.parse().ok())
+                .collect()
+        };
+        let (whole, peak) = (after(" I:")[0], after("Peak:")[0]);
+        assert!((whole - target).abs() < 0.5, "{whole} for {target}");
+        assert!(peak <= -1.0, "{peak}");
+        let sides = after("RMS level dB:");
+        assert!((sides[0] - sides[1]).abs() < 0.1, "{sides:?}");
+    }
+}

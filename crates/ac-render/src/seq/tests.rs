@@ -210,7 +210,7 @@ fn compose_mixes_ducked_music_under_the_voice() {
     let mut g = String::new();
     let all = (0.0, 10.0);
     overlays(&mut g, "0:v", all, &seq, &plan, 10.0, &media, &look);
-    sound(&mut g, &seq, &plan, 10.0, &media, "1:a", None);
+    sound(&mut g, &seq, &plan, 10.0, &media, "1:a", false);
     assert!(g.contains("amovie='m.mp3':loop=0"), "{g}");
     assert!(g.contains("sidechaincompress"), "{g}");
     assert!(g.contains("[0:v][o0]overlay=x=64:y=36"), "{g}");

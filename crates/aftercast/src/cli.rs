@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use clap::{ArgAction, Parser, Subcommand, ValueEnum};
+use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -702,6 +702,12 @@ pub enum EditAction {
         #[arg(long)]
         speed: Option<f64>,
     },
+    /// Measure how loud it is, or say how loud an export is to be: -14 for YouTube, -16 for a
+    /// podcast, -23 for television, `off` for as it is
+    Loudness {
+        #[arg(allow_negative_numbers = true)]
+        target: Option<String>,
+    },
     /// Cut ranges: chunks (C12, C12-C14) or times (7:18.0-7:30.9, 438.0-450.9)
     Cut {
         #[arg(required = true)]
@@ -1059,6 +1065,35 @@ pub enum MotionAction {
         #[arg(short, long)]
         out: Option<PathBuf>,
     },
+}
+
+#[derive(Debug, Args)]
+pub struct MixArgs {
+    /// How loud, in dB: 0 as it is
+    #[arg(long, allow_negative_numbers = true)]
+    pub level: Option<f64>,
+    /// Between the speakers: -1 left, 0 the middle, 1 right
+    #[arg(long, allow_negative_numbers = true)]
+    pub pan: Option<f64>,
+    /// Bands as hertz:dB:narrow, "cut=80 low=200:-3 two=3000:2:1.5" (cut, low, one, two, three,
+    /// high); empty for none
+    #[arg(long)]
+    pub tone: Option<String>,
+    /// How even quiet and loud are: 0 as it is, 1 the most
+    #[arg(long)]
+    pub even: Option<f64>,
+    /// Which side is heard: left or right in both ears, or swapped
+    #[arg(long, value_parser = ["left", "right", "swap"])]
+    pub sides: Option<String>,
+    /// How wide: 0 one point in the middle, 1 as it is, 2 the widest
+    #[arg(long)]
+    pub width: Option<f64>,
+    /// Silence it
+    #[arg(long)]
+    pub off: bool,
+    /// Have it heard again
+    #[arg(long, conflicts_with = "off")]
+    pub on: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1567,11 +1602,13 @@ pub enum ClipAction {
         #[arg(required = true)]
         fields: Vec<String>,
     },
-    /// Set fields of a track: off=true lock=false gain=0.5 name=Names
+    /// How a track sounds (--level -12 --pan 0.2 --even 0.5), or its fields: off=true name=Names.
+    /// Also of a clip, of `voice` and of the `whole` mix
     Track {
         id: String,
-        #[arg(required = true)]
         fields: Vec<String>,
+        #[command(flatten)]
+        mix: MixArgs,
     },
     /// Any change, as JSON: {"do":"split","ids":["c1"],"at":12.5}
     Do { json: String },

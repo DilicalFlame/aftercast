@@ -1,0 +1,12 @@
+[
+  { "chain": [{ "name": "tone", "values": { "cut": [80], "low": [150, 4], "one": [300, -6, 1.4], "two": [1000, 3, 0.7], "three": [3500, 5, 2], "high": [9000, -8] } }],
+    "filter": ",highpass=f=80.0:t=q:w=0.70711,lowshelf=f=150.0:t=s:w=1:g=4.00,equalizer=f=300.0:t=q:w=1.400:g=-6.00,equalizer=f=1000.0:t=q:w=0.700:g=3.00,equalizer=f=3500.0:t=q:w=2.000:g=5.00,highshelf=f=9000.0:t=s:w=1:g=-8.00" },
+  { "chain": [{ "name": "even", "values": { "amount": 0.5 } }],
+    "filter": ",acompressor=threshold=0.019953:ratio=3.000:attack=5.00:release=120.00:makeup=2.6102" },
+  { "chain": [{ "name": "even", "values": { "amount": 0.5, "threshold": -30, "ratio": 8, "attack": 20, "release": 300, "makeup": 6 } }],
+    "filter": ",acompressor=threshold=0.031623:ratio=8.000:attack=20.00:release=300.00:makeup=1.9953" },
+  { "chain": [{ "name": "even", "on": false }, { "name": "sides", "values": { "how": "left", "width": 1 } }],
+    "filter": ",pan=stereo|c0=1.0000*c0+0.0000*c1|c1=1.0000*c0+0.0000*c1" },
+  { "chain": [{ "name": "sides", "values": { "how": "swap", "width": 0.5 } }, { "name": "newer", "values": { "x": 1 } }],
+    "filter": ",pan=stereo|c0=0.2500*c0+0.7500*c1|c1=0.7500*c0+0.2500*c1" }
+]

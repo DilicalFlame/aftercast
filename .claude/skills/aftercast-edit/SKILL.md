@@ -42,6 +42,7 @@ chunks; edits are kept (they are stored as times) and `retakes` may then find mo
 | `aftercast edit cut <range>... --why <reason>` | One edit of one or more ranges: `C12`, `C12-C15`, or times `7:18.2-7:30.9`. |
 | `aftercast edit undo [ID]` | Removes the last edit, or edit ID. |
 | `aftercast edit render` | Renders `out/` again (after an interrupted command, or after cuts made in the editor). |
+| `aftercast edit loudness [LUFS]` | Measures how loud it is; with a number (-14 YouTube, -16 podcast) or `off`, what an export is brought to. |
 | `aftercast editor` | The same edit in the owner's desktop app. It shares `.trash/cuts.json` with these commands, so read `aftercast edit log` again after the owner has used it; its cuts reach `out/` at its Export or the next render. Spots the owner marked while listening are in `.trash/marks.json` (`at` in source seconds, `note`): look at those first. Its Claude tab runs this skill with `AFTERCAST_NO_RENDER` set: `cut`, `undo` and `pauses` then change the edit and leave the render to the owner's Export. |
 | `aftercast words --below 0.5` | Words Whisper was unsure of in words.json: transcript errors, not edits. |
 

@@ -18,6 +18,17 @@ pub struct Sequence {
     /// The voice's level (the edit, track A1): 1 as it is.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub voice: f64,
+    /// Silenced, all of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub voice_off: bool,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub voice_pan: f64,
+    /// What the voice goes through before it is mixed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub voice_chain: Vec<Step>,
+    /// The mix as a whole.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub whole: Whole,
     /// Whether what is lifted or taken out is so of what you said too.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub voice_aim: bool,
@@ -55,6 +66,10 @@ impl Default for Sequence {
             tracks: tracks(),
             clips: Vec::new(),
             voice: 1.0,
+            voice_off: false,
+            voice_pan: 0.0,
+            voice_chain: Vec::new(),
+            whole: Whole::default(),
             voice_aim: true,
             tail: 0.0,
             punch: None,
@@ -63,6 +78,35 @@ impl Default for Sequence {
             marked: false,
             cut: None,
             extra: Default::default(),
+        }
+    }
+}
+
+impl Sequence {
+    /// Whether the voice and the mix are left as they were recorded.
+    pub fn untouched(&self) -> bool {
+        self.voice == 1.0
+            && !self.voice_off
+            && self.voice_pan == 0.0
+            && self.voice_chain.is_empty()
+            && self.whole == Whole::default()
+    }
+}
+
+/// What all sounds go through together.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Whole {
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub gain: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chain: Vec<Step>,
+}
+
+impl Default for Whole {
+    fn default() -> Self {
+        Self {
+            gain: 1.0,
+            chain: Vec::new(),
         }
     }
 }
@@ -150,6 +194,12 @@ pub struct Track {
     /// A sound track's level, over each clip's own: 1 as it is.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub gain: f64,
+    /// Its place between the speakers, as a clip's.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pan: f64,
+    /// What all of it goes through before it is mixed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chain: Vec<Step>,
     /// What a newer Aftercast wrote here and this one does not know: kept as it is.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -166,6 +216,8 @@ impl Track {
             aim: None,
             free: false,
             gain: 1.0,
+            pan: 0.0,
+            chain: Vec::new(),
             extra: Default::default(),
         }
     }
@@ -309,6 +361,9 @@ pub struct Clip {
     /// A sound's place between the speakers: -1 left, 0 the middle, 1 right.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub pan: f64,
+    /// What a sound goes through before it is mixed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chain: Vec<Step>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub fade_in: f64,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -672,6 +727,7 @@ impl Clip {
             out: None,
             gain: 1.0,
             pan: 0.0,
+            chain: Vec::new(),
             fade_in: 0.0,
             fade_out: 0.0,
             place: None,

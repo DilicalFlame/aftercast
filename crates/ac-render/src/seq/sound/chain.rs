@@ -1,0 +1,197 @@
+//! What a sound goes through before it is mixed, in one order: its two sides, its tone, how
+//! even it is. The page plays the same (`app/src/editor/audio/`), with the same numbers.
+
+use super::*;
+
+/// One step of a chain. What a newer Aftercast put there is kept and passed over.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Step {
+    pub name: String,
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub on: bool,
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub values: serde_json::Map<String, serde_json::Value>,
+}
+
+/// The steps there are, in the order a sound goes through them.
+pub const STEPS: [&str; 3] = ["sides", "tone", "even"];
+/// The bands of the tone: a low cut, a low shelf, three bells, a high shelf.
+pub const BANDS: [&str; 6] = ["cut", "low", "one", "two", "three", "high"];
+
+/// Any sound as two sides, one of a single side as loud in both: a plain change of layout
+/// would make that one 3 dB quieter.
+pub const STEREO: &str = "aformat=channel_layouts=mono|stereo,pan=stereo|FL=FL+FC|FR=FR+FC";
+
+/// A gain in dB as a factor.
+pub fn factor(db: f64) -> f64 {
+    10_f64.powf(db / 20.0)
+}
+
+/// How much of each side goes to each: left from left and right, right from left and right.
+type Sides = [f64; 4];
+
+impl Step {
+    fn number(&self, key: &str) -> Option<f64> {
+        self.values.get(key)?.as_f64().filter(|v| v.is_finite())
+    }
+
+    /// The numbers of a band: hertz, dB, and how narrow.
+    fn band(&self, name: &str) -> Option<[f64; 3]> {
+        let v = self.values.get(name)?.as_array()?;
+        let at = |i: usize| v.get(i).and_then(serde_json::Value::as_f64);
+        let gain = at(1).unwrap_or(0.0).clamp(-24.0, 24.0);
+        let narrow = at(2).unwrap_or(1.0).clamp(0.1, 18.0);
+        Some([at(0)?.clamp(20.0, 20_000.0), gain, narrow])
+    }
+
+    fn sides(&self) -> Sides {
+        let [a, b, c, d]: Sides = match self.values.get("how").and_then(|v| v.as_str()) {
+            Some("swap") => [0.0, 1.0, 1.0, 0.0],
+            Some("left") => [1.0, 0.0, 1.0, 0.0],
+            Some("right") => [0.0, 1.0, 0.0, 1.0],
+            _ => [1.0, 0.0, 0.0, 1.0],
+        };
+        let w = self.number("width").unwrap_or(1.0).clamp(0.0, 2.0);
+        let (same, other) = ((1.0 + w) / 2.0, (1.0 - w) / 2.0);
+        [
+            same * a + other * c,
+            same * b + other * d,
+            other * a + same * c,
+            other * b + same * d,
+        ]
+    }
+
+    fn filters(&self, f: &mut String) {
+        match self.name.as_str() {
+            "sides" => f.push_str(&matrix(self.sides())),
+            "tone" => {
+                for name in BANDS {
+                    let Some([hz, db, q]) = self.band(name) else {
+                        continue;
+                    };
+                    let _ = match name {
+                        "cut" => write!(f, ",highpass=f={hz:.1}:t=q:w=0.70711"),
+                        _ if db == 0.0 => Ok(()),
+                        "low" => write!(f, ",lowshelf=f={hz:.1}:t=s:w=1:g={db:.2}"),
+                        "high" => write!(f, ",highshelf=f={hz:.1}:t=s:w=1:g={db:.2}"),
+                        _ => write!(f, ",equalizer=f={hz:.1}:t=q:w={q:.3}:g={db:.2}"),
+                    };
+                }
+            }
+            "even" => {
+                let e = self.even();
+                let _ = write!(
+                    f,
+                    ",acompressor=threshold={:.6}:ratio={:.3}:attack={:.2}:release={:.2}:makeup={:.4}",
+                    factor(e.threshold),
+                    e.ratio,
+                    e.attack,
+                    e.release,
+                    factor(e.makeup),
+                );
+            }
+            _ => {}
+        }
+    }
+
+    /// The five numbers of evenness: made from the one slider, or each as it was set.
+    pub fn even(&self) -> Even {
+        let a = self.number("amount").unwrap_or(0.5).clamp(0.0, 1.0);
+        let (threshold, ratio) = (-20.0 - 28.0 * a, 1.0 + 4.0 * a);
+        let of = |key: &str, plain: f64, low: f64, high: f64| {
+            self.number(key).unwrap_or(plain).clamp(low, high)
+        };
+        Even {
+            threshold: of("threshold", threshold, -60.0, 0.0),
+            ratio: of("ratio", ratio, 1.0, 20.0),
+            attack: of("attack", 5.0, 0.1, 500.0),
+            release: of("release", 120.0, 10.0, 3000.0),
+            // What speech at its usual level lost, for the most part.
+            makeup: of("makeup", 25.0 * a * (1.0 - 1.0 / ratio), 0.0, 30.0),
+        }
+    }
+}
+
+/// dB, how many to one, milliseconds twice, dB.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Even {
+    pub threshold: f64,
+    pub ratio: f64,
+    pub attack: f64,
+    pub release: f64,
+    pub makeup: f64,
+}
+
+fn matrix([ll, lr, rl, rr]: Sides) -> String {
+    if [ll, lr, rl, rr] == [1.0, 0.0, 0.0, 1.0] {
+        return String::new();
+    }
+    format!(",pan=stereo|c0={ll:.4}*c0+{lr:.4}*c1|c1={rl:.4}*c0+{rr:.4}*c1")
+}
+
+/// A place between the speakers: the side it goes away from gets quieter.
+pub(super) fn placed(pan: f64) -> String {
+    let p = pan.clamp(-1.0, 1.0);
+    match p.abs() > 0.001 {
+        true => matrix([1.0 - p.max(0.0), 0.0, 0.0, 1.0 + p.min(0.0)]),
+        false => String::new(),
+    }
+}
+
+/// The steps of a chain that are on, as ffmpeg has them, each led by a comma.
+pub(super) fn filters(chain: &[Step]) -> String {
+    let mut f = String::new();
+    for name in STEPS {
+        for step in chain.iter().filter(|s| s.on && s.name == name) {
+            step.filters(&mut f);
+        }
+    }
+    f
+}
+
+/// A tone in words: `cut=80 low=200:-3 two=3000:2:1.5`.
+pub fn tone(words: &str) -> Result<Step> {
+    let mut values = serde_json::Map::new();
+    for w in words.split_whitespace() {
+        let (band, at) = w
+            .split_once('=')
+            .ok_or_else(|| format!("{w}: band=hertz:dB:narrow"))?;
+        if !BANDS.contains(&band) {
+            return Err(format!("{band}: the bands are {}", BANDS.join(", ")));
+        }
+        let n: std::result::Result<Vec<f64>, _> = at.split(':').map(str::parse).collect();
+        let n = n.map_err(|_| format!("{w}: band=hertz:dB:narrow"))?;
+        values.insert(band.into(), serde_json::json!(n));
+    }
+    Ok(step("tone", values))
+}
+
+pub fn step(name: &str, values: serde_json::Map<String, serde_json::Value>) -> Step {
+    Step {
+        name: name.into(),
+        on: true,
+        values,
+    }
+}
+
+/// What the page's own test holds its sounds against, written by the same rules here.
+#[test]
+fn a_chain_is_written_as_the_page_plays_it() {
+    #[derive(Deserialize)]
+    struct Case {
+        chain: Vec<Step>,
+        filter: String,
+    }
+    let cases = include_str!("../../../../../app/src/editor/audio/cases.json");
+    let cases: Vec<Case> = serde_json::from_str(cases).unwrap();
+    for c in cases {
+        assert_eq!(filters(&c.chain), c.filter);
+    }
+    let t = tone("cut=80 two=3000:2:1.5").unwrap();
+    assert_eq!(
+        filters(&[t]),
+        ",highpass=f=80.0:t=q:w=0.70711,equalizer=f=3000.0:t=q:w=1.500:g=2.00"
+    );
+    assert!(tone("middle=3").is_err() && tone("cut").is_err());
+    assert_eq!(placed(0.0), "");
+}

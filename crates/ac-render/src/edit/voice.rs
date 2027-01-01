@@ -67,6 +67,9 @@ pub fn set_pause_rule(dir: &Path, gap: [f64; 2], rule: Option<PauseRule>) -> Res
 
 /// Sets the loudness the render is brought to (LUFS), or with none leaves its level alone.
 pub fn set_loudness(dir: &Path, lufs: Option<f64>) -> Result<()> {
+    if lufs.is_some_and(|l| !(-40.0..=-5.0).contains(&l)) {
+        return Err("loudness is -40 to -5 LUFS".into());
+    }
     let mut cuts = load(dir)?;
     cuts.loudness = lufs;
     save(dir, &cuts)
@@ -161,7 +164,7 @@ pub fn voice_raw(ctx: &mut Ctx) -> Result<(PathBuf, Option<f64>)> {
         let src = source(ctx)?;
         let keep = plan_for(ctx)?;
         let part = out.with_extension("part.m4a");
-        concat(ctx, &src, None, &keep, &part, &muted(&cuts), None)?;
+        concat(ctx, &src, None, &keep, &part, &muted(&cuts), false)?;
         fs::rename(&part, &out).map_err(|e| format!("{}: {e}", out.display()))?;
     }
     Ok((out, Some(loudness)))
@@ -185,7 +188,25 @@ pub(super) fn render_to(ctx: &mut Ctx, out: &Path) -> Result<()> {
     let cuts = load(&ctx.place)?;
     let picture = picture(ctx)?;
     let muted = muted(&cuts);
-    if let Err(e) = concat(ctx, &src, picture, &keep, &part, &muted, cuts.loudness) {
+    // As loud as it is wanted: whole first, so that it is packed once.
+    let raw = part.with_extension("raw.mp4"); // an m4a may not hold flac
+    let done = match cuts.loudness {
+        None => concat(ctx, &src, picture, &keep, &part, &muted, false),
+        Some(l) => (ctx.part(0.0, 0.6, |ctx| {
+            concat(ctx, &src, picture, &keep, &raw, &muted, true)
+        }))
+        .and_then(|()| {
+            ctx.begin_task("edit", ctx.derived("logs/edit.log"));
+            let of = (length(&keep), "192k");
+            let r = ctx.part(0.6, 1.0, |ctx| {
+                crate::seq::bring(ctx, (&raw, 0.0), l, &part, of)
+            });
+            ctx.end();
+            r.map(drop)
+        }),
+    };
+    let _ = fs::remove_file(&raw);
+    if let Err(e) = done {
         let _ = fs::remove_file(&part);
         return Err(e);
     }
@@ -200,8 +221,8 @@ pub(crate) fn still(len: f64) -> String {
 }
 
 /// `ranges` of `src` joined, with a short fade at each join, to an AAC file: `muted`
-/// stretches of the source silent, the whole brought to `loudness` LUFS. With `picture`
-/// (the video and its frame rate) the same ranges of it go along.
+/// stretches of the source silent. With `picture` (the video and its frame rate) the same
+/// ranges of it go along. `whole`: nothing of the sound is lost, for what goes on with it.
 pub(super) fn concat(
     ctx: &mut Ctx,
     src: &Path,
@@ -209,7 +230,7 @@ pub(super) fn concat(
     ranges: &[Seg],
     out: &Path,
     muted: &[[f64; 2]],
-    loudness: Option<f64>,
+    whole: bool,
 ) -> Result<()> {
     if ranges.is_empty() {
         return Err("nothing left to render".into());
@@ -231,7 +252,8 @@ pub(super) fn concat(
         format!("volume=0:enable='{}',", when.join("+"))
     };
     let mut graph = format!(
-        "[0:a]{quiet}asplit={}{};\n",
+        "[0:a]{quiet}{},asplit={}{};\n",
+        crate::seq::STEREO,
         heard.len(),
         heard.iter().map(|i| format!("[i{i}]")).collect::<String>()
     );
@@ -254,10 +276,6 @@ pub(super) fn concat(
             len - fade
         ));
     }
-    // loudnorm works at 192 kHz and leaves its output there.
-    let level = loudness.map_or(String::new(), |l| {
-        format!(",loudnorm=I={l:.1}:TP=-1.5:LRA=11,aresample=48000")
-    });
     if let Some((_, fps)) = &picture {
         // ponytail: one decode split n ways, like the sound. If a long stream with very many
         // cuts runs out of memory, render it in batches and join those.
@@ -281,12 +299,12 @@ pub(super) fn concat(
             ));
         }
         graph.push_str(&format!(
-            "{}concat=n={n}:v=1:a=1[cv][ca];\n[cv]fps={fps:.3}[video];\n[ca]anull{level}[out]\n",
+            "{}concat=n={n}:v=1:a=1[cv][ca];\n[cv]fps={fps:.3}[video];\n[ca]anull[out]\n",
             (0..n).map(|i| format!("[v{i}][k{i}]")).collect::<String>()
         ));
     } else {
         graph.push_str(&format!(
-            "{}concat=n={n}:v=0:a=1{level}[out]\n",
+            "{}concat=n={n}:v=0:a=1[out]\n",
             (0..n).map(|i| format!("[k{i}]")).collect::<String>()
         ));
     }
@@ -303,19 +321,12 @@ pub(super) fn concat(
         args.extend(["-map".into(), "[video]".into()]);
         args.extend(crate::video_codec(ctx).into_iter().map(OsString::from));
     }
-    args.extend(
-        [
-            "-map",
-            "[out]",
-            "-c:a",
-            "aac",
-            "-b:a",
-            "192k",
-            "-movflags",
-            "+faststart",
-        ]
-        .map(OsString::from),
-    );
+    args.extend(["-map", "[out]", "-movflags", "+faststart", "-c:a"].map(OsString::from));
+    let codec: &[&str] = match whole {
+        true => &["flac", "-strict", "-2"],
+        false => &["aac", "-b:a", "192k"],
+    };
+    args.extend(codec.iter().map(OsString::from));
     args.push(out.into());
     let r = tool::ffmpeg(ctx, args, total).map(drop);
     ctx.end();

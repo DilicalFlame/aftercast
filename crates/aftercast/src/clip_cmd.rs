@@ -2,6 +2,7 @@
 //! (`ac_render::seq::ops`), and the one place where a change is made to a project.
 
 mod files;
+mod sounds;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -534,10 +535,10 @@ pub fn run(
             id,
             set: fields(&f)?,
         },
-        A::Track { id, fields: f } => Do::Track {
-            id,
-            set: fields(&f)?,
-        },
+        A::Track { id, fields: f, mix } => {
+            let s = seq::load(&ctx.place).map_err(usage)?;
+            sounds::change_of(&s, &id, &mix, fields(&f)?).map_err(usage)?
+        }
         A::Add {
             what,
             at,

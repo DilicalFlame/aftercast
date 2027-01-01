@@ -89,11 +89,17 @@ pub fn named(what: &Do, seq: &Sequence, after: &Sequence) -> String {
                 (_, Some(true)) => format!("Locked {}", track(id)),
                 (_, Some(false)) => format!("Unlocked {}", track(id)),
                 _ if set.contains_key("gain") => format!("Changed how loud {} is", track(id)),
+                _ if set.contains_key("chain") || set.contains_key("pan") => {
+                    format!("Changed how {} sounds", track(id))
+                }
                 _ => format!("Changed {}", track(id)),
             }
         }
         Do::Whole { set } => match set.keys().next().map(String::as_str) {
             Some("voice") => "Changed how loud your voice is".into(),
+            Some("voice_off") => "Switched your voice off or on".into(),
+            Some("voice_chain" | "voice_pan") => "Changed how your voice sounds".into(),
+            Some("whole") => "Changed how all of it sounds".into(),
             Some("tail") => "Moved the end of the video".into(),
             Some("size") => "Changed the size of the video".into(),
             _ => "Changed the whole video".into(),
@@ -133,7 +139,10 @@ fn changed(set: &Map<String, Value>) -> &'static str {
     match () {
         () if has(&["grade"]) => "Changed the colours of",
         () if has(&["text"]) => "Wrote",
-        () if has(&["gain", "fade_in", "fade_out", "duck", "pan", "loop"]) => {
+        () if has(&[
+            "gain", "fade_in", "fade_out", "duck", "pan", "loop", "chain",
+        ]) =>
+        {
             "Changed the sound of"
         }
         () if has(&["into", "out", "anim_in", "anim_out"]) => "Changed how it comes and goes:",

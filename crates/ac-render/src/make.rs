@@ -216,7 +216,7 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
     let cuts = edit::load(&ctx.place)?;
     let muted = edit::muted(&cuts);
     // Of a made video the sound is as loud as it is wanted already.
-    let loudness = (cuts.loudness).filter(|_| ctx.film().is_some() && slices.is_none());
+    let loudness = (cuts.loudness).filter(|_| recorded.width > 0 && slices.is_none());
     let result = ctx.part(0.0, first * whole, |ctx| {
         encode(
             ctx,
@@ -226,7 +226,7 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
             slices,
             &m,
             total,
-            (recorded.duration_s, &muted, loudness),
+            (recorded.duration_s, &muted),
             keys_mode,
             captions_mode,
             ass.is_some(),
@@ -256,6 +256,18 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
         if !missing.is_empty() {
             warnings.push(format!("left out, not found: {}", missing.join(", ")));
         }
+    }
+
+    if let Some(l) = loudness {
+        let to = dir.join(format!("loud-{clip}"));
+        ctx.begin_task("export", dir.join("render.log"));
+        let of = (total, "192k");
+        let r = ctx.part(whole, whole, |ctx| {
+            seq::bring(ctx, (&dir.join(clip), 0.0), l, &to, of)
+        });
+        ctx.end();
+        r?;
+        fs::rename(&to, dir.join(clip)).map_err(|e| format!("{}: {e}", to.display()))?;
     }
 
     if keys_mode == KeysOverlay::Alpha && ass.is_some() {
@@ -346,8 +358,8 @@ pub(super) fn encode(
     slices: Option<&seq::Slices>,
     m: &ac_post::Master,
     total: f64,
-    // Where the recording ends, what of it is silenced, and how loud it is wanted.
-    (recorded, muted, loudness): (f64, &[[f64; 2]], Option<f64>),
+    // Where the recording ends, and what of it is silenced.
+    (recorded, muted): (f64, &[[f64; 2]]),
     keys: KeysOverlay,
     captions: Captions,
     has_ass: bool,
@@ -423,11 +435,6 @@ pub(super) fn encode(
         }
     }
     let audio_only = m.width == 0;
-    // ponytail: set on the voice, what the timeline adds comes on top; set it on the mix in
-    // `seq::over` if loud music under a short matters.
-    let level = loudness.map_or(String::new(), |l| {
-        format!(",loudnorm=I={l:.1}:TP=-1.5:LRA=11,aresample=48000")
-    });
     let mut graph = Vec::new();
     for (i, cut) in c.cuts.iter().enumerate() {
         let s = cut.speed;
@@ -490,7 +497,7 @@ pub(super) fn encode(
     }
     if audio_only {
         let inputs: String = (0..n).map(|i| format!("[a{i}]")).collect();
-        graph.push(format!("{inputs}concat=n={n}:v=0:a=1,anull{level}[ca]"));
+        graph.push(format!("{inputs}concat=n={n}:v=0:a=1[ca]"));
         args.extend(
             [
                 "-filter_complex",
@@ -510,8 +517,7 @@ pub(super) fn encode(
         return ffmpeg(ctx, dir, &args, total, commands);
     }
     let inputs: String = (0..n).map(|i| format!("[v{i}][a{i}]")).collect();
-    graph.push(format!("{inputs}concat=n={n}:v=1:a=1[cv][cm]"));
-    graph.push(format!("[cm]anull{level}[ca]"));
+    graph.push(format!("{inputs}concat=n={n}:v=1:a=1[cv][ca]"));
     let mut burn = Vec::new();
     if keys == KeysOverlay::Burn && has_ass {
         burn.push(format!(

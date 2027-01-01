@@ -272,6 +272,29 @@ pub fn run(
             );
             Ok(0)
         }
+        EditAction::Loudness { target } => {
+            if let Some(t) = target {
+                let lufs = match t.as_str() {
+                    "off" => None,
+                    t => Some(
+                        t.parse()
+                            .map_err(|_| usage(format!("{t}: want LUFS or off")))?,
+                    ),
+                };
+                edit::set_loudness(&ctx.place, lufs).map_err(usage)?;
+                match lufs {
+                    Some(l) => println!("an export is brought to {l} LUFS"),
+                    None => println!("an export is as loud as it is"),
+                }
+                return Ok(0);
+            }
+            let s = ac_render::seq::load(&ctx.place).map_err(usage)?;
+            let media = crate::board_cmd::media(home, &ctx.dir, &s);
+            let l =
+                ac_render::seq::hear(&mut ctx, &|c| media.get(&c.id).cloned()).map_err(usage)?;
+            println!("{:.1} LUFS, highest peak {:.1} dB", l.whole, l.peak);
+            Ok(0)
+        }
         EditAction::Render => {
             let out = crate::board_cmd::sound(home, &mut ctx).map_err(usage)?;
             println!("rendered {}", out.display());

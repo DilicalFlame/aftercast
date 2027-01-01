@@ -82,7 +82,8 @@ pub fn of_video(ctx: &Ctx, cuts: &[crate::Cut], upright: bool) -> Result<Sequenc
     }
     (seq.tail, seq.marks, seq.marked) = (0.0, Marks::default(), true);
     let gone = edit::less(&[[0.0, recorded]], &edit::merge(keep.clone()));
-    let muted = edit::muted(&edit::load(&ctx.dir)?);
+    let main = edit::load(&ctx.dir)?;
+    let muted = edit::muted(&main);
     let op = |id, why: &str, ranges, mute| edit::Op {
         id,
         why: why.into(),
@@ -97,6 +98,7 @@ pub fn of_video(ctx: &Ctx, cuts: &[crate::Cut], upright: bool) -> Result<Sequenc
     let speeds = cuts.iter().zip(&keep).filter(|(c, _)| c.speed != 1.0);
     seq.cut = Some(edit::Cuts {
         schema_version: 1,
+        loudness: main.loudness,
         ops,
         speeds: speeds
             .map(|(c, k)| edit::Pace {

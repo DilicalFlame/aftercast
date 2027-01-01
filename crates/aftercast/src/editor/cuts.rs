@@ -236,9 +236,6 @@ pub(super) struct LoudReq {
 }
 
 pub(super) async fn loudness(State(app): State<Arc<App>>, Json(req): Json<LoudReq>) -> Api {
-    if req.lufs.is_some_and(|l| !(-40.0..=-5.0).contains(&l)) {
-        return Err(refuse("loudness is -40 to -5 LUFS"));
-    }
     edit::set_loudness(&app.edit_place()?, req.lufs).map_err(refuse)?;
     // What one short is like is no rule for the series.
     if open_film().is_none() {

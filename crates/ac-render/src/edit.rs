@@ -618,7 +618,7 @@ pub fn cut(ctx: &mut Ctx, why: &str, ranges: Vec<[f64; 2]>) -> Result<(Op, PathB
     let op = push(&ctx.dir, why, ranges, Kind::Cut)?;
     let src = source(ctx)?;
     let whole: Vec<Seg> = op.ranges.iter().map(|r| seg(*r)).collect();
-    concat(ctx, &src, None, &whole, &op.trash(&ctx.dir), &[], None)?;
+    concat(ctx, &src, None, &whole, &op.trash(&ctx.dir), &[], false)?;
     let out = rendered(ctx)?;
     Ok((op, out))
 }

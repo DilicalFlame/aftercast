@@ -82,6 +82,7 @@ mod motion;
 mod prefs;
 mod seq;
 mod shelf;
+mod sound;
 mod start;
 mod stills;
 mod versions;
@@ -754,6 +755,8 @@ fn state(app: &App, whole: bool) -> std::result::Result<Value, String> {
             "scope": scope.as_ref().map(|i| json!({ "id": i.id, "title": i.title, "span": span, "own": ctx.film().is_some() })),
             "marks": marks(&ctx.place),
             "loudness": cuts.loudness,
+            "heard": sound::heard(&ctx).is_ok_and(|h| h.1),
+            "loud": ac_render::seq::measured(&ctx),
             "plan": plan,
             "gaps": edit::gaps(c, &removed, duration),
             "ops": ops,

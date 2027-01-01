@@ -253,19 +253,26 @@ fn on(seq: &Sequence) -> impl Iterator<Item = (&Clip, TrackKind)> {
 pub fn added(ctx: &Ctx) -> Option<String> {
     let seq = load(&ctx.place).ok()?;
     let cuts = edit::load(&ctx.place).unwrap_or_default();
-    let (muted, loudness) = (
-        edit::muted(&cuts),
-        cuts.loudness.filter(|_| ctx.film().is_some()),
-    );
-    let none = seq.voice == 1.0 && seq.punch.is_none() && on(&seq).next().is_none();
+    let (muted, loudness) = (edit::muted(&cuts), cuts.loudness);
+    let none = seq.untouched() && seq.punch.is_none() && on(&seq).next().is_none();
     if !ctx.master().is_ok_and(|m| m.width > 0) || (none && muted.is_empty() && loudness.is_none())
     {
         return None;
     }
     let tracks: Vec<&Track> = seq.tracks.iter().filter(|t| !t.off).collect();
     let clips: Vec<&Clip> = on(&seq).map(|(c, _)| c).collect();
+    let mix = (seq.voice_off, seq.voice_pan, &seq.voice_chain, &seq.whole);
+    let plain = Sequence {
+        voice: 1.0,
+        ..seq.clone()
+    }
+    .untouched();
     serde_json::to_string(&(seq.voice, tracks, clips, &seq.punch))
         .ok()
+        .map(|s| match plain {
+            true => s,
+            false => s + &serde_json::to_string(&mix).unwrap_or_default(),
+        })
         .map(|s| match (muted.is_empty(), loudness) {
             (true, None) => hash(&s),
             (_, None) => hash(&format!("{s} {muted:?}")),
