@@ -226,6 +226,82 @@ pub fn hms(secs: f64) -> String {
     )
 }
 
+/// A frame rate as frames are counted in it: how many make a second on the clock, the exact
+/// rate, and how many names are left out each minute to keep up with it (drop frame).
+fn rate(fps: f64) -> (u64, f64, u64) {
+    let whole = fps.round().max(1.0);
+    let exact = if fps < whole - 0.005 {
+        whole * 1000.0 / 1001.0
+    } else {
+        whole
+    };
+    let drop = match whole as u64 {
+        30 if exact < whole => 2,
+        60 if exact < whole => 4,
+        _ => 0,
+    };
+    (whole as u64, exact, drop)
+}
+
+/// `01:02:03:12`: hours, minutes, seconds and frames, with `;` before the frames where names
+/// are left out. `app/src/lib/time.js` writes the same.
+pub fn timecode(secs: f64, fps: f64) -> String {
+    let (whole, exact, drop) = rate(fps);
+    let mut n = (secs.max(0.0) * exact).round() as u64;
+    if drop > 0 {
+        // Ten minutes at a time: nine of them leave names out.
+        let (minute, ten) = (whole * 60 - drop, whole * 600 - drop * 9);
+        let (tens, rest) = (n / ten, n % ten);
+        n += drop * 9 * tens + drop * (rest.saturating_sub(drop) / minute);
+    }
+    let (s, f) = (n / whole, n % whole);
+    let (h, m, s) = (s / 3600, s / 60 % 60, s % 60);
+    format!(
+        "{h:02}:{m:02}:{s:02}{}{f:02}",
+        if drop > 0 { ';' } else { ':' }
+    )
+}
+
+/// Reads a time as people type it: seconds, `1:02.5`, `1:02:03`, `01:02:03:12` with frames,
+/// and `+12` or `-12` frames on from `now` (`+1:00` for a minute).
+pub fn read_time(text: &str, fps: f64, now: f64) -> Option<f64> {
+    let (whole, exact, drop) = rate(fps);
+    let text = text.trim();
+    if let Some(by) = text.strip_prefix(['+', '-']) {
+        let by = match by.contains([':', '.']) {
+            true => read_time(by, fps, 0.0)?,
+            false => by
+                .trim()
+                .parse::<u32>()
+                .ok()
+                .map(|n| f64::from(n) / exact)?,
+        };
+        let way = if text.starts_with('-') { -1.0 } else { 1.0 };
+        return Some((now + way * by).max(0.0));
+    }
+    let parts: Vec<&str> = text.split([':', ';']).map(str::trim).collect();
+    if parts.len() == 4 {
+        let n: Vec<u64> = parts
+            .iter()
+            .map(|p| p.parse().ok())
+            .collect::<Option<_>>()?;
+        let minutes = n[0].checked_mul(60)?.checked_add(n[1])?;
+        if n[3] >= whole || n[2] > 59 || minutes > 60_000 {
+            return None;
+        }
+        let names = (minutes * 60 + n[2]) * whole + n[3];
+        return Some((names - (drop * (minutes - minutes / 10)).min(names)) as f64 / exact);
+    }
+    if parts.len() > 3 {
+        return None;
+    }
+    parts.iter().try_fold(0.0, |s, p| {
+        let n = p.replace(',', ".").parse::<f64>().ok();
+        n.filter(|n| n.is_finite() && *n >= 0.0)
+            .map(|n| s * 60.0 + n)
+    })
+}
+
 /// Result of [`find_lag`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Lag {
@@ -294,6 +370,36 @@ mod tests {
             "2026-11-19T09:31:12.000Z"
         );
         assert_eq!(t.add_secs(-1.5).to_string(), "2026-11-19T09:31:10.981Z");
+    }
+
+    /// The page reads and writes the same table (`app/src/lib/time.test.mjs`).
+    #[test]
+    fn frames_are_written_and_read_as_in_the_table() {
+        let text = include_str!("../../../fixtures/times.json");
+        let table: serde_json::Value = serde_json::from_str(text).unwrap();
+        for t in table["times"].as_array().unwrap() {
+            let (fps, n) = (t["fps"].as_f64().unwrap(), t["frame"].as_f64().unwrap());
+            let (says, exact) = (t["says"].as_str().unwrap(), rate(fps).1);
+            assert_eq!(timecode(n / exact, fps), says, "{fps}");
+            let read = read_time(says, fps, 0.0).unwrap();
+            assert_eq!((read * exact).round(), n, "{says} at {fps}");
+        }
+        for fps in [23.976, 25.0, 29.97, 60.0] {
+            let exact = rate(fps).1;
+            for n in 0..(7200.0 * exact) as u64 {
+                let says = timecode(n as f64 / exact, fps);
+                let read = read_time(&says, fps, 0.0).unwrap();
+                assert_eq!((read * exact).round() as u64, n, "{says} at {fps}");
+            }
+        }
+        let read = |t| read_time(t, 30.0, 10.0);
+        assert_eq!(read("1:02.5"), Some(62.5));
+        assert_eq!(read("1:00:00"), Some(3600.0));
+        assert_eq!(read("+12"), Some(10.4));
+        assert_eq!(read("-1:00"), Some(0.0));
+        for bad in ["", "ten", "1:2:3:4:5", "0:0:0:30", "1:-2"] {
+            assert_eq!(read(bad), None, "{bad}");
+        }
     }
 
     fn two_files_one_pause() -> Vec<Recording> {
