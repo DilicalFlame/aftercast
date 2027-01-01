@@ -1,6 +1,8 @@
 //! An upright frame: its layers, where each stands, and how they move.
 
 use super::*;
+use crate::seq::keys;
+pub use crate::seq::keys::Ease;
 
 /// A part of the picture, and where it sits in the upright frame.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -61,47 +63,6 @@ pub(super) fn is_zero(v: &f64) -> bool {
 
 pub(super) fn is_one(v: &f64) -> bool {
     *v == 1.0
-}
-
-/// How a layer comes to a point of its movement from the one before.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Ease {
-    /// Slow away, slow in.
-    #[default]
-    Smooth,
-    /// At one speed.
-    Linear,
-    /// Slow away, fast in.
-    In,
-    /// Fast away, slow in.
-    Out,
-    /// Not moving until then: a jump.
-    Cut,
-}
-
-impl Ease {
-    /// How far along at `u` (0 to 1) of the way in time.
-    pub(super) fn at(self, u: f64) -> f64 {
-        match self {
-            Self::Smooth => u * u * (3.0 - 2.0 * u),
-            Self::Linear => u,
-            Self::In => u * u,
-            Self::Out => u * (2.0 - u),
-            Self::Cut => 0.0,
-        }
-    }
-
-    /// How far along, in ffmpeg's terms, at `u` (0 to 1) of the way in time.
-    pub(super) fn of(self, u: &str) -> String {
-        match self {
-            Self::Smooth => format!("{u}*{u}*(3-2*{u})"),
-            Self::Linear => u.to_owned(),
-            Self::In => format!("{u}*{u}"),
-            Self::Out => format!("{u}*(2-{u})"),
-            Self::Cut => "0".into(),
-        }
-    }
 }
 
 /// A point of a layer's movement. What it does not say stays as it was at the point before.
@@ -328,19 +289,12 @@ impl Vertical {
                 // One number of the layer over time: from point to point, each reached in
                 // its own way.
                 let along_by = |pick: fn(&Point) -> f64, t: &str| {
-                    let mut expr = format!("{:.4}", pick(&path[path.len() - 1]));
-                    for pair in path.windows(2).rev() {
-                        let (t0, t1) = (pair[0].at * dur, pair[1].at * dur);
-                        let (a, b) = (pick(&pair[0]), pick(&pair[1]));
-                        let u = format!("clip(({t}-{t0:.3})/{:.3},0,1)", (t1 - t0).max(0.04));
-                        let seg = if a == b {
-                            format!("{a:.4}")
-                        } else {
-                            format!("({a:.4}+({:.4})*{})", b - a, pair[1].ease.of(&u))
-                        };
-                        expr = format!("if(lt({t},{t1:.3}),{seg},{expr})");
-                    }
-                    expr
+                    let points = path.iter().map(|p| keys::Pt {
+                        at: p.at * dur,
+                        v: pick(p),
+                        ease: p.ease,
+                    });
+                    keys::expr(&points.collect::<Vec<_>>(), t)
                 };
                 let along = |pick: fn(&Point) -> f64| along_by(pick, "t");
                 let moves =

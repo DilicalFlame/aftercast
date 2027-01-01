@@ -8,6 +8,7 @@ pub(super) fn routes() -> axum::Router<Arc<App>> {
         .route("/api/loud", post(hear))
         .route("/api/sides", get(sides))
         .route("/api/sound", post(take_out))
+        .route("/media/room", get(room))
 }
 
 const SOUND: &str = "sound.m4a";
@@ -68,6 +69,19 @@ async fn hear(State(app): State<Arc<App>>) -> Api {
         let media = crate::board_cmd::media(&ctx.home, &ctx.dir, &s);
         ac_render::seq::hear(ctx, &|c| media.get(&c.id).cloned()).map(drop)
     })
+}
+
+/// The room's sound, looked for when it is asked for the first time.
+async fn room(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    let made = tokio::task::spawn_blocking(move || {
+        let mut ctx = app.ctx()?;
+        ac_render::seq::room(&mut ctx)?
+            .ok_or_else(|| "There is no quiet moment in the recording to take it from.".into())
+    });
+    match made.await.map_err(|e| e.to_string()).and_then(|r| r) {
+        Ok(path) => file(&path, &headers),
+        Err(e) => refuse(e).into_response(),
+    }
 }
 
 #[derive(Deserialize)]

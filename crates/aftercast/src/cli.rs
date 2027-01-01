@@ -1610,6 +1610,16 @@ pub enum ClipAction {
         #[command(flatten)]
         mix: MixArgs,
     },
+    /// Draw how loud a sound is over time: dB at seconds into the clip, even between them
+    Gain {
+        id: String,
+        /// A point, like 2=-18; give it again for each
+        #[arg(long, value_name = "SECONDS=DB", allow_hyphen_values = true)]
+        at: Vec<String>,
+        /// Take the line away: as loud as the clip is set
+        #[arg(long, conflicts_with = "at")]
+        off: bool,
+    },
     /// Any change, as JSON: {"do":"split","ids":["c1"],"at":12.5}
     Do { json: String },
 }

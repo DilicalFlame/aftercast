@@ -26,6 +26,12 @@ pub struct Sequence {
     /// What the voice goes through before it is mixed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub voice_chain: Vec<Step>,
+    /// The voice's `gain` (dB) and `pan` where they change, at seconds of the recording.
+    #[serde(default, skip_serializing_if = "Points::is_empty")]
+    pub voice_keys: Points,
+    /// Where the voice has no sound at all, the room is heard.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub room: bool,
     /// The mix as a whole.
     #[serde(default, skip_serializing_if = "is_default")]
     pub whole: Whole,
@@ -69,6 +75,8 @@ impl Default for Sequence {
             voice_off: false,
             voice_pan: 0.0,
             voice_chain: Vec::new(),
+            voice_keys: Points::default(),
+            room: false,
             whole: Whole::default(),
             voice_aim: true,
             tail: 0.0,
@@ -89,6 +97,8 @@ impl Sequence {
             && !self.voice_off
             && self.voice_pan == 0.0
             && self.voice_chain.is_empty()
+            && self.voice_keys.is_empty()
+            && !self.room
             && self.whole == Whole::default()
     }
 }
@@ -100,6 +110,8 @@ pub struct Whole {
     pub gain: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chain: Vec<Step>,
+    #[serde(default, skip_serializing_if = "Points::is_empty")]
+    pub keys: Points,
 }
 
 impl Default for Whole {
@@ -107,6 +119,7 @@ impl Default for Whole {
         Self {
             gain: 1.0,
             chain: Vec::new(),
+            keys: Points::default(),
         }
     }
 }
@@ -200,6 +213,9 @@ pub struct Track {
     /// What all of it goes through before it is mixed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chain: Vec<Step>,
+    /// Its `gain` (dB) and `pan` where they change, at seconds of the recording.
+    #[serde(default, skip_serializing_if = "Points::is_empty")]
+    pub keys: Points,
     /// What a newer Aftercast wrote here and this one does not know: kept as it is.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -218,6 +234,7 @@ impl Track {
             gain: 1.0,
             pan: 0.0,
             chain: Vec::new(),
+            keys: Points::default(),
             extra: Default::default(),
         }
     }
@@ -423,13 +440,16 @@ pub struct Clip {
     /// Quieter while the voice speaks.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub duck: bool,
+    /// How it does.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub ducking: Ducking,
     /// A title: words drawn on the frame, in place of an asset or a file.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
-    /// An overlay's keyframes: where it is and how opaque, at seconds into it (of the
-    /// edit), changing evenly from one to the next. Its size stays the place's.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub keys: Vec<Key>,
+    /// What changes while it is there, at seconds into it (of the edit): `x`, `y` and
+    /// `opacity` of an overlay, `gain` (in dB, in place of the clip's own) and `pan` of a sound.
+    #[serde(default, skip_serializing_if = "Points::is_empty")]
+    pub keys: Points,
     /// How the editor drew the picture of a text, a shape or an overlay (its `file`), for
     /// drawing it again. Only the page reads it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -667,34 +687,6 @@ pub(super) fn even(part: f64, of: u32) -> u32 {
     ((part * f64::from(of) / 2.0).round() as u32).max(1) * 2
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Key {
-    /// Seconds into the clip, as the edit plays it.
-    pub at: f64,
-    pub x: f64,
-    pub y: f64,
-    #[serde(default = "one", skip_serializing_if = "is_one")]
-    pub opacity: f64,
-}
-
-/// An ffmpeg expression of `var` through `points` (time, value), even between them and
-/// held before the first and after the last.
-pub(super) fn eased(points: &[(f64, f64)], var: &str) -> String {
-    let Some(&(_, last)) = points.last() else {
-        return "0".into();
-    };
-    let mut e = format!("{last:.4}");
-    for w in points.windows(2).rev() {
-        let ((t0, v0), (t1, v1)) = (w[0], w[1]);
-        let dt = (t1 - t0).max(0.001);
-        e = format!(
-            "if(lt({var},{t1:.4}),{v0:.4}+({:.4})*({var}-{t0:.4})/{dt:.4},{e})",
-            v1 - v0
-        );
-    }
-    format!("if(lt({var},{:.4}),{:.4},{e})", points[0].0, points[0].1)
-}
-
 impl Clip {
     /// Its speed, within what is played.
     pub fn rate(&self) -> f64 {
@@ -750,7 +742,8 @@ impl Clip {
             repeat: false,
             duck: false,
             text: String::new(),
-            keys: Vec::new(),
+            keys: Points::default(),
+            ducking: Ducking::default(),
             style: None,
             scene: None,
             label: String::new(),

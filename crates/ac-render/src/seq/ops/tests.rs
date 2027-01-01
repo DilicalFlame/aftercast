@@ -711,7 +711,7 @@ fn a_cut_through_which_a_file_goes_on_is_joined_again() {
     let run = |s: &Sequence, v: Value| apply(s, &b, &serde_json::from_value(v).unwrap());
     let seen = s.clips[0].id.clone();
     s.clips[0].fade_out = 0.5;
-    s.clips[0].keys = vec![key()];
+    s.clips[0].keys = key();
     let mut cut = s.clone();
     for at in [0.9, 1.7, 3.1] {
         let id = cut
@@ -772,6 +772,8 @@ fn only_what_is_named_is_pasted() {
         pan: 1.0,
         gain: 0.5,
         duck: true,
+        ducking: serde_json::from_value(json!({"by": 9.0})).unwrap(),
+        chain: vec![tone("cut=80").unwrap()],
         rotate: 1.0,
         tilt: [1.0; 2],
         flip_x: true,
@@ -785,7 +787,7 @@ fn only_what_is_named_is_pasted() {
         anim_out: Some("pop".into()),
         into: Some("dip".into()),
         out: Some("dip".into()),
-        keys: vec![key()],
+        keys: key(),
         grade: Grade {
             blur: 1.0,
             ..Grade::default()
@@ -837,8 +839,8 @@ fn another_file_keeps_all_but_the_file() {
     );
 }
 
-fn key() -> Key {
-    serde_json::from_value(json!({"at": 1.0, "x": 0.2, "y": 0.5})).unwrap()
+fn key() -> Points {
+    serde_json::from_value(json!([{"at": 1.0, "x": 0.2, "y": 0.5}])).unwrap()
 }
 
 /// A file of 10 s, 2 to 5 of it marked, and a hole in the video from 20 to 24: each pair of

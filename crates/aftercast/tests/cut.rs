@@ -758,3 +758,139 @@ fn an_export_is_as_loud_as_it_is_asked() {
         assert!((sides[0] - sides[1]).abs() < 0.1, "{sides:?}");
     }
 }
+
+/// The mean level of `file` for a tenth of a second from `at`.
+fn level(file: &Path, at: f64) -> f64 {
+    let cut = format!("atrim={at}:{},volumedetect", at + 0.1);
+    let said = ffmpeg(&["-i", file.to_str().unwrap(), "-af", &cut, "-f", "null", "-"]);
+    let (_, db) = said.split_once("mean_volume: ").unwrap();
+    db.split(' ').next().unwrap().parse().unwrap()
+}
+
+/// A level follows the line that was drawn, and music is down before the first word is said.
+#[test]
+fn a_sound_follows_its_line_and_steps_back_before_a_word() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, dir) = project(
+        tmp.path(),
+        "sine=f=100:d=14:sample_rate=48000,volume=0.0005",
+    );
+    let line = |s: f64, e: f64| {
+        format!(
+            r#"{{"start":{s},"end":{e},"text":"a","p":1,"words":[{{"w":"a","s":{s},"e":{e},"p":1}}]}}"#
+        )
+    };
+    fs::write(
+        dir.join("derived/chunks.json"),
+        format!(
+            r#"{{"language":"en","model":"fixture","chunks":[{},{}]}}"#,
+            line(6.0, 6.5),
+            line(7.5, 8.5)
+        ),
+    )
+    .unwrap();
+    let to = dir.join("imports/a.wav");
+    let sine = "sine=f=1000:d=14:sample_rate=48000";
+    ffmpeg(&["-f", "lavfi", "-i", sine, to.to_str().unwrap()]);
+    let add = ["clip", "add", "imports/a.wav", "--at", "0", "--track", "a3"];
+    let said = aftercast(&root, &add);
+    let id = said.rsplit(' ').next().unwrap().trim().to_owned();
+    let made = || {
+        aftercast(&root, &["board", "render"]);
+        video(&dir)
+    };
+    aftercast(&root, &["clip", "set", &id, "duck=false"]);
+    let plain = level(&made(), 2.0);
+    aftercast(&root, &["clip", "set", &id, "duck=true"]);
+    let out = made();
+    // Down a quarter of a second before, through a pause of one second, and up after the last.
+    for (at, db) in [
+        (5.0, 0.0),
+        (5.77, -6.0),
+        (7.0, -6.0),
+        (8.3, -6.0),
+        (9.5, 0.0),
+    ] {
+        let now = level(&out, at) - plain;
+        assert!((now - db).abs() < 0.5, "{at}: {now}, not {db}");
+    }
+    aftercast(&root, &["clip", "set", &id, "duck=false"]);
+    aftercast(
+        &root,
+        &["clip", "gain", &id, "--at", "2=-3", "--at", "4=-18"],
+    );
+    let out = made();
+    for (at, db) in [(1.0, -3.0), (2.95, -10.5), (3.45, -14.25), (9.0, -18.0)] {
+        let now = level(&out, at) - plain;
+        assert!((now - db).abs() < 0.5, "{at}: {now}, not {db}");
+    }
+}
+
+/// A short sound that plays again and again goes on to the end of its clip, and fades there.
+#[test]
+fn a_sound_that_goes_round_fades_at_the_end_of_its_clip() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, dir) = project(
+        tmp.path(),
+        "sine=f=100:d=10:sample_rate=48000,volume=0.0005",
+    );
+    let to = dir.join("imports/a.wav");
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=1000:d=1.5",
+        to.to_str().unwrap(),
+    ]);
+    let add = ["clip", "add", "imports/a.wav", "--at", "0", "--track", "a3"];
+    let said = aftercast(&root, &add);
+    let id = said.rsplit(' ').next().unwrap().trim().to_owned();
+    let set = [
+        "clip",
+        "set",
+        &id,
+        "loop=true",
+        "duck=false",
+        "end=8",
+        "fade_out=2",
+    ];
+    aftercast(&root, &set);
+    aftercast(&root, &["board", "render"]);
+    let out = video(&dir);
+    let plain = level(&out, 1.0);
+    for (at, db) in [(4.0, 0.0), (5.9, 0.0), (6.95, -6.0), (8.5, -40.0)] {
+        let now = (level(&out, at) - plain).max(-40.0);
+        assert!((now - db).abs() < 1.0, "{at}: {now}, not {db}");
+    }
+}
+
+/// With the room in the holes there is no moment without any sound between two words.
+#[test]
+fn the_room_is_heard_where_the_voice_waits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let said = "aevalsrc='0.3*sin(2*PI*440*t)*between(mod(t,2),0.2,0.8)+0.004*(random(0)-0.5)':d=9:s=48000";
+    let (root, dir) = project(tmp.path(), said);
+    let to = dir.join("imports/a.mp4");
+    let args = ["-f", "lavfi", "-i", "testsrc=r=30:d=2:s=640x360"];
+    ffmpeg(&[&args[..], &["-pix_fmt", "yuv420p", to.to_str().unwrap()]].concat());
+    aftercast(
+        &root,
+        &["clip", "insert", "imports/a.mp4", "--at", "3.5", "--voice"],
+    );
+    let silent = || {
+        aftercast(&root, &["edit", "render"]);
+        let out = fs::read_dir(dir.join("out")).unwrap();
+        let out = out.map(|e| e.unwrap().path());
+        let out = out.filter(|p| p.extension().is_some_and(|x| x == "m4a"));
+        let look = "silencedetect=n=-75dB:d=0.05";
+        let out = out.last().unwrap();
+        let said = ffmpeg(&["-i", out.to_str().unwrap(), "-af", look, "-f", "null", "-"]);
+        said.matches("silence_start").count()
+    };
+    assert_eq!(silent(), 1);
+    aftercast(
+        &root,
+        &["clip", "do", r#"{"do":"whole","set":{"room":true}}"#],
+    );
+    assert_eq!(silent(), 0);
+}

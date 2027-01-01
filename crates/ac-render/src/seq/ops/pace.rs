@@ -12,9 +12,7 @@ fn stands() -> String {
 
 /// The points of a movement where they are in the picture, when that plays `by` times as long.
 fn stretch(c: &mut Clip, by: f64) {
-    for k in &mut c.keys {
-        k.at = ms(k.at * by);
-    }
+    c.keys.moved(&[], |t| ms(t * by));
 }
 
 /// Gives clips and their halves a speed. They get shorter or longer and what follows comes
@@ -163,16 +161,13 @@ pub(super) fn freeze(
 fn goes_on(b: &Bench, l: &Clip, r: &Clip) -> bool {
     let near = |x: f64, y: f64| (x - y).abs() < 0.004;
     let len = b.end(l) - b.start(l);
-    let keys = l.keys.iter().zip(&r.keys);
     l.track == r.track
         && (l.asset, &l.file) == (r.asset, &r.file)
         && b.runs(l)
         && near(b.end(l), b.start(r))
         && near(l.source_at(len), r.from)
         && r.into.is_none()
-        && l.keys.len() == r.keys.len()
-        && { keys }
-            .all(|(p, q)| near(p.at - len, q.at) && (p.x, p.y, p.opacity) == (q.x, q.y, q.opacity))
+        && l.keys.goes_on(&r.keys, len)
         && like(l) == like(r)
 }
 
@@ -194,7 +189,7 @@ fn like(c: &Clip) -> Clip {
         cross: Cross::default(),
         fade_in: 0.0,
         fade_out: 0.0,
-        keys: Vec::new(),
+        keys: Points::default(),
         ..c.clone()
     }
 }

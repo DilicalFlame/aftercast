@@ -73,8 +73,9 @@ the speaker stays on screen most of the time; memes and reactions are short (1 t
    (`place` is x, y, width, height as fractions; height 0 keeps the shape; times are
    recording seconds as `edit text` prints them). A plain title needs no file:
    `"text":"Line one\nLine two"` with `"place":[0,0.72,1,0]` (white, centred). To move or
-   fade one, give `keys`: `[{"at":0,"x":0,"y":0.72},{"at":1.5,"x":0,"y":0.6,"opacity":0.4}]`
-   (`at` is seconds into the clip). Sound levels: a clip's `gain` (1 as it is, 0.5 about
+   fade one, give `keys`: `{"x":[[0,0],[1.5,0]],"y":[[0,0.72],[1.5,0.6]],"opacity":[[0,1],[1.5,0.4]]}`
+   (each point is seconds into the clip and the value, with `"smooth"` as a third to ease in).
+   A sound's level over time: `aftercast clip gain s4 --at 2=-3 --at 4=-18` (dB). Sound levels: a clip's `gain` (1 as it is, 0.5 about
    -6 dB) and `pan` (-1 to 1; for a track, a clip, `voice` or `whole` also
    `aftercast clip track a3 --level -12 --pan 0.2 --even 0.5 --tone "cut=80 three=3000:3"`), a track's `gain`, and the voice's own level as `voice` at the
    top of the file.

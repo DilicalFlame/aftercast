@@ -77,7 +77,7 @@ fn an_upright_frame_is_a_window_or_layers() {
     assert!(
         g.contains("perspective=x0='clip((")
             && g.contains("eval=frame")
-            && g.contains("clip(((in/30.0000)-0.000)/5.000,0,1)")
+            && g.contains("(((in/30.0000)-0.0000)/5.0000)")
     );
     assert!(g.ends_with("overlay=0:0[b]"));
     // Points between: there by then, and held after the last when there is no end.
@@ -99,9 +99,21 @@ fn an_upright_frame_is_a_window_or_layers() {
     moving[0].keys = vec![key(0.4, 0.1)];
     let g = v.graph(&moving, "a", "b", "t", (1920, 1080), 5.0, 30.0);
     assert!(g.contains(
-        "if(lt((in/30.0000),2.000),(0.0000+(0.1000)*clip(((in/30.0000)-0.000)/2.000,0,1)"
+        "if(gte((in/30.0000),2.0000),0.1000,(0.0000+(0.1000)*(((in/30.0000)-0.0000)/2.0000)"
     ));
-    assert!(g.contains(",0.1000)"));
+    // What is drawn between its points is what one frame of it is taken from.
+    let path = moving[0].path();
+    let x: Vec<_> = (path.iter())
+        .map(|p| seq::keys::Pt {
+            at: p.at,
+            v: p.from.x,
+            ease: p.ease,
+        })
+        .collect();
+    for p in (0..50).map(|i| f64::from(i) / 49.0) {
+        let there = seq::keys::value(&x, p).unwrap();
+        assert!((moving[0].at(p).from.x - there).abs() < 1e-9);
+    }
     // Its place moves, it turns, it fades, and it gets there at one speed.
     moving[0].keys = vec![Key {
         to: Some(Rect {
@@ -118,15 +130,15 @@ fn an_upright_frame_is_a_window_or_layers() {
     moving[0].fade_in = 0.5;
     let g = v.graph(&moving, "a", "b", "t", (1920, 1080), 5.0, 30.0);
     assert!(g.contains(
-        "saturation='if(lt(t,5.000),(1.0000+(-1.0000)*clip((t-0.000)/5.000,0,1)),0.0000)'"
-    ));
-    assert!(g.contains(",format=yuva420p,rotate='(if(lt(t,5.000),(0.0000+(10.0000)*clip("));
-    assert!(g.contains(
-        ",fade=t=in:st=0:d=0.500:alpha=1,scale=w='2*trunc((if(lt(t,5.000),(1.0000+(-0.5000)*"
+        "saturation='if(lt(t,0.0000),1.0000,if(gte(t,5.0000),0.0000,(1.0000+(-1.0000)*((t-0.0000)/5.0000))))'"
     ));
     assert!(
-        g.contains("overlay=x='(if(lt(t,5.000),(0.0000+(0.5000)*") && g.ends_with(":eval=frame[b]")
+        g.contains(",format=yuva420p,rotate='(if(lt(t,0.0000),0.0000,if(gte(t,5.0000),10.0000,")
     );
+    assert!(
+        g.contains(",fade=t=in:st=0:d=0.500:alpha=1,scale=w='2*trunc((if(lt(t,0.0000),1.0000,")
+    );
+    assert!(g.contains("overlay=x='(if(lt(t,0.0000),0.0000,") && g.ends_with(":eval=frame[b]"));
     let own = v.graph(&v.layers[..1], "a", "b", "t", (1920, 1080), 5.0, 30.0);
     assert!(own.starts_with("[a]split=2[tb][tl0];") && own.ends_with("overlay=0:0[b]"));
 }

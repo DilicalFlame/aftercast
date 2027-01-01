@@ -3,11 +3,15 @@
 use super::*;
 
 mod chain;
+mod duck;
 mod loud;
+mod room;
 pub(crate) use chain::STEREO;
 pub use chain::{BANDS, Even, STEPS, Step, factor, step, tone};
+pub use duck::Ducking;
 pub(crate) use loud::bring;
 pub use loud::{Loud, hear, measured, one_side};
+pub use room::room;
 
 /// Its speed and its pitch, `dur` seconds of it. What stretches it keeps some back at the
 /// end, so it is given more than it is asked for.
@@ -58,24 +62,94 @@ pub(super) fn crossings(clips: &[Clip], i: usize, plan: &[Seg]) -> (Crossing, Cr
     (into, out)
 }
 
+/// What is heard beside the clips: where words are, in seconds of the edit, and the room's sound
+/// with how much of it there is when.
+#[derive(Default)]
+pub(super) struct Beside {
+    pub(super) spoken: Vec<(f64, f64)>,
+    pub(super) room: Option<(PathBuf, Vec<Pt>)>,
+}
+
+impl Beside {
+    fn of(ctx: &mut Ctx, seq: &Sequence, plan: &[Seg]) -> Result<Self> {
+        let spoken = match seq.clips.iter().any(|c| c.duck) {
+            true => duck::spoken(&ctx.place, &ctx.dir, plan),
+            false => Vec::new(),
+        };
+        let room = match seq.room {
+            true => room::room(ctx)?.map(|file| (file, room::holes(&ctx.place, plan))),
+            false => None,
+        };
+        Ok(Self { spoken, room })
+    }
+}
+
+/// How loud, and where between the speakers: as it is set, or along its points (`at` counts in
+/// the sound's own time). `under` goes on top, in dB. `n` keeps the names in the graph apart.
+fn placed(n: &str, (gain, pan): (f64, f64), keys: [&[Pt]; 2], under: &[Pt]) -> String {
+    let [gains, pans] = keys;
+    // So that a line is followed in steps too small to hear.
+    const FINE: &str = ",asetnsamples=n=256:p=0";
+    let mut f = String::new();
+    if pans.is_empty() {
+        f.push_str(&chain::placed(pan));
+    } else {
+        let p = keys::expr(pans, "t");
+        let _ = write!(
+            f,
+            "{FINE},channelsplit=channel_layout=stereo[{n}l][{n}r];\n[{n}l]volume='1-clip({p},0,1)':eval=frame[{n}L];\n[{n}r]volume='1+clip({p},-1,0)':eval=frame[{n}R];\n[{n}L][{n}R]join=inputs=2:channel_layout=stereo"
+        );
+    }
+    if gains.is_empty() {
+        let _ = write!(f, ",volume={:.3}", gain.max(0.0));
+    }
+    let lines: Vec<String> = [gains, under]
+        .iter()
+        .filter(|l| !l.is_empty())
+        .map(|l| keys::expr(l, "t"))
+        .collect();
+    if !lines.is_empty() {
+        let _ = write!(
+            f,
+            "{FINE},volume='pow(10,({})/20)':eval=frame",
+            lines.join("+")
+        );
+    }
+    f
+}
+
+/// A strip's points, in seconds of the edit.
+fn on_edit(plan: &[Seg], keys: &Points, name: &str) -> Vec<Pt> {
+    let of = |p: &Pt| Pt {
+        at: edit_at(plan, p.at),
+        ..*p
+    };
+    keys.of(name).iter().map(of).collect()
+}
+
+/// A file that plays again and again counts its time from nothing each round: counted on.
+const ROUND: &str = ",asetpts=N/SR/TB";
+
 /// The graph that mixes the sounds under the voice (input `from`), to `[aout]`. `measured`: it
 /// is brought to its loudness after this, so it is left [`loud::ROOM`] and not limited.
 pub(super) fn sound(
     g: &mut String,
-    seq: &Sequence,
-    plan: &[Seg],
-    length: f64,
+    (seq, plan, length): (&Sequence, &[Seg], f64),
     media: &[Option<(Media, Fit, Move)>],
     from: &str,
     measured: bool,
+    beside: &Beside,
 ) {
-    // Each sound is delayed to its place. Those of a track together, the ducked ones of it
-    // pressed down by the voice, go through the track's own chain.
+    let strip = |n: &str, level: (f64, f64), keys: &Points| {
+        let line = |name: &str| on_edit(plan, keys, name);
+        placed(n, level, [&line("gain"), &line("pan")], &[])
+    };
+    // Each sound is delayed to its place; those of a track together go through its chain.
     let mut n = 0;
-    let mut tracks: Vec<(&Track, Vec<String>, Vec<String>)> = Vec::new();
+    let mut mix = vec!["[voice]".to_owned()];
     let audio = |t: &&Track| t.kind == TrackKind::Audio && !t.off;
-    for t in seq.tracks.iter().filter(audio) {
-        let (mut plain, mut ducked) = (Vec::new(), Vec::new());
+    for (k, t) in seq.tracks.iter().filter(audio).enumerate() {
+        let (mut ins, mut count) = (String::new(), 0);
         let clips = seq.clips.iter().enumerate();
         for (i, c) in clips.filter(|(_, c)| c.track == t.id) {
             let Some((m, _, _)) = &media[i] else { continue };
@@ -93,101 +167,72 @@ pub(super) fn sound(
             let (fo, co) = side(c.fade_out, 0.02, out);
             let ms = (a * 1000.0).round();
             let rate = c.rate() * m.read.pace;
-            let label = format!("s{n}");
-            n += 1;
+            let under = match c.duck {
+                true => keys::within(&duck::line(&beside.spoken, &c.ducking), a, b),
+                false => Vec::new(),
+            };
+            let line = [c.keys.of("gain"), c.keys.of("pan")];
             let _ = writeln!(
                 g,
-                "amovie={}{}{},atrim=start={:.3}:duration={:.3},asetpts=PTS-STARTPTS,aresample=48000,{STEREO}{}{}{},volume={:.3},afade=t=in:d={fi:.3}{ci},afade=t=out:st={:.3}:d={fo:.3}{co},adelay={ms}:all=1[{label}];",
+                "amovie={}{}{}{},atrim=start={:.3}:duration={:.3},asetpts=PTS-STARTPTS,aresample=48000,{STEREO}{}{}{},afade=t=in:d={fi:.3}{ci},afade=t=out:st={:.3}:d={fo:.3}{co},adelay={ms}:all=1[s{n}];",
                 quoted(&m.path),
                 if c.repeat { ":loop=0" } else { "" },
                 (m.read.sound).map_or(String::new(), |n| format!(":s=a\\\\:{n}")),
+                if c.repeat { ROUND } else { "" },
                 m.from,
                 dur * rate,
                 paced_sound(c, rate, dur),
                 chain::filters(&c.chain),
-                chain::placed(c.pan),
-                c.gain.max(0.0),
+                placed(&format!("c{n}"), (c.gain, c.pan), line, &under),
                 dur - fo,
             );
-            if c.duck {
-                ducked.push(label)
-            } else {
-                plain.push(label)
-            }
+            let _ = write!(ins, "[s{n}]");
+            n += 1;
+            count += 1;
         }
-        if !plain.is_empty() || !ducked.is_empty() {
-            tracks.push((t, plain, ducked));
-        }
-    }
-    let pressed = tracks.iter().filter(|t| !t.2.is_empty()).count();
-    // The voice at its level; the ducking still hears it as it is. Silent after it ends,
-    // to the video's end.
-    let own = format!(
-        "{}{}{}",
-        chain::filters(&seq.voice_chain),
-        chain::placed(seq.voice_pan),
-        format_args!(
-            ",volume={:.3},apad=whole_dur={length:.3}",
-            if seq.voice_off {
-                0.0
-            } else {
-                seq.voice.max(0.0)
-            }
-        ),
-    );
-    let whole = format!("[{from}]aresample=48000,{STEREO}");
-    if pressed == 0 {
-        let _ = writeln!(g, "{whole}{own}[voice];");
-    } else {
-        let keys: String = (0..pressed).map(|k| format!("[key{k}]")).collect();
-        let _ = writeln!(
-            g,
-            "{whole},asplit=2[v0][k0];\n[k0]apad=whole_dur={length:.3},asplit={pressed}{keys};\n[v0]anull{own}[voice];"
-        );
-    }
-    let mut mix = vec!["[voice]".to_owned()];
-    let mut key = 0;
-    let all = |of: &[String]| of.iter().map(|l| format!("[{l}]")).collect::<String>();
-    for (i, (t, plain, ducked)) in tracks.iter().enumerate() {
-        let mut ins = all(plain);
-        let mut count = plain.len();
-        if !ducked.is_empty() {
+        if count > 0 {
             let _ = writeln!(
                 g,
-                "{}amix=inputs={}:normalize=0[bed{i}];\n[bed{i}][key{key}]{DUCK}[down{i}];",
-                all(ducked),
-                ducked.len()
+                "{ins}amix=inputs={count}:normalize=0{}{}[t{k}];",
+                chain::filters(&t.chain),
+                strip(&format!("p{k}"), (t.gain, t.pan), &t.keys),
             );
-            key += 1;
-            count += 1;
-            let _ = write!(ins, "[down{i}]");
+            mix.push(format!("[t{k}]"));
         }
-        let _ = writeln!(
-            g,
-            "{ins}amix=inputs={count}:normalize=0{}{},volume={:.3}[t{i}];",
-            chain::filters(&t.chain),
-            chain::placed(t.pan),
-            t.gain.max(0.0),
-        );
-        mix.push(format!("[t{i}]"));
     }
+    // The voice at its level, with the room where it has no sound. Silent after it ends, to
+    // the video's end.
+    let _ = write!(g, "[{from}]aresample=48000,{STEREO}");
+    if let Some((file, when)) = beside.room.as_ref().filter(|r| !r.1.is_empty()) {
+        let _ = write!(
+            g,
+            "[v0];\namovie={}:loop=0{ROUND},atrim=duration={length:.3},aresample=48000,{STEREO},asetnsamples=n=256:p=0,volume='{}':eval=frame[room];\n[v0][room]amix=inputs=2:normalize=0:duration=first",
+            quoted(file),
+            keys::expr(when, "t"),
+        );
+    }
+    let level = match seq.voice_off {
+        true => ",volume=0".to_owned(),
+        false => strip("pv", (seq.voice, seq.voice_pan), &seq.voice_keys),
+    };
+    let _ = writeln!(
+        g,
+        "{}{level},apad=whole_dur={length:.3}[voice];",
+        chain::filters(&seq.voice_chain),
+    );
     let end = match measured {
         true => format!("volume={:.5}", chain::factor(-loud::ROOM)),
         false => "alimiter=limit=0.95:level=0".to_owned(),
     };
     let _ = write!(
         g,
-        "{}amix=inputs={}:normalize=0:duration=first{},volume={:.3},{end}[aout]",
+        "{}amix=inputs={}:normalize=0:duration=first{}{},{end}[aout]",
         mix.concat(),
         mix.len(),
         chain::filters(&seq.whole.chain),
-        seq.whole.gain.max(0.0),
+        strip("pw", (seq.whole.gain, 0.0), &seq.whole.keys),
     );
 }
-
-/// How the voice presses down what goes down when you speak. The page has the same numbers
-/// (`DUCK` in `app/src/editor/audio/even.js`).
-const DUCK: &str = "sidechaincompress=threshold=0.015:ratio=6:attack=40:release=500:mix=0.6";
 
 /// Whether [`mix`] has anything to put into the edit's sound.
 pub fn mixes(ctx: &Ctx) -> bool {
@@ -248,15 +293,8 @@ pub(super) fn mixed(
     out: &Path,
 ) -> Result<()> {
     let mut graph = String::new();
-    sound(
-        &mut graph,
-        of.0,
-        of.1,
-        of.2,
-        media,
-        "0:a",
-        loudness.is_some(),
-    );
+    let beside = Beside::of(ctx, of.0, of.1)?;
+    sound(&mut graph, of, media, "0:a", loudness.is_some(), &beside);
     // Mixed already, of the same sounds: a short exported after the whole video.
     let plays: Vec<String> = media.iter().flatten().map(|m| stamp(&m.0.path)).collect();
     let key = hash(&format!(
@@ -290,7 +328,7 @@ pub(super) fn mixed(
 /// The mix itself, written to `out`: as `codec` says, or whole (flac) when that is empty.
 fn blend(
     ctx: &mut Ctx,
-    (seq, plan, length): (&Sequence, &[Seg], f64),
+    of: (&Sequence, &[Seg], f64),
     media: &[Option<(Media, Fit, Move)>],
     voice: &Path,
     measured: bool,
@@ -298,7 +336,8 @@ fn blend(
     out: &Path,
 ) -> Result<()> {
     let mut graph = String::new();
-    sound(&mut graph, seq, plan, length, media, "0:a", measured);
+    let (length, beside) = (of.2, Beside::of(ctx, of.0, of.1)?);
+    sound(&mut graph, of, media, "0:a", measured, &beside);
     let filter = out.with_extension("filter");
     fs::write(&filter, graph).map_err(|e| e.to_string())?;
     let mut args: Vec<OsString> = vec![

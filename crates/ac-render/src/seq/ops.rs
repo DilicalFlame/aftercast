@@ -26,6 +26,9 @@ pub use trim::{How, Side};
 pub use words::named;
 use words::short;
 
+/// The points of a sound: they stay with it where its start is moved.
+const SOUND: &[&str] = &["gain", "pan"];
+
 /// One change to a timeline. Times are seconds of the edit, as it is watched.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "kebab-case")]
@@ -772,9 +775,8 @@ fn split(s: &mut Sequence, b: &Bench, ids: &[String], at: f64) -> Result<()> {
             d.from = ms(c.source_at(at - b.start(&c)));
         }
         // Its movement goes on: the points before it are before its start.
-        for k in &mut d.keys {
-            k.at = ms(k.at - (at - b.start(&c)));
-        }
+        let gone = at - b.start(&c);
+        d.keys.moved(&[], |t| ms(t - gone));
         if let Some(l) = &c.link {
             let new = links.entry(l.clone()).or_insert_with(|| fresh(s, "l"));
             d.link = Some(new.clone());

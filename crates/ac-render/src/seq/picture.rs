@@ -287,25 +287,18 @@ pub(super) fn overlays(
             let fi = soft(c.fade_in, &c.anim_in).min(dur / 2.0);
             let fo = soft(c.fade_out, &c.anim_out).min(dur / 2.0);
             let mut fades = String::new();
-            let mut keys = c.keys.clone();
-            keys.sort_by(|p, q| p.at.total_cmp(&q.at));
-            let (mut x, mut y) = (
-                format!("{}", (px * f64::from(w)).round()),
-                format!("{}", (py * f64::from(h)).round()),
-            );
-            if !keys.is_empty() {
-                let along = |f: &dyn Fn(&Key) -> f64| -> Vec<(f64, f64)> {
-                    keys.iter().map(|k| (a + k.at, f(k))).collect()
+            let along = |name: &str, side: u32| {
+                let of = |p: &Pt| Pt {
+                    at: a + p.at,
+                    v: (p.v * f64::from(side)).round(),
+                    ..*p
                 };
-                x = format!(
-                    "'{}'",
-                    eased(&along(&|k| (k.x * f64::from(w)).round()), "t")
-                );
-                y = format!(
-                    "'{}'",
-                    eased(&along(&|k| (k.y * f64::from(h)).round()), "t")
-                );
-            }
+                let points: Vec<Pt> = c.keys.of(name).iter().map(of).collect();
+                (!points.is_empty()).then(|| format!("'{}'", keys::expr(&points, "t")))
+            };
+            let still = |part: f64, side: u32| format!("{}", (part * f64::from(side)).round());
+            let mut x = along("x", w).unwrap_or_else(|| still(px, w));
+            let mut y = along("y", h).unwrap_or_else(|| still(py, h));
             let grade = c.grade.filters(w);
             let turn = tilted(c.tilt, (bw, bh)) + &turned(c.rotate);
             let cut = cut_and_flip(c);
@@ -334,15 +327,12 @@ pub(super) fn overlays(
                 String::new()
             };
             // ponytail: geq for changing opacity is slow on a big overlay; a lut by time if it shows.
-            if keys.iter().any(|k| (k.opacity - c.opacity).abs() > 0.001) {
-                let o: Vec<(f64, f64)> = keys
-                    .iter()
-                    .map(|k| (k.at, k.opacity.clamp(0.0, 1.0)))
-                    .collect();
+            let clear = c.keys.of("opacity");
+            if clear.iter().any(|p| (p.v - c.opacity).abs() > 0.001) {
                 let _ = write!(
                     fades,
-                    ",geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='alpha(X,Y)*({})'",
-                    eased(&o, "T")
+                    ",geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='alpha(X,Y)*clip({},0,1)'",
+                    keys::expr(clear, "T")
                 );
             } else if c.opacity < 1.0 {
                 let _ = write!(fades, ",colorchannelmixer=aa={:.3}", c.opacity.max(0.0));

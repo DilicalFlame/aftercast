@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::cli::MixArgs;
+use ac_render::seq::keys::pt;
 use ac_render::seq::{Sequence, Step, factor, step, tone};
 
 /// The change `args` ask for, of `id`: a track's, a clip's, `voice` or `whole`.
@@ -63,6 +64,32 @@ pub(super) fn change_of(
         (_, Some(_)) => Do::Track { id, set },
         _ => Do::Set { id, set },
     })
+}
+
+/// A clip's line of loudness with these points in place of its own.
+pub(super) fn line(s: &Sequence, id: String, at: &[String], off: bool) -> Words<Do> {
+    let clip = s.clips.iter().find(|c| c.id == id);
+    let mut keys = clip
+        .ok_or_else(|| format!("There is no clip {id}"))?
+        .keys
+        .clone();
+    let points: Option<Vec<_>> = (at.iter())
+        .map(|p| {
+            let (t, v) = p.split_once('=')?;
+            Some(pt(t.trim().parse().ok()?, v.trim().parse().ok()?))
+        })
+        .collect();
+    let points = points.ok_or("A point is seconds=dB, like --at 2=-18")?;
+    if points.is_empty() && !off {
+        return Err("Say where and how loud, like --at 2=-3 --at 4=-18".into());
+    }
+    keys.set("gain", points);
+    let keys = match keys.is_empty() {
+        true => Value::Null,
+        false => serde_json::json!(keys),
+    };
+    let set = Map::from_iter([("keys".to_owned(), keys)]);
+    Ok(Do::Set { id, set })
 }
 
 /// The chain with the steps that were asked for in it, none: as it is.

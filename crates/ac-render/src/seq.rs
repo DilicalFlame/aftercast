@@ -11,6 +11,7 @@
 
 mod clip;
 pub mod films;
+pub mod keys;
 pub mod ops;
 mod picture;
 mod punch;
@@ -20,6 +21,8 @@ mod sound;
 mod ways;
 
 pub use clip::*;
+use keys::pt;
+pub use keys::{Points, Pt};
 use picture::*;
 pub use punch::*;
 pub use shots::*;
@@ -261,7 +264,13 @@ pub fn added(ctx: &Ctx) -> Option<String> {
     }
     let tracks: Vec<&Track> = seq.tracks.iter().filter(|t| !t.off).collect();
     let clips: Vec<&Clip> = on(&seq).map(|(c, _)| c).collect();
-    let mix = (seq.voice_off, seq.voice_pan, &seq.voice_chain, &seq.whole);
+    let voice = (
+        seq.voice_off,
+        seq.voice_pan,
+        &seq.voice_chain,
+        &seq.voice_keys,
+    );
+    let mix = (voice, seq.room, &seq.whole);
     let plain = Sequence {
         voice: 1.0,
         ..seq.clone()

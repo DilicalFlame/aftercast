@@ -76,6 +76,7 @@ fn edge(s: &mut Sequence, b: &Bench, id: &str, side: Side, to: f64) -> Result<()
             if b.runs(c) {
                 c.from = ms(c.source_at(to - p.a).max(0.0));
             }
+            c.keys.moved(SOUND, |t| ms(t - (to - p.a)));
             c.start = b.at(to);
         }
     }

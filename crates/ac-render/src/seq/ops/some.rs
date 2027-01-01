@@ -11,7 +11,10 @@ pub const SOME: [(&str, &[&str]); 8] = [
     ("crop", &["crop"]),
     ("colours", &["grade", "opacity"]),
     ("speed", &["speed", "tape"]),
-    ("sound", &["gain", "pan", "duck", "pitch"]),
+    (
+        "sound",
+        &["gain", "pan", "duck", "ducking", "pitch", "chain"],
+    ),
     ("fades", &["fade_in", "fade_out"]),
     ("movement", &["move", "keys", "anim_in", "anim_out"]),
     ("transitions", &["into", "out"]),

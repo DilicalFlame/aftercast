@@ -116,12 +116,7 @@ fn paths_are_quoted_for_filters() {
 }
 
 #[test]
-fn keys_ease_between_and_hold_outside() {
-    let e = eased(&[(1.0, 10.0), (3.0, 30.0)], "t");
-    assert_eq!(
-        e,
-        "if(lt(t,1.0000),10.0000,if(lt(t,3.0000),10.0000+(20.0000)*(t-1.0000)/2.0000,30.0000))"
-    );
+fn a_moment_of_the_edit_is_found_in_the_recording() {
     // The second piece: from 2 s into the edit, 4 s into the recording.
     let (a, b) = (seg(0.0, 2.0), seg(5.0, 6.0));
     let r = recorded_at(&[(2.0, &b)], 2.0, 4.0);
@@ -210,9 +205,14 @@ fn compose_mixes_ducked_music_under_the_voice() {
     let mut g = String::new();
     let all = (0.0, 10.0);
     overlays(&mut g, "0:v", all, &seq, &plan, 10.0, &media, &look);
-    sound(&mut g, &seq, &plan, 10.0, &media, "1:a", false);
+    let beside = Beside {
+        spoken: vec![(2.0, 4.0)],
+        room: Some(("room.wav".into(), vec![pt(1.0, 0.0), pt(2.0, 1.0)])),
+    };
+    sound(&mut g, (&seq, &plan, 10.0), &media, "1:a", false, &beside);
     assert!(g.contains("amovie='m.mp3':loop=0"), "{g}");
-    assert!(g.contains("sidechaincompress"), "{g}");
+    assert!(g.contains("volume='pow(10,(if(lt(t,1.4500)"), "{g}");
+    assert!(g.contains("amovie='room.wav':loop=0"), "{g}");
     assert!(g.contains("[0:v][o0]overlay=x=64:y=36"), "{g}");
     assert!(g.contains("fade=t=in:st=0:d=0.300:alpha=1"), "{g}");
     assert!(g.ends_with("[aout]"), "{g}");

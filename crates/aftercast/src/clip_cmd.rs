@@ -539,6 +539,10 @@ pub fn run(
             let s = seq::load(&ctx.place).map_err(usage)?;
             sounds::change_of(&s, &id, &mix, fields(&f)?).map_err(usage)?
         }
+        A::Gain { id, at, off } => {
+            let s = seq::load(&ctx.place).map_err(usage)?;
+            sounds::line(&s, id, &at, off).map_err(usage)?
+        }
         A::Add {
             what,
             at,

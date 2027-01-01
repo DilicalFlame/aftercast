@@ -41,6 +41,7 @@ fn hole(s: &mut Sequence, b: &Bench, tracks: &[String], (from, to): (f64, f64), 
             if b.runs(c) {
                 c.from = ms(c.source_at(to - x));
             }
+            c.keys.moved(SOUND, |t| ms(t - (to - x)));
             c.start = b.at(to);
             return true;
         }

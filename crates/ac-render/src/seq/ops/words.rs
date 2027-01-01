@@ -89,6 +89,7 @@ pub fn named(what: &Do, seq: &Sequence, after: &Sequence) -> String {
                 (_, Some(true)) => format!("Locked {}", track(id)),
                 (_, Some(false)) => format!("Unlocked {}", track(id)),
                 _ if set.contains_key("gain") => format!("Changed how loud {} is", track(id)),
+                _ if set.contains_key("keys") => format!("Moved how loud {} is", track(id)),
                 _ if set.contains_key("chain") || set.contains_key("pan") => {
                     format!("Changed how {} sounds", track(id))
                 }
@@ -98,6 +99,8 @@ pub fn named(what: &Do, seq: &Sequence, after: &Sequence) -> String {
         Do::Whole { set } => match set.keys().next().map(String::as_str) {
             Some("voice") => "Changed how loud your voice is".into(),
             Some("voice_off") => "Switched your voice off or on".into(),
+            Some("voice_keys") => "Moved how loud your voice is".into(),
+            Some("room") => "Changed the room's sound".into(),
             Some("voice_chain" | "voice_pan") => "Changed how your voice sounds".into(),
             Some("whole") => "Changed how all of it sounds".into(),
             Some("tail") => "Moved the end of the video".into(),
@@ -136,6 +139,9 @@ pub fn named(what: &Do, seq: &Sequence, after: &Sequence) -> String {
 /// What a change of fields does, before the clip's name.
 fn changed(set: &Map<String, Value>) -> &'static str {
     let has = |names: &[&str]| names.iter().any(|n| set.contains_key(*n));
+    if set.get("keys").is_some_and(|k| k.get("gain").is_some()) {
+        return "Changed the loudness of";
+    }
     match () {
         () if has(&["grade"]) => "Changed the colours of",
         () if has(&["text"]) => "Wrote",
