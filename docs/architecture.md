@@ -1,0 +1,115 @@
+# How Aftercast is put together
+
+One core, three ways in. What Aftercast does is written once, in Rust, and the command line, the
+terminal app and the desktop app are ways to ask for it.
+
+```text
+ aftercast.exe        aftercast-tui.exe          aftercast-app.exe
+ the command line     the command line with      a window (Tauri) with
+                      a screen (ac-tui)          the page in app/ (Svelte)
+        \                     |                          /
+         \                    |                         /
+          +----------- crates/aftercast --------------+
+          |  commands, the live session, the editor   |
+          +-------------------------------------------+
+             |         |          |         |        |
+          ac-post  ac-render  ac-library  ac-obs  ac-youtube ...
+             \         \          |         /        /
+              +------------- ac-core --------------+
+                 config, home, sessions, events
+```
+
+- **The command line** is `aftercast::cli_main` (`crates/aftercast/src/lib.rs`).
+- **The terminal app** is the same `cli_main`, given a `Screen` (`screen.rs`): four functions of
+  `ac-tui` that draw. It is a program of its own so that it can be left out.
+- **The desktop app** has the same library in it. What its page asks (`/api/...`) is answered by
+  `editor::Desk` inside the program: there is no port. Long work runs the same functions as
+  the commands do.
+
+## A live session
+
+A stream, a recording and a rehearsal are one process with one `Controller` (`live.rs`), which
+owns everything that changes. Nobody else writes.
+
+```text
+ keys, OBS, YouTube, chat, files --Msg--> Controller --Event--> events.jsonl
+ terminal app, desktop app,                    |
+ scripts, hotkeys            --Command-->      +--Arc<View>--> terminal app (same process)
+                                               +--Arc<View>--> /live/view --> desktop app
+                                               +--OverlayMsg--> overlay pages in OBS
+```
+
+- `ac_core::command::Command` is the one list of what can be asked. A new button, key or `:command`
+  sends one of these.
+- `view.rs` is the one picture of the session. Both apps draw from it and hold no state of the
+  session themselves.
+- `ac_core::event::Event` is what happened, appended to the session's `events.jsonl`.
+  `SessionState::apply` makes the state from it, so a session can be taken up again from the file.
+- The desktop app starts the session as `aftercast.exe --serve` (`crates/ac-app/src/engine.rs`), so a
+  stream outlives the window. It talks to it through the overlay server on `127.0.0.1`, with a token.
+
+## A project
+
+A project is a folder, and its files are the truth: nothing is kept in the program between two
+requests. That is why the page, a command in a terminal and Claude can take turns on one edit.
+
+| File | What it is | Who writes it |
+| --- | --- | --- |
+| `session.toml` | what it is, its series, when it was made | `ac_core::session` |
+| `events.jsonl` | what happened live | the controller |
+| `derived/` | words, lines, frames, activity: can be made again | `ac-post` |
+| `.trash/cuts.json` | what is cut | `ac_render::edit` |
+| `ai/timeline.json` | pictures, titles and sounds over the edit | `ac_render::seq` |
+| `ai/suggestions.json` | the videos made of it | `ac_render` |
+| `out/` | what was exported | `ac_render` |
+
+## The crates
+
+| Crate | What it does |
+| --- | --- |
+| `ac-core` | config, the home folder, sessions, events, commands, time |
+| `ac-obs` | the connection to OBS: reads and changes, no rules of ours |
+| `ac-youtube` | sign-in, quota, broadcasts, chat |
+| `ac-bot` | commands in chat, as plain logic |
+| `ac-capture` | keys, hotkeys, the pointer, windows, shells |
+| `ac-server` | the overlay pages, their plugins, the local API |
+| `ac-template` | the description and its chapters |
+| `ac-post` | the steps after a recording |
+| `ac-render` | cuts, lines, timeline, videos, through ffmpeg |
+| `ac-library` | the index over all sessions, the asset library |
+| `ac-mcp` | the tools other programs can call |
+| `aftercast` | puts them together: commands, live session, what the editor asks |
+| `ac-tui` | draws the terminal app |
+| `ac-app` | the window, updates, the way to a live session |
+| `ac-setup` | the look of the installer |
+
+Dependencies go one way: `ac-core` knows none of the others, and nothing but the two apps knows
+`ac-tui` or `ac-app`.
+
+## Where to look
+
+| To change | Go to |
+| --- | --- |
+| a command | `crates/aftercast/src/cli.rs` for its words, `<name>_cmd.rs` for its work |
+| a setting | `ac-core/src/config.rs` and `config/`, its row in `aftercast/src/settings.rs` |
+| what a live command does | `aftercast/src/live/commands.rs` |
+| the checks before a stream | `aftercast/src/live/preflight.rs` |
+| scenes and sources | `aftercast/src/live/obs.rs`, then `ac-obs/src/scenes.rs` |
+| what the editor asks | `aftercast/src/editor/`: `cuts`, `videos`, `projects`, `chat`, `publish`, `seq` ... |
+| how a video is made | `ac-render/src/make.rs`, the timeline in `ac-render/src/seq/` |
+| a pane or a key in the terminal | `ac-tui/src/panes.rs`, `keys.rs`, `modals.rs` |
+| a page of the app | `app/src/<page>/` |
+| the editor's page | `app/src/editor/`: `core.svelte.js` and `seq.svelte.js` hold, `.svelte` files draw |
+| an overlay | `crates/ac-server/overlays/`, or a [plugin](plugins/README.md) |
+
+A big file has its parts in a folder of the same name, and its tests in `tests.rs` there. A part
+begins with `use super::*;`: it is one piece of that file, not a library of its own.
+
+## Keeping it quick
+
+- **Following the playhead**: ask `everyFrame` (`app/src/editor/frames.js`), not
+  `requestAnimationFrame`. It stops while the project's tab is out of sight.
+- **The asset catalog**: opening it writes nothing, so it does not wait for a folder being taken in.
+  Many rows go in with `Catalog::together`.
+- **The view of a session** is shared (`Arc<View>`), never copied for each reader.
+- **The start of the app** waits for no other program. Ask `claude`, `ffmpeg` or OBS beside it.

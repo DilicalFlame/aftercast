@@ -100,7 +100,7 @@ cargo run -p ac-app       # the app
 cargo run -p ac-tui       # the terminal app
 ```
 
-More in [Development](https://github.com/DilicalFlame/aftercast/wiki/Development).
+How it is put together: [Architecture](docs/architecture.md). What to run before you send a change: [Contributing](CONTRIBUTING.md). More in [Development](https://github.com/DilicalFlame/aftercast/wiki/Development).
 
 ## License
 
