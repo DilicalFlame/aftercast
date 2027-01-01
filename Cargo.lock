@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "ac-app"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "ac-core",
  "aftercast",
@@ -31,14 +31,14 @@ dependencies = [
 
 [[package]]
 name = "ac-bot"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "ac-core",
 ]
 
 [[package]]
 name = "ac-capture"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "ac-core",
  "global-hotkey",
@@ -54,7 +54,7 @@ dependencies = [
 
 [[package]]
 name = "ac-core"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "chrono",
  "jsonschema",
@@ -74,7 +74,7 @@ dependencies = [
 
 [[package]]
 name = "ac-library"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "ac-core",
  "chrono",
@@ -86,7 +86,7 @@ dependencies = [
 
 [[package]]
 name = "ac-mcp"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "ac-capture",
  "ac-core",
@@ -101,7 +101,7 @@ dependencies = [
 
 [[package]]
 name = "ac-obs"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "ac-core",
  "base64 0.22.1",
@@ -118,7 +118,7 @@ dependencies = [
 
 [[package]]
 name = "ac-post"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "ac-capture",
  "ac-core",
@@ -137,7 +137,7 @@ dependencies = [
 
 [[package]]
 name = "ac-render"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "ac-capture",
  "ac-core",
@@ -150,7 +150,7 @@ dependencies = [
 
 [[package]]
 name = "ac-server"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "ac-core",
  "axum",
@@ -169,14 +169,14 @@ dependencies = [
 
 [[package]]
 name = "ac-setup"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "windows-sys 0.59.0",
 ]
 
 [[package]]
 name = "ac-template"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "ac-core",
  "chrono",
@@ -191,7 +191,7 @@ dependencies = [
 
 [[package]]
 name = "ac-tui"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "ac-core",
  "ac-template",
@@ -206,7 +206,7 @@ dependencies = [
 
 [[package]]
 name = "ac-youtube"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "ac-core",
  "base64 0.23.1",
@@ -236,7 +236,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "aftercast"
-version = "1.7.1"
+version = "1.8.0"
 dependencies = [
  "ac-bot",
  "ac-capture",
