@@ -1,8 +1,9 @@
 // The sound tracks, heard live beside the edit.
 import { app, lineAt, toEdit, ui } from "../core.svelte.js";
 import { curve } from "./curves.js";
+import { wayIn } from "./ways.js";
 import { pitcher } from "./pitch.js";
-import { crossings, fileAt, fileRate, heardUrl, lanes, sourceAt } from "./clips.svelte.js";
+import { crossings, fileAt, fileRate, heardUrl, laid, lanes, scenesTrack, sourceAt } from "./clips.svelte.js";
 
 /* ---- the sound tracks, heard live ---- */
 // `t`: the second of it that is due, and how fast it plays.
@@ -60,6 +61,16 @@ export function mixer() {
           sync(a, want, playing, fileRate(x.c));
         }
       }
+      // The sounds that go with the ways in (`sounded` in ac-render).
+      const fx = Q && live && Q.seq.tracks.find(x => x.id === "a2" && !x.off), row = fx ? laid(scenesTrack()) : [];
+      row.forEach((x, i) => {
+        const o = wayIn(row, i); if (!o?.w.sound || now < o.from || now >= o.from + 4) return;
+        const s = o.w.sound, c = /^a\d+$/.test(s) ? { asset: +s.slice(1) } : { file: s }, url = (c.asset != null ? `asset/file/${c.asset}` : `media/file?key=${encodeURIComponent(s)}`) + "#" + x.c.id + "~in";
+        on.add(url); let p = sounds.get(url); if (!p) sounds.set(url, (p = player(url)));
+        if (playing && out.state === "suspended") out.resume();
+        p.gain.value = (fx.gain ?? 1) / Math.max(1, Q.seq.voice ?? 1); if (playing && now - o.from > (p.a.duration || 9) - 0.05) { p.a.pause(); return; }
+        sync(p.a, now - o.from, playing);
+      });
       for (const [url, p] of sounds) if (!on.has(url) && !p.a.paused) p.a.pause();
     },
     close() { for (const p of sounds.values()) p.a.pause(); sounds.clear(); out?.close(); out = null; },

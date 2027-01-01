@@ -1,11 +1,11 @@
 // The menus of a clip and of a track.
 import { keyOf } from "../../ui/actions.svelte.js";
-import { app, audio, ax, mark, seekTo, ui } from "../core.svelte.js";
+import { app, audio, ax, doSeq, mark, seekTo, ui } from "../core.svelte.js";
 import { menu } from "../pop.js";
 import { addClip, addTitle, addTrack, canHear, canPaste, change, closeGaps, copyClips, duplicate, freeze, hearClip, inStep, lead, pasteClip, pickAhead, rejoin, removeClip, replaceFile, setTrack, split, toggleLink } from "./change.js";
-import { adrift, choose, halves, laid, media, picked, rate, runs, soundOf, through, scenesTrack, trackOf } from "./clips.svelte.js";
+import { adrift, beside, choose, clipById, halves, laid, media, picked, rate, runs, soundOf, through, scenesTrack, trackOf } from "./clips.svelte.js";
 import { pick, swap } from "./library.js";
-import { MOVED, MOVES, wayOf } from "./looks.js";
+import { MOVED, MOVES, WAYS, wayOf } from "./looks.js";
 import { toggleKey } from "./overlay.js";
 
 /* ---- menus ---- */
@@ -18,6 +18,7 @@ export function clipMenu(e, c) {
     ["Play from its start", () => { audio.currentTime = c.start; audio.play(); }],
     !c.text && !c.style && ["Swap it", () => swap(c)], "-",
     scene && [`Comes in: ${wayOf(c.into)}`, () => { choose(c.id); ui.join = c.id; }],
+    scene && cutsOf().length > 1 && ["At every cut here", () => waysMenu(e), keyOf("ways")],
     k === "video" && [`Moves: ${MOVED[c.move ?? "none"]}`, () => menu(e, MOVES.map(m => [MOVED[m], set(x => { x.move = m === "none" ? undefined : m; }), null, (c.move ?? "none") === m]))],
     k === "video" && [c.fit === "contain" ? "Fill the frame" : "Show it whole", set(x => { x.fit = x.fit === "contain" ? undefined : "contain"; })],
     k === "audio" && [c.duck ? "Stay as loud when you speak" : "Go down when you speak", set(x => { x.duck = !x.duck; })],
@@ -40,6 +41,15 @@ export function clipMenu(e, c) {
     ["Remove and close the gap", () => removeClip(picked(), true), keyOf("clip-remove-close")],
   ];
 }
+// Many cuts at once: the clips picked that have one right before them.
+export const cutsOf = () => picked().filter(id => { const c = clipById(id); return c?.track === scenesTrack() && beside(c, "start"); });
+export function waysMenu(e = null) {
+  const ids = cutsOf(), at = e ?? spotOf(ids[0]); if (!ids.length) return;
+  const go = into => () => doSeq({ do: "ways", ids, into: [into].flat() }), T = app.Q.transitions, kinds = [...new Set(T.map(n => n.split("-")[0]))].filter(k => WAYS[k]);
+  menu(at, kinds.map(k => { const all = T.filter(n => n.split("-")[0] === k); return [WAYS[k], all.length < 2 ? go(all[0]) : () => menu(at, [["Mixed", go(all)], "-", ...all.map(n => [FROM[n.split("-")[1]], go(n)])])]; }));
+}
+const FROM = { left: "To the left", right: "To the right", up: "Upwards", down: "Downwards" };
+const spotOf = id => { const r = document.querySelector(`[data-id="${id}"]`)?.getBoundingClientRect(); return { type: "contextmenu", clientX: r?.left ?? innerWidth / 2, clientY: r?.top ?? innerHeight / 2 }; };
 // A file dropped on a clip with Alt: what it takes its place as.
 export const replaceMenu = (c, f) => [
   f.from ? ["From where it is marked", () => replaceFile(c.id, f, { from: f.from })] : ["From its start", () => replaceFile(c.id, f)],

@@ -26,7 +26,7 @@
     const now = performance.now(), dt = (now - last) / 1000; last = now;
     if (!audio.paused && playing) play(false); // the video plays now
     if (!el || el.readyState < 1) return;
-    if (playing && speed < 0) { if (!el.seeking) go(at + speed * dt); if (at <= 0) play(false); if (!el.paused) el.pause(); return; }
+    if (playing && speed < 0) { if (!el.seeking) go(at + speed * dt); if (at <= 0) play(false); if (!el.paused) el.pause(); return true; }
     if (playing) {
       if (el.paused) el.play().catch(() => (playing = false));
       const r = Math.min(16, speed * pace); if (Math.abs(el.playbackRate - r) > 0.001) el.playbackRate = r;
@@ -34,6 +34,7 @@
       if (at >= len - 0.01) { play(false); go(len); }
     } else if (!el.paused) el.pause();
     if (heard) sync(heard, el.currentTime, playing, speed * pace / (ui.rate || 1));
+    return playing;
   }
   onMount(() => {
     const ends = [everyFrame(step), can("viewer", {

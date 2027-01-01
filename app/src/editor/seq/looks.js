@@ -1,13 +1,7 @@
 // Transitions, moves and looks as the render makes them, and the names people use for them.
 
 /* ---- transitions and moves, as the render makes them ---- */
-const LEN = { whip: 0.3, push: 0.6, cover: 0.6, reveal: 0.6, wipe: 0.5, zoom: 0.5, flash: 0.4, dip: 0.6, iris: 0.6, blur: 0.5, slice: 0.5, dissolve: 0.6 };
-export function trans(name) { // { kind, dir, d } or null for a cut
-  if (!name) return null;
-  const [k, l] = name.trim().split(/\s+/), [kind, dir] = k.split("-");
-  if (!(kind in LEN)) return null;
-  return { name: k, kind, dir: dir || "", d: Math.max(0.05, Math.min(3, parseFloat(l) || LEN[kind])) };
-}
+import { trans } from "./ways.js";
 export const MOVES = ["none", "in", "out", "left", "right", "up", "down"];
 export const ZOOM = 0.12;
 // The view over a picture `p` (0 to 1) through its time on screen: CSS for the picture.

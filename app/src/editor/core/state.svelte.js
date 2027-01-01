@@ -90,7 +90,7 @@ export const tl = { start: 0, span: 30, hold: 0, set: false }; // seconds of the
 audio.onchange = () => (ui.playing = !audio.paused);
 export const KIND = {
   mark: ["Your marks", "green", "mark"], retake: ["Said twice", "amber", "said twice"], false_start: ["False starts", "violet", "false start"],
-  cue: ["Cue words", "teal", "cue"], mumble: ["Mumbled", "teal", "mumble"], slow: ["Said slowly", "dim", "slow"],
+  cue: ["Cue words", "teal", "cue"], mumble: ["Mumbled", "teal", "mumble"], slow: ["Said slowly", "dim", "slow"], filler: ["Fillers", "amber", "filler"],
 };
 setLetters({}); paintLook();
 export async function api(path, body) {

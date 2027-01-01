@@ -48,6 +48,11 @@ export function grabber(place) {
       // The start or the end, whichever is nearer something to snap to.
       let a = a0 + dt; const da = snap(a, ev) - a, db = snap(b0 + dt, ev) - (b0 + dt);
       a = Math.max(top, a + (da && (!db || Math.abs(da) <= Math.abs(db)) ? da : db));
+      // Held together, one clip alone goes in front of the one whose middle it is before.
+      if (tlx.tight && !group.length && !ev.altKey && row_(s0, c0)) {
+        const mid = a + (b0 - a0) / 2, next = row_(s0, c0).find(o => o.id !== c.id && (ax(o.start) + ax(o.end)) / 2 > mid);
+        return say({ do: "move", id: c.id, before: next?.id });
+      }
       // One clip alone may go across tracks of its kind; the others picked go as far as it.
       const y = ev.clientY - place.top(), row = place.rows.find(r => r.t && y >= r.top && y < r.top + r.h);
       const track = !group.length && row && row.t.kind === kind && !row.t.lock ? row.t.id : undefined;
@@ -58,6 +63,9 @@ export function grabber(place) {
     addEventListener("pointermove", move); addEventListener("pointerup", up, { once: true });
   };
 }
+
+// The row of a clip in order, when it is the scenes' (or one where nothing lies over another).
+function row_(s, c) { const l = s.clips.filter(o => o.track === c.track).sort((p, r) => p.start - r.start); return l.every((o, i) => !i || l[i - 1].end <= o.start + 0.05) ? l : null; }
 
 // What a drag has done so far, for the label at the pointer.
 const NAMES = { ripple: "", trim: "Alone", roll: "Both", slip: "Inside", slide: "Between", stretch: "" };

@@ -6,7 +6,7 @@ import { fillScreen } from "../ui/Full.svelte";
 import { app, audio, ax, cutLines, holdK, jog, lineAt, mark, openPanel, panelShown, pickDo, pickOn, play, q, reveal, reviewDo, scriptRows, seekTo, select, setHalf, setMode, setPick, show, shuttle, stepBack, stepFrame, toEdge, toggle, total, ui, un, view, zoom } from "./core.svelte.js";
 import { put as putFile } from "./files.svelte.js";
 import { closePop } from "./pop.js";
-import { freeze, media, rejoin, runs, through, addClip, addTitle, addTrack, canPaste, choose, closeGaps, laid, pickAhead, toMarker, toggleLink, lead, soundOf, halves, byTime, scenesTrack, slip, trimHere, clipById, copyClips, copyPart, duplicate, group, order, pasteClip, pick, picked, removeClip, setSnap, soundOnly, split, swap, tlx, toggleKey } from "./seq.svelte.js";
+import { cutsOf, waysMenu, freeze, media, rejoin, runs, through, addClip, addTitle, addTrack, canPaste, choose, closeGaps, laid, pickAhead, toMarker, toggleLink, lead, soundOf, halves, byTime, scenesTrack, slip, trimHere, clipById, copyClips, copyPart, duplicate, group, order, pasteClip, pick, picked, removeClip, magnet, soundOnly, split, swap, tlx, toggleKey } from "./seq.svelte.js";
 
 // Where the page is, the closest first. A stretch chosen comes before a clip in hand.
 placed(() => {
@@ -65,12 +65,12 @@ can("video", {
   "trim-start": [() => trimHere(true), () => !pickOn()], "trim-end": [() => trimHere(false), () => !pickOn()], "slip-back": [() => slip(-1), () => hand() && clip()], "slip-on": [() => slip(1), () => hand() && clip()],
   "open-cut": [() => { ui.cut = cutAt(); }, () => cutAt()], "close-gaps": [() => closeGaps(clip().track), () => hand() && clip()],
   "let-go": () => { if (hand()) choose(null); else pickDo("clear"); closePop(); },
-  "clip-split": [() => split(), hand], "clip-remove": [() => removeClip(), hand], "clip-remove-close": [() => removeClip(picked(), true), hand], "clip-key": [() => toggleKey(clip()), () => hand() && clip()],
+  ways: [() => waysMenu(), () => hand() && cutsOf().length], "clip-split": [() => split(), hand], "clip-remove": [() => removeClip(picked(), tlx.tight), hand], "clip-remove-close": [() => removeClip(picked(), true), hand], "clip-key": [() => toggleKey(clip()), () => hand() && clip()],
   copy: [() => (pickOn() ? copyPart() : copyClips()), () => unpicked() && (pickOn() || hand())], paste: [() => pasteClip(), canPaste], duplicate: [() => duplicate(), hand],
   group: [() => group(true), () => hand() && picked().length > 1], ungroup: [() => group(false), () => hand() && picked().some(id => clipById(id)?.group)],
   swap: [() => swap(clip()), () => hand() && clip() && !clip().text && !clip().style], front: [() => order(true), hand], back: [() => order(false), hand],
   title: () => addTitle(), picture: [put(false), () => free(false).length], sound: [put(true), () => free(true).length], "track-video": () => addTrack("video"), "track-sound": () => addTrack("audio"),
-  snap: () => setSnap(!tlx.snap), closer: () => zoom(0.5), further: () => zoom(2), "see-all": () => view(0, Infinity),
+  snap: magnet, closer: () => zoom(0.5), further: () => zoom(2), "see-all": () => view(0, Infinity),
   undo: () => stepBack(false), redo: () => stepBack(true),
   "check-next": [() => look(1), () => app.P.items.length], "check-back": [() => look(-1), () => app.P.items.length], "check-cut": [() => found("cut"), () => app.P.items.length], "check-keep": [() => found("keep"), () => app.P.items.length], "check-play": [() => found("play"), () => app.P.items.length],
   steps: () => openPanel("history"), "find-words": () => { openPanel("words"); ui.finding = true; },

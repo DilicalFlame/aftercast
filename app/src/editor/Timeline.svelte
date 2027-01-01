@@ -7,7 +7,7 @@
   import { onMount, untrack } from "svelte";
   import { view, zoom, app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, clipById, beside, clipsOn, media, scenesTrack, clipMenu, cutMenu, replaceMenu, lasts, through, laneMenu, aim, aimed as lit, soundOf, crossings, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, addImport, picked, choose, setWaits, dB, gainOf, setVoice, live, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
+  import { wayIn, tlx, clipById, beside, clipsOn, media, scenesTrack, clipMenu, cutMenu, replaceMenu, lasts, through, laneMenu, aim, aimed as lit, soundOf, crossings, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, addImport, picked, choose, setWaits, dB, gainOf, setVoice, live, laid, soundOnly, magnet, wayOf, nameOf, MOVED } from "./seq.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import { innerHeight } from "svelte/reactivity/window";
   import { sized } from "../ui/sized.svelte.js";
@@ -20,6 +20,7 @@
   import { add } from "./elements.svelte.js";
   import Notes from "./timeline/Notes.svelte";
   import Cross from "./timeline/Cross.svelte";
+  import Band from "./timeline/Band.svelte";
   import Signs from "./timeline/Signs.svelte";
   import { aimed, CURSOR, grabber, said } from "./timeline/Drag.js";
   import { saveSeq, openPanel, publish, loadPublish } from "./core.svelte.js";
@@ -140,6 +141,8 @@
   const name = t => NAMES[t.name] ?? t.name;
   const icon = t => (t.kind === "video" ? (t.id === pictures ? "pic" : "text") : t.id === "a1" ? "plus" : /music/i.test(t.name) ? "music" : "spark");
   const mk = c => media(c);
+  // The ways in, as long as they are, when the timeline is near enough to see them.
+  let bands = $derived.by(() => { axis; const l = laid(pictures); return l.map((x, i) => { const o = wayIn(l, i); return o && { ...o, c: x.c }; }).filter(Boolean); });
   const tip = c => `${nameOf(c)}\n${clock(toEdit(c.start))} to ${clock(toEdit(c.end))}${c.into ? "\nComes in: " + wayOf(c.into) : ""}${c.move ? "\n" + MOVED[c.move] : ""}`;
   // Where no picture lies over a recording of sound alone: a place for one.
   let holes = $derived.by(() => {
@@ -158,7 +161,7 @@
 <div class="tl" style:height="{high.now}px" style:grid-template-rows="{H}px">
   <div class="heads">
     <div class="tools" style:height="{RULER}px">
-      <button aria-pressed={tlx.snap} title="Line things up as they are dragged, and bring along what follows an edge (hold Alt: not this once)" aria-label="Line things up" onclick={() => setSnap(!tlx.snap)}><Icon name="magnet" size={16} /></button>
+      <button aria-pressed={tlx.snap} class:tight={tlx.tight} title="{tlx.tight ? "Everything holds together: what you move leaves no gap" : tlx.snap ? "Things line up, and what follows an edge comes along" : "Nothing lines up, nothing else moves"}. Press for the next{hint("snap")}. Alt: not this once" aria-label="The magnet" onclick={magnet}><Icon name="magnet" size={16} /></button>
       <button aria-pressed={tlx.waits} title="Your voice waits while what you put in plays" aria-label="Your voice waits" onclick={() => setWaits(!tlx.waits)}><Icon name="pause" size={16} /></button>
       <button title="Further away{hint("further")}, or Ctrl and the wheel. Double click: all of it{hint("see-all")}" aria-label="Further away" onclick={() => zoom(2)} ondblclick={() => view(0, Infinity)}><Icon name="minus" size={18} /></button>
       <button title="Closer{hint("closer")}, or Ctrl and the wheel" aria-label="Closer" onclick={() => zoom(0.5)}><Icon name="plus" size={18} /></button>
@@ -215,6 +218,7 @@
         {/each}
         {#if t.kind === "audio"}{#each (axis, crossings(t.id)) as o (o.c.id)}{@const x = ((o.a - axis.start) / axis.span) * W}{@const w = ((o.b - o.a) / axis.span) * W}{#if w > 4 && x < W && x + w > 0}<Cross c={o.c} a={o.a} b={o.b} {x} {w} per={axis.span / W} />{/if}{/each}{/if}
         {#if scenes}
+          {#each bands as o (o.c.id)}{@const x = ((o.from - axis.start) / axis.span) * W}{@const w = (o.d / axis.span) * W}{#if w > 9 && x < W && x + w > 0}<Band c={o.c} {x} {w} per={axis.span / W} top={r.n > 1 ? r.h - GAP - (r.h - GAP) / r.n : 0} high={r.n > 1 ? (r.h - GAP) / r.n - 3 : r.h - GAP} />{/if}{/each}
           {#each joins as c (c.id)}
             {@const jx = X(c.start)}
             {#if jx > -10 && jx < W + 10}<button class="join" class:set={!!c.into} class:at={ui.join === c.id} style:left="{jx - 11}px" style:top="{(r.n > 1 ? r.h - GAP - (r.h - GAP) / r.n / 2 : (r.h - GAP) / 2) - 11}px" title="Comes in: {wayOf(c.into)}" aria-label="How it comes in" onpointerdown={e => e.stopPropagation()} oncontextmenu={e => { e.preventDefault(); e.stopPropagation(); menu(e, soundOf(c) ? cutMenu(c.id) : cutMenu(c.id).slice(0, 1)); }} onclick={() => { choose(c.id); ui.join = c.id; }}><Icon name="trans" size={15} /></button>{/if}
@@ -241,7 +245,7 @@
   .hold { position: relative; }
   .heads { padding: 0 10px 0 12px; }
   .tools { display: flex; align-items: center; gap: 2px; margin-left: -4px; }
-  .tools button { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: var(--dim); } .tools button:hover { background: var(--raised); color: var(--text); } .tools [aria-pressed="true"] { color: var(--text); } .tools [aria-pressed="false"] { opacity: .5; }
+  .tools button { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: var(--dim); } .tools button:hover { background: var(--raised); color: var(--text); } .tools [aria-pressed="true"] { color: var(--text); } .tools [aria-pressed="false"] { opacity: .5; } .tools .tight { color: var(--marigold-text); }
   .head { display: flex; align-items: center; gap: 7px; padding-bottom: 8px; font-weight: 600; font-size: 14.5px; } .head > :global(svg) { color: var(--dim); }
   .head > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .head { position: relative; } .light { position: absolute; left: -12px; top: 0; bottom: 8px; width: 12px; display: grid; place-items: center; } .light::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--line); } .light.lit::before { background: var(--marigold); } .light:hover::before { outline: 2px solid var(--faint); }

@@ -4,7 +4,7 @@ import { audio } from "../player.js";
 import { start } from "./jobs.js";
 import { playSpan, seekTo } from "./playback.js";
 import { change, doSeq, keepMarks } from "./project.js";
-import { KIND, app, clock, nr, q, qa, skipped, toast, ui, unfolded } from "./state.svelte.js";
+import { api, KIND, app, clock, nr, q, qa, skipped, toast, ui, unfolded } from "./state.svelte.js";
 import { ax, inside, showTime, toEdit, total, un, view } from "./time.js";
 
 /* ---- transcript ---- */
@@ -69,6 +69,8 @@ export function markPicked() { // the selection's words, in the transcript
 }
 export const kept = (a, b) => app.P.chunks.slice(a - 1, b).filter(c => !c.noise && !c.cut);
 /* ---- review ---- */
+// Words said while thinking, gone: one of them, or many.
+export const cutFillers = list => change("api/cut", { ranges: list.map(f => f.range), fillers: list.map(f => f.word), why: "filler" });
 export function reviewDo(what, it) {
   const P = app.P; if (!it) return;
   if (what === "at") return; // typing a note
@@ -79,9 +81,12 @@ export function reviewDo(what, it) {
     else seekTo(it.at);
     return;
   }
+  if (it.kind === "filler" && what === "play") return playSpan(Math.max(0, it.range[0] - 1), it.range[1] + 1);
+  if (it.kind === "filler" && what === "cut") return cutFillers([it]);
   const b = P.chunks[(it.keep || it.last) - 1];
   if (what === "play") playSpan(it.at - 0.2, Math.min(b.e + 0.3, P.duration));
   else if (what === "skip") {
+    if (it.kind === "filler") api("api/fillers/kept", { words: [it.word] }).catch(() => {});
     skipped.add(it.key); localStorage.setItem("skipped:" + P.folder, JSON.stringify([...skipped]));
     app.P = { ...P, items: P.items.filter(x => x !== it) }; nr.rev++;
   }

@@ -377,7 +377,7 @@ find = "track audio"
 
 [[action]]
 id = "snap"
-words = "Line things up as they are dragged, or not"
+words = "The magnet: nothing moves, lines up, holds together"
 group = "Looking"
 in = ["video"]
 premiere = ["s"]
@@ -1041,3 +1041,12 @@ group = "Files"
 in = ["viewer"]
 keys = ["5"]
 find = "rate rating"
+
+[[action]]
+id = "ways"
+words = "How the clips in hand come in"
+group = "Clips"
+in = ["clip"]
+keys = ["d"]
+premiere = ["shift+d"]
+find = "transition dissolve every cut mixed"

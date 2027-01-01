@@ -1,6 +1,6 @@
 <script>
   // With nothing in hand: the whole video, its captions, voice, pauses and music.
-  import { app, clock, change, setting, keepVideo, openPanel, start, toast, audio } from "./core.svelte.js";
+  import { app, clock, doSeq, change, setting, keepVideo, openPanel, start, toast, audio } from "./core.svelte.js";
   import { choose, pick, addClip, setTail, dB, nameOf } from "./seq.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import Slide from "../ui/Slide.svelte";
@@ -12,6 +12,7 @@
   let it = $derived(full?.item), picture = $derived(P.picture || !!Q?.seq.clips.some(c => Q.seq.tracks.find(t => t.id === c.track)?.kind === "video"));
   const cap = patch => keepVideo({ ...it, ...patch });
   let skin = $derived(it?.caption_skin === "words" ? "big" : it?.caption_skin ?? "plain"), lit = $derived(it?.caption_highlight ?? (it?.caption_skin === "words" ? "colour" : ""));
+  let punch = $derived(Q?.seq.punch);
   let music = $derived(Q?.seq.clips.find(c => /music/i.test(Q.seq.tracks.find(t => t.id === c.track)?.name ?? "")));
   const addMusic = () => pick(true, a => { const T = Q.seq.tracks.filter(t => t.kind === "audio" && t.id !== "a1"), t = T.find(t => /music/i.test(t.name)) ?? T.at(-1); if (t) addClip(t.id, 0, a); }, { first: "music", at: 0 });
   let saved = $derived(P.pauses.max_s == null ? 0 : P.pz.reduce((s, x) => s + Math.max(0, x.quiet - x.left), 0));
@@ -25,6 +26,10 @@
       <div class="set"><span>Style</span><Choose value={skin} label="Style" options={[["plain", "Plain"], ["box", "In a box"], ["big", "Big"], ["yellow", "Yellow"]]} pick={v => cap({ caption_skin: v === "plain" ? undefined : v, caption_highlight: lit || undefined })} /></div>
       <div class="set"><span>The word said</span><Choose value={lit} label="The word said" options={[["", "Like the rest"], ["colour", "Coloured"], ["box", "In a box"], ["pop", "Larger"], ["underline", "Underlined"]]} pick={v => cap({ caption_highlight: v || undefined, caption_skin: skin === "plain" ? undefined : skin })} /></div>
     {/if}
+  {/if}
+  {#if P.picture}
+    <Switch label="Closer at each cut" on={!!punch} title="Your picture is a little larger from every other cut on, so a cut looks meant" set={v => doSeq({ do: "closer", size: v ? 1.12 : null })} />
+    {#if punch}<Slide label="How close" value={Math.round(punch.sizes[1] * 100)} min={102} max={150} step={1} say={v => v + "%"} onchange={v => doSeq({ do: "closer", size: v / 100 })} />{/if}
   {/if}
   <h3>Your voice</h3>
   {#if app.S}<Switch label="Hum and echo taken out" on={!!app.S.clean} title="Done when the project is prepared" set={v => { setting({ clean: v }); if (v !== !!P.voice) toast("Done the next time you prepare it."); }} />{/if}

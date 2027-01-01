@@ -99,7 +99,8 @@ export function apply(p) {
   for (const r of p.found.retakes) { tag(r.first, r.kind); found.push({ kind: r.kind, first: r.first, last: r.last, keep: r.keep }); }
   for (const [k, list] of [["cue", p.found.cues], ["mumble", p.found.mumbles], ["slow", p.found.slow]])
     for (const n of list) { tag(n, k); found.push({ kind: k, first: n, last: n }); }
-  for (const it of found) { it.at = p.chunks[it.first - 1].s; it.key = it.kind + ":" + it.at.toFixed(2); }
+  for (const f of p.found.fillers) found.push({ kind: "filler", first: f.line, last: f.line, word: f.word, range: f.range, sure: f.sure, when: f.range[0] });
+  for (const it of found) { it.at = it.when ?? p.chunks[it.first - 1].s; it.key = it.kind + ":" + it.at.toFixed(2); }
   p.items = [
     ...p.marks.map(m => ({ kind: "mark", id: m.id, at: m.at, note: m.words ?? "", first: lineAt(m.at) || 1 })),
     ...found.filter(it => !skipped.has(it.key)),

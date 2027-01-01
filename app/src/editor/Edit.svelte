@@ -48,7 +48,7 @@
   onMount(() => {
     wire(detail, overview);
     loadFiles().then(() => { if (lostOnes().length) ui.missing = true; });
-    return everyFrame(() => { frame(); follow(); });
+    return everyFrame(() => { frame(); follow(); near(); });
   });
 
   // The recording's picture follows the sound: one playhead for both.
@@ -65,6 +65,13 @@
     if (mon.paused) mon.play().catch(() => {});
     if (Math.abs(mon.playbackRate - audio.playbackRate) > 0.01) mon.playbackRate = audio.playbackRate;
     if (off > 0.25 && !mon.seeking) mon.currentTime = t;
+  }
+  // Closer at every other cut, as `punched` of ac-render makes it: how many cuts are before now.
+  let closer = $state("");
+  function near() {
+    const p = Q?.seq.punch, plan = P?.plan; let n = 0; if (!p || ui.original || !plan) { closer = ""; return; }
+    for (let i = 1; i < plan.length && plan[i].start <= audio.currentTime + 0.001; i++) if (Math.abs(plan[i].start - plan[i - 1].end) > 0.02) n++;
+    const want = `transform:scale(${p.sizes[n % 2]});transform-origin:${p.about[0] * 100}% ${p.about[1] * 100}%`; if (want !== closer) closer = want;
   }
   let checking = $derived(ui.compare && panelShown("review") && !!P.items[ui.review]);
   let full = $derived(app.V?.items.find(x => x.item.kind === "full"));
@@ -89,8 +96,8 @@
       <div class="pic" style:--shape={shape}>
         {#if sound}<Cover />{:else}<Canvas size={Q?.seq.size ?? [1920, 1080]}>
           {#if ui.pic === "ok" && P.picture}
-            <video class="under" bind:this={mon} muted preload="auto" src="media/video?v={encodeURIComponent(P.name)}" disablepictureinpicture disableremoteplayback></video>
-            {#if ui.scrub}<video class="under" bind:this={smon} src="media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture hidden={!scrub}></video>{/if}
+            <video class="under" bind:this={mon} muted preload="auto" src="media/video?v={encodeURIComponent(P.name)}" disablepictureinpicture disableremoteplayback style={closer}></video>
+            {#if ui.scrub}<video class="under" bind:this={smon} src="media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture hidden={!scrub} style={closer}></video>{/if}
           {/if}
           <Stage />
           {#if full && !ui.original}<Burn video={full} save={change => keepVideo({ ...full.item, ...change })} />{/if}

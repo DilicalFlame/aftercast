@@ -10,10 +10,12 @@ export const tlx = $state({
   mode: "live", // the picture: drawn live, or the rendered preview
   waits: localStorage.getItem("waits") === "on", // the voice waits for what is put in
   snap: localStorage.getItem("snap") !== "off", // what is dragged lines up with what is near
+  tight: localStorage.getItem("snap") === "tight", // and what is moved leaves no gap
 });
 export const setWaits = on => { tlx.waits = on; localStorage.setItem("waits", on ? "on" : "off"); };
 export const setMode = m => { tlx.mode = m; };
-export const setSnap = on => { tlx.snap = on; localStorage.setItem("snap", on ? "on" : "off"); };
+export const setSnap = (on, tight = false) => { tlx.snap = on; tlx.tight = on && tight; localStorage.setItem("snap", on ? (tight ? "tight" : "on") : "off"); };
+export const magnet = () => setSnap(!tlx.tight, tlx.snap && !tlx.tight); // nothing moves, lines up, holds together, and round again
 /* ---- levels, in decibels to the eye, as gains in the file ---- */
 export const dB = g => (g > 0.001 ? Math.round(20 * Math.log10(g) * 10) / 10 : -60);
 export const gainOf = d => (d <= -59.9 ? 0 : +Math.pow(10, d / 20).toFixed(4));

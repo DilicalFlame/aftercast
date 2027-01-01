@@ -8,7 +8,7 @@
   import { app, ui, audio, toEdit } from "./core.svelte.js";
   import { add, addFile, penDone, pathOf, reshape } from "./elements.svelte.js";
   import { shape, unturned, wrapped } from "./seq/reading.js";
-  import { tlx, fileAt, fileRate, laid, lanes, scenesTrack, trans, moved, media, showClip, keyed, clipUrl, mixer, sync, choose, transform, place as placeAll, picked, trackOf, saveNow, trySeq } from "./seq.svelte.js";
+  import { tlx, fileAt, fileRate, laid, lanes, scenesTrack, wayIn, drawn as drawnWay, veil, moved, media, showClip, keyed, clipUrl, mixer, sync, choose, transform, place as placeAll, picked, trackOf, saveNow, trySeq } from "./seq.svelte.js";
 
   // live: always drawn, never the rendered preview. view: the view it plays in.
   let { live = false, view = "edit" } = $props();
@@ -24,44 +24,35 @@
     const out = [], scene = scenesTrack();
     for (const t of [...Q.seq.tracks].reverse()) {
       if (t.kind !== "video" || t.off) continue;
-      const list = laid(t.id), i = list.findIndex(x => te >= x.a && te < x.b);
+      const list = laid(t.id);
       // What lies in front of the lowest lane, lane over lane.
       const front = lanes(t.id).filter(x => x.lane && te >= x.a && te < x.b).sort((p, r) => p.lane - r.lane)
-        .map(x => ({ ...x, key: x.c.id, role: "in", q: 1, tr: null, scene: false, p: (te - x.a) / (x.b - x.a) }));
-      if (i < 0) { out.push(...front); continue; }
-      const cur = list[i], tr = t.id === scene ? trans(cur.c.into) : null, prev = i > 0 && list[i - 1].b >= cur.a - 0.05 ? list[i - 1] : null;
-      const q = tr && prev && te < cur.a + tr.d ? (te - cur.a) / tr.d : 1;
-      const tail = t.id === scene && list[i + 1] ? trans(list[i + 1].c.into)?.d ?? 0 : 0;
-      if (q < 1) out.push({ ...prev, key: prev.c.id, role: "out", q, tr, scene: true, p: (te - prev.a) / (prev.b - prev.a + tr.d) });
-      out.push({ ...cur, key: cur.c.id, role: "in", q, tr, scene: t.id === scene, p: (te - cur.a) / (cur.b - cur.a + tail) }, ...front);
+        .map(x => ({ ...x, key: x.c.id, role: "in", q: 1, w: null, scene: false, p: (te - x.a) / (x.b - x.a) }));
+      const ways = t.id === scene ? list.map((_, i) => wayIn(list, i)) : [];
+      // Each shows from where it begins to come in until what comes after it is there.
+      const span = k => { const from = ways[k]?.from ?? list[k].a, next = ways[k + 1]; return [from, next?.prev ? next.from + next.d : list[k].b]; };
+      const one = (k, role, q, w) => { const [a, b] = span(k); return { ...list[k], key: list[k].c.id, role, q, w, scene: t.id === scene, p: (te - a) / (b - a) }; };
+      const k = ways.findIndex(w => w && te >= w.from && te < w.from + w.d), i = k >= 0 ? k : list.findIndex(x => te >= x.a && te < x.b);
+      if (k >= 0) {
+        const { w, from, d, prev } = ways[k], q = (te - from) / d, both = [prev && one(k - 1, "out", q, w), one(k, "in", q, w)];
+        out.push(...(w.kind === "reveal" ? both.reverse() : both).filter(Boolean)); // what is uncovered lies below
+      } else if (i >= 0) out.push(one(i, "in", 1, null));
+      out.push(...front);
     }
     return out;
   });
   // How a layer looks in the middle of a transition (q from 0 to 1).
   function look(l) {
     const c = l.c, m = moved(c.move, Math.max(0, Math.min(1, l.p)));
-    let tx = "", op = 1, clip = "", blur = 0;
-    const t = l.tr, q = l.q, inn = l.role === "in";
-    if (t && q < 1) {
-      const side = { left: [100, 0], right: [-100, 0], up: [0, 100], down: [0, -100] }[t.dir] ?? [100, 0];
-      const k = inn ? 1 - q : -q;
-      if (["whip", "push", "cover"].includes(t.kind) && (inn || t.kind !== "cover")) tx = `translate(${side[0] * k}%, ${side[1] * k}%)`;
-      else if (t.kind === "reveal" && !inn) tx = `translate(${-side[0] * q}%, ${-side[1] * q}%)`;
-      if (t.kind === "whip") blur = Math.sin(q * Math.PI) * 9;
-      if (t.kind === "zoom") { tx = inn ? `scale(${1.6 - 0.6 * q})` : `scale(${1 + 0.6 * q})`; op = inn ? q : 1 - q; }
-      if (["flash", "dip"].includes(t.kind)) op = inn ? +(q >= 0.5) : +(q < 0.5);
-      if (["dissolve", "blur", "slice", "wipe"].includes(t.kind) && inn) { op = q; blur = t.kind === "blur" ? (1 - q) * 10 : 0; }
-      if (t.kind === "iris" && inn) clip = `circle(${q * 75}% at 50% 50%)`;
-    }
+    let { tx, op, mask, blur } = l.w ? drawnWay(l.w, l.q, l.role === "in") : { tx: "", op: 1, mask: "", blur: 0 };
     if (!l.scene) { // an overlay: its fades, and its opacity at this key
       const a = l.a, b = l.b, fi = c.fade_in || 0, fo = c.fade_out || 0;
       op *= keyed(c, te - a).opacity * Math.min(1, fi ? (te - a) / fi : 1, fo ? (b - te) / fo : 1);
     }
-    return { outer: `${tx}`, inner: m, op, clip, blur };
+    return { outer: `${tx}`, inner: m, op, mask, blur };
   }
   let flash = $derived.by(() => { // white or black over the frame, at the middle of a flash or a dip
-    const l = layers.find(x => x.tr && x.q < 1 && ["flash", "dip"].includes(x.tr.kind));
-    return l ? { c: l.tr.kind === "flash" ? "#fff" : "#000", a: 1 - Math.abs(2 * l.q - 1) } : null;
+    const l = layers.find(x => x.w); return l ? veil(l.w, l.q) : null;
   });
   // Tilted in space, seen from as far as the renderer sees it (ac-render's `tilted`).
   const tiltOf = l => {
@@ -274,7 +265,7 @@
       {@const m = tried ? { kind: tried.kind, from: tried.start || 0, found: true } : media(l.c)}
       {@const src = tried ? `asset/file/${tried.id}` : clipUrl(l.c)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="layer" data-clip={l.role === "in" ? l.c.id : null} onpointerdown={e => grab(e, l.c.id, "move")} class:over={!l.scene} class:boxed={!!l.c.place?.[3]} class:text={!!l.c.text && !l.c.file} class:passive={l.c.style?.kind === "overlay"} class:still={still(l.c.id)} style={place(l) + (wrapped(m) ? ";container-type:size;" + shape(m) : "")} style:rotate={l.c.rotate ? l.c.rotate + "deg" : null} style:transform={s.outer + tiltOf(l)} style:opacity={s.op * an.op} style:translate={an.x || an.y ? `${an.x}px ${an.y}px` : null} style:scale={an.k === 1 ? null : an.k} style:clip-path={s.clip || null} style:filter={filters(l.c, s.blur)} ondblclick={() => showClip(l.c.id)}>
+      <div class="layer" data-clip={l.role === "in" ? l.c.id : null} onpointerdown={e => grab(e, l.c.id, "move")} class:over={!l.scene} class:boxed={!!l.c.place?.[3]} class:text={!!l.c.text && !l.c.file} class:passive={l.c.style?.kind === "overlay"} class:still={still(l.c.id)} style={place(l) + (wrapped(m) ? ";container-type:size;" + shape(m) : "")} style:rotate={l.c.rotate ? l.c.rotate + "deg" : null} style:transform={s.outer + tiltOf(l)} style:opacity={s.op * an.op} style:translate={an.x || an.y ? `${an.x}px ${an.y}px` : null} style:scale={an.k === 1 ? null : an.k} style:mask-image={s.mask || null} style:filter={filters(l.c, s.blur)} ondblclick={() => showClip(l.c.id)}>
         {#if l.c.fit === "contain" && m?.kind !== "audio"}<img class="bg" src={tried ? `asset/thumb/${tried.id}` : src} alt="" />{/if}
         {#if l.c.text && !l.c.file}
           <div class="title">{#each l.c.text.trim().split("\n") as line}<p>{line}</p>{/each}</div>
