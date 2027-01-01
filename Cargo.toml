@@ -55,3 +55,8 @@ tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "ansi", "std"] }
 ulid = "3"
+
+# Smaller programs that start and run faster, for a longer build. `pnpm local` goes without.
+[profile.release]
+lto = true
+codegen-units = 1
