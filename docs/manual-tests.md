@@ -399,6 +399,9 @@ Use the session from Phase 5.
 5. Go live on an unlisted stream. Expect: the checks, the series and episode, then the stream with
    chat, chapters and the player. Close the window in the middle: OBS keeps streaming, and opening
    the app again leads back to it.
+   Before it, with no OBS open: open the app, and end it in the Task Manager. Expect: OBS closes by
+   itself in a few seconds, and in three minutes if the scenes were open. In the middle of a
+   recording it goes on recording, and closes when that is stopped.
 6. Name a chapter, show a question, take a break, hide the screen, end the stream with the ending
    scene. Expect: the same on YouTube and in OBS, and the finished description on the video.
 7. Start a stream with `aftercast <link>` in a terminal and open the app. Expect: the app shows the

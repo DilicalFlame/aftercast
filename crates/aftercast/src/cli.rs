@@ -291,6 +291,9 @@ pub enum Command {
         #[command(subcommand)]
         action: SkillsAction,
     },
+    /// Look after OBS until no aftercast is left (started by aftercast itself)
+    #[command(hide = true)]
+    KeepObs { ours: Option<u32> },
     /// Run the MCP stdio server
     Mcp,
     /// Print the shell integration snippet
@@ -749,6 +752,25 @@ pub enum SceneAction {
         /// on or off (default: say which it is)
         #[arg(value_parser = ["on", "off"])]
         to: Option<String>,
+    },
+    /// Save what a scene or a source shows now as a PNG
+    Picture {
+        /// The file to write
+        file: PathBuf,
+        /// A scene or a source (default: the scene that is on)
+        #[arg(long)]
+        of: Option<String>,
+    },
+    /// Open a window with nothing but the picture, or fill a screen with it. Esc closes it
+    Project {
+        /// A scene or a source (default: what viewers see)
+        of: Option<String>,
+        /// The screen it fills, by its number (`--screens` lists them; default: a window)
+        #[arg(long)]
+        screen: Option<u32>,
+        /// List the screens
+        #[arg(long)]
+        screens: bool,
     },
     /// Go to another scene collection of OBS. Not while it streams or records
     Collection {

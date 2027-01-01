@@ -102,7 +102,14 @@ pub enum Command {
     WatchScene {
         scene: String,
     },
-    /// Makes, copies, renames or deletes a scene of OBS, or sets its transition (the editor).
+    /// A window of OBS with nothing but the picture of a scene or a source, or without one of
+    /// what viewers see: it fills `screen`, or is a window of its own.
+    Project {
+        #[serde(default)]
+        of: Option<String>,
+        #[serde(default)]
+        screen: Option<u32>,
+    },
     /// OBS's studio mode, on or off.
     Studio {
         on: bool,
@@ -114,6 +121,7 @@ pub enum Command {
         #[serde(default)]
         new: bool,
     },
+    /// Makes, copies, renames or deletes a scene of OBS, or sets its transition (the editor).
     EditScene {
         edit: crate::obs::SceneEdit,
     },
@@ -151,7 +159,7 @@ pub enum Command {
     EditItem {
         scene: String,
         id: i64,
-        edit: crate::obs::ItemEdit,
+        edit: Box<crate::obs::ItemEdit>,
     },
     /// Start, stop, pause or resume the OBS recording (`:record`).
     Record {

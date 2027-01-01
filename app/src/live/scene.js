@@ -9,7 +9,7 @@ export function parts(v, tell) {
   const own = v.obs.items.filter(i => i.scene === scene && !i.overlay);
   const seen = new Set();
   return [
-    ...PARTS.map(([id, name, icon]) => ({ name, icon, on: overlay(v, id), flip: () => tell("overlay", { name: id, on: !overlay(v, id) }) })),
+    ...PARTS.map(([id, name, icon]) => ({ id, name, icon, on: overlay(v, id), flip: () => tell("overlay", { name: id, on: !overlay(v, id) }) })),
     ...own.filter(i => !seen.has(i.source) && seen.add(i.source)).map(i => ({ name: i.source, icon: iconOf(i.kind ?? ""), on: i.enabled, flip: () => tell("source", { source: i.source, scene, visible: !i.enabled }) })),
   ];
 }

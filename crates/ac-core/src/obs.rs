@@ -391,6 +391,8 @@ pub struct ItemEdit {
     pub name: Option<String>,
     pub remove: bool,
     pub duplicate: bool,
+    /// With `duplicate`: the scene the copy goes into, else the same one.
+    pub to: Option<String>,
 }
 
 /// A filter on a source: its settings and the settings its kind starts with.

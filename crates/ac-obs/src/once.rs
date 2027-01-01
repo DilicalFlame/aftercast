@@ -47,6 +47,17 @@ pub async fn set_studio(target: &Target, on: bool) -> Result<(), String> {
     done.map_err(|e| error_chain(&e))
 }
 
+/// A window with nothing but the picture (the command line).
+pub async fn open_picture(
+    target: &Target,
+    of: Option<&str>,
+    screen: Option<u32>,
+) -> Result<(), String> {
+    let client = connect(target).await?;
+    let done = project(&client, of, screen).await;
+    done.map_err(|e| error_chain(&e))
+}
+
 /// One change to the scenes, over a connection of its own (the command line).
 pub async fn edit_scenes(target: &Target, edit: &ac_core::obs::SceneEdit) -> Result<(), String> {
     let client = connect(target).await?;

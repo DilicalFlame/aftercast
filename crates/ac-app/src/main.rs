@@ -308,6 +308,18 @@ async fn own(app: &AppHandle, req: Request) -> Response {
         let folder = told.await.ok().flatten().map(|f| f.to_string());
         return Json(json!({ "path": folder })).into_response();
     }
+    // Where a picture is saved; none when the window is closed.
+    if path == "/app/save" {
+        let (tell, told) = tokio::sync::oneshot::channel();
+        let name = body["name"].as_str().unwrap_or("Picture.png");
+        let ask = app.dialog().file().set_parent(&window);
+        let ask = ask.set_file_name(name).add_filter("PNG", &["png"]);
+        ask.save_file(|file| {
+            let _ = tell.send(file);
+        });
+        let file = told.await.ok().flatten().map(|f| f.to_string());
+        return Json(json!({ "path": file })).into_response();
+    }
     let done = match (path.as_str(), body["do"].as_str().unwrap_or("")) {
         ("/app/window", "minimize") => window.minimize(),
         ("/app/window", "maximize") => match window.is_maximized() {

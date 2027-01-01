@@ -68,7 +68,7 @@ async fn obs(State(app): State<Arc<App>>) -> Api {
 }
 
 async fn open_obs(State(app): State<Arc<App>>) -> Api {
-    crate::live::open_obs(&config(&app)?.obs).map_err(refuse)?;
+    crate::live::open_obs(&app.home, &app.config_path, &config(&app)?.obs).map_err(refuse)?;
     Ok(Json(json!({})))
 }
 

@@ -3,7 +3,7 @@
   import { api, win } from "../lib/api.js";
   import Icon from "../ui/Icon.svelte";
   import Ring from "../ui/Ring.svelte";
-  import Menu from "../ui/Menu.svelte";
+  import Menu, { menu } from "../ui/Menu.svelte";
   import DeleteProject from "../home/DeleteProject.svelte";
   import Home from "../home/Home.svelte";
   import Welcome from "../home/Welcome.svelte";
@@ -22,7 +22,7 @@
   import Opener from "./Opener.svelte";
   import Search from "./Search.svelte";
   import Settings from "../settings/Settings.svelte";
-  import { shell, go, close, seen, step, say } from "./shell.svelte.js";
+  import { shell, go, close, closeOthers, seen, step, say } from "./shell.svelte.js";
   import { read } from "./places.js";
   import { U, follow as newer } from "./update.svelte.js";
 
@@ -43,6 +43,13 @@
   $effect(() => { localStorage.tabs = JSON.stringify(shell.tabs.map(({ id, place, title, icon }) => ({ id, place, title, icon }))); });
   $effect(() => { const id = shell.at; untrack(() => seen(id)); });
   onMount(() => { window.asked = asked; asked(); follow(); newer(); followObs(); });
+
+  const tabMenu = (e, t, i) => menu(e, [
+    t.id !== "home" && ["Close", () => close(t.id), { icon: "close", key: "Ctrl W" }],
+    shell.tabs.length > (t.id === "home" ? 1 : 2) && [t.id === "home" ? "Close all tabs" : "Close the others", () => closeOthers(t.id), { icon: "layers" }],
+    t.id !== "home" && i < shell.tabs.length - 1 && ["Close those after it", () => closeOthers(t.id, true), { icon: "right" }],
+    ["Open a tab", () => document.getElementById("opener").togglePopover(), { icon: "plus", key: "Ctrl T" }]].filter(Boolean));
+  const obsMenu = e => menu(e, [[obs.window.shown ? "Hide its window" : obs.window.open ? "Show its window" : "Open OBS", () => showObs(), { icon: "window" }], ["Scenes and overlays", () => go("overlays"), { icon: "layers" }], ["OBS settings", () => go("settings/obs"), { icon: "gear" }]]);
 
   // Whether the window fills the screen. Also changed by a double click, a drag to the edge or Win and an arrow.
   let full = $state(false), sized;
@@ -67,8 +74,8 @@
 
 <header data-tauri-drag-region>
   <div class="tabs" role="tablist" data-tauri-drag-region>
-    {#each shell.tabs as t (t.id)}
-      <div class="tab" class:on={t.id === shell.at} class:pin={t.id === "home"} class:long={t.title.length > 11}>
+    {#each shell.tabs as t, i (t.id)}
+      <div class="tab" role="presentation" oncontextmenu={e => tabMenu(e, t, i)} class:on={t.id === shell.at} class:pin={t.id === "home"} class:long={t.title.length > 11}>
         <button role="tab" aria-selected={t.id === shell.at} title={t.title} onclick={() => (shell.at = t.id)} onauxclick={e => e.button === 1 && close(t.id)}>
           {#if t.id === "home"}<Ring centre={t.id === shell.at ? "var(--marigold)" : "currentColor"} /><span class="sr">Home</span>
           {:else}{#if t.dot}<i class="dot" style:background={t.dot}></i>{:else}<Icon name={t.icon} size={17} />{/if}<span class="name">{t.title}</span>{/if}
@@ -80,7 +87,7 @@
     <button class="tool plus" title="Open a tab  Ctrl T" aria-label="Open a tab" popovertarget="opener"><Icon name="plus" size={16} /></button>
   </div>
   {#if U.v?.ready && shell.at !== "settings"}<button class="new" title="Aftercast {U.v.next} is ready" onclick={() => go("update")}><Icon name="down2" size={15} />Update</button>{/if}
-  {#if obs.window.installed}<button class="obs" class:on={obs.window.shown} class:there={obs.window.open} aria-pressed={!!obs.window.shown} disabled={obs.opening} title={obs.window.shown ? "Hide the window of OBS. It goes on running" : obs.window.open ? "OBS runs unseen. Show its window" : obs.opening ? "OBS is opening" : "OBS is closed. Open it"} onclick={() => showObs()}><i></i>OBS</button>{/if}
+  {#if obs.window.installed}<button class="obs" class:on={obs.window.shown} class:there={obs.window.open} aria-pressed={!!obs.window.shown} disabled={obs.opening} title={obs.window.shown ? "Hide the window of OBS. It goes on running" : obs.window.open ? "OBS runs unseen. Show its window" : obs.opening ? "OBS is opening" : "OBS is closed. Open it"} onclick={() => showObs()} oncontextmenu={obsMenu}><i></i>OBS</button>{/if}
   <button class="tool" title="Search anything  Ctrl K" aria-label="Search anything" onclick={() => go("search")}><Icon name="search" /></button>
   <button class="tool" title="Settings  Ctrl ," aria-label="Settings" onclick={() => go("settings")}><Icon name="gear" /></button>
   <span class="gap" data-tauri-drag-region></span>

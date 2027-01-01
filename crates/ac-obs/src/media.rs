@@ -40,7 +40,7 @@ pub(super) async fn transitions(
 
 /// Scenes in OBS's order, every audio input with its mute and volume, and the sources of
 /// every scene with their visibility.
-pub(super) async fn media(client: &obws::Client) -> obws::error::Result<Media> {
+pub(super) async fn media(client: &obws::Client, quiet: bool) -> obws::error::Result<Media> {
     let mut scenes = client.scenes().list().await?.scenes;
     // OBS numbers scenes from the bottom of its list; show them top first, as OBS does.
     scenes.sort_by_key(|s| std::cmp::Reverse(s.index));
@@ -125,7 +125,7 @@ pub(super) async fn media(client: &obws::Client) -> obws::error::Result<Media> {
     Ok(Media {
         camera: client.virtual_cam().status().await.unwrap_or(false),
         transitions: transitions(client, &scenes).await?,
-        studio: client.ui().studio_mode_enabled().await.unwrap_or(false),
+        studio: !quiet && client.ui().studio_mode_enabled().await.unwrap_or(false),
         collections: client
             .scene_collections()
             .list()

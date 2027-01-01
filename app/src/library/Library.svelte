@@ -143,7 +143,7 @@
       {#each list as f (f)}<button aria-pressed={trail.includes(f)} title={count(folders.get(f), "file")} onclick={() => (folder = f)}>{called(f)}</button>{/each}
     </div>{/each}</div><Choose label="Which kinds" value={kind} options={KINDS} pick={k => (kind = k)} /></nav>
     <div class="body">
-      <div class="wall" bind:this={scroller}>
+      <div class="wall" bind:this={scroller} oncontextmenu={e => menu(e, [["Add files", () => files.click(), { icon: "plus" }], ["Choose all", () => (picks = shown.map(a => a.id)), { icon: "check" }], ["Look online", () => { online = true; }, { icon: "globe" }]])}>
         {#each shown.slice(0, limit) as a (a.id)}<Card {a} on={picks.includes(a.id)} onclick={e => pick(a, e)} oncontextmenu={e => onmenu(e, a)} ondblclick={() => openFile(a)} />{/each}
         {#if shown.length > limit}{#key limit}<div class="more" {@attach more}></div>{/key}{/if}
         {#if all && !shown.length}<div class="none"><h2>{all.length ? "Nothing like that here" : "Nothing in it yet"}</h2>{#if all.length && q && !meant}<button class="btn raised" onclick={() => meaning()}>Find by what they show</button><button class="btn" onclick={() => { online = true; asked++; }}>Look online</button>{:else if !all.length}<button class="btn next" onclick={() => files.click()}><Icon name="plus" size={18} />Add files</button><button class="btn" onclick={() => (online = true)}>Look online</button>{/if}</div>{/if}

@@ -120,9 +120,9 @@ impl Desk {
     /// OBS runs as long as the app does, unseen, so that what needs it finds it (`[obs]
     /// launch`). Looks for it on a thread of its own: the window does not wait.
     pub fn start_obs(&self) {
-        let path = self.config_path.clone();
+        let (home, path) = (self.home.clone(), self.config_path.clone());
         std::thread::spawn(move || match Config::load(&path) {
-            Ok(config) => crate::live::launch(&config.obs),
+            Ok(config) => crate::live::launch(&home, &path, &config.obs),
             Err(e) => tracing::warn!("OBS is not started: {e}"),
         });
     }

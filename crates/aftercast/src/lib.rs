@@ -89,8 +89,12 @@ fn run(cli: Cli) -> Result<u8> {
         cli.command,
         None | Some(Command::Rehearse | Command::Record)
     ) && !cli.no_tui;
-    // Moving the home logs nowhere: an open log file inside it would block the rename.
-    if !matches!(cli.command, Some(Command::MoveHome { .. })) {
+    // Moving the home logs nowhere: an open log file inside it would block the rename. So would
+    // one of the keeper of OBS, which stays long after.
+    if !matches!(
+        cli.command,
+        Some(Command::MoveHome { .. } | Command::KeepObs { .. })
+    ) {
         ac_core::logging::init(&home.logs_dir(), cli.verbose, !tui);
     }
     // AFTERCAST_CONFIG: how the editor hands its --config to the commands a model runs in it.
@@ -299,6 +303,10 @@ fn run(cli: Cli) -> Result<u8> {
         ),
         Some(Command::Desc { session, push }) => {
             runtime()?.block_on(desc(&home, &config_path, session.as_deref(), push))
+        }
+        Some(Command::KeepObs { ours }) => {
+            runtime()?.block_on(live::keeper::run(&home, &config_path, ours));
+            Ok(exit::OK)
         }
         Some(Command::Mcp) => {
             let server = ac_mcp::Server::new(home.clone(), config_path.clone());

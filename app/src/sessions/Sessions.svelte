@@ -8,6 +8,7 @@
   import { projectMenu } from "../home/project.js";
   import Choose from "../ui/Choose.svelte";
   import Icon from "../ui/Icon.svelte";
+  import { menu } from "../ui/Menu.svelte";
   import Rename from "../ui/Rename.svelte";
   import Ring from "../ui/Ring.svelte";
 
@@ -52,11 +53,12 @@
     e.preventDefault();
     document.querySelector(".hit.on")?.scrollIntoView({ block: "nearest" });
   }
+  const begin = e => menu(e, [["New project", () => go("new"), { icon: "plus" }], ["New series", () => (shell.over = { kind: "series" }), { icon: "folderplus" }], null, ["Newest first", () => (order = "new"), { icon: "down", on: order === "new" }], ["Oldest first", () => (order = "old"), { icon: "up", on: order === "old" }], ["Longest first", () => (order = "long"), { icon: "clock", on: order === "long" }], ["Last opened first", () => (order = "touched"), { icon: "note", on: order === "touched" }]]);
   async function rename(p, title) { naming = null; if (title) await api("/api/projects/rename", { name: p.name, title }).then(changed, fail); }
 </script>
 
 {#if H}
-<div class="all" class:found={got}>
+<div class="all" class:found={got} role="presentation" oncontextmenu={begin}>
   <div class="head">
     <h1>Past sessions</h1>
     <label class="find"><Icon name="search" size={got ? 22 : 18} />

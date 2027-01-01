@@ -8,6 +8,7 @@
   import Ring from "../ui/Ring.svelte";
   import Broken from "../settings/Broken.svelte";
   import { P, load } from "../settings/prefs.svelte.js";
+  import { menu } from "../ui/Menu.svelte";
   import { open, projectMenu } from "./project.js";
 
   let { on } = $props();
@@ -42,6 +43,7 @@
     if (title) await api("/api/projects/rename", { name: p.name, title }).then(changed, fail);
   }
   const menuOf = (e, p, rename = true) => projectMenu(e, p, series, rename && { rename: () => (naming = p.name) });
+  const begin = e => menu(e, [["New project", () => go("new"), { icon: "plus" }], ["New series", () => (shell.over = { kind: "series" }), { icon: "folderplus" }], null, ["Go live", () => go("live"), { icon: "live" }], ["Record", () => go("record"), { icon: "rec" }], ["Rehearse", () => go("rehearse"), { icon: "play" }], null, ["Past sessions", () => go("sessions"), { icon: "folder" }], ["Library", () => go("library"), { icon: "pic" }]]);
   function keys(e, p) {
     if (e.key === "F2") naming = p.name;
     else if (e.key === "Enter" && e.ctrlKey) open(p, true);
@@ -65,7 +67,7 @@
 
 {#if P.broken}<Broken fixed={look} />
 {:else if H && !H.projects.length}
-<div class="home none" role="presentation" ondrop={dropped}>
+<div class="home none" role="presentation" ondrop={dropped} oncontextmenu={begin}>
   <div class="head"><h1>What are you making?</h1></div>
   <button class="block red" onclick={() => go("live")}><span class="ring"><Ring size={490} /></span><Icon name="live" size={34} width={2} /><b>Go live</b><span>Your stream, the chat and your overlays in one place</span></button>
   <button class="block marigold" onclick={() => go("record")}><span class="ring"><Ring size={490} /></span><Icon name="rec" size={34} width={2} /><b>Record</b><span>Record a lesson, a diary or your screen</span></button>
@@ -74,7 +76,7 @@
     <button class="btn raised" onclick={() => (shell.over = { kind: "series" })}><Icon name="plus" />Make a series</button></div>
 </div>
 {:else if H}
-<div class="home" role="presentation" ondrop={dropped}>
+<div class="home" role="presentation" ondrop={dropped} oncontextmenu={begin}>
   <div class="head">
     <h1>{last ? "Pick up where you left off" : "Start something"}</h1>
     <button class="btn" onclick={() => go("sessions")}><Icon name="folder" />Past sessions</button>

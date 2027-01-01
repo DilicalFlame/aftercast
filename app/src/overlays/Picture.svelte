@@ -2,26 +2,30 @@
   // The picture as viewers get it, with every layer in its place: pressed to choose, dragged to
   // move, pulled at its handles. Alt while pulling a source cuts from it, Shift frees its shape.
   import { L, watch } from "../live/live.svelte.js";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import Camera from "./Camera.svelte";
   import Frame from "./Frame.svelte";
+  import Frames from "./Frames.svelte";
+  import Icon from "../ui/Icon.svelte";
   import Parts from "./Parts.svelte";
   import Source from "./Source.svelte";
   import { crop, met, pull, reach, resize, union } from "./geometry.js";
   import { ALL, O, box, docked, edit, frame, heard, hold, keep, pick, picked, put, see, shown, u } from "./store.svelte.js";
-  let { all, on, onmenu } = $props();
+  let { all, on, onmenu, ontwice } = $props();
   let W = $state(0), H = $state(0), frames = $state({});
   // Room for the rulers all the time: the picture stays where it is when they come and go.
   const EDGE = 22, UNDER = 6;
   let rule = $derived(O.view.ruler ? EDGE : 0);
-  let wide = $derived(Math.max(200, Math.min(W - EDGE - UNDER, (H - EDGE - UNDER) * 16 / 9))), k = $derived(wide / 1920);
+  let wide = $derived(Math.max(200, Math.min(W - EDGE - UNDER, (H - EDGE - UNDER) * 16 / 9)) * O.zoom), k = $derived(wide / 1920);
   let live = $derived(all.filter(l => shown(l) || (O.picks.includes(l.key) && !docked(l)))), chosen = $derived(picked().filter(l => !docked(l)));
   let around = $derived(chosen.length > 1 ? union(chosen.map(box)) : chosen.length ? box(chosen[0]) : null);
   let sources = $derived(live.filter(l => !l.overlay && !heard(l.item.kind)));
   let lines = $state.raw({ v: [], h: [] }), tip = $state.raw(null), marks = $derived(O.view.guides ?? { v: [], h: [] }), pulled = $state.raw(null);
 
-  // The scene that is on moves as OBS shows it. Any other is put together from its sources.
-  let camera = $derived(on && !L.v.obs.studio && O.view.pictures && O.scene !== ALL && L.v.obs.camera && O.scene === L.v.state.scene), moving = $state(false);
+  // The scene that is on moves as OBS shows it, any other as OBS makes one picture of it after another.
+  let camera = $derived(on && !L.v.obs.studio && O.view.pictures && O.scene !== ALL && L.v.obs.camera && O.scene === L.v.state.scene);
+  let ready = $derived(on && !camera && O.view.pictures && O.scene !== ALL);
+  let filmed = $state(false), drawn = $state(false), moving = $derived(filmed || drawn);
   // While it is live the overlays are in that picture already, with what is really in them: only
   // a chosen one is drawn over it, with its sample.
   let real = $derived(moving && L.v.begun && !L.v.state.ended);
@@ -53,12 +57,14 @@
     addEventListener("pointermove", go); addEventListener("pointerup", end);
   }
   function grab(e, l) {
+    if (e.button === 1) return;
     if (e.button === 2) { if (!O.picks.includes(l.key)) pick(l.key); return; }
     if (e.button) return;
     if (e.shiftKey || e.ctrlKey) return pick(l.key, true);
     const several = O.picks.includes(l.key) && O.picks.length > 1;
     if (!several) pick(l.key);
-    const list = picked().filter(l => !l.locked && !docked(l)), was = list.map(box), whole = union(was), held = hold(list), to = targets(O.picks), [rx, ry] = [whole.w / 2, whole.h / 2];
+    const list = picked().filter(l => !l.locked && !docked(l) && !O.view.still), was = list.map(box), whole = union(was), held = hold(list), to = targets(O.picks), [rx, ry] = [whole.w / 2, whole.h / 2];
+    if (!list.length) return e.stopPropagation();
     drag(e, (dx, dy, m) => {
       const near = 7 / k;
       if (O.view.snap && !m.altKey) {
@@ -99,42 +105,61 @@
     const rest = marks[dir].filter((_, j) => j !== i), inside = n => n > 0 && n < (dir === "v" ? 1920 : 1080);
     drag(e, (_, __, m) => { pulled = { dir, at: at(m), i }; tip = `${at(m)}`; }, (moved, m) => { pulled = null; if (moved) see({ guides: { ...marks, [dir]: inside(at(m)) ? [...rest, at(m)] : rest } }); });
   }
+  // Closer: Ctrl and the wheel, where the mouse is. The wheel, or its button held, moves about in it.
+  let area = $state();
+  async function wheel(e) {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const r = paper.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    O.zoom = Math.max(1, Math.min(6, O.zoom * Math.exp(-e.deltaY / 500)));
+    if (O.zoom < 1.03) O.zoom = 1;
+    await tick();
+    const now = paper.getBoundingClientRect();
+    area.scrollBy(now.left + x * now.width - e.clientX, now.top + y * now.height - e.clientY);
+  }
+  function pan(e) { if (e.button !== 1 || O.zoom === 1) return; e.preventDefault(); const go = m => area.scrollBy(-m.movementX, -m.movementY), end = () => { removeEventListener("pointermove", go); removeEventListener("pointerup", end); }; addEventListener("pointermove", go); addEventListener("pointerup", end); }
+  const straight = () => { const [l] = chosen, held = hold([l]); put(l, { ...box(l), r: 0 }); keep(held); };
   const HANDLES = [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [1, 0], [0, 1], [-1, 0]];
   const CURSORS = ["ns", "nesw", "ew", "nwse"];
   const cursor = (hx, hy, r) => CURSORS[((Math.round((Math.atan2(hx, -hy) * 180 / Math.PI + r) / 45) % 4) + 4) % 4] + "-resize";
 </script>
 
-<div class="area" bind:clientWidth={W} bind:clientHeight={H} role="presentation" onpointerdown={e => e.button || pick(null)}>
+<div class="whole">
+<div class="area" class:near={O.zoom > 1} bind:this={area} bind:clientWidth={W} bind:clientHeight={H} role="presentation" onpointerdown={e => { pan(e); if (!e.button) pick(null); }} oncontextmenu={e => onmenu(e, null)} {@attach el => { el.addEventListener("wheel", wheel, { passive: false }); return () => el.removeEventListener("wheel", wheel); }}>
   <div class="pane" style:width="{wide}px" style:height="{wide * 9 / 16}px">
     <div class="paper" bind:this={paper} style:background={O.view.back} role="presentation" oncontextmenu={e => { if (!e.target.closest(".hit")) onmenu(e, null); }}>
       <div class="full" style:transform="scale({k})">
-        {#if camera}<Camera bind:shows={moving} />{/if}
+        {#if camera}<Camera bind:shows={filmed} />{:else if ready}<Frames scene={O.scene} width={wide} bind:shows={drawn} />{/if}
         {#each moving ? [] : sources as l (l.key)}<Source {l} z={l.item.index + 1} pictures={O.view.pictures} />{/each}
         {#each live.filter(l => l.overlay && (!real || O.picks.includes(l.key))) as l (l.key)}<Frame {l} {all} port={L.v.port} z={all.length - all.findIndex(x => x.key === l.key)} alone={O.picks.length === 1 && O.picks[0] === l.key} bind:frame={frames[l.overlay]} />{/each}
         {#if O.view.grid}<i class="grid" style:--g="{O.view.grid}px" style:--l="{1 / k}px"></i>{/if}
         {#each live as l (l.key)}{#if !l.locked && l.on && !(l.item && heard(l.item.kind))}{@const b = box(l)}
-          <div class="hit" role="presentation" style:left="{b.cx - b.w / 2}px" style:top="{b.cy - b.h / 2}px" style:width="{b.w}px" style:height="{b.h}px" style:transform="rotate({b.r}deg)" style:z-index={1000 - all.findIndex(x => x.key === l.key)} style:--l="{2 / k}px" onpointerdown={e => grab(e, l)} oncontextmenu={e => onmenu(e, l)}></div>{/if}{/each}
+          <div class="hit" role="presentation" style:left="{b.cx - b.w / 2}px" style:top="{b.cy - b.h / 2}px" style:width="{b.w}px" style:height="{b.h}px" style:transform="rotate({b.r}deg)" style:z-index={1000 - all.findIndex(x => x.key === l.key)} style:--l="{2 / k}px" onpointerdown={e => grab(e, l)} ondblclick={() => ontwice(l)} oncontextmenu={e => onmenu(e, l)}></div>{/if}{/each}
       </div>
       {#each lines.v as x}<i class="line" style:left="{x * k}px"></i>{/each}{#each lines.h as y}<i class="line across" style:top="{y * k}px"></i>{/each}
-      {#if rule}{#each ["v", "h"] as dir}{#each marks[dir] as n, i}{#if !(pulled?.dir === dir && pulled.i === i)}<i class="mark" class:across={dir === "h"} style="{dir === 'v' ? 'left' : 'top'}:{n * k}px" role="presentation" onpointerdown={e => guide(e, dir, i)}></i>{/if}{/each}{/each}{/if}
+      {#if rule}{#each ["v", "h"] as dir}{#each marks[dir] as n, i}{#if !(pulled?.dir === dir && pulled.i === i)}<i class="mark" class:across={dir === "h"} style="{dir === 'v' ? 'left' : 'top'}:{n * k}px" role="presentation" title="Drag it. Double click takes it away" onpointerdown={e => guide(e, dir, i)} ondblclick={() => see({ guides: { ...marks, [dir]: marks[dir].filter((_, j) => j !== i) } })}></i>{/if}{/each}{/each}{/if}
       {#if pulled}<i class="mark" class:across={pulled.dir === "h"} style="{pulled.dir === 'v' ? 'left' : 'top'}:{pulled.at * k}px"></i>{/if}
     </div>
     {#if rule}{#each ["h", "v"] as dir}<div class="ruler {dir}" title="Pull a line out of it" role="presentation" style:--t="{120 * k}px" onpointerdown={e => guide(e, dir, -1)}>{#each Array(dir === "h" ? 8 : 5) as _, i}<span style="{dir === 'h' ? 'left' : 'top'}:{i * 240 * k + 3}px">{i * 240}</span>{/each}</div>{/each}{/if}
     {#if around}
       <div class="around" style:left="{(around.cx - around.w / 2) * k}px" style:top="{(around.cy - around.h / 2) * k}px" style:width="{around.w * k}px" style:height="{around.h * k}px" style:transform="rotate({around.r}deg)">
-        {#if chosen.length === 1 && !chosen[0].locked && !(chosen[0].item && heard(chosen[0].item.kind))}
+        {#if chosen.length === 1 && !chosen[0].locked && !O.view.still && !(chosen[0].item && heard(chosen[0].item.kind))}
           {#each HANDLES as [hx, hy]}{#if hx && hy || (hx ? around.h : around.w) * k > 44}<i class="handle" class:side={!(hx && hy)} class:up={!hy} style:left="{(hx + 1) * 50}%" style:top="{(hy + 1) * 50}%" style:cursor={cursor(hx, hy, around.r)} role="presentation" onpointerdown={e => stretch(e, hx, hy)}></i>{/if}{/each}
-          <i class="spin" class:under={(around.cy - around.h / 2) * k < 26} title="Turn it" role="presentation" onpointerdown={spin}></i>
+          <i class="spin" class:under={(around.cy - around.h / 2) * k < 26} title="Turn it. Double click: straight again" role="presentation" onpointerdown={spin} ondblclick={straight}></i>
         {/if}
       </div>
       {#if tip}<b class="tip" style:left="{around.cx * k}px" style:top="{Math.min((around.cy + reach(around)[1]) * k + 10, wide * 9 / 16 - 34)}px">{tip}</b>{/if}
-      {#if chosen.length === 1 && chosen[0].overlay && !around.r && O.view.parts !== false}{#key chosen[0].key}<Parts id={chosen[0].overlay} frame={frames[chosen[0].overlay]} {k} {drag} snap={O.view.snap} setLines={v => (lines = v)} />{/key}{/if}
+      {#if chosen.length === 1 && chosen[0].overlay && !O.view.still && !around.r && O.view.parts !== false}{#key chosen[0].key}<Parts id={chosen[0].overlay} frame={frames[chosen[0].overlay]} {k} {drag} snap={O.view.snap} setLines={v => (lines = v)} />{/key}{/if}
     {/if}
   </div>
 </div>
+{#if O.zoom > 1 || O.view.still}<div class="notes">{#if O.view.still}<button title="Nothing can be dragged in the picture. Press to unlock it" onclick={() => see({ still: false })}><Icon name="lock" size={14} />Locked</button>{/if}{#if O.zoom > 1}<button title="Show all of the picture  Ctrl 0" onclick={() => (O.zoom = 1)}>{Math.round(O.zoom * 100)}%<Icon name="fit" size={14} /></button>{/if}</div>{/if}
+</div>
 
 <style>
-  .area { flex: 1; min-height: 0; min-width: 0; display: grid; place-items: center; padding: 22px 6px 6px 22px; position: relative; overflow: hidden; }
+  .whole { flex: 1; min-height: 0; min-width: 0; display: grid; grid: minmax(0, 1fr) / minmax(0, 1fr); position: relative; } .near { overflow: auto; scrollbar-width: none; }
+  .notes { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 6px; } .notes button { height: 30px; padding: 0 11px; border-radius: 10px; background: var(--raised); box-shadow: 0 4px 16px #0006; display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 13px; } .notes button:hover { background: var(--hover); }
+  .area { min-height: 0; min-width: 0; display: grid; place-items: safe center; padding: 22px 6px 6px 22px; position: relative; } .area:not(.near) { overflow: hidden; }
   .pane { position: relative; flex: none; } .paper { position: absolute; inset: 0; overflow: hidden; border-radius: 14px; }
   .full { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
   .hit { position: absolute; cursor: move; } .hit:hover { box-shadow: inset 0 0 0 var(--l) #fbbf3a99; }

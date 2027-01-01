@@ -1,15 +1,19 @@
 //! The OBS program: started unseen, its window shown and hidden.
 
+use std::path::Path;
+
+use ac_core::Home;
+
 /// `[obs] launch`: starts OBS when its WebSocket is on this computer and it is not running.
 /// Unseen: its window shows from the app, or from its icon in the tray. Never in safe mode
-/// (OBS asks after a crash and waits), and detached: it keeps running
-/// when aftercast exits, and Ctrl+C in aftercast's terminal does not reach it. The
-/// connection retries on its own until OBS is up.
-pub(crate) fn launch(config: &ac_core::config::Obs) {
+/// (OBS asks after a crash and waits), and detached: Ctrl+C in aftercast's terminal does not
+/// reach it, and its keeper closes it when no aftercast is left. The connection retries on its
+/// own until OBS is up.
+pub(crate) fn launch(home: &Home, config_path: &Path, config: &ac_core::config::Obs) {
     if config.launch
         && is_local(&config.url)
         && !running()
-        && let Err(e) = spawn(&config.path)
+        && let Err(e) = open(home, config_path, config)
     {
         tracing::warn!("{e}");
     }
@@ -17,7 +21,11 @@ pub(crate) fn launch(config: &ac_core::config::Obs) {
 
 /// Starts OBS because somebody asked for it, whatever `[obs] launch` says; or why it cannot
 /// be, in words for them.
-pub(crate) fn open_obs(config: &ac_core::config::Obs) -> Result<(), String> {
+pub(crate) fn open_obs(
+    home: &Home,
+    config_path: &Path,
+    config: &ac_core::config::Obs,
+) -> Result<(), String> {
     if !is_local(&config.url) {
         return Err(format!(
             "OBS is on another computer ({}). Open it there.",
@@ -32,10 +40,16 @@ pub(crate) fn open_obs(config: &ac_core::config::Obs) -> Result<(), String> {
                 .into(),
         );
     }
-    spawn(&config.path)
+    open(home, config_path, config)
 }
 
-pub(super) fn spawn(path: &std::path::Path) -> Result<(), String> {
+fn open(home: &Home, config_path: &Path, config: &ac_core::config::Obs) -> Result<(), String> {
+    let pid = spawn(&config.path)?;
+    super::keeper::start(home, config_path, Some(pid));
+    Ok(())
+}
+
+fn spawn(path: &Path) -> Result<u32, String> {
     let exe = exe(path)
         .ok_or("OBS was not found on this computer. Install it, or say where it is in Settings.")?;
     let mut cmd = std::process::Command::new(&exe);
@@ -54,10 +68,11 @@ pub(super) fn spawn(path: &std::path::Path) -> Result<(), String> {
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
     }
-    cmd.spawn()
+    let obs = cmd
+        .spawn()
         .map_err(|e| format!("OBS could not be opened ({}): {e}", exe.display()))?;
     tracing::info!("started OBS: {}", exe.display());
-    Ok(())
+    Ok(obs.id())
 }
 
 /// Shows or hides the window of OBS; whether it has one.

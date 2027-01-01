@@ -43,6 +43,38 @@ pub fn show(exe: Option<&Path>, on: bool) -> bool {
     true
 }
 
+/// Asks the OBS that is process `pid` to close, as its own Exit does: it saves everything first.
+/// Whether it has a window to ask.
+#[cfg(windows)]
+pub fn close(pid: u32) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging as wm;
+    let Some(w) = find(program(pid).as_deref()).filter(|w| w.pid == pid) else {
+        return false;
+    };
+    // SAFETY: as in `show`.
+    unsafe { wm::PostMessageW(w.main, wm::WM_CLOSE, 0, 0) != 0 }
+}
+
+/// Whether one of the programs `names` runs from `folder`.
+#[cfg(windows)]
+pub fn any_runs(folder: &Path, names: &[&str]) -> bool {
+    use windows_sys::Win32::System::ProcessStatus::K32EnumProcesses;
+    let mut pids = [0u32; 4096];
+    let mut bytes = 0;
+    // SAFETY: writes at most the size it is given, and how much it wrote.
+    let ok =
+        unsafe { K32EnumProcesses(pids.as_mut_ptr(), size_of_val(&pids) as u32, &raw mut bytes) };
+    // Cannot tell: as if it ran.
+    ok == 0
+        || pids[..bytes as usize / size_of::<u32>()]
+            .iter()
+            .filter_map(|pid| program(*pid))
+            .any(|path| {
+                let name = path.file_name().unwrap_or_default();
+                path.parent() == Some(folder) && names.iter().any(|n| name.eq_ignore_ascii_case(n))
+            })
+}
+
 #[cfg(windows)]
 struct Window {
     pid: u32,
@@ -121,9 +153,9 @@ fn main(title: &str) -> bool {
         .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
 }
 
-/// The program file of a process.
+/// The program file of a process; `None` once it is gone.
 #[cfg(windows)]
-fn program(pid: u32) -> Option<std::path::PathBuf> {
+pub fn program(pid: u32) -> Option<std::path::PathBuf> {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading as th;
     let mut buf = [0u16; 1024];
@@ -149,6 +181,21 @@ pub fn shown(_: Option<&Path>) -> Option<bool> {
 #[cfg(not(windows))]
 pub fn show(_: Option<&Path>, _: bool) -> bool {
     false
+}
+
+#[cfg(not(windows))]
+pub fn close(_: u32) -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+pub fn any_runs(_: &Path, _: &[&str]) -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+pub fn program(_: u32) -> Option<std::path::PathBuf> {
+    None
 }
 
 #[cfg(test)]

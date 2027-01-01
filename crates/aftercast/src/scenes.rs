@@ -175,6 +175,39 @@ async fn go(home: &Home, config_path: &Path, action: SceneAction) -> Result<u8> 
             println!("studio mode is {}", if on { "on" } else { "off" });
             return Ok(exit::OK);
         }
+        SceneAction::Picture { file, of } => {
+            let of = of
+                .or(snap.scene)
+                .ok_or_else(|| usage("no scene is on".into()))?;
+            let bytes = ac_obs::Eye::new(target).look(&of, None).await;
+            std::fs::write(&file, bytes.map_err(usage)?)
+                .map_err(|e| usage(format!("{}: {e}", file.display())))?;
+            println!("{of} is in {}", file.display());
+            return Ok(exit::OK);
+        }
+        SceneAction::Project {
+            of,
+            screen,
+            screens,
+        } => {
+            let all = ac_obs::Eye::new(target.clone()).screens().await;
+            let all = all.map_err(usage)?;
+            if screens {
+                for s in &all {
+                    println!("{} {}, {} x {}", s.index, s.name, s.width, s.height);
+                }
+                return Ok(exit::OK);
+            }
+            if let Some(n) = screen
+                && !all.iter().any(|s| s.index == n)
+            {
+                return Err(usage(format!("there is no screen {n}: see --screens")));
+            }
+            let open = ac_obs::open_picture(&target, of.as_deref(), screen).await;
+            open.map_err(usage)?;
+            println!("open, Esc closes it");
+            return Ok(exit::OK);
+        }
         SceneAction::Collection { name: None, .. } => {
             let c = &snap.media.collections;
             for name in &c.all {

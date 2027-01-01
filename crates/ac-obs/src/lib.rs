@@ -2,6 +2,8 @@
 //! output changes as [`Update`]s and performs [`Request`]s. Session logic lives in the
 //! controller; this crate only talks to OBS.
 
+mod eye;
+mod left;
 mod media;
 mod once;
 mod raw;
@@ -12,7 +14,10 @@ mod folder;
 
 pub use delay::*;
 use folder::*;
+pub use left::at_rest;
+use left::*;
 
+pub use eye::*;
 use media::*;
 pub use once::*;
 use raw::*;
@@ -192,7 +197,20 @@ pub enum Request {
     },
     /// Changes the scenes themselves, or how they come on; answered with [`Update::Media`].
     Scene(ac_core::obs::SceneEdit),
+    /// A window with nothing but the picture of a scene or a source, or without one of what
+    /// viewers see: it fills that screen, or is a window of its own.
+    Project {
+        of: Option<String>,
+        screen: Option<u32>,
+    },
     Studio(bool),
+    /// In studio mode: the scene that is got ready. What is in it runs only then.
+    Preview(String),
+    /// The scene that is edited while another is on and nobody watches: OBS runs what is in it
+    /// too, with its studio mode, which is not told as being on. `None`: no longer.
+    Ready(Option<String>),
+    /// The camera the pointer hides (its scene and item), or none: shown again after a crash.
+    Hidden(Option<(String, i64)>),
     /// In studio mode: the scene that is on, again, with what was changed in it since.
     PutAgain,
     /// Another scene collection, or a new one.
@@ -273,9 +291,10 @@ impl Target {
 }
 
 /// Connects to OBS and reconnects forever with backoff (1 s to 4 s), until the request
-/// channel closes.
+/// channel closes. `left` is the file with what has to be put back in OBS.
 pub async fn run(
     target: Target,
+    left: std::path::PathBuf,
     mut requests: mpsc::UnboundedReceiver<Request>,
     send: impl Fn(Update),
 ) {
@@ -285,7 +304,7 @@ pub async fn run(
     let mut meters = false;
     let mut folder = RecordFolder::default();
     let mut delay = Delay::default();
-    let mut camera = false;
+    let (mut kept, mut left) = Kept::open(&left);
     loop {
         let error = match connect(&target).await {
             Ok(client) => {
@@ -298,7 +317,8 @@ pub async fn run(
                     &mut meters,
                     &mut folder,
                     &mut delay,
-                    &mut camera,
+                    &mut kept,
+                    &mut left,
                 )
                 .await
                 {
@@ -333,7 +353,7 @@ pub async fn run(
 /// Connects once and reads the snapshot (`doctor`).
 pub async fn probe(target: &Target) -> Result<Snapshot, String> {
     let client = connect(target).await?;
-    snapshot(&client).await.map_err(|e| error_chain(&e))
+    snapshot(&client, false).await.map_err(|e| error_chain(&e))
 }
 
 async fn connect(target: &Target) -> Result<obws::Client, String> {
@@ -351,8 +371,8 @@ async fn serve(
     meters: &mut bool,
     folder: &mut RecordFolder,
     delay: &mut Delay,
-    // Whether the Virtual Camera that runs was started by aftercast.
-    camera: &mut bool,
+    kept: &mut Kept,
+    left: &mut Left,
 ) -> Result<(), String> {
     // Subscribe before reading the snapshot so no change falls in between.
     let mut events = client.events().map_err(|e| error_chain(&e))?;
@@ -361,18 +381,20 @@ async fn serve(
             .await
             .map_err(|e| error_chain(&e))?;
     }
-    folder.apply(client, send).await;
+    left.settle(client).await;
+    folder.apply(client, left, send).await;
     delay.apply(client, delay.ms, send).await;
     // A delayed scene switch waiting for its time; a newer switch replaces it.
     let mut pending_scene: Option<(tokio::time::Instant, String)> = None;
-    // The transition OBS used before `Request::PrivacyCut` switched it to a cut.
-    let mut saved_transition: Option<String> = None;
     // Levels arrive about 20 times a second; pass on at most 10.
     let mut last_levels = tokio::time::Instant::now();
     send(Update::Connected(
-        snapshot(client).await.map_err(|e| error_chain(&e))?,
+        snapshot(client, left.quiet)
+            .await
+            .map_err(|e| error_chain(&e))?,
     ));
     loop {
+        kept.keep(left);
         tokio::select! {
             event = events.next() => match event {
                 Some(ObsEvent::ExitStarted) => return Err("OBS is shutting down".into()),
@@ -390,12 +412,12 @@ async fn serve(
                         return Err("OBS did not finish changing its scene collection".into());
                     }
                     pending_scene = None;
-                    saved_transition = None;
+                    left.transition = None;
                     delay.apply(client, delay.ms, send).await;
                     if let Ok(now) = client.scenes().current_program_scene().await {
                         send(Update::Scene(now.id.name));
                     }
-                    send(Update::Media(media(client).await.map_err(|e| error_chain(&e))?));
+                    send(Update::Media(media(client, left.quiet).await.map_err(|e| error_chain(&e))?));
                 }
                 // Something was added, removed or renamed: list everything again.
                 Some(event) if structural(&event) => {
@@ -406,7 +428,7 @@ async fn serve(
                     if matches!(event, ObsEvent::InputCreated { .. }) {
                         delay.apply(client, delay.ms, send).await;
                     }
-                    send(Update::Media(media(client).await.map_err(|e| error_chain(&e))?));
+                    send(Update::Media(media(client, left.quiet).await.map_err(|e| error_chain(&e))?));
                 }
                 Some(ObsEvent::InputVolumeMeters { inputs }) => {
                     if last_levels.elapsed() >= Duration::from_millis(100) {
@@ -421,6 +443,7 @@ async fn serve(
                         send(Update::Levels(levels));
                     }
                 }
+                Some(ObsEvent::StudioModeStateChanged { enabled }) if left.quiet => left.quiet = enabled,
                 Some(event) => if let Some(update) = translate(event) { send(update) },
                 None => return Err("connection to OBS lost".into()),
             },
@@ -450,15 +473,15 @@ async fn serve(
                 Some(Request::PrivacyCut { on }) => {
                     let transitions = client.transitions();
                     if on {
-                        if saved_transition.is_none()
+                        if left.transition.is_none()
                             && let (Ok(now), Ok(all)) = (transitions.current().await, transitions.list().await)
                             && now.kind != "cut_transition"
                             && let Some(cut) = all.transitions.iter().find(|t| t.kind == "cut_transition")
                             && transitions.set_current(&cut.id.name).await.is_ok()
                         {
-                            saved_transition = Some(now.id.name);
+                            left.transition = Some(now.id.name);
                         }
-                    } else if let Some(name) = saved_transition.take()
+                    } else if let Some(name) = left.transition.take()
                         && let Err(e) = transitions.set_current(&name).await
                     {
                         send(Update::Failed(format!("putting the {name:?} transition back: {}", error_chain(&e))));
@@ -468,7 +491,7 @@ async fn serve(
                     let cam = client.virtual_cam();
                     if !cam.status().await.unwrap_or(false) {
                         match cam.start().await {
-                            Ok(()) => *camera = true,
+                            Ok(()) => left.camera = true,
                             Err(e) => send(Update::Failed(format!("starting the virtual camera: {}", error_chain(&e)))),
                         }
                     }
@@ -510,6 +533,7 @@ async fn serve(
                         send(Update::Failed(format!("putting the scene on: {}", error_chain(&e))));
                     }
                 }
+                Some(Request::Hidden(camera)) => left.hidden = camera,
                 Some(Request::AddSource { scene, kind, name, settings }) => {
                     let done = if kind == "scene" {
                         let item = obws::requests::scene_items::CreateSceneItem {
@@ -563,6 +587,25 @@ async fn serve(
                 Some(Request::Studio(on)) => {
                     if let Err(e) = client.ui().set_studio_mode_enabled(on).await {
                         send(Update::Failed(format!("studio mode: {}", error_chain(&e))));
+                    } else if std::mem::take(&mut left.quiet) {
+                        // It was on already: OBS has nothing to tell.
+                        send(Update::Studio(on));
+                    }
+                }
+                Some(Request::Project { of, screen }) => {
+                    if let Err(e) = project(client, of.as_deref(), screen).await {
+                        send(Update::Failed(format!("opening the picture: {}", error_chain(&e))));
+                    }
+                }
+                Some(Request::Preview(scene)) => {
+                    // Asked again and again while it is edited: one that is gone is no news.
+                    if let Err(e) = client.scenes().set_current_preview_scene(scene.as_str()).await {
+                        tracing::debug!("getting {scene:?} ready: {}", error_chain(&e));
+                    }
+                }
+                Some(Request::Ready(scene)) => {
+                    if let Err(e) = get_ready(client, scene.as_deref(), &mut left.quiet).await {
+                        tracing::debug!("getting {scene:?} ready: {}", error_chain(&e));
                     }
                 }
                 Some(Request::PutAgain) => {
@@ -579,12 +622,13 @@ async fn serve(
                     if let Err(e) = scene_edit(client, target, &edit).await {
                         send(Update::Failed(e));
                     }
-                    send(Update::Media(media(client).await.map_err(|e| error_chain(&e))?));
+                    send(Update::Media(media(client, left.quiet).await.map_err(|e| error_chain(&e))?));
                 }
                 Some(Request::EditItem { scene, id, edit }) => {
                     if let Err(e) = edit_item(client, &scene, id, &edit).await {
                         send(Update::Failed(format!("editing a source in {scene:?}: {}", error_chain(&e))));
                     }
+                    let scene = edit.to.unwrap_or(scene);
                     if let Ok(d) = scene_detail(client, &scene).await {
                         send(Update::Items(d));
                     }
@@ -674,7 +718,7 @@ async fn serve(
                 }
                 Some(Request::RecordDirectory(dir)) => {
                     folder.wanted = Some(dir);
-                    folder.apply(client, send).await;
+                    folder.apply(client, left, send).await;
                 }
                 Some(Request::Delay(d)) => {
                     *delay = d;
@@ -730,12 +774,10 @@ async fn serve(
                         send(Update::Failed(format!("refreshing overlays: {}", error_chain(&e))));
                     }
                 }
-                // aftercast is exiting: give OBS its own record folder back.
+                // aftercast is exiting: OBS is as it was before.
                 None => {
-                    folder.restore(client).await;
-                    if *camera {
-                        let _ = client.virtual_cam().stop().await;
-                    }
+                    left.put_back(client).await;
+                    kept.keep(left);
                     delay.apply(client, 0, send).await;
                     return Ok(());
                 }
@@ -786,8 +828,8 @@ fn structural(event: &ObsEvent) -> bool {
     )
 }
 
-async fn snapshot(client: &obws::Client) -> obws::error::Result<Snapshot> {
-    let media = media(client).await?;
+async fn snapshot(client: &obws::Client, quiet: bool) -> obws::error::Result<Snapshot> {
+    let media = media(client, quiet).await?;
     let stream = client.streaming().status().await?;
     let record = client.recording().status().await?;
     Ok(Snapshot {

@@ -41,6 +41,12 @@ export function close(id) {
   shell.tabs.splice(i, 1);
   if (shell.at === id) shell.at = shell.tabs[Math.min(i, shell.tabs.length - 1)].id;
 }
+// The tabs beside this one: all others, or only those after it.
+export function closeOthers(id, after = false) {
+  const i = shell.tabs.findIndex(t => t.id === id), keep = (t, n) => n === 0 || t.id === id || (after && n < i);
+  shell.tabs = shell.tabs.filter(keep);
+  if (!shell.tabs.some(t => t.id === shell.at)) shell.at = id;
+}
 export function step(by) {
   const n = shell.tabs.length, i = shell.tabs.findIndex(t => t.id === shell.at);
   shell.at = shell.tabs[(i + by + n) % n].id;

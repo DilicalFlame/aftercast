@@ -104,12 +104,10 @@ impl Controller {
 
     pub(crate) fn collection(&mut self, name: &str, new: bool) {
         let name = name.trim();
-        let on = |s: Option<OutputState>| s.is_some_and(|s| !matches!(s, OutputState::Stopped));
-        let airing = self.begun && !self.state.ended && !self.samples;
         let has = self.obs_media.collections.all.iter().any(|c| c == name);
         self.notice = Some(if self.obs_scenes.is_none() {
             "OBS is not connected".into()
-        } else if airing || on(self.state.obs_stream) || on(self.state.obs_record) {
+        } else if self.on_air() {
             "every scene changes with the collection: stop the stream or the recording first".into()
         } else if name.is_empty() {
             "a collection cannot be without a name".into()
@@ -284,6 +282,7 @@ impl Controller {
                 id,
                 enabled: true,
             });
+            self.obs_request(Request::Hidden(None));
         }
     }
 

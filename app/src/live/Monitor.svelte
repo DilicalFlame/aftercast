@@ -4,6 +4,8 @@
   import { onMount } from "svelte";
   import Camera from "../overlays/Camera.svelte";
   import Icon from "../ui/Icon.svelte";
+  import { menu } from "../ui/Menu.svelte";
+  import { pictureMenu } from "./picture.js";
   import { go } from "../shell/shell.svelte.js";
   import { editScene } from "../overlays/store.svelte.js";
   import { L, pics, watch } from "./live.svelte.js";
@@ -19,6 +21,7 @@
   const keep = () => (localStorage.monitor = JSON.stringify(at));
   $effect(() => { if (at.x == null || !box) return; at.x = Math.max(8, Math.min(at.x, innerWidth - 120)); at.y = Math.max(52, Math.min(at.y, innerHeight - 90)); });
   onMount(() => watch(() => (on && !at.hidden && !moving && !stopped ? shown : null)));
+  const more = e => L.v?.obs.scenes.length && shown !== L.v.scenes.privacy && menu(e, [...pictureMenu(shown), null, ["Change this scene", () => editScene(shown), { icon: "note" }]]);
   function drag(e, size) {
     if (plain || e.button || e.target.closest("button")) return;
     e.preventDefault();
@@ -40,7 +43,7 @@
 {:else}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="mon" class:loose={at.x != null} class:plain bind:this={box} style:left={at.x != null ? at.x + "px" : null} style:top={at.x != null ? at.y + "px" : null} style:width={at.x != null ? at.w + "px" : null}
-    onpointerdown={e => drag(e)} ondblclick={() => { if (!plain) { at = {}; keep(); } }} title={plain ? null : "Drag it anywhere. Double click puts it back."}>
+    oncontextmenu={more} onpointerdown={e => drag(e)} ondblclick={() => { if (!plain) { at = {}; keep(); } }} title={plain ? null : "Drag it anywhere. Double click puts it back."}>
     {#if stopped}<div class="none">The Virtual Camera is stopped in OBS</div>{:else if image}<img src={image} alt="What OBS shows" draggable="false">{:else}<div class="none">{#if L.v?.obs.scenes.length}<Icon name="screen" size={30} />{:else}OBS is closed{/if}</div>{/if}
     {#if camera}<Camera bind:shows={moving} />{/if}
     {#if !plain}

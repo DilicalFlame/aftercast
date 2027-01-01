@@ -395,7 +395,7 @@ pub(super) fn rows() -> Vec<Setting> {
             group: "Launch",
             key: "obs.launch",
             label: "Start OBS",
-            help: "Start OBS when it is not running, unseen: the OBS button in the app, or its icon in the tray, shows its window. Never in safe mode; it stays open when aftercast exits.",
+            help: "Start OBS when it is not running, unseen: the OBS button in the app, or its icon in the tray, shows its window. Never in safe mode. It closes when Aftercast does, after a stream or a recording is over; an OBS you opened yourself stays open.",
             kind: Kind::Bool,
             when: When::Restart,
             get: |c| Value::Bool(c.obs.launch),

@@ -17,7 +17,7 @@ mod title;
 
 pub use start::*;
 
-pub(crate) use obs::{has_obs, launch, obs_shown, open_obs, running, show_obs};
+pub(crate) use obs::{has_obs, keeper, launch, obs_shown, open_obs, running, show_obs};
 
 mod commands;
 mod preflight;
@@ -173,6 +173,8 @@ struct Controller {
     watch_shot: Option<(String, bool, Instant)>,
     watch_scene: Option<(String, Instant)>,
     watch_tick: u8,
+    /// The scene OBS was asked to run beside the one that is on.
+    readied: Option<String>,
     /// `:end` is showing the end screen until then (`:end cancel` clears it).
     ending: Option<Timestamp>,
     /// Since when OBS shows the starting scene.

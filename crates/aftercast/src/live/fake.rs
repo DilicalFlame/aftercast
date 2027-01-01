@@ -246,6 +246,12 @@ impl Fake {
                 ..items[at].clone()
             };
             self.next += 1;
+            if let Some(to) = e.to.filter(|to| to != scene) {
+                let other = self.scenes.entry(to).or_default();
+                let index = other.len() as u32;
+                other.push(ItemDetail { index, ..copy });
+                return;
+            }
             items.insert(at + 1, copy);
         } else {
             let i = &mut items[at];
@@ -404,8 +410,9 @@ impl Fake {
                 ]
             }
             Request::EditItem { scene, id, edit } => {
+                let seen = edit.to.clone().unwrap_or_else(|| scene.clone());
                 self.edit(&scene, id, edit);
-                vec![Update::Media(self.media()), self.detail(&scene)]
+                vec![Update::Media(self.media()), self.detail(&seen)]
             }
             Request::AddSource {
                 scene,
@@ -500,6 +507,14 @@ mod tests {
         })));
         let camera = front.last().unwrap();
         assert_eq!((camera.source.as_str(), camera.width), ("Camera", 960.0));
+        // A copy into another scene leaves this one as it is.
+        let to = scenes.brb.clone();
+        let other = items(&obs.answer(edit(ItemEdit {
+            duplicate: true,
+            to: Some(to),
+            ..ItemEdit::default()
+        })));
+        assert_eq!(other.last().unwrap().source, "Camera");
         let left = items(&obs.answer(edit(ItemEdit {
             remove: true,
             ..ItemEdit::default()

@@ -3,6 +3,8 @@
   // it shows. Every scene has its own, more or fewer: keep it last in its column.
   import Icon from "../ui/Icon.svelte";
   import { editScene } from "../overlays/store.svelte.js";
+  import { go } from "../shell/shell.svelte.js";
+  import { menu } from "../ui/Menu.svelte";
   import { L, tell } from "./live.svelte.js";
   import { connected, parts } from "./scene.js";
   let { h = "" } = $props();
@@ -11,6 +13,7 @@
   // As tall as the fullest scene made it: a column scrolled down would jump up otherwise.
   $effect(() => { most = Math.max(most, all.length); });
   let tall = $derived(how === "grid" ? Math.ceil(most / 2) * 50 - 6 : most * 36);
+  const more = (e, p) => menu(e, [[p.on ? "Hide it" : "Show it", p.flip, { icon: p.on ? "eyeoff" : "eye" }], ["Change it", () => { const s = L.v.state.scene ?? L.v.scenes.main; editScene(s); go(`overlays/${encodeURIComponent(s)}/${encodeURIComponent(p.id ?? p.name)}`); }, { icon: "note" }]]);
   const lay = to => { how = to; localStorage.onscreen = to; };
 </script>
 
@@ -20,7 +23,7 @@
       <button class="edit" title="Move, resize and add things in the overlay editor" onclick={() => editScene(L.v.state.scene ?? L.v.scenes.main)}><Icon name="note" size={15} />Edit scene</button>
       <div class="how" role="radiogroup" aria-label="Show them as">{#each [["grid", "Buttons"], ["list", "A list"]] as [id, name]}<button role="radio" aria-checked={how === id} title={name} aria-label={name} onclick={() => lay(id)}><Icon name={id} size={16} /></button>{/each}</div></header>
     <div class={how} style:min-height="{tall}px">
-      {#each all as p (p.name)}<button role="switch" aria-checked={p.on} title="{p.name}: {p.on ? 'press to hide it' : 'press to show it'}" onclick={p.flip}><Icon name={p.icon} size={17} /><span>{p.name}</span>{#if how === "list"}<Icon name={p.on ? "eye" : "eyeoff"} size={16} />{/if}</button>{/each}
+      {#each all as p (p.name)}<button role="switch" aria-checked={p.on} title="{p.name}: {p.on ? 'press to hide it' : 'press to show it'}" onclick={p.flip} oncontextmenu={e => more(e, p)}><Icon name={p.icon} size={17} /><span>{p.name}</span>{#if how === "list"}<Icon name={p.on ? "eye" : "eyeoff"} size={16} />{/if}</button>{/each}
     </div>
   </section>
 {/if}

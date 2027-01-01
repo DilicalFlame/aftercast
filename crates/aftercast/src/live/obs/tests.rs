@@ -16,3 +16,13 @@ fn launches_only_for_obs_on_this_computer() {
         assert!(!super::is_local(url), "{url}");
     }
 }
+
+#[test]
+fn only_another_scene_is_got_ready_and_never_on_air() {
+    use super::to_ready;
+    assert_eq!(to_ready(Some("Cam"), Some("Code"), true), Some("Cam"));
+    assert_eq!(to_ready(Some("Code"), Some("Code"), true), None);
+    assert_eq!(to_ready(Some("Cam"), Some("Code"), false), None);
+    assert_eq!(to_ready(Some("Cam"), None, true), None);
+    assert_eq!(to_ready(None, Some("Code"), true), None);
+}

@@ -1,6 +1,7 @@
 //! OBS in the controller (specs/07-obs.md): scene control for BRB/privacy, scene changes
 //! from any source, stream/record anchors and `media/recordings.json`.
 
+pub(crate) mod keeper;
 mod launch;
 mod output;
 mod scenes;
@@ -180,6 +181,7 @@ impl Controller {
         snap.media.scenes.clone_from(&snap.scenes);
         self.service_state("obs", ServiceStatus::Ok);
         self.obs_scenes = Some(snap.scenes);
+        self.readied = None; // a new connection starts without
         self.obs_media = Arc::new(snap.media);
         let now = self.output_now();
         // Overlay pages OBS loaded while aftercast was down show an error and never retry.
@@ -278,6 +280,26 @@ impl Controller {
         }
     }
 
+    /// The cameras and screens of a scene that is edited run too, as long as another is on and
+    /// nobody watches or records: what is done to a scene on air must not wait for studio mode.
+    fn keep_ready(&mut self) {
+        let free = self.obs_scenes.is_some() && !self.obs_media.studio && !self.on_air();
+        let edited = self.watch_scene.as_ref().map(|(scene, _)| scene.as_str());
+        let want = to_ready(edited, self.state.scene.as_deref(), free).map(str::to_owned);
+        if want != self.readied {
+            self.readied.clone_from(&want);
+            self.obs_request(Request::Ready(want));
+        }
+    }
+
+    /// Whether anybody watches, or it is recorded: OBS's own stream and recording count too.
+    pub(super) fn on_air(&self) -> bool {
+        let on = |s: Option<OutputState>| s.is_some_and(|s| !matches!(s, OutputState::Stopped));
+        (self.begun && !self.state.ended && !self.samples)
+            || on(self.state.obs_stream)
+            || on(self.state.obs_record)
+    }
+
     /// Every 100 ms: hides the facecam while the mouse pointer is over it, shows it again a
     /// moment after the pointer left (`[obs.facecam]`).
     pub(super) fn pointer_tick(&mut self) {
@@ -292,6 +314,7 @@ impl Controller {
                 self.watch_scene = None;
             }
         }
+        self.keep_ready();
         // A few pictures a second of the scene being edited.
         if self.watch_tick % 3 == 1
             && let Some((scene, clear, until)) = self.watch_shot.clone()
@@ -400,6 +423,7 @@ impl Controller {
                 // A camera the owner already hid stays theirs.
                 if let Some(item) = item.filter(|i| i.enabled) {
                     self.facecam_hidden = Some((item.scene.clone(), item.id));
+                    self.obs_request(Request::Hidden(self.facecam_hidden.clone()));
                     self.obs_request(Request::ItemEnabled {
                         scene: item.scene,
                         id: item.id,
@@ -419,6 +443,11 @@ impl Controller {
         }
         self.save_session();
     }
+}
+
+/// The scene OBS has to run beside the one that is `on`, if it is `free` to.
+fn to_ready<'a>(edited: Option<&'a str>, on: Option<&str>, free: bool) -> Option<&'a str> {
+    edited.filter(|s| free && on.is_some_and(|on| on != *s))
 }
 
 #[cfg(test)]

@@ -18,6 +18,6 @@
 
 <style>
   header { display: flex; align-items: center; justify-content: space-between; height: 34px; margin-top: 8px; } h3 { font-size: 15px; } header button { min-height: 0; color: var(--dim); font-weight: 500; font-size: 14px; } header button:hover { color: var(--text); }
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; margin-bottom: 14px; } .card { min-width: 0; min-height: 0; display: block; text-align: left; } .card > span { display: block; padding: 6px 4px 0; color: var(--dim); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .card:hover span, .card.on span { color: var(--text); } .card.on span { font-weight: 600; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 10px; margin-bottom: 14px; } .card { min-width: 0; min-height: 0; display: block; text-align: left; } .card > span { display: block; padding: 6px 4px 0; color: var(--dim); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .card:hover span, .card.on span { color: var(--text); } .card.on span { font-weight: 600; }
   .card :global(.thumb) { aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: #101116; transition: box-shadow .12s; } .card:hover :global(.thumb) { box-shadow: 0 0 0 2px var(--hover); } .card.on :global(.thumb) { box-shadow: 0 0 0 3px var(--marigold); }
 </style>

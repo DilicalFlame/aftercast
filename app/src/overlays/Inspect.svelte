@@ -5,6 +5,7 @@
   import Side from "../ui/Side.svelte";
   import Slide from "../ui/Slide.svelte";
   import Switch from "../ui/Switch.svelte";
+  import Add from "./Add.svelte";
   import Bar from "./Bar.svelte";
   import Colour from "./Colour.svelte";
   import Field from "./Field.svelte";
@@ -13,7 +14,7 @@
   import Settings from "./Settings.svelte";
   import { align, spread } from "./geometry.js";
   import { ALL, O, arrange, behind, box, change, clampTo, docked, dockable, edit, frame, front, heard, linked, lock, looks, picked, plugin, put, reset, see, setFrame, setSound, show, slideFrame, title, u } from "./store.svelte.js";
-  let { all, onremove, tell } = $props();
+  let { all, puts, onremove, tell } = $props();
   let list = $derived(picked()), l = $derived(list.length === 1 ? list[0] : null), id = $derived(l?.overlay), f = $derived(id && frame(id)), p = $derived(id && plugin(id)), i = $derived(l?.item);
   const PLAIN = { starting: 1, alert: 1, brb: 1, status: 1 }; // they draw a background of their own
   const SOUND = { alert: "A Super Chat", brb: "The break" };
@@ -39,7 +40,7 @@
   let groups = $derived.by(() => { const out = []; for (const x of p?.params ?? []) { if (docked(l) && x.in_bar === false) continue; if (!out.length || (x.group && out.at(-1).name !== x.group)) out.push({ name: x.group || "Settings", params: [] }); out.at(-1).params.push(x); } return out; });
 </script>
 
-<Side name="overlays" label="What is chosen" {tabs}>
+<Side name="overlays" label="What is chosen" {tabs} bind:at={O.part}>
 {#snippet part(part)}
 <section>
   {#if !list.length && part === "filters"}
@@ -51,6 +52,7 @@
     <Slide label="How loud" value={O.d.sound.volume} say={v => v + "%"} disabled={!O.d.sound.enabled} onchange={volume => setSound({ volume })} />
     {#if O.d.sound_skins.length > 1}<div class="set"><span>Kind</span><Choose label="Which sounds" value={O.d.sound.skin} options={O.d.sound_skins.filter(s => s !== "brb").map(s => [s, s[0].toUpperCase() + s.slice(1)])} pick={skin => setSound({ skin })} /></div>{/if}
     <Looks />
+    <Add {puts} />
   {:else if !l}
     <header><Icon name="layers" size={19} /><h2>{list.length} chosen</h2></header>
     <h3>Line up</h3>

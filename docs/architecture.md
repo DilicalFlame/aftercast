@@ -96,6 +96,8 @@ Dependencies go one way: `ac-core` knows none of the others, and nothing but the
 | how a session starts, its title, its description | `aftercast/src/live/start.rs`, `title.rs`, `describe.rs` |
 | the checks before a stream | `aftercast/src/live/preflight.rs` |
 | scenes, the stream, the sound in OBS | `aftercast/src/live/obs/`, then `ac-obs/src/scenes.rs` |
+| the picture of a scene that is edited, copied or saved | `ac-obs/src/eye.rs`, `aftercast/src/live/page.rs`, then `app/src/overlays/Frames.svelte` and `app/src/live/picture.js` |
+| OBS closed with aftercast, and put back after a crash | `aftercast/src/live/obs/keeper.rs`, what was changed in `ac-obs/src/left.rs` |
 | chat, questions, the delay | `aftercast/src/live/chat.rs` and `chat/` |
 | what the editor asks | `aftercast/src/editor/`: `cuts`, `videos`, `projects`, `chat`, `publish`, `seq` ... |
 | how a video is made | `ac-render/src/make.rs`, the timeline in `ac-render/src/seq/` |

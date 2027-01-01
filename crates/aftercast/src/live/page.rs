@@ -34,6 +34,8 @@ pub struct Desk {
     shot: Arc<Mutex<String>>,
     /// The scene whose pictures were asked for, and when OBS was last told so.
     watched: Mutex<Option<(String, Instant)>>,
+    /// OBS's pictures, many a second; none with a pretend OBS.
+    eye: Option<ac_obs::Eye>,
     /// Where OBS records.
     media: PathBuf,
 }
@@ -44,6 +46,7 @@ impl Desk {
         commands: mpsc::UnboundedSender<Command>,
         clock: Arc<Clock>,
         shot: Arc<Mutex<String>>,
+        eye: Option<ac_obs::Eye>,
         media: PathBuf,
     ) -> Self {
         Self {
@@ -52,6 +55,7 @@ impl Desk {
             clock,
             shot,
             watched: Mutex::default(),
+            eye,
             media,
         }
     }
@@ -74,6 +78,9 @@ pub fn router(home: &Home, desk: Desk) -> Router {
         .route("/live/readme", get(readme).post(set_readme))
         .route("/live/levels", get(levels))
         .route("/live/shot", get(shot))
+        .route("/live/frame", get(frame))
+        .route("/live/picture", get(picture).post(keep_picture))
+        .route("/live/screens", get(screens))
         .route("/live/replay.json", get(replay))
         .route("/live/replay", get(replay_file))
         .layer(from_fn_with_state(Arc::new(token), known))
@@ -290,6 +297,72 @@ async fn shot(State(desk): State<Arc<Desk>>, Query(q): Query<Scene>) -> Response
     }
     let image = desk.shot.lock().map(|g| g.clone()).unwrap_or_default();
     ([(header::CACHE_CONTROL, "no-store")], image).into_response()
+}
+
+#[derive(Deserialize)]
+struct Of {
+    /// A scene or a source.
+    of: String,
+    #[serde(default)]
+    width: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct KeepAs {
+    of: String,
+    path: PathBuf,
+}
+
+async fn looked(desk: &Desk, of: &str, width: Option<u32>) -> Result<Vec<u8>, Response> {
+    let no = |why: String| (StatusCode::SERVICE_UNAVAILABLE, why).into_response();
+    let Some(eye) = &desk.eye else {
+        return Err(no("OBS is not open".into()));
+    };
+    let asked = tokio::time::timeout(Duration::from_secs(5), eye.look(of, width)).await;
+    asked
+        .unwrap_or_else(|_| Err("OBS did not answer".into()))
+        .map_err(no)
+}
+
+/// One picture of a scene that is edited, small and now. The page asks for the next as soon as it
+/// has this one, so it gets as many a second as this computer makes.
+async fn frame(State(desk): State<Arc<Desk>>, Query(q): Query<Of>) -> Response {
+    let width = q.width.unwrap_or(1280).clamp(64, 1920);
+    match looked(&desk, &q.of, Some(width)).await {
+        Ok(bytes) => ([(header::CONTENT_TYPE, "image/jpeg")], bytes).into_response(),
+        Err(no) => no,
+    }
+}
+
+/// The picture of a scene or a source as large as it is.
+async fn picture(State(desk): State<Arc<Desk>>, Query(q): Query<Of>) -> Response {
+    match looked(&desk, &q.of, None).await {
+        Ok(bytes) => ([(header::CONTENT_TYPE, "image/png")], bytes).into_response(),
+        Err(no) => no,
+    }
+}
+
+/// The same, as a file.
+async fn keep_picture(State(desk): State<Arc<Desk>>, Json(k): Json<KeepAs>) -> Response {
+    let bytes = match looked(&desk, &k.of, None).await {
+        Ok(bytes) => bytes,
+        Err(no) => return no,
+    };
+    match tokio::fs::write(&k.path, bytes).await {
+        Ok(()) => Json(json!({})).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+/// The screens a picture can fill.
+async fn screens(State(desk): State<Arc<Desk>>) -> Response {
+    match &desk.eye {
+        Some(eye) => match eye.screens().await {
+            Ok(all) => Json(json!(all)).into_response(),
+            Err(e) => (StatusCode::SERVICE_UNAVAILABLE, e).into_response(),
+        },
+        None => Json(json!([])).into_response(),
+    }
 }
 
 /// The recording being made, to go back in it.

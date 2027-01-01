@@ -1,20 +1,24 @@
 <script>
   // Which scene is on. With pictures, each is a small picture of itself, all of one size.
   import { onMount } from "svelte";
+  import { editScene } from "../overlays/store.svelte.js";
+  import { menu } from "../ui/Menu.svelte";
   import ScenePic from "./ScenePic.svelte";
+  import { pictureMenu } from "./picture.js";
   import { L, tell, turns, watch } from "./live.svelte.js";
   let { pictures = false, on = true } = $props();
   let all = $derived(L.v?.obs.scenes ?? []), seen = $derived(all.filter(s => s !== L.v.scenes.privacy));
+  const more = (e, s) => menu(e, [["Put it on", () => tell("scene", { name: s }), { icon: "live" }], ["Change what is in it", () => editScene(s), { icon: "note" }], ...(s === L.v.scenes.privacy ? [] : [null, ...pictureMenu(s)])]);
   onMount(() => (pictures ? watch(turns(() => (on ? seen : []))) : undefined));
 </script>
 
 {#if pictures}
   <div class="strip shots" role="radiogroup" aria-label="Scene">
-    {#each all as s (s)}<button role="radio" aria-checked={s === L.v.state.scene} title={s} onclick={() => tell("scene", { name: s })}><i><ScenePic scene={s} /></i><span>{s}</span></button>{/each}
+    {#each all as s (s)}<button role="radio" aria-checked={s === L.v.state.scene} title={s} onclick={() => tell("scene", { name: s })} oncontextmenu={e => more(e, s)}><i><ScenePic scene={s} /></i><span>{s}</span></button>{/each}
   </div>
 {:else}
   <div class="flat" role="radiogroup" aria-label="Scene">
-    {#each all as s (s)}<button role="radio" aria-checked={s === L.v.state.scene} title={s} onclick={() => tell("scene", { name: s })}><span>{s}</span></button>{:else}<p class="dim">Shows when OBS is open</p>{/each}
+    {#each all as s (s)}<button role="radio" aria-checked={s === L.v.state.scene} title={s} onclick={() => tell("scene", { name: s })} oncontextmenu={e => more(e, s)}><span>{s}</span></button>{:else}<p class="dim">Shows when OBS is open</p>{/each}
   </div>
 {/if}
 

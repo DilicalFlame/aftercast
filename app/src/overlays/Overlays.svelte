@@ -6,9 +6,10 @@
   import { read } from "../shell/places.js";
   import { pathsOf } from "../lib/api.js";
   import { L, leave, start, tell as order, want as need } from "../live/live.svelte.js";
+  import { lookScreens, pictureMenu } from "../live/picture.js";
   import Dialog from "../ui/Dialog.svelte";
   import Icon from "../ui/Icon.svelte";
-  import { innerHeight, innerWidth } from "svelte/reactivity/window";
+  import { innerWidth } from "svelte/reactivity/window";
   import { sized } from "../ui/sized.svelte.js";
   import Edge from "../ui/Edge.svelte";
   import { menu } from "../ui/Menu.svelte";
@@ -17,13 +18,16 @@
   import Inspect from "./Inspect.svelte";
   import Layers from "./Layers.svelte";
   import Picture from "./Picture.svelte";
+  import SceneStrip from "./SceneStrip.svelte";
+  import Studio from "./Studio.svelte";
   import Tools from "./Tools.svelte";
-  import { ALL, O, add, addOverlay, behind, box, change, copy, docked, file, folders, free, front, hold, inFolder, keep, layers, linked, load, lock, newFolder, open, pick, picked, plugin, put, redo, remove, scenesNow, show, take, title, undo, watchAll } from "./store.svelte.js";
+  import { ALL, O, add, addOverlay, behind, box, clipOf, copy, docked, file, folders, free, front, heard, hold, icon, inFolder, keep, layers, linked, load, lock, newFolder, open, paste, pick, picked, plugin, put, redo, remove, scenesNow, see, show, take, title, undo, watchAll } from "./store.svelte.js";
   let { place, on } = $props();
   let wide = $derived(innerWidth.current ?? 1440); // the sides' widths, dragged
-  // One column beside the picture, the list over what is set: the picture has the whole rest.
-  const side = sized("overlays.side", 300, 268, () => Math.min(480, wide - 640));
-  const list = sized("overlays.rows", 300, 130, () => (innerHeight.current ?? 778) - 300);
+  // The list at the left, what is set at the right, no wider at first than they need: the
+  // picture is as wide as the room between them, and so as high as it can be.
+  const most = () => Math.min(460, (wide - 520) / 2);
+  const list = sized("overlays.list", 240, 200, most), side = sized("overlays.side", 268, 268, most);
   let v = $derived(L.v), gone = $derived(v?.gone), all = $derived(layers()), leaving = $state.raw(null), naming = $state(null), files = $state();
 
   // Nothing runs, or only a stream that is still waited for: the overlays alone then. A session
@@ -44,7 +48,10 @@
     if (!v.obs.studio && (!v.begun || v.state.ended || O.scene !== v.state.scene || !O.view.pictures)) return;
     asked = v.session; order("camera");
   });
-  $effect(() => { if (on) { O.picks; untrack(watchAll); } });
+  // Told again when studio mode goes on: OBS runs the scene that is got ready only then.
+  $effect(() => { if (on) { O.picks; v?.obs.studio; untrack(watchAll); } });
+  $effect(() => { if (on && linked()) untrack(lookScreens); });
+  $effect(() => { O.scene; untrack(() => (O.zoom = 1)); });
 
   // Where a link leads: overlays/<scene>/<layer>; else the scene that is on.
   let led = null, want = $state.raw(null);
@@ -82,23 +89,49 @@
   async function chosen(e) {
     try { const [path] = await pathsOf(e.target.files); if (path) add(picking.real, free(path.split(/[\\/]/).at(-1).replace(/\.\w+$/, "")), picking.name === "Picture" ? { file: path } : { local_file: path, looping: true }); } catch (x) { fail(x); }
   }
-  function adding(e, under) {
-    if (O.scene === ALL) return menu(e, [...(v.obs.scenes.length ? ["Add to a scene", ...v.obs.scenes.map(s => [s, () => { open(s); watchAll(); }])] : []), [`Get more overlays`, () => go("addons"), { icon: "plus" }]], { under });
-    const here = all.map(l => l.overlay), more = O.d.order.filter(id => plugin(id) && !here.includes(id)), scenes = v.obs.scenes.filter(s => s !== O.scene);
-    menu(e, [`Add to ${O.scene}`, ...KINDS.filter(k => O.kinds.some(x => k[2].test(x))).map(k => [k[0], () => make(k), { icon: k[1] }]),
-      ...(more.length ? [null, "One of your overlays", ...more.map(id => [title(id), () => addOverlay(id), { icon: "globe" }])] : []),
-      ...(scenes.length ? [null, "Another scene in it", ...scenes.map(s => [s, () => add("scene", s), { icon: "layers" }])] : []), null, [picked().length ? "A folder with the chosen ones" : "A folder", () => (naming = newFolder(picked())), { icon: "folderplus" }], ["Get more looks and overlays", () => go("addons"), { icon: "plus" }]], { under });
+  const kinds = $derived(KINDS.filter(k => O.kinds.some(x => k[2].test(x)))), missing = $derived(O.d && v?.obs.scenes.length && O.scene !== ALL ? O.d.order.filter(id => plugin(id) && !all.some(l => l.overlay === id)) : []);
+  let puts = $derived(O.scene === ALL || !linked() ? [] : [...missing.map(id => ({ name: title(id), icon: icon(id), run: () => addOverlay(id) })), ...kinds.map(k => ({ name: k[0], icon: k[1], run: () => make(k) }))]);
+  function addable() {
+    if (O.scene === ALL) return [...(v.obs.scenes.length ? ["Add to a scene", ...v.obs.scenes.map(s => [s, () => open(s), { icon: "screen" }])] : []), ["Get more overlays", () => go("addons"), { icon: "plus" }]];
+    const scenes = v.obs.scenes.filter(s => s !== O.scene), put = p => [p.name, p.run, { icon: p.icon }];
+    return [`Add to ${O.scene}`, ...puts.slice(missing.length).map(put), ...(missing.length ? [null, "One of your overlays", ...puts.slice(0, missing.length).map(put)] : []),
+      ...(scenes.length ? [null, "Another scene in it", ...scenes.map(s => [s, () => add("scene", s), { icon: "layers" }])] : []), null, [picked().length ? "A folder with the chosen ones" : "A folder", () => (naming = newFolder(picked())), { icon: "folderplus" }], ["Get more looks and overlays", () => go("addons"), { icon: "plus" }]];
   }
+  const adding = (e, under) => menu(e, addable(), { under });
   const taking = () => { const list = picked().filter(l => l.item); if (list.length) leaving = list; };
+  const everything = () => (O.picks = all.filter(l => !l.locked).map(l => l.key));
+  const pasting = () => (O.clip.length && O.scene !== ALL ? [[O.clip.length > 1 ? `Paste ${O.clip.length}` : `Paste ${O.clip[0].name}`, paste, { icon: "board", key: "Ctrl V" }]] : []);
+  // Twice on something opens it: the status bar shows what is in it, anything else its settings.
+  function twice(l) {
+    pick(l.key);
+    if (l.overlay === "status") see({ barOpen: !O.view.barOpen });
+    O.part = l.overlay && !plugin(l.overlay).params.length && l.overlay !== "status" ? "look" : "set";
+  }
+  // On the list where nothing is.
+  function onempty(e) {
+    const some = all.length > 0, free = all.filter(l => l.item);
+    menu(e, [["Add something", addable(), { icon: "plus" }], ...pasting(), ["New folder", () => (naming = newFolder([])), { icon: "folderplus" }],
+      ...(some ? [null, ["Choose all", everything, { icon: "check", key: "Ctrl A" }], ["Show all", () => show(all, true), { icon: "eye" }], ["Hide all", () => show(all, false), { icon: "eyeoff" }]] : []),
+      ...(free.length ? [["Lock all", () => lock(free, true), { icon: "lock" }], ["Unlock all", () => lock(free, false), { icon: "unlock" }]] : [])]);
+  }
+  // On the picture where nothing is.
+  const onpaper = e => menu(e, [["Add something", addable(), { icon: "plus" }], ...pasting(), ["Choose all", everything, { icon: "check", key: "Ctrl A" }],
+    ...(linked() && O.scene !== ALL && O.scene !== v.scenes.privacy ? [null, ...pictureMenu(O.scene, { viewers: true })] : []), null,
+    ["How close", [["All of it", () => (O.zoom = 1), { on: O.zoom === 1, key: "Ctrl 0" }], ...[1.5, 2, 4].map(n => [`${n * 100}%`, () => (O.zoom = n), { on: O.zoom === n }]), null, ["Ctrl and the wheel does it too", () => {}]], { icon: "search" }],
+    [O.view.still ? "Unlock the picture" : "Lock the picture", () => see({ still: !O.view.still }), { icon: O.view.still ? "unlock" : "lock" }]]);
   function onmenu(e, l) {
     const list = picked();
-    if (!l) return menu(e, [["Add something", () => adding(e)], ["Choose all", () => (O.picks = all.filter(l => !l.locked).map(l => l.key)), { key: "Ctrl A" }]]);
+    if (!l) return onpaper(e);
     const many = list.length > 1, them = many ? "them" : "it", id = l.overlay, missing = id && linked() ? v.obs.scenes.filter(s => !v.obs.items.some(i => i.scene === s && i.overlay === id)) : [];
-    menu(e, [[l.on ? `Hide ${them}` : `Show ${them}`, () => show(list, !l.on), { key: "H" }], l.item && [l.locked ? `Unlock ${them}` : `Lock ${them}`, () => lock(list, !l.locked), { key: "L" }],
-      !many && missing.length && O.scene !== ALL && ["Put on every scene", async () => { for (const s of missing) await addOverlay(id, s); }], null,
-      !id && !many && ["Rename", () => (naming = l.key), { key: "F2" }], list.some(l => !l.overlay) && ["Make a copy", () => copy(list), { key: "Ctrl D" }],
-      ["Put in a folder", () => { const all = folders().list; if (!all.length) naming = newFolder(list); else menu(e, ["Which folder", ...all.map(f => [f.name, () => file(list, f.id)]), null, ["A new one", () => (naming = newFolder(list))]]); }], inFolder(l) && ["Take out of its folder", () => file(list, null)], null,
-      ["To the front", () => front(list)], ["To the back", () => behind(list)], l.item && null, l.item && [`Take ${them} out`, taking, { bad: true, key: "Del" }]].filter(x => x !== false && x !== undefined && x !== 0 && x !== ""));
+    const into = [...folders().list.map(f => [f.name, () => file(list, f.id), { icon: "folder" }]), ...(folders().list.length ? [null] : []), ["A new one", () => (naming = newFolder(list)), { icon: "folderplus" }]];
+    menu(e, [!many && ["Settings", () => { twice(l); }, { icon: "gear", key: "Double click" }], !many && !id && ["Filters", () => (O.part = "filters"), { icon: "spark" }], !many && null,
+      [l.on ? `Hide ${them}` : `Show ${them}`, () => show(list, !l.on), { icon: l.on ? "eyeoff" : "eye", key: "H" }], l.item && [l.locked ? `Unlock ${them}` : `Lock ${them}`, () => lock(list, !l.locked), { icon: l.locked ? "unlock" : "lock", key: "L" }],
+      !id && !many && ["Rename", () => (naming = l.key), { icon: "note", key: "F2" }], null,
+      l.item && ["Copy", () => clipOf(list), { icon: "copy", key: "Ctrl C" }], ...pasting(), list.some(l => !l.overlay) && ["Make a copy here", () => copy(list), { icon: "copy", key: "Ctrl D" }],
+      !many && missing.length && O.scene !== ALL && ["Put on every scene", async () => { for (const s of missing) await addOverlay(id, s); }, { icon: "screen" }], null,
+      ["Order", [["To the front", () => front(list), { icon: "front" }], ["To the back", () => behind(list), { icon: "layers" }]], { icon: "layers" }], ["Folder", [...into, ...(inFolder(l) ? [null, ["Take out of its folder", () => file(list, null), { icon: "out" }]] : [])], { icon: "folder" }],
+      ...(!many && !id && !heard(l.item.kind) ? [null, ...pictureMenu(l.item.source)] : []),
+      l.item && null, l.item && [`Take ${them} out`, taking, { icon: "trash", bad: true, key: "Del" }]].filter(x => x !== false && x !== undefined && x !== 0 && x !== ""));
   }
 
   let nudged = null, rest = 0;
@@ -113,7 +146,10 @@
     } else if (e.ctrlKey && k === "z") e.shiftKey ? redo() : undo();
     else if (e.ctrlKey && k === "y") redo();
     else if (e.ctrlKey && k === "d") copy(list);
-    else if (e.ctrlKey && k === "a") O.picks = all.filter(l => !l.locked).map(l => l.key);
+    else if (e.ctrlKey && k === "c" && list.length) clipOf(list);
+    else if (e.ctrlKey && k === "v") paste();
+    else if (e.ctrlKey && k === "0") O.zoom = 1;
+    else if (e.ctrlKey && k === "a") everything();
     else if (e.ctrlKey || e.altKey || !list.length) return;
     else if (k === "h") show(list, !list.every(l => l.on));
     else if (k === "l") lock(list, !list.every(l => l.locked));
@@ -130,10 +166,10 @@
 
 {#if v && !gone && O.d}
   <div class="overlays" style:--side="{side.now}px" style:--list="{list.now}px">
-    <div class="mid"><Tools {all} onremove={taking} /><Picture {all} {on} {onmenu} /><Dock {on} /></div>
-    <div class="side"><Layers {all} {onmenu} onadd={adding} bind:naming />
-      <Edge size={list} flat label="The list's height" style="left: 8px; right: 8px; top: {list.now - 3}px" />
-      <Inspect {all} onremove={taking} {tell} /></div>
+    <div class="left"><Layers {all} {onmenu} {onempty} ontwice={twice} onadd={adding} bind:naming />{#if linked() && v.obs.studio}<Studio {on} />{/if}</div>
+    <div class="mid"><Tools {all} onremove={taking} /><Picture {all} {on} {onmenu} ontwice={twice} /><SceneStrip {on} /><Dock {on} /></div>
+    <Inspect {all} {puts} onremove={taking} {tell} />
+    <Edge size={list} label="The list's width" style="left: {list.now + 5}px; top: 8px; bottom: 8px" />
     <Edge size={side} way={-1} label="The width of the side" style="right: {side.now + 5}px; top: 8px; bottom: 8px" />
   </div>
 {:else if gone}
@@ -150,7 +186,7 @@
 {/if}
 
 <style>
-  .overlays { position: relative; height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) var(--side); gap: 8px; padding: 8px; } .side { position: relative; min-height: 0; display: grid; grid-template-rows: var(--list) minmax(0, 1fr); gap: 8px; } .mid { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
+  .overlays { position: relative; height: 100%; display: grid; grid: minmax(0, 1fr) / var(--list) minmax(0, 1fr) var(--side); gap: 8px; padding: 8px; } .left, .mid { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
   .alone { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 40px; } .alone h1 { font-size: 44px; font-weight: 800; } .alone p { color: var(--dim); font-size: 17px; max-width: 520px; margin-bottom: 18px; user-select: text; overflow-wrap: anywhere; }
   .wait { color: var(--raised); animation: turn 1.6s linear infinite; } @keyframes turn { to { transform: rotate(360deg); } }
   .sure { padding: 28px 28px 22px; } .sure h2 { font-size: 24px; overflow-wrap: anywhere; } .sure p { color: var(--dim); margin: 8px 0 24px; } .sure div { display: flex; justify-content: flex-end; gap: 8px; }

@@ -5,8 +5,9 @@
   import { onMount } from "svelte";
   import Dialog from "../ui/Dialog.svelte";
   import Icon from "../ui/Icon.svelte";
+  import { menu } from "../ui/Menu.svelte";
   import { L, tell, meters } from "./live.svelte.js";
-  let { h = "h2", row = false } = $props(); // in a row: two of them beside each other, without a heading
+  let { h = "h2", row = false } = $props(); // in a bar: two of them, without a heading, and the way to the rest beside them
   onMount(meters);
   const own = a => /(input|output)_capture|process/.test(a.kind), overlay = a => /^aftercast ./i.test(a.name);
   const plain = a => a.kind.includes("input_capture") ? "Mic" : a.kind.includes("output_capture") ? "Computer" : overlay(a) ? a.name[10].toUpperCase() + a.name.slice(11) : a.name;
@@ -17,12 +18,13 @@
   let rest = $derived(all.filter(a => !own(a))), few = $derived(rest.length < 3 ? all : all.filter(own)), open = $state(false), listed = $derived(row ? few.slice(0, 2) : few);
   let loudest = $derived(Math.max(-60, ...rest.filter(a => !a.muted).map(a => L.levels[a.name] ?? -60)));
   let sliding = $state({});
+  const more = (e, a) => menu(e, [[a.muted ? "Turn it on" : "Turn it off", () => tell("mute", { input: a.name, on: !a.muted }), { icon: a.muted ? "vol" : "mute" }], ["As loud as it came", () => tell("volume", { input: a.name, db: 0 }), { icon: "undo", key: "0 dB" }], null, ["Every sound", () => (open = true), { icon: "gear" }]]);
   const GROUPS = [["You and your computer", own], ["Videos and pages", a => !own(a) && !overlay(a)], ["Overlays", a => !own(a) && overlay(a)]];
 </script>
 
 {#snippet bar(a)}
   {@const db = sliding[a.name] ?? a.volume_db}
-  <div class="bar" class:off={a.muted} style:--p="calc(14px + (100% - 14px) * {part(db)})">
+  <div class="bar" role="presentation" oncontextmenu={e => more(e, a)} class:off={a.muted} style:--p="calc(14px + (100% - 14px) * {part(db)})">
     <i class="now" class:hot={(L.levels[a.name] ?? -60) > -6} style:width="{a.muted ? 0 : part(L.levels[a.name] ?? -60) * 100}%"></i>
     <input type="range" min="0" max="1" step="0.005" value={part(db)} aria-label="Volume of {a.name}" title={a.name}
       oninput={e => (sliding[a.name] = e.target.value * 60 - 60)}
@@ -33,9 +35,9 @@
   </div>
 {/snippet}
 
-<div class="sound" class:row>
+<div class="sound" class:beside={row}>
   <div class="head">{#if !row}<svelte:element this={h}>Sound</svelte:element>{/if}
-    {#if listed.length < all.length}<button title="Every sound" onclick={() => (open = true)}>All {all.length}<Icon name="right" size={15} /><i style:width="{part(loudest) * 100}%"></i></button>{/if}</div>
+    {#if listed.length < all.length}<button title="Every sound" onclick={() => (open = true)}>{#if row}<Icon name="gear" size={18} /><span>{all.length}</span>{:else}All {all.length}<Icon name="right" size={15} />{/if}<i style:width="{part(loudest) * 100}%"></i></button>{/if}</div>
   {#each listed as a (a.name)}{@render bar(a)}{:else}<p class="dim">{L.v?.obs.scenes.length ? "OBS has no sound in it" : "Shows when OBS is open"}</p>{/each}
 </div>
 
@@ -50,7 +52,7 @@
 
 <style>
   .sound { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; flex: none; }
-  .row { display: flex; align-items: center; } .row .bar { flex: 1 1 150px; min-width: 104px; background: linear-gradient(90deg, var(--hover) var(--p), var(--raised) var(--p)); } .row .head { order: 1; } .row .head button { margin: 0; height: 42px; border-radius: 14px; }
+  .beside { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 6px; } .beside .bar { background: linear-gradient(90deg, var(--hover) var(--p), var(--raised) var(--p)); } .beside .head { grid-area: 1 / 2 / 3; align-items: stretch; } .beside .head button { width: 54px; height: auto; margin: 0; padding: 0; border-radius: 14px; flex-direction: column; justify-content: center; gap: 2px; background: var(--raised); font-size: 14px; } .beside .head button:hover { background: var(--hover); } .beside .head button:not(:has(i)) { display: none; }
   .head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; } .head > :global(:first-child) { font-size: 19px; }
   .head button { position: relative; overflow: hidden; display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 5px 0 10px; margin-right: -5px; border-radius: 9px; font-weight: 600; font-size: 14px; color: var(--dim); } .head button:hover { background: var(--raised); color: var(--text); }
   .head i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--moss); transition: width .12s linear; }

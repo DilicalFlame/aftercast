@@ -88,7 +88,13 @@ impl Controller {
             Command::AddOverlay { scene, overlay } => self.add_overlay(scene, overlay),
             Command::WatchScene { scene } => {
                 self.watch_scene = Some((scene.clone(), Instant::now() + Duration::from_secs(10)));
+                if self.obs_media.studio {
+                    self.obs_request(ac_obs::Request::Preview(scene.clone()));
+                }
                 self.obs_request(ac_obs::Request::Items { scene });
+            }
+            Command::Project { of, screen } => {
+                self.obs_request(ac_obs::Request::Project { of, screen });
             }
             Command::Studio { on } => self.obs_request(ac_obs::Request::Studio(on)),
             Command::Collection { name, new } => self.collection(&name, new),
@@ -134,7 +140,11 @@ impl Controller {
                 self.obs_request(ac_obs::Request::EditSource { name: source, edit });
             }
             Command::EditItem { scene, id, edit } => {
-                self.obs_request(ac_obs::Request::EditItem { scene, id, edit });
+                self.obs_request(ac_obs::Request::EditItem {
+                    scene,
+                    id,
+                    edit: *edit,
+                });
             }
             Command::Source {
                 source,

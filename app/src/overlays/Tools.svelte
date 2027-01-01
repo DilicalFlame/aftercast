@@ -39,11 +39,11 @@
     {@render tool("undo", "Undo  Ctrl Z", undo, { off: !O.past.length })}
     {@render tool("redo", "Do it again  Ctrl Y", redo, { off: !O.next.length })}
   </div>
-  <button class="btn next watch" title={L.v?.kind === "live" && L.v.begun ? "Open the player" : "Try the whole stream, only for you"} onclick={() => go(L.v?.begun && L.v.kind !== "overlays" ? "player" : "rehearse")}><Icon name="play" size={16} /><span>Watch as a viewer</span></button>
+  <button class="btn watch" title={L.v?.kind === "live" && L.v.begun ? "Open the player" : "Try the whole stream, only for you"} onclick={() => go(L.v?.begun && L.v.kind !== "overlays" ? "player" : "rehearse")}><Icon name="play" size={16} /><span>Watch as a viewer</span></button>
 </div>
 
 <style>
-  .bar { height: 44px; container-type: inline-size; display: flex; justify-content: safe center; gap: 8px; flex: none; min-width: 0; } .tools { display: flex; align-items: center; background: var(--panel); border-radius: 16px; padding: 5px; min-width: 0; overflow-x: auto; scrollbar-width: none; } .tools i { width: 1px; height: 20px; background: var(--line); margin: 0 5px; flex: none; }
+  .bar { min-height: 44px; container-type: inline-size; display: flex; justify-content: safe center; gap: 8px; flex: none; min-width: 0; } .tools { display: flex; align-items: center; background: var(--panel); border-radius: 16px; padding: 5px; min-width: 0; flex-wrap: wrap; } .tools i { width: 1px; height: 20px; background: var(--line); margin: 0 5px; flex: none; }
   .tool { flex: none; width: 34px; height: 34px; border-radius: 11px; } .tool.on { background: var(--hover); color: var(--text); } .tool:disabled { opacity: .35; }
-  .watch { height: 44px; border-radius: 16px; flex: none; } @container (max-width: 710px) { .watch { padding: 0 14px; } .watch span { display: none; } }
+  .watch { height: 44px; border-radius: 16px; flex: none; background: var(--sky); color: var(--on-sky); } .watch:hover { background: var(--sky-ring); color: var(--on-sky); } @container (max-width: 710px) { .watch { padding: 0 14px; } .watch span { display: none; } }
 </style>

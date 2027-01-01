@@ -23,6 +23,9 @@ class Store {
   view = $state({ pictures: true, sound: false, ruler: false, grid: 0, snap: true, keep: true, back: "#15171c", ...prefs() });
   past = $state.raw([]);
   next = $state.raw([]);
+  part = $state(); // the part of the right side that is open
+  zoom = $state(1); // 1: all of the picture fits
+  clip = $state.raw([]); // sources copied, to paste into this scene or another
 }
 export const O = new Store();
 export const see = more => { Object.assign(O.view, more); localStorage.overlays = JSON.stringify(O.view); };
@@ -211,6 +214,14 @@ export function remove(list) {
   hush(400);
 }
 export function copy(list) { const free = list.filter(l => l.item && !l.overlay); if (!free.length) return say("An overlay is in a scene once"); expect(); for (const l of free) edited(l, { duplicate: true }); }
+// Copied here, pasted in the scene that is open then: the same sources, where they were.
+export function clipOf(list) { O.clip = list.filter(l => l.item).map(l => ({ scene: O.scene, id: l.item.id, overlay: l.overlay, name: l.name })); if (O.clip.length) say(O.clip.length > 1 ? `${O.clip.length} copied` : `${O.clip[0].name} is copied`); }
+export function paste() {
+  if (!O.clip.length || O.scene === ALL) return;
+  const here = layers().map(l => l.overlay), can = O.clip.filter(c => !c.overlay || !here.includes(c.overlay));
+  if (!can.length) return say("An overlay is in a scene once");
+  expect(); for (const c of can) tell("edit_item", { scene: c.scene, id: c.id, edit: { duplicate: true, to: O.scene } });
+}
 export function rename(l, name) {
   const was = l.item.source, to = (from, name) => { const i = O.items.find(i => i.source === from); if (i) i.source = name; tell("edit_item", { scene: O.scene, id: l.item.id, edit: { source: from, name } }); hush(); };
   run(() => to(was, name), () => to(name, was));

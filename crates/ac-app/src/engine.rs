@@ -127,7 +127,7 @@ impl Engine {
                     "Another program uses the port of the overlays. Close it, or choose another port in Settings.",
                 );
             };
-            let over = view["begun"] == false || view["state"]["ended"] == true;
+            let over = over(&view);
             if !over && kind != "none" {
                 return refuse("A session is still running");
             }
@@ -148,8 +148,8 @@ impl Engine {
         }
     }
 
-    /// The app closes: what it started ends with it when nothing began in it (the overlay editor,
-    /// a page before going live). A stream, a recording or a rehearsal goes on.
+    /// The app closes: what it started ends with it when nothing goes on in it (the overlay
+    /// editor, a page before going live, one that is over). A stream, a recording or a rehearsal goes on.
     pub async fn leave(&self) {
         // One that only just started cannot be told yet.
         for _ in 0..15 {
@@ -163,7 +163,7 @@ impl Engine {
                 return;
             }
             if self.answers() {
-                if self.view().await.is_some_and(|v| v["begun"] == false) {
+                if self.view().await.is_some_and(|v| over(&v)) {
                     self.command(json!({ "cmd": "quit" })).await;
                 }
                 return;
@@ -297,6 +297,11 @@ impl Engine {
             Err(e) => (StatusCode::SERVICE_UNAVAILABLE, e.to_string()).into_response(),
         }
     }
+}
+
+/// Whether nothing would be lost if the session ended now.
+fn over(view: &Value) -> bool {
+    view["begun"] == false || view["state"]["ended"] == true
 }
 
 /// Why a session did not start, from what it said last.

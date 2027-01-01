@@ -3,7 +3,7 @@
 use super::*;
 
 /// What OBS needs to apply `[stream] delay_ms`.
-pub(super) fn obs_delay(home: &Home, config: &Config) -> ac_obs::Delay {
+pub(crate) fn obs_delay(home: &Home, config: &Config) -> ac_obs::Delay {
     let port = config.overlay.port;
     ac_obs::Delay {
         ms: stream_delay_ms(config) as u32,
@@ -193,7 +193,7 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         }));
     }
 
-    let (obs, obs_task) = connect_obs(&config, opts.mock, &msg_tx);
+    let (obs, obs_task, eye) = connect_obs(home, config_path, &config, opts.mock, &msg_tx);
     // Sent even when 0: it undoes a delay a crashed run left in OBS.
     if let obs::ObsLink::Real(tx) = &obs {
         let _ = tx.send(ac_obs::Request::Delay(obs_delay(home, &config)));
@@ -274,6 +274,7 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
             cmd_tx.clone(),
             clock.clone(),
             shot_slot.clone(),
+            eye,
             session.dir.join("media"),
         ),
     );
@@ -368,6 +369,7 @@ pub async fn start(home: &Home, config_path: &Path, opts: Options<'_>) -> Result
         watch_source: None,
         watch_scene: None,
         watch_tick: 0,
+        readied: None,
         ending: None,
         starting_since: None,
         session,
@@ -515,10 +517,16 @@ pub(crate) fn client(
 /// Starts the OBS service (and returns its task, awaited on exit so OBS gets its record
 /// folder back), or with `--mock` a fake OBS.
 pub(super) fn connect_obs(
+    home: &Home,
+    config_path: &Path,
     config: &Config,
     mock: Option<&Path>,
     msgs: &mpsc::UnboundedSender<Msg>,
-) -> (obs::ObsLink, Option<tokio::task::JoinHandle<()>>) {
+) -> (
+    obs::ObsLink,
+    Option<tokio::task::JoinHandle<()>>,
+    Option<ac_obs::Eye>,
+) {
     if let Some(dir) = mock {
         let fake = Box::new(fake::Fake::new(&config.obs.scenes, dir.to_path_buf()));
         let media = fake.media();
@@ -534,9 +542,10 @@ pub(super) fn connect_obs(
                 msgs: msgs.clone(),
             },
             None,
+            None,
         );
     }
-    obs::launch(&config.obs);
+    obs::launch(home, config_path, &config.obs);
     let (tx, rx) = mpsc::unbounded_channel();
     let password = crate::secret::resolve(&config.obs.password)
         .inspect_err(|e| tracing::warn!("OBS password: {e}"))
@@ -545,10 +554,13 @@ pub(super) fn connect_obs(
     match ac_obs::Target::parse(&config.obs.url, password) {
         Ok(target) => {
             let msgs = msgs.clone();
-            let task = tokio::spawn(ac_obs::run(target, rx, move |u| {
+            let eye = ac_obs::Eye::new(target.clone());
+            obs::keeper::start(home, config_path, None);
+            let left = obs::keeper::left(home);
+            let task = tokio::spawn(ac_obs::run(target, left, rx, move |u| {
                 let _ = msgs.send(Msg::Obs(u));
             }));
-            return (obs::ObsLink::Real(tx), Some(task));
+            return (obs::ObsLink::Real(tx), Some(task), Some(eye));
         }
         Err(error) => {
             let _ = msgs.send(Msg::Obs(ac_obs::Update::Down {
@@ -557,7 +569,7 @@ pub(super) fn connect_obs(
             }));
         }
     }
-    (obs::ObsLink::Real(tx), None)
+    (obs::ObsLink::Real(tx), None, None)
 }
 
 /// Starts the overlay and local API server on `127.0.0.1:[overlay].port`. A failure

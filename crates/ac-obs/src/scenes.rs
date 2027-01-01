@@ -369,7 +369,7 @@ pub(super) async fn edit_item(
         let dup = r::Duplicate {
             scene: scene.into(),
             item_id: id,
-            destination: None,
+            destination: e.to.as_deref().map(Into::into),
         };
         items.duplicate(dup).await?;
         return Ok(());
