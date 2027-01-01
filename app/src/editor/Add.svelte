@@ -90,7 +90,7 @@
         <button class="btn small raised bare" onclick={() => pick(false, place)}>From the library</button></div>
       <div class="grid two">
         {#each files as f (f.name)}
-          <button class="tile pic" draggable="true" title={f.name} ondragstart={e => e.dataTransfer.setData("application/x-import", JSON.stringify(f))} onclick={() => addImport(f)} oncontextmenu={e => fileMenu(e, f)}>
+          <button class="tile pic" draggable="true" title={f.name} ondragstart={e => { tlx.carried = f; e.dataTransfer.setData("application/x-import", JSON.stringify(f)); }} ondragend={() => (tlx.carried = null)} onclick={() => addImport(f)} oncontextmenu={e => fileMenu(e, f)}>
             {#if f.kind === "video"}<!-- svelte-ignore a11y_media_has_caption --><video src="{src(f)}#t=0.5" preload="metadata" muted draggable="false"></video>{:else if f.kind === "audio"}<Icon name="music" size={26} />{:else}<img src={src(f)} alt="" loading="lazy" draggable="false" />{/if}
             <small>{f.name}{f.len ? ", " + clock(f.len, 0) : ""}</small></button>
         {/each}

@@ -2,15 +2,17 @@
 import { audio } from "../player.js";
 import { differ } from "../seq/differ.js";
 import { poll } from "./jobs.js";
+import { keptPick } from "./lines.js";
 import { api, app, esc, fail, nr, skipped, tl, toast, ui, unfolded } from "./state.svelte.js";
-import { lineAt, overlap, view } from "./time.js";
+import { lineAt, overlap, tellPlayer, view } from "./time.js";
 import { loadVideos, scope } from "./videos.js";
 
 export async function change(path, body) { try { apply(await api(path, body)); } catch (e) { fail(e); } }
 // One step back through the edit, or forward again.
 export async function stepBack(redo) { try { apply(await api("api/history", { redo })); await loadSeq(); toast(redo ? "Redone" : "Undone", false, 1200); } catch (e) { toast(esc(e.message || e)); } }
 /* ---- the timeline: clips on tracks over the edit, in recording seconds (ai/timeline.json) ---- */
-export async function loadSeq() { try { app.Q = await api("api/seq"); kept = app.Q.seq; syncVoice(); } catch (e) { fail(e); } }
+export async function loadSeq() { try { app.Q = await api("api/seq"); kept = app.Q.seq; syncVoice(); } catch (e) { return fail(e); } if (opened !== ui.folder) { opened = ui.folder; if (!ui.pick) keptPick(app.Q.seq.marks); } }
+let opened = ""; // the project whose in and out were taken from its timeline
 // What plays after the recording ends is in the transcript: its lines move and go with their
 // clips, and what is new on the voiceover track is listened to.
 let voiced = "";
@@ -40,12 +42,19 @@ export function saveSeq(seq, name) {
   saving = saving.then(() => (one ? api("api/seq/do", { change: one }) : api("api/seq", { seq, name }))).then(got => { if (me === saves) { app.Q = got; kept = got.seq; syncVoice(); } }, fail);
   return saving;
 }
+// Changes that are to the voice and the marks too, which the project has.
+const VOICE = new Set(["insert", "lift", "extract", "wait", "marker", "unmark"]);
 // One change, made by the core (`Do` in ac-render): the clips it made, or null when it refused.
 export function doSeq(change) {
   const me = ++saves; trying = null;
-  const done = saving.then(() => api("api/seq/do", { change, original: ui.original })).then(async got => { await took(got, me); return got.made; });
+  const done = saving.then(() => api("api/seq/do", { change, original: ui.original })).then(async got => { await took(got, me); if (me === saves && VOICE.has(change.do)) apply(await api("api/project")); return got.made; });
   saving = done.catch(() => {});
   return done.catch(e => { if (me === saves && kept) app.Q = { ...app.Q, seq: kept }; fail(e); return null; });
+}
+// In and out, kept beside everything else: no step of undo, and nothing to say when it cannot be.
+export function keepMarks(change) {
+  if (app.P?.scope) return;
+  saving = saving.then(() => api("api/seq/do", { change, original: ui.original })).then(got => { if (kept) kept = { ...kept, marks: got.seq.marks }; if (app.Q) app.Q = { ...app.Q, seq: { ...app.Q.seq, marks: got.seq.marks } }; }, () => {});
 }
 // The same, only looked at while something is dragged: one question at a time, the newest next.
 let trying = null, asking = false;
@@ -73,7 +82,7 @@ export function apply(p) {
   app.P = p; // what follows is added before anything draws from it
   if (ui.folder !== p.folder) { // another project: nothing of the last one carries over
     app.V = null; app.Pub = null; app.Q = null;
-    Object.assign(ui, { folder: p.folder, video: null, pic: "", scrub: false, sel: 0, pick: null, review: 0, spell: -1, fresh: false, draft: "", pasted: [], steps: -1, next: null, after: false });
+    Object.assign(ui, { folder: p.folder, video: null, pic: "", scrub: false, sel: 0, pick: null, half: null, review: 0, spell: -1, fresh: false, draft: "", pasted: [], steps: -1, next: null, after: false });
     unfolded.clear(); skipped.clear();
     for (const k of JSON.parse(localStorage.getItem("skipped:" + p.folder) || "[]")) skipped.add(k);
     tl.set = false; nr.peaks = null; nr.sound = ""; audio.pause();
@@ -81,6 +90,7 @@ export function apply(p) {
   if (!p.ready) { if (ui.view !== "library" && ui.view !== "motion") ui.view = "prepare"; return; }
   p.cum = []; let at = 0;
   for (const s of p.plan) { p.cum.push(at); at += (s.end - s.start) / s.speed; }
+  tellPlayer();
   p.pz = p.gaps.map(gapInfo);
   p.gapOf = new Map(p.pz.map(x => [x.g[0].toFixed(2), x]));
   p.tags = new Map();
@@ -91,7 +101,7 @@ export function apply(p) {
     for (const n of list) { tag(n, k); found.push({ kind: k, first: n, last: n }); }
   for (const it of found) { it.at = p.chunks[it.first - 1].s; it.key = it.kind + ":" + it.at.toFixed(2); }
   p.items = [
-    ...p.marks.map(m => ({ kind: "mark", at: m.at, note: m.note, first: lineAt(m.at) || 1 })),
+    ...p.marks.map(m => ({ kind: "mark", id: m.id, at: m.at, note: m.words ?? "", first: lineAt(m.at) || 1 })),
     ...found.filter(it => !skipped.has(it.key)),
   ];
   ui.review = Math.max(0, Math.min(ui.review, p.items.length - 1));
@@ -120,7 +130,6 @@ export async function load() {
   if (p.ready) await loadSeq();
   if (p.ready) {
     const v = p.name + " " + (p.recorded ?? p.duration); // another project, or more audio in this one: the player loads it
-    audio.span(app.P?.recorded ?? Infinity, app.P?.duration ?? 0);
     if (nr.sound !== v) { nr.sound = v; audio.src = "media/audio?v=" + encodeURIComponent(v); }
     const r = await fetch("api/peaks");
     if (r.ok) {

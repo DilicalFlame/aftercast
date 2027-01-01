@@ -3,7 +3,7 @@ import { tick } from "svelte";
 import { audio } from "../player.js";
 import { start } from "./jobs.js";
 import { playSpan, seekTo } from "./playback.js";
-import { change } from "./project.js";
+import { change, doSeq, keepMarks } from "./project.js";
 import { KIND, app, clock, nr, q, qa, skipped, toast, ui, unfolded } from "./state.svelte.js";
 import { ax, inside, showTime, toEdit, total, un, view } from "./time.js";
 
@@ -75,7 +75,7 @@ export function reviewDo(what, it) {
   select(it.first); reveal(it.first, true);
   if (it.kind === "mark") {
     if (what === "play") playSpan(Math.max(0, it.at - 2), Math.min(it.at + 3, P.duration));
-    else if (what === "remove") change("api/mark", { at: it.at, remove: true });
+    else if (what === "remove") doSeq({ do: "unmark", ids: [it.id] });
     else seekTo(it.at);
     return;
   }
@@ -89,11 +89,33 @@ export function reviewDo(what, it) {
   else if (what === "split") start("api/split", { chunk: it.first });
   else seekTo(it.at);
 }
-export function mark(t = audio.currentTime) { const at = +t.toFixed(2); change("api/mark", { at }); toast("Marked " + clock(toEdit(at))); }
+// A marker at a second of the recording; a clip's own where one is named.
+export function mark(t = audio.currentTime, more = {}) { toast("Marked " + clock(ax(t))); return doSeq({ do: "marker", at: ax(t), ...more }); }
 /* ---- the selection: a stretch of the source, picked on the waveform or over words ---- */
+// It is the stretch between in and out too, and is kept with the timeline. `half`: in or out
+// alone, until the other is set.
+let keeping;
 export function setPick(a, b) {
+  ui.half = null; keepPick();
   ui.pick = a == null ? null : [Math.max(0, Math.min(a, b)), Math.min(app.P.duration, Math.max(a, b))];
   markPicked();
+}
+export function setHalf(end, t = audio.currentTime) { // in (0) or out (1) set where the playhead is
+  const other = ui.pick?.[1 - end] ?? (ui.half?.end === 1 - end ? ui.half.at : null);
+  if (other != null && (end ? t > other + 0.05 : t < other - 0.05)) return setPick(t, other);
+  setPick(null); ui.half = { end, at: t };
+}
+function keepPick() {
+  clearTimeout(keeping);
+  const name = app.P?.name;
+  keeping = setTimeout(() => {
+    if (app.P?.name !== name || !app.Q) return;
+    const [from, to] = pickOn() ? ui.pick : ui.half ? [[ui.half.at, null], [null, ui.half.at]][ui.half.end] : [null, null], of = t => (t == null ? null : ax(t));
+    keepMarks({ do: "marks", from: of(from), to: of(to) });
+  }, 400);
+}
+export function keptPick(m) { // as the timeline has it, when a project opens
+  if (m?.in != null && m.out != null) ui.pick = [m.in, m.out]; else if (m) ui.half = m.in != null ? { end: 0, at: m.in } : { end: 1, at: m.out };
 }
 export const pickOn = () => !!ui.pick && ui.pick[1] - ui.pick[0] >= 0.05;
 export function pickDo(what) {
@@ -103,6 +125,7 @@ export function pickDo(what) {
   else if (what === "loop") { ui.loop = !ui.loop; if (ui.loop) playSpan(a, b, { loop: true }); else if (nr.span) nr.span.loop = false; }
   else if (what === "preview") playSpan(un(Math.max(0, ax(a) - 1.5)), un(Math.min(total(), ax(b) + 1.5)), { hole: [a, b] });
   else if (what === "cut") send("cut", "cut");
+  else if (what === "lift" || what === "extract") { setPick(null); getSelection().removeAllRanges(); doSeq({ do: what, from: ax(a), to: ax(b) }); }
   else if (what === "mute") send("mute", "silence");
   else if (what === "restore") send("restore", "restore");
   else if (what === "zoom") { const len = ax(b) - ax(a); view(ax(a) - len * 0.1, len * 1.2); }

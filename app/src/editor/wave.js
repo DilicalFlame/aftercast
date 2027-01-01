@@ -1,6 +1,6 @@
 // The two waveforms of the edit: the whole recording on top, and below it a view of what
 // plays, scrolled and zoomed. Drawn on canvases, every frame.
-import { app, ui, nr, tl, C, audio, q, clock, segAt, inside, ax, un, view, zoom, lineAt, seekTo, setPick, pickOn, reveal } from "./core.svelte.js";
+import { app, ui, nr, tl, C, audio, q, clock, timeOf, segAt, inside, ax, un, view, zoom, lineAt, seekTo, setPick, pickOn, reveal } from "./core.svelte.js";
 import { tlx } from "./seq.svelte.js";
 
 export function fit(cv) { const d = devicePixelRatio || 1, r = cv.getBoundingClientRect(); if (cv.width !== Math.round(r.width * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); } const g = cv.getContext("2d"); g.clearRect(0, 0, cv.width, cv.height); return g; }
@@ -89,9 +89,7 @@ function paintWave(g, w, h, d) {
   // The ruler.
   const step = STEPS.find(s => s * pps >= 150) ?? 600, places = step < 0.1 ? 2 : step < 1 ? 1 : 0;
   g.font = `500 ${13 * d}px Figtree, sans-serif`; g.textBaseline = "middle"; g.fillStyle = C.faint;
-  for (let k = Math.floor(tl.start / step); k * step <= tl.start + tl.span; k++) g.fillText(clock(k * step, places), X(k * step), 15 * d);
-  g.fillStyle = C.marigold;
-  for (const m of P.marks ?? []) { const x = X(ax(m.at)); g.beginPath(); g.moveTo(x - 4 * d, 24 * d); g.lineTo(x + 4 * d, 24 * d); g.lineTo(x, 30 * d); g.fill(); }
+  for (let k = Math.floor(tl.start / step); k * step <= tl.start + tl.span; k++) g.fillText(app.S?.timecode ? timeOf(k * step) : clock(k * step, places), X(k * step), 15 * d);
 }
 export function wavePoint(e) { const r = q("#detail").getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, s: un(tl.start + ((e.clientX - r.left) / r.width) * tl.span) }; }
 function snap(s, e, width) { // to the edge of a line or a word within a few pixels (Alt: as it falls)

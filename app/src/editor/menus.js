@@ -5,11 +5,11 @@ import { keyOf, onKey } from "../ui/actions.svelte.js";
 import {
   app, ui, nr, unfolded, q, esc, fail, toast, change, start,
   overlap, inside, lineAt, view, zoom, showTime, select, reveal, cutLines,
-  typingIn, letGo, askAbout, videoFrom, reviewDo, mark, setPick, pickOn, pickDo, seekTo, play, playSpan,
+  ax, typingIn, letGo, askAbout, videoFrom, reviewDo, mark, setPick, pickOn, pickDo, seekTo, play, playSpan,
 } from "./core.svelte.js";
 import { float, pop, menu, closePop } from "./pop.js";
 import { wavePoint } from "./wave.js";
-import { copyPart, pasteClip, canPaste } from "./seq.svelte.js";
+import { copyPart, pasteClip, canPaste, setWait } from "./seq.svelte.js";
 
 export function hearItems([a, b]) { // a stretch heard again: as set up, or by another model for this once
   const S = app.S, go = (model, online) => () => start("api/hear", { range: [a, b], ...(model ? { model, online } : {}) });
@@ -135,7 +135,7 @@ export function menuFor(e) {
     const gone = ui.original && P.removed.find(r => s >= r[0] && s < r[1]), quiet = P.ops.find(o => o.mute && inside(s, o.ranges));
     return [["Play from here", from(s)],
       [on ? "Select the line" : "Select the pause", () => (on ? setPick(c.s, c.e) : setPick(c ? c.e : 0, P.chunks[n] ? P.chunks[n].s : P.duration))],
-      ["Mark here", () => mark(s), keyOf("mark")],
+      ["Mark here", () => mark(s), keyOf("mark")], !ui.original && ["Make the voice wait here", () => setWait(ax(s), 2)],
       gone && ["Put this cut back", () => range(gone[0], gone[1], "restore", "restore")],
       quiet && ["Sound back on here", () => change("api/undo", { id: quiet.id })], "-",
       ["Zoom in", () => zoom(0.5, p.x / p.w), keyOf("closer")], ["Zoom out", () => zoom(2, p.x / p.w), keyOf("further")], ["Show all", () => view(0, Infinity), keyOf("see-all")]];

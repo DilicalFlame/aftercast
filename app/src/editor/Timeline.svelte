@@ -7,7 +7,7 @@
   import { onMount, untrack } from "svelte";
   import { view, zoom, app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, beside, clipsOn, trackOf, media, scenesTrack, copy, clipMenu, laneMenu, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, addImport, picked, choose, dB, gainOf, setVoice, live, trySeq, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
+  import { tlx, beside, clipsOn, trackOf, media, scenesTrack, copy, clipMenu, laneMenu, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, addImport, picked, choose, markers, markerAt, PAINT, setWaits, dB, gainOf, setVoice, live, trySeq, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import { innerHeight } from "svelte/reactivity/window";
   import { sized } from "../ui/sized.svelte.js";
@@ -18,6 +18,7 @@
   import { wheelAlong, RULER } from "./wave.js";
   import { everyFrame } from "./frames.js";
   import { add } from "./elements.svelte.js";
+  import Notes from "./timeline/Notes.svelte";
   import { aimed, CURSOR, grabber, said } from "./timeline/Drag.js";
   import { saveSeq, openPanel, publish, loadPublish } from "./core.svelte.js";
 
@@ -82,10 +83,22 @@
   function drop(e, t) { // from the side panel onto a video track: there, from then
     e.preventDefault();
     const file = e.dataTransfer.getData("application/x-import");
-    if (file) return addImport(JSON.parse(file), ax(at(e)), t.id);
+    tlx.carried = ghost = null;
+    if (file) return addImport(JSON.parse(file), ax(at(e)), t.id, goes(e));
     const it = e.dataTransfer.getData("application/x-element");
     if (it && t.kind === "video") add(JSON.parse(it), { at: at(e), track: t.id });
   }
+  // A file dragged over it: a line where it pushes its way in, a box over what gives way.
+  let ghost = $state(null); // { x, w, top, h, how }
+  const goes = e => ((e.ctrlKey || e.metaKey) !== tlx.snap ? "insert" : "overwrite");
+  function over(e, r) {
+    e.preventDefault(); const f = tlx.carried; if (!f) return;
+    const x = e.clientX - body.getBoundingClientRect().left;
+    ghost = { x, w: ((f.len ?? 5) / axis.span) * W, top: r.top, h: r.h - GAP, how: goes(e) };
+  }
+  $effect(() => { if (!tlx.carried) ghost = null; });
+  // The markers on a clip, where they stand on it.
+  const on = c => { axis; return markers().filter(m => m.clip === c.id && markerAt(m) != null).map(m => ({ m, x: X(c.start) + ((markerAt(m) - ax(c.start)) / axis.span) * W })); };
   function laneCtx(e, t) { e.preventDefault(); e.stopPropagation(); if (e.target.closest(".clip")) return; menu(e, laneMenu(e, t.id, at(e))); }
   function clipCtx(e, c) { e.preventDefault(); e.stopPropagation(); menu(e, clipMenu(e, c)); }
   function headCtx(e, t) { e.preventDefault(); e.stopPropagation(); menu(e, laneMenu(e, t.id, audio.currentTime)); }
@@ -148,6 +161,7 @@
   <div class="heads">
     <div class="tools" style:height="{RULER}px">
       <button aria-pressed={tlx.snap} title="Line things up as they are dragged, and bring along what follows an edge (hold Alt: not this once)" aria-label="Line things up" onclick={() => setSnap(!tlx.snap)}><Icon name="magnet" size={16} /></button>
+      <button aria-pressed={tlx.waits} title="Your voice waits while what you put in plays" aria-label="Your voice waits" onclick={() => setWaits(!tlx.waits)}><Icon name="pause" size={16} /></button>
       <button title="Further away{hint("further")}, or Ctrl and the wheel. Double click: all of it{hint("see-all")}" aria-label="Further away" onclick={() => zoom(2)} ondblclick={() => view(0, Infinity)}><Icon name="minus" size={18} /></button>
       <button title="Closer{hint("closer")}, or Ctrl and the wheel" aria-label="Closer" onclick={() => zoom(0.5)}><Icon name="plus" size={18} /></button>
     </div>
@@ -184,7 +198,7 @@
       {@const t = r.t}
       {@const scenes = t.id === pictures}
       <div class="lane" class:off={t.off} data-track={t.id} style:top="{r.top}px" style:height="{r.h}px"
-        onpointerdown={e => lane(e, t)} ondragover={e => e.preventDefault()} ondrop={e => drop(e, t)} oncontextmenu={e => laneCtx(e, t)} ondblclick={e => { if (e.target === e.currentTarget) { const s = at(e); pick(t.kind === "audio", a => addClip(t.id, s, a), { at: s }); } }}>
+        onpointerdown={e => lane(e, t)} ondragover={e => over(e, r)} ondragleave={() => (ghost = null)} ondrop={e => drop(e, t)} oncontextmenu={e => laneCtx(e, t)} ondblclick={e => { if (e.target === e.currentTarget) { const s = at(e); pick(t.kind === "audio", a => addClip(t.id, s, a), { at: s }); } }}>
         {#if scenes}{#each holes as h (h.a)}<button class="hole" style:left="{h.x + 3}px" style:width="{h.w - 6}px" style:height="{r.n > 1 ? null : r.h - GAP + "px"}" title="Add a picture here" onpointerdown={e => e.stopPropagation()} onclick={() => pick(false, a => addClip(t.id, un(h.a), a), { at: un(h.a) })}><Icon name="plus" size={18} />{#if h.w > 92}Picture{/if}</button>{/each}{/if}
         {#each r.clips as { c, lane: at_ } (c.id)}
           {@const x = X(c.start)}
@@ -196,6 +210,7 @@
               onpointerdown={e => grab(e, c)} onpointermove={e => point(e, c)} oncontextmenu={e => clipCtx(e, c)} ondblclick={e => twice(e, c)}>
               <Tile clip={c} {m} {x} {w} full={W} per={axis.span / W} sound={t.kind === "audio"} />
               {#each c.keys ?? [] as k}<i class="kf" style:left="{(k.at / axis.span) * W}px" title="A movement point"></i>{/each}
+              {#each on(c) as n (n.m.id)}<i class="note" style:left="{n.x - x - 5}px" style:background={PAINT[n.m.colour || "yellow"]} title={n.m.words || "A marker"}></i>{/each}
               {#if t.kind === "audio" && w > 20 && picked().includes(c.id)}<i class="gain" style:bottom="{lvl(c)}%" title="{dB(c.gain ?? 1)} dB: drag up or down" onpointerdown={e => level(e, c)}></i>{#if showDb?.id === c.id}<b class="db">{showDb.d > 0 ? "+" : ""}{showDb.d} dB</b>{/if}{/if}
             </div>
           {/if}
@@ -214,6 +229,8 @@
     {/if}
     {#if head >= 0 && head <= W}<i class="playhead" style:left="{head}px"></i>{/if}
     {#if !tracks.length && app.Q}<button class="hole" style:left="8px" style:top="{RULER}px" style:height="40px" onclick={() => addTrack("video")}><Icon name="plus" size={18} />Pictures</button>{/if}
+    {#if ghost}<i class="ghost {ghost.how}" style:left="{ghost.x}px" style:width="{ghost.w}px" style:top="{ghost.top}px" style:height="{ghost.h}px"></i>{/if}
+    <Notes {X} {W} per={axis.span / W} voice={rows.find(r => r.voice)} />
     {#if held && said(held)}<b class="said" style:left="{held.x + 14}px" style:top="{held.y - 34}px">{said(held)}</b>{/if}
     <Pick {X} {W} top={rows.find(r => r.voice).top} />
   </div>
@@ -244,6 +261,8 @@
   .db { position: absolute; right: 8px; top: 50%; translate: 0 -50%; font-size: 13px; background: var(--ink); padding: 1px 7px; border-radius: 7px; }
   .join { position: absolute; min-height: 0; z-index: 2; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--text); color: var(--page); opacity: 0; } .join.set, .join:hover, .join:focus-visible, .join.at { opacity: 1; } .join.at { background: var(--marigold); color: var(--on-marigold); }
   .hole { position: absolute; top: 0; border: 1.5px dashed var(--faint); border-radius: 13px; display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 14.5px; font-weight: 500; color: var(--dim); min-width: 0; overflow: hidden; } .hole :global(svg) { color: var(--marigold-text); flex: none; } .hole:hover { background: var(--panel); color: var(--text); }
+  .note { position: absolute; top: 0; width: 10px; height: 9px; clip-path: polygon(0 0, 100% 0, 100% 50%, 50% 100%, 0 50%); z-index: 2; }
+  .ghost { position: absolute; z-index: 5; pointer-events: none; border-radius: 10px; } .overwrite { border: 2px solid var(--marigold); background: color-mix(in srgb, var(--marigold) 30%, transparent); } .insert { border-left: 3px solid var(--marigold); border-radius: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--marigold) 32%, transparent), transparent); }
   .tail { position: absolute; z-index: 3; top: 0; bottom: 0; width: 8px; cursor: ew-resize; touch-action: none; border-left: 2px solid var(--line); } .tail:hover, .tail.pulled { border-color: var(--marigold); }
   .tail span { position: absolute; right: 12px; top: 4px; font-size: 13px; font-weight: 600; white-space: nowrap; }
   .playhead { position: absolute; z-index: 4; top: 18px; bottom: 0; width: 2px; margin-left: -1px; background: var(--marigold); pointer-events: none; }

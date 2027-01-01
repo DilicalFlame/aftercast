@@ -43,7 +43,7 @@
     <button class="tool" aria-label="Back to the picture" title="Back to the picture" onclick={() => (ui.compare = false)}><Icon name="close" size={18} /></button></header>
   {#if it.kind === "mark"}
     <div class="try"><button class="play" aria-label="Play it" onclick={() => reviewDo("play", it)}><Icon name="play" /></button>
-      <input class="txt" placeholder="A note for yourself" aria-label="Note" value={it.note} onchange={e => change("api/mark", { at: it.at, note: e.target.value })} onkeydown={e => { if (e.key === "Enter") e.target.blur(); }}></div>
+      <input class="txt" placeholder="A note for yourself" aria-label="Note" value={it.note} onchange={e => doSeq({ do: "marker", id: it.id, words: e.target.value })} onkeydown={e => { if (e.key === "Enter") e.target.blur(); }}></div>
     <span class="grow"></span>
     <footer><button class="btn raised bare" onclick={() => reviewDo("remove", it)}>Take the mark away</button></footer>
   {:else}

@@ -5,10 +5,13 @@ export const tlx = $state({
   clip: null, // the clip in hand, by id
   try: null, // { id, asset }: a replacement tried in a clip's place, not kept yet
   sel: [], // every clip picked (Ctrl or Shift click adds), the one in hand among them
+  carried: null, // a file dragged from Add, over the timeline or on its way: { file, kind, len, name, sound }
   held: null, // what is dragged on the timeline: see `said` in timeline/Drag.js
   mode: "live", // the picture: drawn live, or the rendered preview
+  waits: localStorage.getItem("waits") === "on", // the voice waits for what is put in
   snap: localStorage.getItem("snap") !== "off", // what is dragged lines up with what is near
 });
+export const setWaits = on => { tlx.waits = on; localStorage.setItem("waits", on ? "on" : "off"); };
 export const setMode = m => { tlx.mode = m; };
 export const setSnap = on => { tlx.snap = on; localStorage.setItem("snap", on ? "on" : "off"); };
 /* ---- levels, in decibels to the eye, as gains in the file ---- */

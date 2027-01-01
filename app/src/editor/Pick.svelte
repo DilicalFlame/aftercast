@@ -26,6 +26,8 @@
     <button aria-pressed={ui.loop} title="Again and again{hint("pick-loop")}" onclick={() => pickDo("loop")}><Icon name="loop" size={17} />Loop</button>
     <button title="How it sounds with this gone{hint("pick-preview")}" onclick={() => pickDo("preview")}><Icon name="trans" size={17} />Hear the join</button>
     <button class="cut" title="Cut it{hint("pick-cut")}" onclick={() => pickDo("cut")}><Icon name="cut" size={17} />Cut</button>
+    <button title="Lift it out: its pictures go, its sound is silent, the time stays{hint("lift")}" onclick={() => pickDo("lift")}><Icon name="out" size={17} />Lift</button>
+    <button title="Take it out, with its pictures, and close the hole{hint("extract")}" onclick={() => pickDo("extract")}><Icon name="trash" size={17} />Take out</button>
     <button title="No sound, the same time{hint("pick-mute")}" onclick={() => pickDo("mute")}><Icon name="mute" size={17} />Silence</button>
     <button title="Its picture and sound, to paste anywhere{hint("copy")}" onclick={copyPart}><Icon name="copy" size={17} />Copy</button>
     <button aria-label="More" title="More" onclick={more}><Icon name="more" size={18} /></button>

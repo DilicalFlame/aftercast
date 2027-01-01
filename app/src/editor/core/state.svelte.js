@@ -1,5 +1,6 @@
 // The state every part of the page reads, what the page says to its owner, and the one way to
 // the server.
+import { timecode } from "../../lib/time.js";
 import { SvelteSet } from "svelte/reactivity";
 import { audio } from "../player.js";
 
@@ -8,6 +9,9 @@ export const qa = (s, el = document) => [...el.querySelectorAll(s)];
 export const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 export const clock = (t, d = 1) => { t = +Math.max(0, t).toFixed(d); const m = Math.floor(t / 60); return m + ":" + (t % 60).toFixed(d).padStart(d ? 3 + d : 2, "0"); };
 export const secs = t => (t >= 60 ? clock(t, 0) : t.toFixed(1) + " s");
+// A moment of the video as the owner wants times: seconds, or frames too.
+export const fps = () => app.Q?.seq.fps || 30;
+export const timeOf = (t, d = 1) => (app.S?.timecode ? timecode(t, fps()) : clock(t, d));
 /* ---- the letters of the lines: kept on this computer ---- */
 export const FONTS = [ // Hindi typefaces: the name, then its files and their weights
   ["Anek Devanagari", {}], // the app's own
@@ -48,9 +52,11 @@ class Store {
 }
 export const app = new Store();
 export const ui = $state({
-  view: "edit", sel: 0, original: false, rate: 1, pick: null, loop: false, review: 0, spell: -1, checking: false, fixed: false, // fixed: the words already put right are listed
+  view: "edit", sel: 0, original: false, rate: 1, pick: null, half: null, loop: false, review: 0, spell: -1, checking: false, fixed: false, // fixed: the words already put right are listed
   folder: null, draft: "", pasted: [], fresh: false, steps: -1, noScope: false, // the open project; the talk with Claude
   playing: false,
+  going: false, // the time under the picture is typed
+  note: "", // the marker whose words are written
   pen: null, // the points of an outline being drawn on the canvas, with how: { points, smooth }
   shuttle: 0, // below 0: playing backwards, at that speed
   video: null, // the video open in Videos

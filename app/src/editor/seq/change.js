@@ -1,5 +1,5 @@
 // Changes to the timeline: clips put on it, taken off, split, grouped, pasted.
-import { api, app, audio, ax, change as recut, clock, doSeq, fail, load, loadVideos, openPanel, saveSeq, start, toast, total, tryDo, ui, un, view } from "../core.svelte.js";
+import { api, app, audio, ax, change as recut, clock, doSeq, fail, load, loadVideos, openPanel, saveSeq, seekTo, start, toast, total, tryDo, ui, un, view } from "../core.svelte.js";
 import { choose, clipById, copy, media, newId, picked, scenesTrack, tlx, trackOf } from "./clips.svelte.js";
 
 export function change(id, fn, how = saveSeq) { const s = copy(), c = s.clips.find(x => x.id === id); if (!c) return; fn(c, s); return how(s); }
@@ -61,7 +61,36 @@ export async function pasteClip(at = ax(audio.currentTime)) {
 /* ---- a file brought into the project, put on the timeline ---- */
 // At `at` seconds of the video (past its end: the video goes on for it). A video brings its
 // picture and, on a sound track, its sound; the two move as one.
-export const addImport = async (f, at = ax(audio.currentTime), track) => { const made = await act({ do: "add", what: { file: f.file, label: f.name, kind: f.kind, len: f.len ?? undefined, sound: !!f.sound }, at, track }); if (made) tlx.clip = made[0]; };
+// `how`: "insert" (what follows makes room) or "overwrite" (what is there gives way).
+const asFile = f => ({ file: f.file, label: f.name, kind: f.kind, len: f.len ?? undefined, sound: !!f.sound });
+export const addImport = async (f, at = ax(audio.currentTime), track, how = "add") => { const made = await act({ do: how, what: asFile(f), at, track, ...(how === "insert" ? { voice: tlx.waits } : {}) }); if (made) tlx.clip = made[0]; };
+// The voice waits `len` seconds at a second of the video; null: no more.
+export const setWait = (at, len) => doSeq({ do: "wait", at, len });
+/* ---- markers ---- */
+export const PAINT = { yellow: "var(--marigold)", blue: "var(--sky)", green: "var(--moss)", pink: "var(--rose)" }; // their colours, by the names the file has
+export const markers = () => app.Q?.seq.markers ?? [];
+// Where one stands, in seconds of the video; null: on a part of its clip that does not show.
+export function markerAt(m) {
+  if (!m.clip) return ax(m.at);
+  const c = clipById(m.clip), at = c && ax(c.start) + m.at - (c.from || 0);
+  return c && at > ax(c.start) - 0.01 && at < ax(c.end) + 0.01 ? at : null;
+}
+export const byTime = () => markers().map(m => ({ m, at: markerAt(m) })).filter(x => x.at != null).sort((a, b) => a.at - b.at);
+export const setMarker = (id, change) => doSeq({ do: "marker", id, ...change });
+export const dropMarker = id => doSeq({ do: "unmark", ids: [id] });
+export function toMarker(way) { // the next one (1) or the last one (-1)
+  const now = ax(audio.currentTime), all = byTime(), x = way > 0 ? all.find(x => x.at > now + 0.02) : all.findLast(x => x.at < now - 0.05);
+  if (x) seekTo(recAt(x.at)); return !!x;
+}
+// The clips that come on at the playhead or later: of a track (the one in hand), or with true of all that are not locked.
+export function pickAhead(on) {
+  const all = on === true, t = (!all && on) || (trackOf(clipById(tlx.clip))?.id ?? scenesTrack()), now = ax(audio.currentTime), open = new Set(app.Q.seq.tracks.filter(x => !x.lock && (all || x.id === t)).map(x => x.id));
+  const first = app.Q.seq.clips.filter(c => open.has(c.track) && ax(c.start) > now - 0.02);
+  const groups = new Set(first.map(c => c.group).filter(Boolean)), locked = new Set(app.Q.seq.tracks.filter(x => x.lock).map(x => x.id)); // a group is picked whole
+  const ids = app.Q.seq.clips.filter(c => first.includes(c) || (groups.has(c.group) && !locked.has(c.track))).map(c => c.id);
+  if (!ids.length) return toast("No clip comes on after the playhead here.");
+  tlx.sel = ids; tlx.clip = ids.at(-1); ui.join = "";
+}
 export const hearClip = id => { toast("Listening to it. Its words join the transcript."); start("api/clip/hear", { id }); };
 export const canHear = c => ["audio", "video"].includes(media(c)?.kind);
 export const group = on => doSeq({ do: "group", ids: picked(), on }); // the clips in hand, picked and moved as one from here on

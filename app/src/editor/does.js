@@ -3,9 +3,9 @@
 import { tick } from "svelte";
 import { can, placed } from "../ui/actions.svelte.js";
 import { fillScreen } from "../ui/Full.svelte";
-import { app, audio, ax, cutLines, lineAt, mark, openPanel, panelShown, pickDo, pickOn, play, q, reveal, reviewDo, scriptRows, seekTo, select, setMode, setPick, show, shuttle, stepBack, stepFrame, toEdge, toggle, total, ui, un, view, zoom } from "./core.svelte.js";
+import { app, audio, ax, cutLines, holdK, jog, lineAt, mark, openPanel, panelShown, pickDo, pickOn, play, q, reveal, reviewDo, scriptRows, seekTo, select, setHalf, setMode, setPick, show, shuttle, stepBack, stepFrame, toEdge, toggle, total, ui, un, view, zoom } from "./core.svelte.js";
 import { closePop } from "./pop.js";
-import { addClip, addTitle, addTrack, canPaste, choose, closeGaps, laid, scenesTrack, slip, trimHere, clipById, copyClips, copyPart, duplicate, group, order, pasteClip, pick, picked, removeClip, setSnap, soundOnly, split, swap, tlx, toggleKey } from "./seq.svelte.js";
+import { addClip, addTitle, addTrack, canPaste, choose, closeGaps, laid, pickAhead, toMarker, byTime, scenesTrack, slip, trimHere, clipById, copyClips, copyPart, duplicate, group, order, pasteClip, pick, picked, removeClip, setSnap, soundOnly, split, swap, tlx, toggleKey } from "./seq.svelte.js";
 
 // Where the page is, the closest first. A stretch chosen comes before a clip in hand.
 placed(() => {
@@ -45,13 +45,15 @@ export const parts = { // the parts of the editor, from each of them
   export: [() => { show("edit"); openPanel("export"); }, () => app.P?.ready],
 };
 can("video", {
-  play: toggle, "play-toggle": toggle, faster: () => shuttle(1), backwards: () => shuttle(-1), "frame-back": () => stepFrame(-1), "frame-on": () => stepFrame(1),
+  play: toggle, "play-toggle": holdK, faster: e => jog(1, e) || shuttle(1), backwards: e => jog(-1, e) || shuttle(-1), "type-time": () => (ui.going = true), "frame-back": () => stepFrame(-1), "frame-on": () => stepFrame(1),
   "second-back": () => by(-1), "second-on": () => by(1), "five-back": () => by(-5), "five-on": () => by(5),
   "edge-back": () => toEdge(-1), "edge-on": () => toEdge(1), "line-back": () => line(-1), "line-on": () => line(1), "to-start": () => seekTo(un(0)), "to-end": () => seekTo(un(total())),
   "fill-screen": [fillScreen, () => !soundOnly()],
   "play-line": [() => { const c = app.P.chunks[ui.sel - 1]; if (c) seekTo(c.s); play(); }, e => !e?.target?.closest?.("button")], // Enter still presses a button
   original: () => setMode(!ui.original), mark: () => mark(),
-  "from-here": () => setPick(now(), ui.pick && ui.pick[1] > now() ? ui.pick[1] : now()), "to-here": () => setPick(ui.pick && ui.pick[0] < now() ? ui.pick[0] : now(), now()),
+  "from-here": () => setHalf(0), "to-here": () => setHalf(1), lift: [() => pickDo("lift"), pickOn], extract: [() => pickDo("extract"), pickOn], "marks-forget": [() => setPick(null), () => ui.pick || ui.half],
+  "marker-on": [() => toMarker(1), () => byTime().length], "marker-back": [() => toMarker(-1), () => byTime().length], "marker-note": [() => { const t = ax(now()), x = byTime().sort((a, b) => Math.abs(a.at - t) - Math.abs(b.at - t))[0]; ui.note = x.m.id; }, () => byTime().length], markers: () => openPanel("markers"),
+  "pick-ahead": [() => pickAhead(), () => app.Q?.seq.clips.length], "pick-ahead-all": [() => pickAhead(true), () => app.Q?.seq.clips.length],
   "line-cut": [() => { const c = here(); cutLines(c.n, c.n, c.cut); }, () => here() && !here().noise], "line-write": [() => { const n = here().n; ui.sel = n; ui.rewrite = n; }, here],
   "pick-cut": [() => pickDo("cut"), pickOn], "pick-mute": [() => pickDo("mute"), pickOn], "pick-preview": [() => pickDo("preview"), pickOn], "pick-loop": [() => pickDo("loop"), pickOn], "pick-zoom": [() => pickDo("zoom"), pickOn],
   "trim-start": [() => trimHere(true), () => !pickOn()], "trim-end": [() => trimHere(false), () => !pickOn()], "slip-back": [() => slip(-1), () => hand() && clip()], "slip-on": [() => slip(1), () => hand() && clip()],

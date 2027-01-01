@@ -3,6 +3,12 @@ import { audio } from "../player.js";
 import { app, tl, ui } from "./state.svelte.js";
 
 /* ---- time: the plan is what plays ---- */
+// Where the voice waits: a moment of the recording that lasts (`Seg::waits` in ac-render).
+export const waits = s => s.speed < 0.25;
+export function tellPlayer() { // what it has to count itself, as the recording has nothing there
+  const P = app.P; if (!P?.ready) return;
+  audio.span(P.recorded ?? Infinity, P.duration ?? 0, ui.original ? [] : P.plan.filter(waits).map(s => ({ a: s.start, b: s.end, pace: s.speed })));
+}
 export function segAt(t) { // index of the stretch holding t, or ~(index of the next one)
   const p = app.P.plan; let lo = 0, hi = p.length;
   while (lo < hi) { const m = (lo + hi) >> 1; if (p[m].end <= t) lo = m + 1; else hi = m; }

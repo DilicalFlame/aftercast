@@ -8,6 +8,7 @@ export * from "./core/project.js";
 export * from "./core/lines.js";
 export * from "./core/claude.js";
 export * from "./core/playback.js";
+export * from "./core/jog.js";
 export * from "./core/jobs.js";
 export * from "./core/panels.svelte.js";
 export * from "./core/videos.js";

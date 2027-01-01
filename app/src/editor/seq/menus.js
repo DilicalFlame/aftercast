@@ -1,8 +1,8 @@
 // The menus of a clip and of a track.
 import { keyOf } from "../../ui/actions.svelte.js";
-import { app, audio, ax, ui } from "../core.svelte.js";
+import { app, audio, ax, mark, seekTo, ui } from "../core.svelte.js";
 import { menu } from "../pop.js";
-import { addClip, addTitle, addTrack, canHear, canPaste, change, closeGaps, copyClips, duplicate, hearClip, pasteClip, removeClip, reverseClip, setTrack, split } from "./change.js";
+import { addClip, addTitle, addTrack, canHear, canPaste, change, closeGaps, copyClips, duplicate, hearClip, pasteClip, pickAhead, removeClip, reverseClip, setTrack, split } from "./change.js";
 import { choose, laid, media, picked, scenesTrack, trackOf } from "./clips.svelte.js";
 import { pick, swap } from "./library.js";
 import { MOVED, MOVES, wayOf } from "./looks.js";
@@ -24,6 +24,7 @@ export function clipMenu(e, c) {
     k === "audio" && [c.loop ? "Play once" : "Start again at its end", set(x => { x.loop = !x.loop; })],
     k === "video" && !scene && ["A movement point here", () => toggleKey(c), keyOf("clip-key")], "-",
     ["Split here", () => split(c.id), keyOf("clip-split")],
+    ["A marker on it here", () => mark(Math.max(c.start, Math.min(c.end, audio.currentTime)), { clip: c.id })],
     canHear(c) && ["Add its words to the lines", () => hearClip(c.id)],
     ["Copy", () => copyClips(), keyOf("copy")],
     ["Duplicate", () => duplicate(c.id), keyOf("duplicate")],
@@ -39,6 +40,7 @@ export function laneMenu(e, track, at) {
   return [
     [t.kind === "audio" ? "Add a sound here" : "Add a picture here", () => pick(t.kind === "audio", a => addClip(track, at, a), { at })],
     t.kind === "video" && ["Add a title here", () => addTitle(at, t.id === scenesTrack() ? undefined : track)],
+    !t.lock && ["Pick everything from here on", () => { seekTo(at); choose(null); pickAhead(track); }],
     canPaste() && ["Paste here", () => pasteClip(ax(at)), keyOf("paste")],
     "-", gap != null && ["Close this gap", () => closeGaps(track, gap)], spaced && ["Close all gaps on this track", () => closeGaps(track)],
     "-", [t.off ? (t.kind === "audio" ? "Sound back on" : "Show it") : t.kind === "audio" ? "Silence it" : "Hide it", () => setTrack(track, { off: !t.off })],

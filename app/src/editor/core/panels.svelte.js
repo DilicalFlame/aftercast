@@ -5,7 +5,7 @@ import { ui } from "./state.svelte.js";
 export const project = new URLSearchParams(location.search).get("p");
 export const tab = parent.editors?.get(project) ?? { go() {}, ready() {}, title() {}, busy() {}, key() {} };
 /* ---- the panels at the left: which, in what order, how wide ---- */
-export const PANELS = { add: "Add", words: "Words", review: "Check", pauses: "Pauses", spelling: "Spelling", board: "Board", layers: "Layers", chapters: "Chapters", pictures: "Pictures", assistant: "Claude", history: "History", export: "Export" };
+export const PANELS = { add: "Add", words: "Words", review: "Check", pauses: "Pauses", spelling: "Spelling", board: "Board", layers: "Layers", markers: "Markers", chapters: "Chapters", pictures: "Pictures", assistant: "Claude", history: "History", export: "Export" };
 const ALIAS = { check: "review", claude: "assistant", storyboard: "board", description: "chapters" }; // as links name them
 export const dock = $state({ order: Object.keys(PANELS), hidden: [], at: "words", open: true });
 try { Object.assign(dock, JSON.parse(localStorage.getItem("panels"))); } catch {}

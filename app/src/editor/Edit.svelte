@@ -25,6 +25,7 @@
   import Swap from "./Swap.svelte";
   import Frames from "./Frames.svelte";
   import TrimView from "./TrimView.svelte";
+  import Clock from "./Clock.svelte";
   import Transport from "./Transport.svelte";
 
   let P = $derived(app.P), Q = $derived(app.Q);
@@ -91,7 +92,7 @@
         {#if !sound}<div class="over"><button onclick={looks}>{ui.original ? "As recorded" : made ? "As it will be made" : "As edited"}<Icon name="down" size={16} /></button><Full class="fill" size={20} /></div>{/if}
       </div>
       <div class="bar">
-        <p class="clock"><b id="now">0:00</b> <span>of {clock(ui.original ? P.duration : P.length, 0)}{#if !ui.original && P.duration - P.length > 1}<span class="was">, was {clock(P.duration, 0)}</span>{/if}</span></p>
+        <Clock />
         <Transport />
         <div class="end">
           <button class="tool" title="Undo{hint("undo")}" aria-label="Undo" onclick={() => stepBack(false)}><Icon name="undo" /></button>
@@ -122,9 +123,8 @@
   .over :global(button) { height: 34px; padding: 0 10px 0 13px; border-radius: 17px; background: #101011; color: #f6f5f2; font-weight: 500; font-size: 14px; display: flex; align-items: center; gap: 6px; }
   .over :global(.fill) { width: 34px; padding: 0; justify-content: center; } .over :global(button:hover) { background: #262629; }
   .wait { position: absolute; left: var(--corner); top: var(--roof); height: 34px; padding: 0 14px; border-radius: 17px; background: #101011; color: #f6f5f2; line-height: 34px; font-size: 14px; font-weight: 500; }
-  .bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 62px; gap: 12px; container-type: inline-size; } @container (max-width: 740px) { .was { display: none; } }
-  @container (max-width: 612px) { .bar :global(.far) { display: none; } } @container (max-width: 510px) { .clock span { display: none; } } @container (max-width: 430px) { .bar :global(.five) { display: none; } } @container (max-width: 360px) { .bar .clock b { font-size: 22px; } .bar :global(.speed) { display: none; } }
-  .clock { white-space: nowrap; overflow: hidden; padding-left: 2px; } .clock b { font: 800 30px var(--head); margin-right: 5px; font-variant-numeric: tabular-nums; } .clock span { color: var(--dim); }
+  .bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 62px; gap: 12px; container-type: inline-size; }
+  @container (max-width: 612px) { .bar :global(.far) { display: none; } } @container (max-width: 430px) { .bar :global(.five) { display: none; } } @container (max-width: 360px) { .bar :global(.speed) { display: none; } }
   .end { display: flex; justify-content: flex-end; align-items: center; gap: 2px; }
   #overview { width: 100%; height: 42px; border-radius: 13px; background: var(--panel); cursor: pointer; touch-action: none; }
   /* The whole screen is the player's: the picture, its buttons and the strip of it all. */

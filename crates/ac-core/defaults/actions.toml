@@ -159,29 +159,29 @@ find = "original before after"
 
 [[action]]
 id = "mark"
-words = "Mark this moment"
+words = "A marker here"
 group = "Marking"
 in = ["video"]
 keys = ["m"]
-find = "marker"
+find = "marker mark this moment note"
 
 [[action]]
 id = "from-here"
-words = "Choose from here"
+words = "Mark in"
 group = "Marking"
 in = ["pick", "video", "shorts"]
 keys = ["["]
 premiere = ["i"]
-find = "in point start"
+find = "choose from here in point start"
 
 [[action]]
 id = "to-here"
-words = "Choose to here"
+words = "Mark out"
 group = "Marking"
 in = ["pick", "video", "shorts"]
 keys = ["]"]
 premiere = ["o"]
-find = "out point end"
+find = "choose to here out point end"
 
 [[action]]
 id = "line-cut"
@@ -580,7 +580,7 @@ keys = ["c"]
 
 [[action]]
 id = "live-mark"
-words = "Mark this moment"
+words = "A marker here"
 group = "While you stream or record"
 in = ["live", "record", "player"]
 keys = ["m"]
@@ -847,3 +847,79 @@ words = "Close the cut"
 group = "Trimming"
 in = ["cut"]
 keys = ["escape"]
+
+[[action]]
+id = "marks-forget"
+words = "Forget in and out"
+group = "Marking"
+in = ["pick", "video"]
+premiere = ["ctrl+shift+x"]
+find = "clear marks"
+
+[[action]]
+id = "lift"
+words = "Lift it out and leave the hole"
+group = "Marking"
+in = ["pick"]
+premiere = [";"]
+
+[[action]]
+id = "extract"
+words = "Take it out and close the hole"
+group = "Marking"
+in = ["pick"]
+premiere = ["'"]
+find = "extract ripple delete"
+
+[[action]]
+id = "marker-on"
+words = "To the next marker"
+group = "Marking"
+in = ["video"]
+premiere = ["shift+m"]
+
+[[action]]
+id = "marker-back"
+words = "To the last marker"
+group = "Marking"
+in = ["video"]
+premiere = ["ctrl+shift+m"]
+find = "previous"
+
+[[action]]
+id = "marker-note"
+words = "Write on the nearest marker"
+group = "Marking"
+in = ["video"]
+find = "note comment"
+
+[[action]]
+id = "markers"
+words = "Show all markers"
+group = "Marking"
+in = ["video"]
+find = "list notes"
+
+[[action]]
+id = "pick-ahead"
+words = "Pick everything ahead on this track"
+group = "Clips"
+in = ["clip", "video"]
+premiere = ["a"]
+find = "select forward"
+
+[[action]]
+id = "pick-ahead-all"
+words = "Pick everything ahead on all tracks"
+group = "Clips"
+in = ["clip", "video"]
+premiere = ["shift+a"]
+find = "select forward"
+
+[[action]]
+id = "type-time"
+words = "Type where to go"
+group = "Playing"
+in = ["video"]
+premiere = ["="]
+find = "timecode go to time jump"

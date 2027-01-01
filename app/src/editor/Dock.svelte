@@ -13,14 +13,15 @@
   import Spelling from "./Spelling.svelte";
   import Board from "./Board.svelte";
   import Layers from "./Layers.svelte";
+  import Markers from "./Markers.svelte";
   import Chapters from "./Chapters.svelte";
   import Pictures from "./Pictures.svelte";
   import Chat from "./Chat.svelte";
   import Export from "./Export.svelte";
   import History from "./History.svelte";
 
-  const VIEW = { add: Add, words: Words, review: Review, pauses: Pauses, spelling: Spelling, board: Board, layers: Layers, chapters: Chapters, pictures: Pictures, assistant: Chat, history: History, export: Export };
-  const ICON = { add: "plus", words: "text", review: "check", pauses: "pause", spelling: "spell", board: "board", layers: "layers", chapters: "list", pictures: "pic", assistant: "spark", history: "clock", export: "up" };
+  const VIEW = { add: Add, words: Words, review: Review, pauses: Pauses, spelling: Spelling, board: Board, layers: Layers, markers: Markers, chapters: Chapters, pictures: Pictures, assistant: Chat, history: History, export: Export };
+  const ICON = { add: "plus", words: "text", review: "check", pauses: "pause", spelling: "spell", board: "board", layers: "layers", markers: "flag", chapters: "list", pictures: "pic", assistant: "spark", history: "clock", export: "up" };
   let { reset } = $props(); // the panel's first size again
   let P = $derived(app.P);
   let dot = $derived({ review: P.items.length, assistant: app.claude?.running }); // what waits there
