@@ -153,7 +153,9 @@ pub(super) fn sound(
 
 /// Whether [`mix`] has anything to put into the edit's sound.
 pub fn mixes(ctx: &Ctx) -> bool {
-    load(&ctx.dir).is_ok_and(|seq| seq.voice != 1.0 || on(&seq).any(|(_, k)| k == TrackKind::Audio))
+    load(&ctx.dir)
+        .map(|s| s.sounded())
+        .is_ok_and(|seq| seq.voice != 1.0 || on(&seq).any(|(_, k)| k == TrackKind::Audio))
 }
 
 /// Puts the timeline's sounds and the voice's level into `file`, which plays `plan` of the
@@ -165,7 +167,7 @@ pub fn mix(
     voice: Option<(PathBuf, Option<f64>)>,
     resolve: &dyn Fn(&Clip) -> Option<Media>,
 ) -> Result<Vec<String>> {
-    let mut seq = load(&ctx.dir)?;
+    let mut seq = load(&ctx.dir)?.sounded();
     let audio: Vec<String> = on(&seq)
         .filter(|(_, k)| *k == TrackKind::Audio)
         .map(|(c, _)| c.id.clone())

@@ -15,7 +15,7 @@ pub fn media_in(
 ) -> HashMap<String, Media> {
     let mut out = HashMap::new();
     let shelf = ac_render::media::load(dir).unwrap_or_default();
-    for c in &seq.clips {
+    for c in &seq.sounded().clips {
         let read = ac_render::media::key(c.asset, c.file.as_deref())
             .and_then(|k| shelf.files.get(&k))
             .map(ac_render::media::Entry::reading)

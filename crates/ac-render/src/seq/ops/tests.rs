@@ -917,3 +917,86 @@ fn cuts_found_in_a_clip_are_cuts_or_markers() {
     let none = json!({"do": "scenes", "id": id, "at": [9.0]});
     assert!(run(&s, none).is_err());
 }
+
+#[test]
+fn a_clip_carried_to_the_front_leaves_nothing_open() {
+    let (mut s, plan) = pairs();
+    let b = Bench {
+        plan: &plan,
+        recorded: 60.0,
+        source: &ten,
+    };
+    let run = |s: &Sequence, v: Value| apply(s, &b, &serde_json::from_value(v).unwrap()).unwrap();
+    s.clips.clear();
+    let mut at = 0.0;
+    for (i, len) in [2.0, 3.0, 4.0, 1.0, 5.0].into_iter().enumerate() {
+        let what = json!({"file": format!("{i}.mp4"), "kind": "video", "len": len, "sound": true});
+        s = run(
+            &s,
+            json!({"do": "add", "what": what, "at": at, "track": "v1"}),
+        );
+        at += len;
+    }
+    let mut title = Clip::new("t", "v2", 6.0, 7.0); // over the third
+    title.text = "words".into();
+    s.clips.push(title);
+    let order = |s: &Sequence, track: &str| -> Vec<(String, f64, f64)> {
+        let mut l: Vec<_> = (s.clips.iter().filter(|c| c.track == track))
+            .map(|c| (c.file.clone().unwrap_or_default(), c.start, c.end))
+            .collect();
+        l.sort_by(|a, b| a.1.total_cmp(&b.1));
+        l
+    };
+    let id = |s: &Sequence, file: &str| {
+        let c = s
+            .clips
+            .iter()
+            .find(|c| c.track == "v1" && c.file.as_deref() == Some(file));
+        c.unwrap().id.clone()
+    };
+    let want = |l: &[(&str, f64, f64)]| -> Vec<(String, f64, f64)> {
+        l.iter().map(|x| (x.0.to_owned(), x.1, x.2)).collect()
+    };
+    let front = run(
+        &s,
+        json!({"do": "move", "id": id(&s, "2.mp4"), "before": id(&s, "0.mp4")}),
+    );
+    let now = want(&[
+        ("2.mp4", 0.0, 4.0),
+        ("0.mp4", 4.0, 6.0),
+        ("1.mp4", 6.0, 9.0),
+        ("3.mp4", 9.0, 10.0),
+        ("4.mp4", 10.0, 15.0),
+    ]);
+    assert_eq!(
+        (order(&front, "v1"), order(&front, "a4")),
+        (now.clone(), now)
+    );
+    assert_eq!(order(&front, "v2"), want(&[("", 1.0, 2.0)]));
+    let last = run(&s, json!({"do": "move", "id": id(&s, "0.mp4")}));
+    assert_eq!(
+        order(&last, "v1").last(),
+        want(&[("0.mp4", 13.0, 15.0)]).first()
+    );
+    assert_eq!(order(&last, "v1")[0], want(&[("1.mp4", 0.0, 3.0)])[0]);
+}
+
+#[test]
+fn many_cuts_get_their_way_in_at_once() {
+    let (s, plan) = pairs();
+    let b = Bench {
+        plan: &plan,
+        recorded: 60.0,
+        source: &ten,
+    };
+    let run = |v: Value| apply(&s, &b, &serde_json::from_value(v).unwrap());
+    let ids: Vec<String> = s.clips.iter().take(3).map(|c| c.id.clone()).collect();
+    let after =
+        run(json!({"do": "ways", "ids": ids, "into": ["push-left", "push-up 0.4"]})).unwrap();
+    let got: Vec<_> = after.clips.iter().map(|c| c.into.as_deref()).collect();
+    assert_eq!(
+        got[..3],
+        [Some("push-left"), Some("push-up 0.4"), Some("push-left")]
+    );
+    assert!(run(json!({"do": "ways", "ids": ids, "into": ["sideways"]})).is_err());
+}

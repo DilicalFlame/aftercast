@@ -64,8 +64,8 @@ pub(super) fn scenes(
         // A shot is on screen from its start until the transition out of it is over.
         let tail = shots
             .get(k + 1)
-            .and_then(|s| s.into)
-            .map_or(0.0, |(_, d)| d);
+            .and_then(|s| s.into.as_ref())
+            .map_or(0.0, |w| w.len);
         let span = shot.to - shot.from + tail;
         let mine = |s: &Shot| match s.what {
             What::Clip(i) => media[i].as_ref(),
@@ -87,8 +87,9 @@ pub(super) fn scenes(
             0,
         )];
         let mut graph = parts[0].chain.clone();
-        let into = shot.into.filter(|_| skip == 0);
-        if let (Some((x, d)), Some(prev)) = (into, k.checked_sub(1).map(|j| &shots[j])) {
+        let into = shot.into.as_ref().filter(|_| skip == 0);
+        if let (Some(way), Some(prev)) = (into, k.checked_sub(1).map(|j| &shots[j])) {
+            let d = way.len;
             let pspan = prev.to - prev.from + d;
             parts.push(part(
                 clip(prev),
@@ -101,12 +102,7 @@ pub(super) fn scenes(
                 look,
                 1,
             ));
-            let (x, blur) = whip_blur(x, d).unwrap_or((x.to_owned(), String::new()));
-            let _ = write!(
-                graph,
-                ";{};[p1][p0]xfade=transition={x}:duration={d:.4}:offset=0{blur}[p0x]",
-                parts[1].chain
-            );
+            let _ = write!(graph, ";{};[p1][p0]{}[p0x]", parts[1].chain, way.filter(d));
         }
         let last = if into.is_some() && k > 0 {
             "[p0x]"

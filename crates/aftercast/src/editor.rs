@@ -33,6 +33,7 @@ use ac_core::config::{self, Config, SeriesPost, Transcriber};
 use ac_core::home::Home;
 use ac_core::recordings::Recordings;
 use ac_core::session::{Session, Status};
+use ac_post::fillers::Fillers;
 use ac_post::{Ctx, tool};
 use ac_render::{edit, spell};
 use axum::body::Body;
@@ -736,6 +737,10 @@ fn state(app: &App, whole: bool) -> std::result::Result<Value, String> {
             })
         })
         .collect();
+    let words = Fillers::path(&ctx)
+        .map(|p| Fillers::load(&p))
+        .unwrap_or_default();
+    let words = words.words(ctx.language());
     let file = edit::out_path(&ctx);
     out.as_object_mut().expect("an object").extend(
         json!({
@@ -772,6 +777,7 @@ fn state(app: &App, whole: bool) -> std::result::Result<Value, String> {
                 "mumbles": edit::mumbles(c, &removed),
                 "cues": edit::cues(c, &removed),
                 "slow": edit::slow(c, &removed),
+                "fillers": edit::fillers(c, &removed, &words),
             },
             "out": {
                 "path": file,

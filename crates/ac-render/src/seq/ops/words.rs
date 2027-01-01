@@ -46,6 +46,13 @@ pub fn named(what: &Do, seq: &Sequence, after: &Sequence) -> String {
         Do::Speed { ids, speed, .. } => format!("{} at {}%", all(ids), (speed * 100.0).round()),
         Do::Freeze { id, .. } => format!("A still of {}", name(id)),
         Do::Fit { what, .. } => format!("Put in {}", new(what)),
+        Do::Ways { ids, .. } => match ids.as_slice() {
+            [one] => format!("Changed how {} comes in", name(one)),
+            _ => format!("Changed how {} clips come in", ids.len()),
+        },
+        Do::Closer { size: None, .. } => "The recording as large everywhere".into(),
+        Do::Closer { .. } => "Closer at every other cut".into(),
+        Do::Move { id, .. } => format!("Moved {}", name(id)),
         Do::Scenes { id, .. } => format!("Found the cuts in {}", name(id)),
         Do::Rejoin { .. } => "Joined cuts again".into(),
         Do::PasteSome { ids, what, .. } => format!("Pasted {} on {}", what.join(", "), all(ids)),

@@ -133,7 +133,8 @@ pub(super) fn part(
                     b.to_string_lossy().into_owned(),
                 ],
                 chain: format!(
-                    "[{n}:v]fps={fps},scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration={d},trim=duration={d},setpts=PTS-STARTPTS[p{n}]"
+                    "[{n}:v]fps={fps},scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}{},setsar=1,{ONE_FORMAT},tpad=stop_mode=clone:stop_duration={d},trim=duration={d},setpts=PTS-STARTPTS[p{n}]",
+                    closer(shot.close, w, h)
                 ),
                 stamp: format!(
                     "{} {:.4} {stamp}",
@@ -149,7 +150,7 @@ pub(super) fn part(
                     "-i".into(),
                     format!("color=c=black:s={w}x{h}:r={fps}:d={d}"),
                 ],
-                chain: format!("[{n}:v]setsar=1,format=yuv420p[p{n}]"),
+                chain: format!("[{n}:v]setsar=1,{ONE_FORMAT}[p{n}]"),
                 stamp: "black".into(),
             },
         };
@@ -158,7 +159,10 @@ pub(super) fn part(
     let rate = clip
         .filter(|_| runs)
         .map_or(1.0, |c| c.rate() * m.read.pace);
-    let begin = m.from + w0 * rate;
+    // A way in that begins before the cut shows what comes before its part, or holds its first.
+    let begin = m.from + (w0 - shot.lead) * rate;
+    let hold = if runs { (-begin / rate).max(0.0) } else { 0.0 };
+    let begin = begin.max(0.0);
     let mut args: Vec<String> = match m.kind {
         MediaKind::Image => vec![
             "-loop".into(),
@@ -195,12 +199,18 @@ pub(super) fn part(
             "split[a{n}][b{n}];[a{n}]scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},boxblur=24:2[g{n}];[b{n}]scale={bw}:{bh}:force_original_aspect_ratio=decrease[f{n}];[g{n}][f{n}]overlay=(W-w)/2:(H-h)/2"
         ),
     };
-    let pace = m.read.filters() + &paced(rate);
+    let mut pace = m.read.filters() + &paced(rate);
+    if hold > 0.0 {
+        let _ = write!(
+            pace,
+            "setpts=PTS-STARTPTS,tpad=start_mode=clone:start_duration={hold:.4},"
+        );
+    }
     let mv = moving(*motion, w0, span, fps, fw, fh);
     let grade = clip.map_or_else(String::new, |c| c.grade.filters(w));
     let cut = clip.map_or_else(String::new, cut_and_flip);
     let end = format!(
-        "setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration={d},trim=duration={d},setpts=PTS-STARTPTS[p{n}]"
+        "setsar=1,{ONE_FORMAT},tpad=stop_mode=clone:stop_duration={d},trim=duration={d},setpts=PTS-STARTPTS[p{n}]"
     );
     let chain = match boxed {
         None => format!("[{n}:v]{pace}fps={fps}{cut},{fitted}{mv}{grade},{end}"),
@@ -221,7 +231,7 @@ pub(super) fn part(
         stamp: format!(
             "{} {:.4} {:?} {:?} {:.4} {:.4} {}",
             m.path.display(),
-            begin,
+            begin - hold,
             fit,
             motion,
             w0,

@@ -34,6 +34,7 @@ chunks; edits are kept (they are stored as times) and `retakes` may then find mo
 | Command | Does |
 |---|---|
 | `aftercast edit log` | Edits so far and the length before and after. Start here. |
+| `aftercast edit fillers [--cut] [--all]` | Lists um, like, matlab and their kind where they stand alone. `--cut` takes out the ones that mean nothing for sure, `--all` the others too: read those first |
 | `aftercast edit silences [--max 0.6] [--speed 4] [--off]` | Sets the longest pause kept between speech (breath and noise in it go too); with `--speed` what lies beyond it plays that many times faster, where otherwise it is removed. A setting, applied at every render: it follows later cuts and rebuilt chunks. |
 | `aftercast edit retakes` | Candidates: `R<n> C<a>-C<b>, keeps C<k>:` and the chunks' text. |
 | `aftercast edit text [--from C40 --to C60]` | The edit as it stands: `C12 7:18.0 text`, cut and noise chunks left out. |

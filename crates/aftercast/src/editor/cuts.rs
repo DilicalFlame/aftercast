@@ -14,6 +14,9 @@ pub(super) struct CutReq {
     pub(super) why: String,
     #[serde(default)]
     pub(super) kind: edit::Kind,
+    /// The fillers among them, to count what is done with each.
+    #[serde(default)]
+    pub(super) fillers: Vec<String>,
 }
 
 pub(super) async fn cut(State(app): State<Arc<App>>, Json(req): Json<CutReq>) -> Api {
@@ -55,7 +58,22 @@ pub(super) async fn cut(State(app): State<Arc<App>>, Json(req): Json<CutReq>) ->
         return project(State(app)).await;
     }
     edit::push(&ctx.dir, req.why.trim(), ranges, req.kind).map_err(refuse)?;
+    let counts = Fillers::path(&ctx).map_err(refuse)?;
+    Fillers::count(&counts, &req.fillers, true).map_err(refuse)?;
     project(State(app)).await
+}
+
+#[derive(Deserialize)]
+pub(super) struct KeptReq {
+    words: Vec<String>,
+}
+
+/// Fillers that are left where they are.
+pub(super) async fn fillers_kept(State(app): State<Arc<App>>, Json(req): Json<KeptReq>) -> Api {
+    let ctx = app.ctx().map_err(refuse)?;
+    let counts = Fillers::path(&ctx).map_err(refuse)?;
+    Fillers::count(&counts, &req.words, false).map_err(refuse)?;
+    Ok(Json(json!({})))
 }
 
 #[derive(Deserialize)]
@@ -80,6 +98,7 @@ pub(super) async fn cut_to(state: State<Arc<App>>, Json(req): Json<CutToReq>) ->
         chunks: Vec::new(),
         why: "trimmed to the playhead".into(),
         kind: edit::Kind::Cut,
+        fillers: Vec::new(),
     };
     cut(state, Json(cut_)).await
 }

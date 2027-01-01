@@ -6,6 +6,7 @@ mod activity;
 mod correct;
 mod ctx;
 mod emotion;
+pub mod fillers;
 mod frames;
 mod index;
 mod ingest;

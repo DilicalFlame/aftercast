@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 use std::collections::HashMap;
 
 mod add;
+mod carry;
 mod fit;
 mod marks;
 mod pace;
@@ -223,6 +224,25 @@ pub enum Do {
         push: bool,
         #[serde(default)]
         voice: bool,
+    },
+    /// How these come in after what is before them; of several, each the next in turn.
+    Ways {
+        ids: Vec<String>,
+        into: Vec<String>,
+    },
+    /// The recording's picture so large at every other cut; none: as it was recorded.
+    Closer {
+        #[serde(default)]
+        size: Option<f64>,
+        /// What stays where it is, in parts of the frame.
+        #[serde(default)]
+        about: Option<[f64; 2]>,
+    },
+    /// Taken out of its row and put in before another clip, or at the row's end.
+    Move {
+        id: String,
+        #[serde(default)]
+        before: Option<String>,
     },
     /// Cuts found in what a clip plays, at seconds of its source: as cuts or as markers.
     Scenes {
@@ -466,6 +486,14 @@ fn grow(seq: &mut Sequence, b: &Bench, end: f64) {
     }
 }
 
+fn cut(way: &str) -> bool {
+    way.split_whitespace().next().is_none_or(|w| w == "cut")
+}
+
+fn known(way: &str) -> bool {
+    cut(way) || way.starts_with("match") || transition(way).is_some()
+}
+
 /// What a change by marks comes to; none: it is one that says where it goes.
 pub fn worked_out(what: &Do) -> Result<Option<Do>> {
     let Do::Fit {
@@ -589,6 +617,23 @@ pub fn apply(seq: &Sequence, b: &Bench, what: &Do) -> Result<Sequence> {
         Do::Lift { from, to, voice } => range::lift(&mut s, b, *from, *to, *voice)?,
         Do::Extract { from, to, voice } => range::extract(&mut s, b, *from, *to, *voice)?,
         Do::Scenes { id, at, cut } => fit::scenes(&mut s, b, id, at, *cut)?,
+        Do::Ways { ids, into } => {
+            if let Some(no) = into.iter().find(|w| !known(w)) {
+                return Err(format!("{no}: there is no such way in"));
+            }
+            for (i, id) in ids.iter().enumerate() {
+                let way = into.get(i % into.len().max(1)).filter(|w| !cut(w));
+                find_mut(&mut s, id)?.into = way.cloned();
+            }
+        }
+        Do::Closer { size, about } => {
+            if size.is_some_and(|k| !(1.0..=2.0).contains(&k)) {
+                return Err("It is 1 to 2 times as large".into());
+            }
+            let about = about.or(s.punch.as_ref().map(|p| p.about));
+            s.punch = size.map(|k| Punch::new(k, about));
+        }
+        Do::Move { id, before } => carry::carry(&mut s, b, id, before.as_deref())?,
         Do::Wait { .. } | Do::Fit { .. } => {}
         Do::Marks { from, to } => marks::marks(&mut s, b, *from, *to)?,
         Do::Marker { id, clip, note } => {

@@ -18,12 +18,14 @@
 //! them after every change, so every file reads what the editor shows. Only
 //! `words.whisper.json` keeps the whole recording as it was heard in one go.
 
+mod fillers;
 mod finds;
 mod hear;
 mod lines;
 mod voice;
 mod waits;
 
+pub use fillers::*;
 pub use finds::*;
 pub use hear::*;
 pub use lines::*;

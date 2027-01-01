@@ -5,6 +5,7 @@ use std::path::Path;
 
 use ac_core::config::Config;
 use ac_core::home::Home;
+use ac_post::fillers::Fillers;
 use ac_post::{Ctx, Words, read_json};
 use ac_render::edit;
 
@@ -166,6 +167,41 @@ pub fn run(
                 "{} retakes, {} mumbles; cut the right ones with: aftercast edit cut C<a>-C<b>... --why <reason>",
                 list.len(),
                 mumbles.len()
+            );
+            Ok(0)
+        }
+        EditAction::Fillers { cut, all } => {
+            let c = edit::chunks(&mut ctx, false).map_err(usage)?.chunks;
+            let counts = Fillers::path(&ctx).map_err(usage)?;
+            let words = Fillers::load(&counts).words(ctx.language());
+            let mut list = edit::fillers(&c, &removed, &words);
+            if cut {
+                list.retain(|f| f.sure || all);
+                if list.is_empty() {
+                    println!("no fillers to cut");
+                    return Ok(0);
+                }
+                let ranges = list.iter().map(|f| f.range).collect();
+                let (op, out) = edit::cut(&mut ctx, "filler", ranges).map_err(usage)?;
+                let words: Vec<String> = list.into_iter().map(|f| f.word).collect();
+                Fillers::count(&counts, &words, true).map_err(usage)?;
+                return done("cut", &op, &out, &mut ctx);
+            }
+            for f in &list {
+                let [a, b] = f.range;
+                let sure = if f.sure { "" } else { " (may be meant)" };
+                println!(
+                    "C{} {} {:.2} s {}{sure}",
+                    f.line,
+                    edit::clock(a),
+                    b - a,
+                    f.word
+                );
+            }
+            let sure = list.iter().filter(|f| f.sure).count();
+            println!(
+                "{} fillers, {sure} sure; cut the sure ones with --cut",
+                list.len()
             );
             Ok(0)
         }

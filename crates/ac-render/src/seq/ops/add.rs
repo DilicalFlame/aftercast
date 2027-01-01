@@ -161,8 +161,11 @@ fn add_file(
             Some((id, _)) => id.clone(),
             None => overlays(s, "Overlays"),
         };
+        // Among the scenes it is one, and fills the frame.
+        let scenes = s.tracks.iter().rfind(|t| t.kind == TrackKind::Video);
+        let scene = scenes.is_some_and(|s| s.id == t);
         let mut c = lay(fresh(s, "c"), t);
-        if kind == "video" {
+        if kind == "video" || scene {
             c.fit = Fit::Contain;
         } else {
             c.place = Some([0.2, 0.2, 0.6, 0.0]);

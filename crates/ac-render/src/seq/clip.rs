@@ -25,6 +25,9 @@ pub struct Sequence {
     /// what the tracks put there. Clips there are at seconds past the recording's length.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub tail: f64,
+    /// The recording's picture closer at every other cut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub punch: Option<Punch>,
     /// The stretch between in and out.
     #[serde(default, skip_serializing_if = "is_default")]
     pub marks: Marks,
@@ -50,6 +53,7 @@ impl Default for Sequence {
             voice: 1.0,
             voice_aim: true,
             tail: 0.0,
+            punch: None,
             marks: Marks::default(),
             markers: Vec::new(),
             marked: false,

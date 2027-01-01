@@ -492,3 +492,100 @@ fn a_wait_lasts_and_everything_after_it_comes_later() {
     });
     assert!(plan(&cuts, &c, 7.0).iter().all(|s| !s.waits()));
 }
+
+/// Thirty sentences with their fillers marked by hand: `[um]` means nothing, `{like}` may be
+/// meant. A `|` is a pause.
+const SAID: [(&str, &str); 30] = [
+    ("en", "[um] | today we look at the parser"),
+    ("en", "it reads the file | [uh] | line by line"),
+    ("en", "and then [um] | it stops"),
+    ("en", "I like it"),
+    ("en", "I like the way | it looks"),
+    ("en", "it was | {like} | ten degrees outside"),
+    ("en", "it looks like a boat"),
+    ("en", "so we went home"),
+    ("en", "{so} | what does this do"),
+    ("en", "you know the answer"),
+    ("en", "it is | {you know} | not that hard"),
+    ("en", "do you know | what this is"),
+    ("en", "turn right at the sign"),
+    ("en", "the box on the right | is empty"),
+    ("en", "{basically} | it is a list"),
+    ("en", "this is basically a list"),
+    ("en", "I mean what I say"),
+    ("en", "the error is | {I mean} | the warning is here"),
+    ("en", "we need | [erm] | two more"),
+    ("en", "[uh] | [um] | where was I"),
+    ("en", "it works well"),
+    ("hi", "[उम] | आज हम पार्सर देखेंगे"),
+    ("hi", "ये फाइल | [उम्म] | लाइन से पढ़ता है"),
+    ("hi", "इसका मतलब क्या है"),
+    ("hi", "ये थोड़ा | {मतलब} | मुश्किल है"),
+    ("hi", "वो घर गया"),
+    ("hi", "तो हम चलते हैं"),
+    ("hi", "iska matlab kya hai"),
+    ("hi", "ye thoda | {matlab} | mushkil hai"),
+    ("hi", "[um] | phir hum chale gaye"),
+];
+
+#[test]
+fn nine_of_ten_fillers_are_found_and_no_wrong_one_is_sure() {
+    let none = ac_post::fillers::Fillers::default();
+    let (mut want, mut got, mut wrong) = (0, 0, Vec::new());
+    for (language, said) in SAID {
+        let mut at = 5.0;
+        let mut c = Chunk {
+            start: at,
+            end: at,
+            text: String::new(),
+            p: 0.9,
+            no_speech: 0.0,
+            db: 0.0,
+            words: Vec::new(),
+            heard: None,
+        };
+        let mut marked: Vec<(f64, bool)> = Vec::new();
+        let mut inside = false;
+        for w in said.split(' ') {
+            if w == "|" {
+                at += 0.3;
+                continue;
+            }
+            if w.starts_with(['[', '{']) {
+                marked.push((at, w.starts_with('[')));
+            }
+            let sure = inside || w.starts_with(['[', '{']);
+            inside = sure && !w.ends_with([']', '}']);
+            c.words.push(ChunkWord {
+                w: w.trim_matches(['[', ']', '{', '}']).into(),
+                s: at,
+                e: at + 0.28,
+                p: 0.9,
+            });
+            at += 0.32;
+        }
+        c.end = at;
+        c.text = c
+            .words
+            .iter()
+            .map(|w| w.w.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let found = fillers(&[c], &[], &none.words(language));
+        let here = |f: &Filler, m: f64| f.range[0] <= m + 0.01 && f.range[1] > m + 0.2;
+        want += marked.len();
+        got += marked
+            .iter()
+            .filter(|m| found.iter().any(|f| here(f, m.0) && f.sure == m.1))
+            .count();
+        for f in found
+            .iter()
+            .filter(|f| !marked.iter().any(|m| here(f, m.0)))
+        {
+            wrong.push((said, f.word.clone(), f.sure));
+        }
+    }
+    assert!(got * 10 >= want * 9, "{got} of {want}");
+    assert!(!wrong.iter().any(|w| w.2), "{wrong:?}");
+    assert!(wrong.len() < 3, "{wrong:?}");
+}

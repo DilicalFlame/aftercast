@@ -314,6 +314,22 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
             media_cmd::list(home, &ctx, unused).map_err(usage)?;
             return Ok(ac_core::exit::OK);
         }
+        A::Ways { way, track } => {
+            let seq = ac_render::seq::load(&ctx.dir).map_err(usage)?;
+            let on = seq.clips.iter().filter(|c| c.track == track);
+            let mut on: Vec<&Clip> = on.collect();
+            on.sort_by(|a, b| a.start.total_cmp(&b.start));
+            let way = way.join(" ");
+            Do::Ways {
+                ids: on.iter().skip(1).map(|c| c.id.clone()).collect(),
+                into: way.split(',').map(|w| w.trim().to_owned()).collect(),
+            }
+        }
+        A::Move { id, before } => Do::Move { id, before },
+        A::Closer { size, off } => Do::Closer {
+            size: size.filter(|_| !off),
+            about: None,
+        },
         A::Scenes { id, cut, sure } => {
             let found = media_cmd::scenes(home, &mut ctx, &id, true).map_err(usage)?;
             let sure = sure.unwrap_or(media_cmd::SURE);

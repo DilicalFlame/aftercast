@@ -452,6 +452,86 @@ fn a_file_is_read_as_it_is_told_and_its_cuts_are_found() {
     );
 }
 
+/// Ways in with fields, as the made video has them: every kind can be made, a dip goes through
+/// its colour, a wipe in the middle of the cut is half way there.
+#[test]
+fn a_way_in_looks_as_its_fields_say() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, dir) = project(tmp.path(), "sine=f=100:d=60:sample_rate=48000,volume=0.001");
+    let run = |args: &[&str]| aftercast(&root, args);
+    for (name, colour) in [("blue", "blue"), ("green", "lime")] {
+        let file = dir.join(format!("imports/{name}.png"));
+        let src = format!("color=c={colour}:s=640x360");
+        ffmpeg(&[
+            "-f",
+            "lavfi",
+            "-i",
+            &src,
+            "-frames:v",
+            "1",
+            file.to_str().unwrap(),
+        ]);
+    }
+    let ways = [
+        "dip 1 colour=#c02060 at=middle",
+        "wipe-left 1 at=middle soft=0.1",
+        "push-up 1 ease=both",
+        "whip-right 0.5 ease=out",
+        "cover-down 0.5 ease=in",
+        "reveal-left 0.5 ease=out",
+        "iris 1 soft=0.2 at=before",
+        "zoom 0.5 ease=both",
+        "dissolve 1 ease=in",
+        "flash 0.4 ease=out",
+        "blur 0.5",
+    ];
+    for i in 0..=ways.len() {
+        let file = format!("imports/{}.png", ["blue", "green"][i % 2]);
+        let (a, b) = ((i * 3).to_string(), (i * 3 + 3).to_string());
+        run(&[
+            "clip", "put", &file, "--from", &a, "--to", &b, "--track", "v1",
+        ]);
+    }
+    let all = ways.join(", ");
+    run(&["clip", "ways", &all]);
+    run(&["board", "render"]);
+    let video = video(&dir);
+    // The mean colour of the left or the right half at a second.
+    let half = |t: f64, x: &str| -> Vec<u8> {
+        let at = format!("{t:.3}");
+        let cut = format!(
+            "crop=iw/2-20:ih:{x}:0,scale=1:1:flags=area:in_color_matrix=bt709,format=rgb24"
+        );
+        let out = tmp.path().join("dot.raw");
+        ffmpeg(&[
+            "-ss",
+            &at,
+            "-i",
+            video.to_str().unwrap(),
+            "-frames:v",
+            "1",
+            "-vf",
+            &cut,
+            "-f",
+            "rawvideo",
+            out.to_str().unwrap(),
+        ]);
+        fs::read(out).unwrap()
+    };
+    let near = |got: Vec<u8>, want: [i32; 3]| {
+        let far = got
+            .iter()
+            .zip(want)
+            .map(|(a, b)| (i32::from(*a) - b).abs())
+            .max()
+            .unwrap();
+        assert!(far < 30, "{got:?} is not {want:?}");
+    };
+    near(half(3.7, "0"), [0, 255, 0]);
+    near(half(6.0, "0"), [0, 255, 0]);
+    near(half(6.0, "iw/2+20"), [0, 0, 255]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_frames_of_an_open_cut_are_those_of_the_export() {
     let tmp = tempfile::tempdir().unwrap();

@@ -78,8 +78,9 @@ fn shots_fill_the_edit_end_to_end() {
     let s = shots(&seq, "v1", &plan, 10.0);
     let spans: Vec<(f64, f64)> = s.iter().map(|s| (s.from, s.to)).collect();
     assert_eq!(spans, [(0.0, 2.0), (2.0, 6.0), (6.0, 9.0), (9.0, 10.0)]);
-    assert_eq!(s[1].into, Some(("whipleft", 0.3)));
-    assert_eq!(s[2].into, Some(("slideup", 0.3)));
+    let way = |i: usize| s[i].into.as_ref().map(|w| (w.x, w.len));
+    assert_eq!(way(1), Some(("whipleft", 0.3)));
+    assert_eq!(way(2), Some(("slideup", 0.3)));
     assert_eq!(s[3].into, None);
     assert_eq!(s[0].what, What::Gap);
     assert_eq!(s[1].what, What::Clip(0));
@@ -100,8 +101,9 @@ fn a_clip_on_cut_out_time_shrinks_with_the_edit() {
 #[test]
 fn transitions_are_named_with_a_length() {
     assert_eq!(transition("cut"), None);
-    assert_eq!(transition("zoom"), Some(("zoomin", 0.5)));
-    assert_eq!(transition("flash 0.2"), Some(("fadewhite", 0.2)));
+    let of = |w: &str| transition(w).map(|t| (t.x, t.len));
+    assert_eq!(of("zoom"), Some(("zoomin", 0.5)));
+    assert_eq!(of("flash 0.2"), Some(("fadewhite", 0.2)));
     assert_eq!(transition("nonsense"), None);
     for t in TRANSITIONS {
         assert!(transition(t).is_some() || matches!(*t, "cut" | "match"));
@@ -214,4 +216,72 @@ fn compose_mixes_ducked_music_under_the_voice() {
     assert!(g.contains("[0:v][o0]overlay=x=64:y=36"), "{g}");
     assert!(g.contains("fade=t=in:st=0:d=0.300:alpha=1"), "{g}");
     assert!(g.ends_with("[aout]"), "{g}");
+}
+
+/// Everyone that was written before there were fields is made as it was, by ffmpeg's own.
+#[test]
+fn a_way_in_has_fields_after_its_name() {
+    for name in TRANSITIONS
+        .iter()
+        .filter(|t| !matches!(**t, "cut" | "match"))
+    {
+        let w = transition(name).unwrap();
+        assert!(!w.filter(w.len).contains("custom"), "{name}");
+    }
+    let w = transition("dip 0.6 colour=#fff ease=out at=middle sound=imports/a%20b.wav").unwrap();
+    assert_eq!((w.len, w.ahead, w.colour), (0.6, 0.5, Some([255; 3])));
+    assert_eq!(
+        (w.ease, w.sound.as_deref()),
+        (Ease::Out, Some("imports/a b.wav"))
+    );
+    assert_eq!(transition("dip what=1 0.3").unwrap().len, 0.3);
+    assert_eq!(bt709([255; 3]).map(f64::round), [235.0, 128.0, 128.0]);
+}
+
+#[test]
+fn a_way_in_may_begin_before_the_cut() {
+    let mut seq = Sequence::default();
+    let mut b = Clip::new("b", "v1", 4.0, 8.0);
+    b.into = Some("dissolve 1 at=middle sound=a7".into());
+    seq.clips = vec![Clip::new("a", "v1", 0.0, 4.0), b];
+    let s = shots(&seq, "v1", &[seg(0.0, 8.0)], 8.0);
+    assert_eq!(
+        (s[0].to, s[1].from, s[1].lead, s[1].to),
+        (3.5, 3.5, 0.5, 8.0)
+    );
+    // Its sound is heard as a clip of the effects, from where it begins.
+    let heard = seq.sounded();
+    let c = heard.clips.last().unwrap();
+    assert_eq!((c.start, c.asset, c.track.as_str()), (3.5, Some(7), "a2"));
+}
+
+#[test]
+fn the_recording_is_closer_at_every_other_cut() {
+    let punch = Punch {
+        sizes: [1.0, 1.12],
+        about: [0.5, 0.4],
+    };
+    let sizes = |plan: &[Seg]| -> Vec<(f64, f64)> {
+        let all = shots(&Sequence::default(), "v1", plan, edit::length(plan));
+        let all = punched(all, &punch, plan, 30.0);
+        all.iter().map(|s| (s.from, s.close[0])).collect()
+    };
+    let plan = [
+        seg(0.0, 5.0),
+        seg(6.0, 10.0),
+        seg(10.0, 12.0),
+        seg(14.0, 20.0),
+    ];
+    assert_eq!(sizes(&plan), [(0.0, 1.0), (5.0, 1.12), (11.0, 1.0)]);
+    // One more cut, and those after it swap by themselves.
+    let plan = [
+        seg(0.0, 2.0),
+        seg(3.0, 5.0),
+        seg(6.0, 12.0),
+        seg(14.0, 20.0),
+    ];
+    assert_eq!(
+        sizes(&plan),
+        [(0.0, 1.0), (2.0, 1.12), (4.0, 1.0), (10.0, 1.12)]
+    );
 }

@@ -644,6 +644,15 @@ pub enum EditAction {
         #[arg(long)]
         json: bool,
     },
+    /// Words said while thinking (um, like, matlab), where they stand alone
+    Fillers {
+        /// Cut those that mean nothing for sure
+        #[arg(long)]
+        cut: bool,
+        /// With --cut: the others too
+        #[arg(long, requires = "cut")]
+        all: bool,
+    },
     /// Split the audio at pauses and transcribe each chunk on its own (done on first use)
     Chunks {
         /// Make them again
@@ -1383,6 +1392,30 @@ pub enum ClipAction {
         len: Option<f64>,
         #[arg(long)]
         remove: bool,
+    },
+    /// How every clip of a track comes in after the one before it
+    Ways {
+        /// The way and how long, e.g. `dissolve 0.4` or `wipe-left 0.6 soft=0.3 ease=out`;
+        /// several with a comma between them go in turn. `cut` takes them away
+        #[arg(required = true)]
+        way: Vec<String>,
+        #[arg(long, default_value = "v1")]
+        track: String,
+    },
+    /// Take a clip out of its row and put it in elsewhere; nothing is left open
+    Move {
+        id: String,
+        /// The clip it is to stand in front of (default: to the end)
+        #[arg(long)]
+        before: Option<String>,
+    },
+    /// The recording's picture closer at every other cut
+    Closer {
+        /// How close, e.g. 1.12
+        #[arg(required_unless_present = "off")]
+        size: Option<f64>,
+        #[arg(long)]
+        off: bool,
     },
     /// The files the project uses, and how often
     Files {

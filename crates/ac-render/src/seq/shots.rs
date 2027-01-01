@@ -33,7 +33,11 @@ pub(super) struct Shot {
     pub(super) to: f64,
     pub(super) what: What,
     /// The transition into it from the shot before, and its length.
-    pub(super) into: Option<(&'static str, f64)>,
+    pub(super) into: Option<Way>,
+    /// How much of that transition comes before the cut: what it shows begins so much earlier.
+    pub(super) lead: f64,
+    /// How close the recording's picture is here, and about which point: see [`Punch`].
+    pub(super) close: [f64; 3],
 }
 
 /// The scenes track laid out over the edit: shots end to end from 0 to `length`, a clip
@@ -86,6 +90,8 @@ pub(super) fn shots(seq: &Sequence, track: &str, plan: &[Seg], length: f64) -> V
                 to: a,
                 what: What::Gap,
                 into: None,
+                lead: 0.0,
+                close: [1.0, 0.5, 0.5],
             });
         } else if let Some(last) = out.last_mut() {
             last.to = a; // a sliver too short to show goes to the shot before
@@ -95,6 +101,8 @@ pub(super) fn shots(seq: &Sequence, track: &str, plan: &[Seg], length: f64) -> V
             to: b,
             what: What::Clip(i),
             into: None,
+            lead: 0.0,
+            close: [1.0, 0.5, 0.5],
         });
         at = b;
     }
@@ -104,6 +112,8 @@ pub(super) fn shots(seq: &Sequence, track: &str, plan: &[Seg], length: f64) -> V
             to: length,
             what: What::Gap,
             into: None,
+            lead: 0.0,
+            close: [1.0, 0.5, 0.5],
         });
     } else if let Some(last) = out.last_mut() {
         last.to = length;
@@ -116,10 +126,18 @@ pub(super) fn shots(seq: &Sequence, track: &str, plan: &[Seg], length: f64) -> V
             _ => None,
         };
         let room = (out[k].to - out[k].from) * 0.9;
-        out[k].into = named
-            .and_then(transition)
-            .map(|(x, d)| (x, d.min(room)))
-            .filter(|(_, d)| *d >= 2.0 * frame);
+        let before = (out[k - 1].to - out[k - 1].from) * 0.9;
+        let Some(mut way) = named.and_then(transition) else {
+            continue;
+        };
+        let lead = (way.len * way.ahead).min(before);
+        way.len = way.len.min(room + lead);
+        if way.len < 2.0 * frame {
+            continue;
+        }
+        out[k - 1].to -= lead;
+        out[k].from -= lead;
+        (out[k].lead, out[k].into) = (lead, Some(way));
     }
     out
 }

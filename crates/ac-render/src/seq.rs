@@ -12,6 +12,7 @@
 mod clip;
 pub mod ops;
 mod picture;
+mod punch;
 mod shots;
 mod slices;
 mod sound;
@@ -19,6 +20,7 @@ mod ways;
 
 pub use clip::*;
 use picture::*;
+pub use punch::*;
 pub use shots::*;
 pub use slices::*;
 pub use sound::*;
@@ -237,19 +239,26 @@ fn on(seq: &Sequence) -> impl Iterator<Item = (&Clip, TrackKind)> {
 /// sound alone has the timeline in it already.)
 pub fn added(ctx: &Ctx) -> Option<String> {
     let seq = load(&ctx.dir).ok()?;
-    if !ctx.master().is_ok_and(|m| m.width > 0) || (seq.voice == 1.0 && on(&seq).next().is_none()) {
+    if !ctx.master().is_ok_and(|m| m.width > 0)
+        || (seq.voice == 1.0 && seq.punch.is_none() && on(&seq).next().is_none())
+    {
         return None;
     }
     let tracks: Vec<&Track> = seq.tracks.iter().filter(|t| !t.off).collect();
     let clips: Vec<&Clip> = on(&seq).map(|(c, _)| c).collect();
-    serde_json::to_string(&(seq.voice, tracks, clips))
+    serde_json::to_string(&(seq.voice, tracks, clips, &seq.punch))
         .ok()
         .map(|s| hash(&s))
 }
 
 /// Whether the timeline has pictures to lay over a video.
 pub fn pictured(ctx: &Ctx) -> bool {
-    load(&ctx.dir).is_ok_and(|seq| on(&seq).any(|(_, k)| k == TrackKind::Video))
+    load(&ctx.dir).is_ok_and(|seq| seen(&seq))
+}
+
+/// Whether it changes what is seen: pictures of its own, or the recording's closer.
+fn seen(seq: &Sequence) -> bool {
+    seq.punch.is_some() || on(seq).any(|(_, k)| k == TrackKind::Video)
 }
 
 fn beside(file: &Path) -> PathBuf {
@@ -276,8 +285,8 @@ pub fn over(
     fps: f64,
     resolve: &dyn Fn(&Clip) -> Option<Media>,
 ) -> Result<Vec<String>> {
-    let seq = load(&ctx.dir)?;
-    if !on(&seq).any(|(_, k)| k == TrackKind::Video) {
+    let seq = load(&ctx.dir)?.sounded();
+    if !seen(&seq) {
         return mix(ctx, file, plan, None, resolve);
     }
     let (media, missing) = prepare(ctx, &seq, frame.0, resolve)?;
@@ -302,6 +311,9 @@ pub fn over(
         {
             s.what = What::Gap;
         }
+    }
+    if let Some(p) = seq.punch.as_ref() {
+        shots = punched(shots, p, plan, fps);
     }
     let work = file.with_file_name("timeline");
     ctx.begin_task("scenes", ctx.derived("logs/seq.log"));
@@ -369,7 +381,7 @@ fn make(
 ) -> Result<(PathBuf, Vec<String>, Option<Slices>)> {
     let _alone = edit::alone(ctx)?;
     let of = (made_of(&ctx.dir), seen_of(&ctx.dir)); // as read: a change while it renders is not in it
-    let seq = load(&ctx.dir)?;
+    let seq = load(&ctx.dir)?.sounded();
     let recorded = ctx.master()?.duration_s;
     let picture = ctx.master()?.width > 0;
     // A recording of sound alone: its made video is also the picture videos are cut from. An
@@ -416,6 +428,9 @@ fn make(
         {
             s.what = What::Gap;
         }
+    }
+    if let Some(p) = seq.punch.as_ref().filter(|_| picture) {
+        shots = punched(shots, p, &plan, look.fps);
     }
     let cache = ctx.derived(if draft { "seq/draft" } else { "seq/full" });
     // The stretches of the edit that are wanted, with a little around them.
