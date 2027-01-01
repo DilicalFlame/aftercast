@@ -123,7 +123,7 @@ pub enum Kind {
 }
 
 /// A stretch of the source in the render, played `speed` times faster.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Seg {
     pub start: f64,
     pub end: f64,

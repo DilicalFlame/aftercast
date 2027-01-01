@@ -207,17 +207,8 @@ fn over(s: &mut Sequence) -> String {
         return t.id.clone();
     }
     let id = format!("v{}", video.len() + 1);
-    s.tracks.insert(
-        0,
-        seq::Track {
-            id: id.clone(),
-            kind: TrackKind::Video,
-            name: "Elements".into(),
-            off: false,
-            lock: false,
-            gain: 1.0,
-        },
-    );
+    s.tracks
+        .insert(0, seq::Track::new(&id, TrackKind::Video, "Elements"));
     id
 }
 

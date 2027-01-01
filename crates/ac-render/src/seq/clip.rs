@@ -22,6 +22,9 @@ pub struct Sequence {
     /// what the tracks put there. Clips there are at seconds past the recording's length.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub tail: f64,
+    /// What a newer Aftercast wrote here and this one does not know: kept as it is.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Default for Sequence {
@@ -34,6 +37,7 @@ impl Default for Sequence {
             clips: Vec::new(),
             voice: 1.0,
             tail: 0.0,
+            extra: Default::default(),
         }
     }
 }
@@ -72,6 +76,23 @@ pub struct Track {
     /// A sound track's level, over each clip's own: 1 as it is.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub gain: f64,
+    /// What a newer Aftercast wrote here and this one does not know: kept as it is.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Track {
+    pub fn new(id: &str, kind: TrackKind, name: &str) -> Self {
+        Self {
+            id: id.into(),
+            kind,
+            name: name.into(),
+            off: false,
+            lock: false,
+            gain: 1.0,
+            extra: Default::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,14 +107,7 @@ pub const VOICEOVER: &str = "a1";
 
 /// The tracks a new timeline has. The voice is the edit itself, under all of them.
 pub(super) fn tracks() -> Vec<Track> {
-    let t = |id: &str, kind, name: &str| Track {
-        id: id.into(),
-        kind,
-        name: name.into(),
-        off: false,
-        lock: false,
-        gain: 1.0,
-    };
+    let t = Track::new;
     vec![
         t("v2", TrackKind::Video, "Overlays"),
         t("v1", TrackKind::Video, "Scenes"),
@@ -235,6 +249,9 @@ pub struct Clip {
     pub scene: Option<u32>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub label: String,
+    /// What a newer Aftercast wrote here and this one does not know: kept as it is.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// A picture's filters, as CSS has them (the page draws them that way): 1 leaves
@@ -525,6 +542,7 @@ impl Clip {
             style: None,
             scene: None,
             label: String::new(),
+            extra: Default::default(),
         }
     }
 }

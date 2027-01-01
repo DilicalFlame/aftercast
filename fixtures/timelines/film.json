@@ -1,0 +1,1112 @@
+{
+ "recorded": 120,
+ "plan": [
+  {
+   "start": 2.25,
+   "end": 118.5,
+   "speed": 1
+  }
+ ],
+ "seq": {
+  "size": [
+   1920,
+   1080
+  ],
+  "fps": 25,
+  "tail": 6,
+  "voice": 0.8,
+  "tracks": [
+   {
+    "id": "v3",
+    "kind": "video",
+    "name": "Names",
+    "lock": true
+   },
+   {
+    "id": "v2",
+    "kind": "video",
+    "name": "Overlays"
+   },
+   {
+    "id": "v1",
+    "kind": "video",
+    "name": "Scenes"
+   },
+   {
+    "id": "a1",
+    "kind": "audio",
+    "name": "Voice +"
+   },
+   {
+    "id": "a2",
+    "kind": "audio",
+    "name": "Effects"
+   },
+   {
+    "id": "a3",
+    "kind": "audio",
+    "name": "Music"
+   }
+  ],
+  "clips": [
+   {
+    "id": "c1",
+    "track": "v2",
+    "start": 20,
+    "end": 30,
+    "file": "imports/map.png",
+    "place": [
+     0.5,
+     0.5,
+     0.4,
+     0.3
+    ],
+    "group": "g1",
+    "keys": [
+     {
+      "at": 0,
+      "x": 0.5,
+      "y": 0.5
+     },
+     {
+      "at": 3,
+      "x": 0.2,
+      "y": 0.5,
+      "opacity": 0.4
+     }
+    ]
+   },
+   {
+    "id": "s1",
+    "track": "a2",
+    "start": 20,
+    "end": 26,
+    "file": "imports/wind.wav",
+    "group": "g1",
+    "pan": -0.5
+   },
+   {
+    "id": "c2",
+    "track": "v1",
+    "start": 40,
+    "end": 52.5,
+    "file": "imports/walk.mp4",
+    "from": 1,
+    "crop": [
+     0.1,
+     0,
+     0.8,
+     1
+    ],
+    "grade": {
+     "contrast": 1.2
+    }
+   },
+   {
+    "id": "c3",
+    "track": "v1",
+    "start": 121,
+    "end": 126,
+    "file": "imports/end.mp4",
+    "label": "The end"
+   }
+  ]
+ },
+ "cases": [
+  {
+   "change": {
+    "do": "remove",
+    "ids": [
+     "c2"
+    ],
+    "close": true
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 25,
+    "tail": 6,
+    "voice": 0.8,
+    "tracks": [
+     {
+      "id": "v3",
+      "kind": "video",
+      "name": "Names",
+      "lock": true
+     },
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v2",
+      "start": 20,
+      "end": 30,
+      "file": "imports/map.png",
+      "place": [
+       0.5,
+       0.5,
+       0.4,
+       0.3
+      ],
+      "group": "g1",
+      "keys": [
+       {
+        "at": 0,
+        "x": 0.5,
+        "y": 0.5
+       },
+       {
+        "at": 3,
+        "x": 0.2,
+        "y": 0.5,
+        "opacity": 0.4
+       }
+      ]
+     },
+     {
+      "id": "s1",
+      "track": "a2",
+      "start": 20,
+      "end": 26,
+      "file": "imports/wind.wav",
+      "group": "g1",
+      "pan": -0.5
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 107,
+      "end": 112,
+      "file": "imports/end.mp4",
+      "label": "The end"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "duplicate",
+    "ids": [
+     "c1",
+     "s1"
+    ]
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 25,
+    "tail": 6,
+    "voice": 0.8,
+    "tracks": [
+     {
+      "id": "v3",
+      "kind": "video",
+      "name": "Names",
+      "lock": true
+     },
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v2",
+      "start": 20,
+      "end": 30,
+      "file": "imports/map.png",
+      "place": [
+       0.5,
+       0.5,
+       0.4,
+       0.3
+      ],
+      "group": "g1",
+      "keys": [
+       {
+        "at": 0,
+        "x": 0.5,
+        "y": 0.5
+       },
+       {
+        "at": 3,
+        "x": 0.2,
+        "y": 0.5,
+        "opacity": 0.4
+       }
+      ]
+     },
+     {
+      "id": "s1",
+      "track": "a2",
+      "start": 20,
+      "end": 26,
+      "file": "imports/wind.wav",
+      "group": "g1",
+      "pan": -0.5
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 40,
+      "end": 52.5,
+      "file": "imports/walk.mp4",
+      "from": 1,
+      "crop": [
+       0.1,
+       0,
+       0.8,
+       1
+      ],
+      "grade": {
+       "contrast": 1.2
+      }
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 121,
+      "end": 126,
+      "file": "imports/end.mp4",
+      "label": "The end"
+     },
+     {
+      "id": "cnew2",
+      "track": "v2",
+      "start": 30,
+      "end": 40,
+      "file": "imports/map.png",
+      "place": [
+       0.5,
+       0.5,
+       0.4,
+       0.3
+      ],
+      "group": "gnew1",
+      "keys": [
+       {
+        "at": 0,
+        "x": 0.5,
+        "y": 0.5
+       },
+       {
+        "at": 3,
+        "x": 0.2,
+        "y": 0.5,
+        "opacity": 0.4
+       }
+      ]
+     },
+     {
+      "id": "cnew3",
+      "track": "a2",
+      "start": 30,
+      "end": 36,
+      "file": "imports/wind.wav",
+      "group": "gnew1",
+      "pan": -0.5
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "group",
+    "ids": [
+     "c1",
+     "s1"
+    ],
+    "on": false
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 25,
+    "tail": 6,
+    "voice": 0.8,
+    "tracks": [
+     {
+      "id": "v3",
+      "kind": "video",
+      "name": "Names",
+      "lock": true
+     },
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v2",
+      "start": 20,
+      "end": 30,
+      "file": "imports/map.png",
+      "place": [
+       0.5,
+       0.5,
+       0.4,
+       0.3
+      ],
+      "keys": [
+       {
+        "at": 0,
+        "x": 0.5,
+        "y": 0.5
+       },
+       {
+        "at": 3,
+        "x": 0.2,
+        "y": 0.5,
+        "opacity": 0.4
+       }
+      ]
+     },
+     {
+      "id": "s1",
+      "track": "a2",
+      "start": 20,
+      "end": 26,
+      "file": "imports/wind.wav",
+      "pan": -0.5
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 40,
+      "end": 52.5,
+      "file": "imports/walk.mp4",
+      "from": 1,
+      "crop": [
+       0.1,
+       0,
+       0.8,
+       1
+      ],
+      "grade": {
+       "contrast": 1.2
+      }
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 121,
+      "end": 126,
+      "file": "imports/end.mp4",
+      "label": "The end"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "crop",
+    "id": "c1",
+    "left": 0.25
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 25,
+    "tail": 6,
+    "voice": 0.8,
+    "tracks": [
+     {
+      "id": "v3",
+      "kind": "video",
+      "name": "Names",
+      "lock": true
+     },
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v2",
+      "start": 20,
+      "end": 30,
+      "file": "imports/map.png",
+      "place": [
+       0.6,
+       0.5,
+       0.3,
+       0.3
+      ],
+      "group": "g1",
+      "keys": [
+       {
+        "at": 0,
+        "x": 0.5,
+        "y": 0.5
+       },
+       {
+        "at": 3,
+        "x": 0.2,
+        "y": 0.5,
+        "opacity": 0.4
+       }
+      ],
+      "crop": [
+       0.25,
+       0,
+       0.75,
+       1
+      ]
+     },
+     {
+      "id": "s1",
+      "track": "a2",
+      "start": 20,
+      "end": 26,
+      "file": "imports/wind.wav",
+      "group": "g1",
+      "pan": -0.5
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 40,
+      "end": 52.5,
+      "file": "imports/walk.mp4",
+      "from": 1,
+      "crop": [
+       0.1,
+       0,
+       0.8,
+       1
+      ],
+      "grade": {
+       "contrast": 1.2
+      }
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 121,
+      "end": 126,
+      "file": "imports/end.mp4",
+      "label": "The end"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "crop",
+    "id": "c2",
+    "left": 0,
+    "right": 0
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 25,
+    "tail": 6,
+    "voice": 0.8,
+    "tracks": [
+     {
+      "id": "v3",
+      "kind": "video",
+      "name": "Names",
+      "lock": true
+     },
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v2",
+      "start": 20,
+      "end": 30,
+      "file": "imports/map.png",
+      "place": [
+       0.5,
+       0.5,
+       0.4,
+       0.3
+      ],
+      "group": "g1",
+      "keys": [
+       {
+        "at": 0,
+        "x": 0.5,
+        "y": 0.5
+       },
+       {
+        "at": 3,
+        "x": 0.2,
+        "y": 0.5,
+        "opacity": 0.4
+       }
+      ]
+     },
+     {
+      "id": "s1",
+      "track": "a2",
+      "start": 20,
+      "end": 26,
+      "file": "imports/wind.wav",
+      "group": "g1",
+      "pan": -0.5
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 40,
+      "end": 52.5,
+      "file": "imports/walk.mp4",
+      "from": 1,
+      "grade": {
+       "contrast": 1.2
+      }
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 121,
+      "end": 126,
+      "file": "imports/end.mp4",
+      "label": "The end"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "split",
+    "ids": [
+     "c2"
+    ],
+    "at": 41
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 25,
+    "tail": 6,
+    "voice": 0.8,
+    "tracks": [
+     {
+      "id": "v3",
+      "kind": "video",
+      "name": "Names",
+      "lock": true
+     },
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v2",
+      "start": 20,
+      "end": 30,
+      "file": "imports/map.png",
+      "place": [
+       0.5,
+       0.5,
+       0.4,
+       0.3
+      ],
+      "group": "g1",
+      "keys": [
+       {
+        "at": 0,
+        "x": 0.5,
+        "y": 0.5
+       },
+       {
+        "at": 3,
+        "x": 0.2,
+        "y": 0.5,
+        "opacity": 0.4
+       }
+      ]
+     },
+     {
+      "id": "s1",
+      "track": "a2",
+      "start": 20,
+      "end": 26,
+      "file": "imports/wind.wav",
+      "group": "g1",
+      "pan": -0.5
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 40,
+      "end": 43.25,
+      "file": "imports/walk.mp4",
+      "from": 1,
+      "crop": [
+       0.1,
+       0,
+       0.8,
+       1
+      ],
+      "grade": {
+       "contrast": 1.2
+      }
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 121,
+      "end": 126,
+      "file": "imports/end.mp4",
+      "label": "The end"
+     },
+     {
+      "id": "cnew1",
+      "track": "v1",
+      "start": 43.25,
+      "end": 52.5,
+      "file": "imports/walk.mp4",
+      "from": 4.25,
+      "crop": [
+       0.1,
+       0,
+       0.8,
+       1
+      ],
+      "grade": {
+       "contrast": 1.2
+      }
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "paste",
+    "at": 30,
+    "clips": [
+     {
+      "id": "x",
+      "track": "v9",
+      "start": 4,
+      "end": 9,
+      "on": 4,
+      "off": 9,
+      "kind": "video",
+      "file": "imports/x.png",
+      "into": "dip",
+      "scene": 3,
+      "group": "g7"
+     },
+     {
+      "id": "y",
+      "track": "a2",
+      "start": 5,
+      "end": 7,
+      "on": 5,
+      "off": 7,
+      "kind": "audio",
+      "file": "imports/y.wav",
+      "group": "g7"
+     }
+    ]
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 25,
+    "tail": 6,
+    "voice": 0.8,
+    "tracks": [
+     {
+      "id": "v3",
+      "kind": "video",
+      "name": "Names",
+      "lock": true
+     },
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v2",
+      "start": 20,
+      "end": 30,
+      "file": "imports/map.png",
+      "place": [
+       0.5,
+       0.5,
+       0.4,
+       0.3
+      ],
+      "group": "g1",
+      "keys": [
+       {
+        "at": 0,
+        "x": 0.5,
+        "y": 0.5
+       },
+       {
+        "at": 3,
+        "x": 0.2,
+        "y": 0.5,
+        "opacity": 0.4
+       }
+      ]
+     },
+     {
+      "id": "s1",
+      "track": "a2",
+      "start": 20,
+      "end": 26,
+      "file": "imports/wind.wav",
+      "group": "g1",
+      "pan": -0.5
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 40,
+      "end": 52.5,
+      "file": "imports/walk.mp4",
+      "from": 1,
+      "crop": [
+       0.1,
+       0,
+       0.8,
+       1
+      ],
+      "grade": {
+       "contrast": 1.2
+      }
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 121,
+      "end": 126,
+      "file": "imports/end.mp4",
+      "label": "The end"
+     },
+     {
+      "id": "cnew2",
+      "track": "v3",
+      "start": 32.25,
+      "end": 37.25,
+      "file": "imports/x.png",
+      "group": "gnew1"
+     },
+     {
+      "id": "cnew3",
+      "track": "a2",
+      "start": 33.25,
+      "end": 35.25,
+      "file": "imports/y.wav",
+      "group": "gnew1"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "add",
+    "what": {
+     "file": "imports/talk.wav",
+     "kind": "audio",
+     "label": "talk.wav",
+     "len": 8
+    },
+    "at": 10,
+    "track": "a1"
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 25,
+    "tail": 14,
+    "voice": 0.8,
+    "tracks": [
+     {
+      "id": "v3",
+      "kind": "video",
+      "name": "Names",
+      "lock": true
+     },
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v2",
+      "start": 20,
+      "end": 30,
+      "file": "imports/map.png",
+      "place": [
+       0.5,
+       0.5,
+       0.4,
+       0.3
+      ],
+      "group": "g1",
+      "keys": [
+       {
+        "at": 0,
+        "x": 0.5,
+        "y": 0.5
+       },
+       {
+        "at": 3,
+        "x": 0.2,
+        "y": 0.5,
+        "opacity": 0.4
+       }
+      ]
+     },
+     {
+      "id": "s1",
+      "track": "a2",
+      "start": 20,
+      "end": 26,
+      "file": "imports/wind.wav",
+      "group": "g1",
+      "pan": -0.5
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 40,
+      "end": 52.5,
+      "file": "imports/walk.mp4",
+      "from": 1,
+      "crop": [
+       0.1,
+       0,
+       0.8,
+       1
+      ],
+      "grade": {
+       "contrast": 1.2
+      }
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 121,
+      "end": 126,
+      "file": "imports/end.mp4",
+      "label": "The end"
+     },
+     {
+      "id": "cnew1",
+      "track": "a1",
+      "start": 126,
+      "end": 134,
+      "file": "imports/talk.wav",
+      "label": "talk.wav"
+     }
+    ]
+   }
+  }
+ ]
+}

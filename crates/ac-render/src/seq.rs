@@ -10,6 +10,7 @@
 //! the voice, music ducking under it.
 
 mod clip;
+pub mod ops;
 mod picture;
 mod shots;
 mod slices;

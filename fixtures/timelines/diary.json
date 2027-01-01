@@ -1,0 +1,2219 @@
+{
+ "recorded": 60,
+ "plan": [
+  {
+   "start": 0,
+   "end": 10,
+   "speed": 1
+  },
+  {
+   "start": 14,
+   "end": 30,
+   "speed": 1
+  },
+  {
+   "start": 33,
+   "end": 34,
+   "speed": 4
+  },
+  {
+   "start": 34,
+   "end": 60,
+   "speed": 1
+  }
+ ],
+ "seq": {
+  "size": [
+   1920,
+   1080
+  ],
+  "fps": 30,
+  "tracks": [
+   {
+    "id": "v2",
+    "kind": "video",
+    "name": "Overlays"
+   },
+   {
+    "id": "v1",
+    "kind": "video",
+    "name": "Scenes"
+   },
+   {
+    "id": "a1",
+    "kind": "audio",
+    "name": "Voice +"
+   },
+   {
+    "id": "a2",
+    "kind": "audio",
+    "name": "Effects"
+   },
+   {
+    "id": "a3",
+    "kind": "audio",
+    "name": "Music"
+   }
+  ],
+  "clips": [
+   {
+    "id": "c1",
+    "track": "v1",
+    "start": 0,
+    "end": 8,
+    "file": "imports/beach.jpg",
+    "label": "Beach",
+    "move": "in"
+   },
+   {
+    "id": "c2",
+    "track": "v1",
+    "start": 8,
+    "end": 20,
+    "file": "imports/train.mp4",
+    "from": 2.5,
+    "label": "Train",
+    "into": "whip-left 0.4"
+   },
+   {
+    "id": "c3",
+    "track": "v1",
+    "start": 20,
+    "end": 41,
+    "file": "imports/rain.mp4",
+    "label": "Rain",
+    "into": "dissolve",
+    "out": "dip"
+   },
+   {
+    "id": "t1",
+    "track": "v2",
+    "start": 5,
+    "end": 18,
+    "text": "One day\nby the sea",
+    "place": [
+     0,
+     0.72,
+     1,
+     0
+    ],
+    "fade_in": 0.3,
+    "fade_out": 0.3,
+    "label": "One day"
+   },
+   {
+    "id": "s1",
+    "track": "a3",
+    "start": 0,
+    "end": 60,
+    "file": "imports/piano.mp3",
+    "gain": 0.35,
+    "duck": true,
+    "loop": true,
+    "fade_in": 1,
+    "fade_out": 2,
+    "label": "Piano"
+   }
+  ]
+ },
+ "cases": [
+  {
+   "change": {
+    "do": "remove",
+    "ids": [
+     "c1"
+    ]
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 8,
+      "end": 20,
+      "file": "imports/train.mp4",
+      "from": 2.5,
+      "label": "Train",
+      "into": "whip-left 0.4"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 20,
+      "end": 41,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "remove",
+    "ids": [
+     "c1"
+    ],
+    "close": true
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 0,
+      "end": 8,
+      "file": "imports/train.mp4",
+      "from": 2.5,
+      "label": "Train",
+      "into": "whip-left 0.4"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 8,
+      "end": 29.25,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "remove",
+    "ids": [
+     "c2",
+     "t1"
+    ],
+    "close": true
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v1",
+      "start": 0,
+      "end": 8,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 8,
+      "end": 29.25,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "split",
+    "ids": [
+     "c2"
+    ],
+    "at": 9
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v1",
+      "start": 0,
+      "end": 8,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 8,
+      "end": 9,
+      "file": "imports/train.mp4",
+      "from": 2.5,
+      "label": "Train",
+      "into": "whip-left 0.4"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 20,
+      "end": 41,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     },
+     {
+      "id": "cnew1",
+      "track": "v1",
+      "start": 9,
+      "end": 20,
+      "file": "imports/train.mp4",
+      "from": 3.5,
+      "label": "Train"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "split",
+    "ids": [
+     "c1"
+    ],
+    "at": 3.2
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v1",
+      "start": 0,
+      "end": 3.2,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 8,
+      "end": 20,
+      "file": "imports/train.mp4",
+      "from": 2.5,
+      "label": "Train",
+      "into": "whip-left 0.4"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 20,
+      "end": 41,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     },
+     {
+      "id": "cnew1",
+      "track": "v1",
+      "start": 3.2,
+      "end": 8,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "duplicate",
+    "ids": [
+     "c1"
+    ]
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v1",
+      "start": 0,
+      "end": 8,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 8,
+      "end": 20,
+      "file": "imports/train.mp4",
+      "from": 2.5,
+      "label": "Train",
+      "into": "whip-left 0.4"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 20,
+      "end": 41,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     },
+     {
+      "id": "cnew1",
+      "track": "v1",
+      "start": 8,
+      "end": 20,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "duplicate",
+    "ids": [
+     "s1"
+    ]
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v1",
+      "start": 0,
+      "end": 8,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 8,
+      "end": 20,
+      "file": "imports/train.mp4",
+      "from": 2.5,
+      "label": "Train",
+      "into": "whip-left 0.4"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 20,
+      "end": 41,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     },
+     {
+      "id": "cnew1",
+      "track": "a3",
+      "start": 60,
+      "end": 112.25,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     }
+    ],
+    "tail": 52.25
+   }
+  },
+  {
+   "change": {
+    "do": "group",
+    "ids": [
+     "c1",
+     "t1"
+    ],
+    "on": true
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v1",
+      "start": 0,
+      "end": 8,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in",
+      "group": "gnew1"
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 8,
+      "end": 20,
+      "file": "imports/train.mp4",
+      "from": 2.5,
+      "label": "Train",
+      "into": "whip-left 0.4"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 20,
+      "end": 41,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day",
+      "group": "gnew1"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "add",
+    "what": {
+     "text": "Title"
+    },
+    "at": 12
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v1",
+      "start": 0,
+      "end": 8,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 8,
+      "end": 20,
+      "file": "imports/train.mp4",
+      "from": 2.5,
+      "label": "Train",
+      "into": "whip-left 0.4"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 20,
+      "end": 41,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     },
+     {
+      "id": "tnew1",
+      "track": "v2",
+      "start": 16,
+      "end": 20,
+      "text": "Title",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "Title"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "add",
+    "what": {
+     "asset": 7,
+     "label": "The sea at night",
+     "kind": "image",
+     "w": 3000,
+     "h": 2000
+    },
+    "at": 12,
+    "track": "v1"
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v1",
+      "start": 0,
+      "end": 8,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 8,
+      "end": 20,
+      "file": "imports/train.mp4",
+      "from": 2.5,
+      "label": "Train",
+      "into": "whip-left 0.4"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 20,
+      "end": 41,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     },
+     {
+      "id": "cnew1",
+      "track": "v1",
+      "start": 16,
+      "end": 21,
+      "asset": 7,
+      "label": "The sea at night",
+      "move": "in"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "add",
+    "what": {
+     "asset": 8,
+     "label": "A lift",
+     "kind": "video",
+     "len": 22,
+     "w": 1080,
+     "h": 1920
+    },
+    "at": 45,
+    "track": "v2"
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v1",
+      "start": 0,
+      "end": 8,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 8,
+      "end": 20,
+      "file": "imports/train.mp4",
+      "from": 2.5,
+      "label": "Train",
+      "into": "whip-left 0.4"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 20,
+      "end": 41,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     },
+     {
+      "id": "cnew1",
+      "track": "v2",
+      "start": 52.75,
+      "end": 60,
+      "asset": 8,
+      "label": "A lift",
+      "fit": "contain",
+      "place": [
+       0.62,
+       0.06,
+       0.33,
+       0
+      ],
+      "fade_in": 0.25,
+      "fade_out": 0.25
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "add",
+    "what": {
+     "asset": 9,
+     "label": "Slow piano",
+     "kind": "audio",
+     "len": 200
+    },
+    "at": 2,
+    "track": "a3"
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v1",
+      "start": 0,
+      "end": 8,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 8,
+      "end": 20,
+      "file": "imports/train.mp4",
+      "from": 2.5,
+      "label": "Train",
+      "into": "whip-left 0.4"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 20,
+      "end": 41,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     },
+     {
+      "id": "snew1",
+      "track": "a3",
+      "start": 2,
+      "end": 60,
+      "asset": 9,
+      "label": "Slow piano",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "add",
+    "what": {
+     "asset": 9,
+     "label": "Slow piano",
+     "kind": "audio",
+     "len": 200
+    },
+    "at": 2,
+    "track": "a2"
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v1",
+      "start": 0,
+      "end": 8,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 8,
+      "end": 20,
+      "file": "imports/train.mp4",
+      "from": 2.5,
+      "label": "Train",
+      "into": "whip-left 0.4"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 20,
+      "end": 41,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     },
+     {
+      "id": "snew1",
+      "track": "a2",
+      "start": 2,
+      "end": 8,
+      "asset": 9,
+      "label": "Slow piano"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "add",
+    "what": {
+     "file": "imports/boat.mp4",
+     "kind": "video",
+     "label": "boat.mp4",
+     "len": 9.5,
+     "sound": true
+    },
+    "at": 20
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     },
+     {
+      "id": "a4",
+      "kind": "audio",
+      "name": "Audio"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v1",
+      "start": 0,
+      "end": 8,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 8,
+      "end": 20,
+      "file": "imports/train.mp4",
+      "from": 2.5,
+      "label": "Train",
+      "into": "whip-left 0.4"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 20,
+      "end": 41,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     },
+     {
+      "id": "cnew1",
+      "track": "v2",
+      "start": 24,
+      "end": 37.25,
+      "file": "imports/boat.mp4",
+      "label": "boat.mp4",
+      "fit": "contain",
+      "group": "gnew3"
+     },
+     {
+      "id": "cnew2",
+      "track": "a4",
+      "start": 24,
+      "end": 37.25,
+      "file": "imports/boat.mp4",
+      "label": "boat.mp4",
+      "group": "gnew3"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "add",
+    "what": {
+     "file": "imports/boat.mp4",
+     "kind": "video",
+     "label": "boat.mp4",
+     "len": 9.5,
+     "sound": true
+    },
+    "at": 43
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     },
+     {
+      "id": "a4",
+      "kind": "audio",
+      "name": "Audio"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v1",
+      "start": 0,
+      "end": 8,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 8,
+      "end": 20,
+      "file": "imports/train.mp4",
+      "from": 2.5,
+      "label": "Train",
+      "into": "whip-left 0.4"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 20,
+      "end": 41,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     },
+     {
+      "id": "cnew1",
+      "track": "v2",
+      "start": 50.75,
+      "end": 60.25,
+      "file": "imports/boat.mp4",
+      "label": "boat.mp4",
+      "fit": "contain",
+      "group": "gnew3"
+     },
+     {
+      "id": "cnew2",
+      "track": "a4",
+      "start": 50.75,
+      "end": 60.25,
+      "file": "imports/boat.mp4",
+      "label": "boat.mp4",
+      "group": "gnew3"
+     }
+    ],
+    "tail": 0.25
+   }
+  },
+  {
+   "change": {
+    "do": "replace",
+    "id": "c2",
+    "asset": 7,
+    "label": "The sea at night"
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v1",
+      "start": 0,
+      "end": 8,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 8,
+      "end": 20,
+      "from": 0,
+      "label": "The sea at night",
+      "into": "whip-left 0.4",
+      "asset": 7
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 20,
+      "end": 41,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "track",
+    "id": "v2",
+    "set": {
+     "off": true
+    }
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays",
+      "off": true
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v1",
+      "start": 0,
+      "end": 8,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 8,
+      "end": 20,
+      "file": "imports/train.mp4",
+      "from": 2.5,
+      "label": "Train",
+      "into": "whip-left 0.4"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 20,
+      "end": 41,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "add-track",
+    "kind": "video"
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v3",
+      "kind": "video",
+      "name": "Overlays 3"
+     },
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v1",
+      "start": 0,
+      "end": 8,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 8,
+      "end": 20,
+      "file": "imports/train.mp4",
+      "from": 2.5,
+      "label": "Train",
+      "into": "whip-left 0.4"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 20,
+      "end": 41,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "add-track",
+    "kind": "audio"
+   },
+   "after": {
+    "size": [
+     1920,
+     1080
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Overlays"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a2",
+      "kind": "audio",
+      "name": "Effects"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     },
+     {
+      "id": "a5",
+      "kind": "audio",
+      "name": "Sounds 5"
+     }
+    ],
+    "clips": [
+     {
+      "id": "c1",
+      "track": "v1",
+      "start": 0,
+      "end": 8,
+      "file": "imports/beach.jpg",
+      "label": "Beach",
+      "move": "in"
+     },
+     {
+      "id": "c2",
+      "track": "v1",
+      "start": 8,
+      "end": 20,
+      "file": "imports/train.mp4",
+      "from": 2.5,
+      "label": "Train",
+      "into": "whip-left 0.4"
+     },
+     {
+      "id": "c3",
+      "track": "v1",
+      "start": 20,
+      "end": 41,
+      "file": "imports/rain.mp4",
+      "label": "Rain",
+      "into": "dissolve",
+      "out": "dip"
+     },
+     {
+      "id": "t1",
+      "track": "v2",
+      "start": 5,
+      "end": 18,
+      "text": "One day\nby the sea",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "One day"
+     },
+     {
+      "id": "s1",
+      "track": "a3",
+      "start": 0,
+      "end": 60,
+      "file": "imports/piano.mp3",
+      "gain": 0.35,
+      "duck": true,
+      "loop": true,
+      "fade_in": 1,
+      "fade_out": 2,
+      "label": "Piano"
+     }
+    ]
+   }
+  }
+ ]
+}

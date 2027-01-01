@@ -1,0 +1,187 @@
+{
+ "recorded": 30,
+ "plan": [
+  {
+   "start": 0,
+   "end": 30,
+   "speed": 1
+  }
+ ],
+ "seq": {
+  "size": [
+   1080,
+   1920
+  ],
+  "fps": 30,
+  "tracks": [
+   {
+    "id": "v1",
+    "kind": "video",
+    "name": "Scenes"
+   },
+   {
+    "id": "a1",
+    "kind": "audio",
+    "name": "Voice +"
+   },
+   {
+    "id": "a3",
+    "kind": "audio",
+    "name": "Music"
+   }
+  ],
+  "clips": []
+ },
+ "cases": [
+  {
+   "change": {
+    "do": "add",
+    "what": {
+     "text": "Title"
+    },
+    "at": 28
+   },
+   "after": {
+    "size": [
+     1080,
+     1920
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v2",
+      "kind": "video",
+      "name": "Titles"
+     },
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "tnew1",
+      "track": "v2",
+      "start": 28,
+      "end": 30,
+      "text": "Title",
+      "place": [
+       0,
+       0.72,
+       1,
+       0
+      ],
+      "fade_in": 0.3,
+      "fade_out": 0.3,
+      "label": "Title"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "add",
+    "what": {
+     "asset": 7,
+     "label": "The sea at night",
+     "whole": true
+    },
+    "at": 0
+   },
+   "after": {
+    "size": [
+     1080,
+     1920
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "cnew1",
+      "track": "v1",
+      "start": 0,
+      "end": 30,
+      "asset": 7,
+      "label": "The sea at night"
+     }
+    ]
+   }
+  },
+  {
+   "change": {
+    "do": "add",
+    "what": {
+     "asset": 7,
+     "label": "The sea at night",
+     "kind": "image",
+     "w": 3000,
+     "h": 2000
+    },
+    "at": 27,
+    "track": "v1"
+   },
+   "after": {
+    "size": [
+     1080,
+     1920
+    ],
+    "fps": 30,
+    "tracks": [
+     {
+      "id": "v1",
+      "kind": "video",
+      "name": "Scenes"
+     },
+     {
+      "id": "a1",
+      "kind": "audio",
+      "name": "Voice +"
+     },
+     {
+      "id": "a3",
+      "kind": "audio",
+      "name": "Music"
+     }
+    ],
+    "clips": [
+     {
+      "id": "cnew1",
+      "track": "v1",
+      "start": 27,
+      "end": 30,
+      "asset": 7,
+      "label": "The sea at night",
+      "move": "in"
+     }
+    ]
+   }
+  }
+ ]
+}
