@@ -7,7 +7,7 @@
   import { onMount, untrack } from "svelte";
   import { view, zoom, app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, beside, clipsOn, trackOf, media, scenesTrack, copy, clipMenu, cutMenu, laneMenu, aim, aimed as lit, adrift, soundOf, halves, crossings, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, addImport, picked, choose, markers, markerAt, PAINT, setWaits, dB, gainOf, setVoice, live, trySeq, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
+  import { tlx, beside, clipsOn, media, scenesTrack, clipMenu, cutMenu, laneMenu, aim, aimed as lit, soundOf, crossings, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, addImport, picked, choose, setWaits, dB, gainOf, setVoice, live, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import { innerHeight } from "svelte/reactivity/window";
   import { sized } from "../ui/sized.svelte.js";
@@ -20,6 +20,7 @@
   import { add } from "./elements.svelte.js";
   import Notes from "./timeline/Notes.svelte";
   import Cross from "./timeline/Cross.svelte";
+  import Signs from "./timeline/Signs.svelte";
   import { aimed, CURSOR, grabber, said } from "./timeline/Drag.js";
   import { saveSeq, openPanel, publish, loadPublish } from "./core.svelte.js";
 
@@ -98,17 +99,12 @@
     ghost = { x, w: ((f.len ?? 5) / axis.span) * W, top: r.top, h: r.h - GAP, how: goes(e) };
   }
   $effect(() => { if (!tlx.carried) ghost = null; });
-  // The markers on a clip, where they stand on it.
-  const on = c => { axis; return markers().filter(m => m.clip === c.id && markerAt(m) != null).map(m => ({ m, x: X(c.start) + ((markerAt(m) - ax(c.start)) / axis.span) * W })); };
   function laneCtx(e, t) { e.preventDefault(); e.stopPropagation(); if (e.target.closest(".clip")) return; menu(e, laneMenu(e, t.id, at(e))); }
   function clipCtx(e, c) { // at a cut, what can be done with the cut comes first
     e.preventDefault(); e.stopPropagation();
     const { side } = aimed(e, c), by = side && beside(c, side), next = side === "start" ? c : by, own = clipMenu(e, c);
     menu(e, by && soundOf(next) ? [...cutMenu(next.id), "-", ...own] : own);
   }
-  // Where a sound goes on over what is not its picture, in pixels from its start: [left, width].
-  const overhang = c => { axis; const v = halves(c).find(o => trackOf(o)?.kind === "video"); if (!v) return []; const a = X(c.start), b = X(c.end), x = X(v.start), y = X(v.end); return [[0, x - a], [y - a, b - y]].filter(([, w]) => w > 2); };
-  const frames = c => { axis; const n = Math.round(adrift(c) * (app.Q.seq.fps || 30)); return n && `${n > 0 ? "+" : ""}${n} ${Math.abs(n) === 1 ? "frame" : "frames"}`; };
   function headCtx(e, t) { e.preventDefault(); e.stopPropagation(); menu(e, laneMenu(e, t.id, audio.currentTime)); }
 
   /* ---- the video's end, dragged: longer than the recording, or back to it ---- */
@@ -131,20 +127,6 @@
     el.addEventListener("wheel", over, { passive: false });
     return () => el.removeEventListener("wheel", over);
   });
-  /* ---- a sound's level, dragged on the clip: top +12 dB, bottom -40 dB ---- */
-  const TOP = 12, LOW = -40, lvl = c => Math.max(0, Math.min(100, ((Math.max(LOW, dB(c.gain ?? 1)) - LOW) / (TOP - LOW)) * 100));
-  let showDb = $state(null); // { id, d } while dragged
-  function level(e, c) {
-    if (e.button) return; e.stopPropagation(); e.preventDefault(); choose(c.id);
-    const r = e.currentTarget.parentElement.getBoundingClientRect();
-    const move = ev => {
-      const f = 1 - Math.max(0, Math.min(1, (ev.clientY - r.top - 3) / (r.height - 6))), d = Math.round((LOW + f * (TOP - LOW)) * 2) / 2;
-      const s = copy(), x = s.clips.find(y => y.id === c.id); x.gain = gainOf(d); if (x.gain === 1) delete x.gain;
-      trySeq(s); showDb = { id: c.id, d };
-    };
-    const up = () => { removeEventListener("pointermove", move); if (showDb) saveSeq(JSON.parse(JSON.stringify(app.Q.seq))); showDb = null; };
-    addEventListener("pointermove", move); addEventListener("pointerup", up, { once: true });
-  }
   /* ---- the joins between scenes: their transitions, chosen there ---- */
   let joins = $derived.by(() => { axis; const id = scenesTrack(); if (!id) return []; const l = laid(id); return l.slice(1).map((x, i) => (x.a - l[i].b < 0.05 ? x.c : null)).filter(Boolean); });
   let head = $derived.by(() => { axis; return X(now); });
@@ -221,11 +203,7 @@
               style="{spot(r, at_)}" style:left="{x + 1}px" style:width="{Math.max(3, w - 3)}px" title={tip(c)}
               onpointerdown={e => grab(e, c)} onpointermove={e => point(e, c)} oncontextmenu={e => clipCtx(e, c)} ondblclick={e => twice(e, c)}>
               <Tile clip={c} {m} {x} {w} full={W} per={axis.span / W} sound={t.kind === "audio"} />
-              {#if t.kind === "audio"}{#each overhang(c) as [l, wide]}<i class="hang" style:left="{l}px" style:width="{wide}px"></i>{/each}{/if}
-              {#if frames(c)}<b class="drift" title="Its sound and its picture are not in step. Right click to bring them together">{frames(c)}</b>{/if}
-              {#each c.keys ?? [] as k}<i class="kf" style:left="{(k.at / axis.span) * W}px" title="A movement point"></i>{/each}
-              {#each on(c) as n (n.m.id)}<i class="note" style:left="{n.x - x - 5}px" style:background={PAINT[n.m.colour || "yellow"]} title={n.m.words || "A marker"}></i>{/each}
-              {#if t.kind === "audio" && w > 20 && picked().includes(c.id)}<i class="gain" style:bottom="{lvl(c)}%" title="{dB(c.gain ?? 1)} dB: drag up or down" onpointerdown={e => level(e, c)}></i>{#if showDb?.id === c.id}<b class="db">{showDb.d > 0 ? "+" : ""}{showDb.d} dB</b>{/if}{/if}
+              <Signs clip={c} {X} {W} per={axis.span / W} {x} {w} />
             </div>
           {/if}
         {/each}
@@ -272,14 +250,8 @@
   .scene { border-radius: 13px; } .sound { background: var(--panel); }
   .clip.held { cursor: grabbing; } .said { position: fixed; z-index: 20; padding: 4px 11px; border-radius: 9px; background: var(--text); color: var(--page); font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: pre; pointer-events: none; } .clip.lost { outline: 2px dashed var(--red); outline-offset: -2px; }
   .clip.on::after { content: ""; position: absolute; inset: 0; border: 2.5px solid var(--text); border-radius: inherit; pointer-events: none; }
-  .kf { position: absolute; bottom: 4px; width: 8px; height: 8px; margin-left: -4px; rotate: 45deg; background: var(--marigold); border-radius: 1px; }
-  .gain { position: absolute; left: 0; right: 0; height: 7px; margin-bottom: -3px; cursor: ns-resize; background: linear-gradient(var(--marigold), var(--marigold)) center / 100% 2px no-repeat; }
-  .db { position: absolute; right: 8px; top: 50%; translate: 0 -50%; font-size: 13px; background: var(--ink); padding: 1px 7px; border-radius: 7px; }
   .join { position: absolute; min-height: 0; z-index: 2; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--text); color: var(--page); opacity: 0; } .join.set, .join:hover, .join:focus-visible, .join.at { opacity: 1; } .join.at { background: var(--marigold); color: var(--on-marigold); }
   .hole { position: absolute; top: 0; border: 1.5px dashed var(--faint); border-radius: 13px; display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 14.5px; font-weight: 500; color: var(--dim); min-width: 0; overflow: hidden; } .hole :global(svg) { color: var(--marigold-text); flex: none; } .hole:hover { background: var(--panel); color: var(--text); }
-  .hang { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--ink) 45%, transparent); pointer-events: none; }
-  .drift { position: absolute; right: 5px; top: 3px; padding: 0 6px; border-radius: 6px; font-size: 12px; line-height: 17px; background: var(--red); color: var(--on-red); z-index: 2; }
-  .note { position: absolute; top: 0; width: 10px; height: 9px; clip-path: polygon(0 0, 100% 0, 100% 50%, 50% 100%, 0 50%); z-index: 2; }
   .ghost { position: absolute; z-index: 5; pointer-events: none; border-radius: 10px; } .overwrite { border: 2px solid var(--marigold); background: color-mix(in srgb, var(--marigold) 30%, transparent); } .insert { border-left: 3px solid var(--marigold); border-radius: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--marigold) 32%, transparent), transparent); }
   .tail { position: absolute; z-index: 3; top: 0; bottom: 0; width: 8px; cursor: ew-resize; touch-action: none; border-left: 2px solid var(--line); } .tail:hover, .tail.pulled { border-color: var(--marigold); }
   .tail span { position: absolute; right: 12px; top: 4px; font-size: 13px; font-weight: 600; white-space: nowrap; }
