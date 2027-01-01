@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use ac_core::Home;
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 
 use crate::{Result, db, normalize};
 
@@ -327,7 +327,9 @@ impl Catalog {
 
     /// Runs `work` as one write: thousands of rows take no longer than a few.
     pub fn together<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
-        let tx = self.conn.unchecked_transaction().map_err(db)?;
+        // The turn to write is taken first: one who has read before cannot wait for it.
+        let tx =
+            Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate).map_err(db)?;
         let done = work()?;
         tx.commit().map_err(db)?;
         Ok(done)
