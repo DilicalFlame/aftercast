@@ -79,8 +79,9 @@ pub fn reverse(
         if !sound && m.kind != MediaKind::Video {
             return Err("only a video or a sound plays backwards".into());
         }
-        let length = crate::favorites::played_at(plan, clip.end)
-            - crate::favorites::played_at(plan, clip.start);
+        let length = (crate::favorites::played_at(plan, clip.end)
+            - crate::favorites::played_at(plan, clip.start))
+            * clip.rate();
         let from = m.from + clip.from;
         let of = format!("{}|{from:.3}|{length:.3}", m.path.display());
         let name: String = Sha256::digest(of)

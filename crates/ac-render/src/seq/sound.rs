@@ -2,6 +2,32 @@
 
 use super::*;
 
+/// Its speed and its pitch, `dur` seconds of it. What stretches it keeps some back at the
+/// end, so it is given more than it is asked for.
+fn paced_sound(c: &Clip, dur: f64) -> String {
+    let (rate, mut pitch) = (c.rate(), 2_f64.powf(c.pitch.clamp(-24.0, 24.0) / 12.0));
+    let mut out = String::new();
+    let mut tempo = rate;
+    if c.tape && rate != 1.0 {
+        let hertz = (48000.0 * rate).round();
+        out = format!(",asetrate={hertz},aresample=48000");
+        tempo = 1.0;
+    }
+    if (tempo - 1.0).abs() < 1e-4 {
+        tempo = 1.0;
+    }
+    if (pitch - 1.0).abs() < 1e-4 {
+        pitch = 1.0;
+    }
+    if (tempo, pitch) != (1.0, 1.0) {
+        let _ = write!(
+            out,
+            ",apad=pad_dur=1,rubberband=tempo={tempo:.5}:pitch={pitch:.5}:window=short,atrim=duration={dur:.3}"
+        );
+    }
+    out
+}
+
 /// How long two sounds cross, and the curve they do it in.
 pub(super) type Crossing = Option<(f64, &'static str)>;
 
@@ -71,10 +97,12 @@ pub(super) fn sound(
             let label = format!("s{}", plain.len() + ducked.len());
             let _ = writeln!(
                 g,
-                "amovie={}{},atrim=start={:.3}:duration={dur:.3},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,volume={:.3}{pan},afade=t=in:d={fi:.3}{ci},afade=t=out:st={:.3}:d={fo:.3}{co},adelay={ms}:all=1[{label}];",
+                "amovie={}{},atrim=start={:.3}:duration={:.3},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo{},volume={:.3}{pan},afade=t=in:d={fi:.3}{ci},afade=t=out:st={:.3}:d={fo:.3}{co},adelay={ms}:all=1[{label}];",
                 quoted(&m.path),
                 if c.repeat { ":loop=0" } else { "" },
                 m.from,
+                dur * c.rate(),
+                paced_sound(c, dur),
                 (c.gain * t.gain).max(0.0),
                 dur - fo,
             );

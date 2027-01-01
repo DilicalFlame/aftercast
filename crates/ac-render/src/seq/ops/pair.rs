@@ -94,8 +94,8 @@ pub(super) fn lead(s: &mut Sequence, b: &Bench, id: &str, by: f64) -> Result<()>
 /// How far the sound of a clip is from where its picture is, in seconds: above 0, it is late.
 pub fn adrift(s: &Sequence, b: &Bench, id: &str) -> Result<f64> {
     let sound = sound_of(s, b, id)?;
-    let of = |c: &Clip| b.start(c) - c.from;
     let heard = find(s, &sound)?;
+    let of = |c: &Clip| b.start(c) + heard.shown_at(0.0) - (c.from - heard.from) / heard.rate();
     let halves = trim::halves(s, b, &sound)?;
     let same = |c: &&Clip| {
         kind(s, c) == Some(TrackKind::Video) && (c.asset, &c.file) == (heard.asset, &heard.file)
@@ -112,10 +112,11 @@ pub(super) fn step(s: &mut Sequence, b: &Bench, id: &str, slip: bool) -> Result<
     }
     let c = find_mut(s, &sound_of(s, b, id)?)?;
     if slip {
-        if c.from + by < 0.0 {
+        let from = c.source_at(by);
+        if from < 0.0 {
             return Err("Its sound does not begin early enough: move it into step".into());
         }
-        c.from = ms(c.from + by);
+        c.from = ms(from);
     } else {
         let (x, y) = (b.start(c) - by, b.end(c) - by);
         if x < 0.0 {

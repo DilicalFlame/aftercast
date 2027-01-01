@@ -8,7 +8,7 @@ use super::*;
 pub fn hear_file(
     ctx: &mut Ctx,
     file: &Path,
-    from: f64,
+    (from, speed): (f64, f64),
     at: [f64; 2],
     clip: Option<&str>,
 ) -> Result<usize> {
@@ -19,10 +19,16 @@ pub fn hear_file(
     }
     let wav = ctx.derived("heard.wav");
     ctx.begin_task("pauses", ctx.derived("logs/edit.log"));
-    let (ss, t) = (format!("{from:.3}"), format!("{length:.3}"));
+    let (ss, t) = (
+        format!("{:.3}", from * speed),
+        format!("{:.3}", length * speed),
+    );
     let mut args: Vec<OsString> = vec!["-ss".into(), ss.into(), "-t".into(), t.into()];
     args.extend(["-i".into(), file.into()]);
     args.extend(["-vn", "-ac", "1", "-ar", "16000"].map(OsString::from));
+    if speed != 1.0 {
+        args.extend(["-af".into(), format!("rubberband=tempo={speed:.5}").into()]);
+    }
     args.extend(["-y".into(), wav.clone().into()]);
     let cut = tool::ffmpeg(ctx, args, length);
     let quiet = cut.and_then(|_| {

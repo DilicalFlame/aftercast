@@ -1,6 +1,8 @@
 //! `aftercast clip`: changes to the timeline, the same ones the editor makes
 //! (`ac_render::seq::ops`), and the one place where a change is made to a project.
 
+mod files;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -46,6 +48,7 @@ pub fn change(home: &Home, ctx: &mut Ctx, what: &Do, original: bool) -> Words<Do
     if let Do::Lift { voice, .. } | Do::Extract { voice, .. } = &mut what {
         *voice &= before.voice_aim;
     }
+    from_files(home, ctx, &before, &plan, recorded, &mut what)?;
     let cuts = edit::load(&ctx.dir)?; // put back when it does not come to a change
     if !original && let Some((at, len)) = waits(home, ctx, &before, &plan, recorded, &what)? {
         // The voice first: what the change is worked out with is the edit that waits.
@@ -55,7 +58,7 @@ pub fn change(home: &Home, ctx: &mut Ctx, what: &Do, original: bool) -> Words<Do
             source: &|_| None,
         };
         let at = edit::set_wait(&ctx.dir, bench.rec(at), len, recorded)?;
-        if let Do::Insert { at: to, .. } = &mut what {
+        if let Do::Insert { at: to, .. } | Do::Freeze { at: to, .. } = &mut what {
             from = ops::make_way(&from, &bench, at);
             plan = edit::plan_for(ctx)?;
             *to = seq::edit_at(&plan, at);
@@ -103,6 +106,74 @@ pub fn change(home: &Home, ctx: &mut Ctx, what: &Do, original: bool) -> Words<Do
     })
 }
 
+/// Makes ready what a change needs of the files: the still a clip stands on, and the second
+/// where another take sounds the same.
+fn from_files(
+    home: &Home,
+    ctx: &Ctx,
+    seq: &seq::Sequence,
+    plan: &[Seg],
+    recorded: f64,
+    what: &mut Do,
+) -> Words<()> {
+    let ffmpeg = &ctx.config.paths.ffmpeg;
+    let bench = Bench {
+        plan,
+        recorded,
+        source: &|_| None,
+    };
+    let clip = |id: &str| {
+        let c = seq.clips.iter().find(|c| c.id == id);
+        c.ok_or_else(|| format!("There is no clip {id} on the timeline"))
+    };
+    let plays = |seq: &seq::Sequence, id: &str| {
+        let found = board_cmd::media(home, &ctx.dir, seq).remove(id);
+        found.ok_or("The clip's file is not there")
+    };
+    match what {
+        Do::Freeze {
+            id,
+            at,
+            file: file @ None,
+            ..
+        } => {
+            let c = clip(id)?;
+            let (on, off) = (bench.edit(c.start), bench.edit(c.end));
+            if *at < on + 0.01 || *at > off + 0.05 {
+                return Err("Put the playhead on the clip first".into());
+            }
+            let m = plays(seq, id)?;
+            let last = (*at - on - 1.0 / seq.fps).max(0.0);
+            let second = m.from + c.source_at(last);
+            *file = Some(files::still(ffmpeg, &ctx.dir, &m, second)?);
+        }
+        Do::Replace {
+            id,
+            asset,
+            file,
+            from,
+            by_sound: true,
+            ..
+        } => {
+            let c = clip(id)?;
+            let was = plays(seq, id)?;
+            let mut with = seq.clone();
+            let n = with
+                .clips
+                .iter_mut()
+                .find(|n| n.id == *id)
+                .expect("found above");
+            (n.asset, n.file) = (*asset, file.clone());
+            let to = plays(&with, id)?;
+            let len = (bench.edit(c.end) - bench.edit(c.start)) * c.rate();
+            let part = (was.from + c.from, len);
+            *from = (files::same_sound(ffmpeg, &was.path, part, &to.path)? - to.from).max(0.0);
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// Where a change makes the voice wait, in seconds of the edit, and how long; none: the voice
 /// goes on as it is.
 fn waits(
@@ -115,6 +186,12 @@ fn waits(
 ) -> Words<Option<(f64, Option<f64>)>> {
     match what {
         Do::Wait { at, len } => Ok(Some((*at, *len))),
+        Do::Freeze {
+            at,
+            len,
+            voice: true,
+            ..
+        } if *at < edit::length(plan) - 0.05 => Ok(Some((*at, Some(*len)))),
         Do::Insert {
             what,
             at,
@@ -297,11 +374,78 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
         },
         A::Duplicate { ids } => Do::Duplicate { ids },
         A::Group { ids, apart } => Do::Group { ids, on: !apart },
-        A::Replace { id, asset } => Do::Replace {
+        A::Replace {
             id,
-            asset,
-            label: asset_new(home, asset)?.label,
+            what,
+            from,
+            by_sound,
+            slow,
+        } => {
+            let n = new(home, &ctx, what, false)?;
+            Do::Replace {
+                id,
+                asset: n.asset,
+                file: n.file,
+                label: n.label,
+                from: from.as_deref().map_or(Ok(0.0), time)?,
+                by_sound,
+                slow,
+                sound: n.sound,
+            }
+        }
+        A::Speed {
+            ids,
+            percent,
+            keep_length,
+            tape,
+            voice,
+        } => Do::Speed {
+            ids,
+            speed: percent / 100.0,
+            keep: keep_length,
+            tape: (tape || voice).then_some(tape),
         },
+        A::Freeze { id, at, len, voice } => Do::Freeze {
+            id,
+            // What is seen at that moment stays, so the still comes after it.
+            at: time(&at)? + 1.0 / fps,
+            len,
+            file: None,
+            voice,
+        },
+        A::Rejoin { ids } => Do::Rejoin { ids },
+        A::PasteSome {
+            from,
+            to,
+            place,
+            crop,
+            colours,
+            speed,
+            sound,
+            fades,
+            movement,
+            transitions,
+        } => {
+            let s = seq::load(&ctx.dir).map_err(usage)?;
+            let like = s.clips.into_iter().find(|c| c.id == from);
+            let like = like.ok_or_else(|| usage(format!("There is no clip {from}")))?;
+            let said = [
+                place,
+                crop,
+                colours,
+                speed,
+                sound,
+                fades,
+                movement,
+                transitions,
+            ];
+            let what = ops::SOME.iter().zip(said).filter(|x| x.1);
+            Do::PasteSome {
+                ids: to,
+                like: Box::new(like),
+                what: what.map(|x| x.0.0.to_owned()).collect(),
+            }
+        }
         A::Set { id, fields: f } => Do::Set {
             id,
             set: fields(&f)?,
@@ -530,7 +674,7 @@ fn list(ctx: &mut Ctx) -> Result<u8> {
             .clip
             .as_ref()
             .and_then(|id| s.clips.iter().find(|c| c.id == *id));
-        let at = clip.map_or(bench.edit(m.at), |c| bench.edit(c.start) + m.at - c.from);
+        let at = clip.map_or(bench.edit(m.at), |c| bench.edit(c.start) + c.shown_at(m.at));
         let on = clip.map(|c| format!(" on {}", c.id)).unwrap_or_default();
         println!("{:<4} marker{on} {at:.3}  {}", m.id, m.words);
     }

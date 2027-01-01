@@ -32,9 +32,24 @@ pub fn voiceover(
     }
     for &n in &due {
         let c = &clips[n];
-        edit::hear_file(ctx, &files[n], c.from, [c.start, c.end], Some(&c.id))?;
+        edit::hear_file(
+            ctx,
+            &files[n],
+            (c.from, c.speed),
+            [c.start, c.end],
+            Some(&c.id),
+        )?;
     }
     Ok((0, moved || !due.is_empty()))
+}
+
+/// What the lines heard from a clip say they are from: at another speed they are others, and
+/// are heard again.
+pub fn heard_as(c: &Clip) -> String {
+    match c.rate() {
+        1.0 => c.id.clone(),
+        speed => format!("{}@{speed}", c.id),
+    }
 }
 
 /// The clips lines were heard from, to be heard again after the recording is.

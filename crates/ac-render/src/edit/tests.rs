@@ -431,6 +431,7 @@ fn lines_follow_the_clip_they_were_heard_from() {
         start: 30.0,
         end: 34.0,
         from: 0.0,
+        speed: 1.0,
     };
     // Moved ten seconds on and trimmed to four: one line goes along, one is cut off.
     assert!(follow(&mut lines, std::slice::from_ref(&clip), &[]).is_empty());

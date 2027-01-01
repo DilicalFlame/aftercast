@@ -39,7 +39,7 @@ fn hole(s: &mut Sequence, b: &Bench, tracks: &[String], (from, to): (f64, f64), 
         }
         if y > to + 0.01 {
             if b.runs(c) {
-                c.from = ms(c.from + to - x);
+                c.from = ms(c.source_at(to - x));
             }
             c.start = b.at(to);
             return true;

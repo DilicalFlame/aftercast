@@ -154,6 +154,9 @@ pub(super) fn part(
             },
         };
     };
+    let runs = matches!(m.kind, MediaKind::Video | MediaKind::Audio);
+    let rate = clip.filter(|_| runs).map_or(1.0, Clip::rate);
+    let begin = m.from + w0 * rate;
     let mut args: Vec<String> = match m.kind {
         MediaKind::Image => vec![
             "-loop".into(),
@@ -163,12 +166,12 @@ pub(super) fn part(
         ],
         MediaKind::Gif => vec!["-ignore_loop".into(), "0".into()],
         MediaKind::Video | MediaKind::Audio => {
-            vec!["-ss".into(), format!("{:.4}", m.from + w0)]
+            vec!["-ss".into(), format!("{begin:.4}")]
         }
     };
     args.extend([
         "-t".into(),
-        d.clone(),
+        format!("{:.4}", dur * rate),
         "-i".into(),
         m.path.to_string_lossy().into_owned(),
     ]);
@@ -190,6 +193,7 @@ pub(super) fn part(
             "split[a{n}][b{n}];[a{n}]scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},boxblur=24:2[g{n}];[b{n}]scale={bw}:{bh}:force_original_aspect_ratio=decrease[f{n}];[g{n}][f{n}]overlay=(W-w)/2:(H-h)/2"
         ),
     };
+    let pace = paced(rate);
     let mv = moving(*motion, w0, span, fps, fw, fh);
     let grade = clip.map_or_else(String::new, |c| c.grade.filters(w));
     let cut = clip.map_or_else(String::new, cut_and_flip);
@@ -197,7 +201,7 @@ pub(super) fn part(
         "setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration={d},trim=duration={d},setpts=PTS-STARTPTS[p{n}]"
     );
     let chain = match boxed {
-        None => format!("[{n}:v]fps={fps}{cut},{fitted}{mv}{grade},{end}"),
+        None => format!("[{n}:v]{pace}fps={fps}{cut},{fitted}{mv}{grade},{end}"),
         Some(c) => {
             let turn = tilted(c.tilt, (fw, fh)) + &turned(c.rotate);
             let (x, y) = (
@@ -205,7 +209,7 @@ pub(super) fn part(
                 (py * f64::from(h)).round() + f64::from(fh) / 2.0,
             );
             format!(
-                "[{n}:v]fps={fps}{cut},{fitted}{mv}{grade}{turn}[q{n}];color=c=black:s={w}x{h}:r={fps}[k{n}];[k{n}][q{n}]overlay=x={x}-w/2:y={y}-h/2:shortest=1,{end}"
+                "[{n}:v]{pace}fps={fps}{cut},{fitted}{mv}{grade}{turn}[q{n}];color=c=black:s={w}x{h}:r={fps}[k{n}];[k{n}][q{n}]overlay=x={x}-w/2:y={y}-h/2:shortest=1,{end}"
             )
         }
     };
@@ -215,13 +219,21 @@ pub(super) fn part(
         stamp: format!(
             "{} {:.4} {:?} {:?} {:.4} {:.4} {}",
             m.path.display(),
-            m.from + w0,
+            begin,
             fit,
             motion,
             w0,
             span,
             stamp(&m.path)
         ),
+    }
+}
+
+/// A picture that plays at this speed, before its frames are taken.
+pub(super) fn paced(rate: f64) -> String {
+    match rate {
+        1.0 => String::new(),
+        _ => format!("setpts=(PTS-STARTPTS)/{rate:.4},"),
     }
 }
 

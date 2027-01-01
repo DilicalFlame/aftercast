@@ -209,8 +209,10 @@ pub struct Said {
     pub voice: bool,
     pub start: f64,
     pub end: f64,
-    /// The second of its file it begins with.
+    /// The second of its file it begins with, as the clip plays it: at half the speed, its
+    /// tenth second is the twentieth.
     pub from: f64,
+    pub speed: f64,
 }
 
 /// Has the lines heard from `clips` go where the clips went, and leave with them: moved,

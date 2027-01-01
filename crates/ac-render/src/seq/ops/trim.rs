@@ -18,6 +18,8 @@ pub enum How {
     Slip,
     /// The clip moves between its neighbours, which give and take.
     Slide,
+    /// The same part of the source plays, faster or slower, in the time there is.
+    Stretch,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,8 +50,8 @@ fn span(s: &Sequence, b: &Bench, id: &str) -> Result<Span> {
         && matches!(src.kind, MediaKind::Video | MediaKind::Audio)
         && !c.repeat
     {
-        before = c.from;
-        after = (src.len.unwrap_or(f64::INFINITY) - c.from - (to - from)).max(0.0);
+        before = c.from / c.rate();
+        after = (c.shown_at(src.len.unwrap_or(f64::INFINITY)) - (to - from)).max(0.0);
     }
     Ok(Span {
         a: from,
@@ -60,7 +62,7 @@ fn span(s: &Sequence, b: &Bench, id: &str) -> Result<Span> {
 }
 
 /// The shortest a clip gets: two frames.
-fn least(s: &Sequence) -> f64 {
+pub(super) fn least(s: &Sequence) -> f64 {
     2.0 / s.fps
 }
 
@@ -72,7 +74,7 @@ fn edge(s: &mut Sequence, b: &Bench, id: &str, side: Side, to: f64) -> Result<()
         Side::End => c.end = b.at(to),
         Side::Start => {
             if b.runs(c) {
-                c.from = ms((c.from + to - p.a).max(0.0));
+                c.from = ms(c.source_at(to - p.a).max(0.0));
             }
             c.start = b.at(to);
         }
@@ -184,6 +186,9 @@ pub(super) fn trim(
             let alone = how == How::Roll && beside(s, b, &h, side)?.is_none();
             let to = place(s, &h)? + by;
             one(s, b, &h, side, to, if alone { How::Trim } else { how })?;
+            if how == How::Stretch {
+                find_mut(s, &h)?.speed = find(s, id)?.speed;
+            }
         }
     }
     let end = s.clips.iter().map(|c| b.end(c)).fold(0.0, f64::max);
@@ -217,7 +222,7 @@ fn ripple(
             for id in &both {
                 let c = find_mut(s, id)?;
                 if b.runs(c) {
-                    c.from = ms((c.from - by).max(0.0));
+                    c.from = ms(c.source_at(-by).max(0.0));
                 }
                 let end = b.end(c) + by;
                 b.lay(c, p.a, end);
@@ -240,6 +245,7 @@ fn one(s: &mut Sequence, b: &Bench, id: &str, side: Side, to: f64, how: How) -> 
     let least = least(s);
     match how {
         How::Trim | How::Ripple => edge(s, b, id, side, fits(&p, least, side, to).max(0.0))?,
+        How::Stretch => pace::pull(s, b, id, side, to)?,
         How::Roll => {
             let other = beside(s, b, id, side)?
                 .ok_or("There is no clip right beside this edge to give or take")?;
@@ -261,7 +267,7 @@ fn one(s: &mut Sequence, b: &Bench, id: &str, side: Side, to: f64, how: How) -> 
                 return Err("A picture stands still: it has no other part to show".into());
             }
             let c = find_mut(s, id)?;
-            c.from = ms(to.min(c.from + p.after).max(0.0));
+            c.from = ms(to.min(c.source_at(p.after)).max(0.0));
         }
         How::Slide => {
             let (l, r) = (beside(s, b, id, Side::Start)?, beside(s, b, id, Side::End)?);

@@ -7,13 +7,17 @@ use std::collections::HashMap;
 
 mod add;
 mod marks;
+mod pace;
 mod pair;
 mod range;
+mod some;
 mod trim;
 use add::add;
 pub use marks::Note;
+pub use pace::through;
 pub use pair::adrift;
 pub use range::make_way;
+pub use some::SOME;
 pub use trim::{How, Side};
 
 /// One change to a timeline. Times are seconds of the edit, as it is watched.
@@ -65,12 +69,59 @@ pub enum Do {
         #[serde(default)]
         track: Option<String>,
     },
-    /// Plays another file from its start, and stays what it is.
+    /// Plays another file, and stays what it is.
     Replace {
         id: String,
-        asset: i64,
+        #[serde(default)]
+        asset: Option<i64>,
+        #[serde(default)]
+        file: Option<String>,
         #[serde(default)]
         label: String,
+        /// The second of it to begin with.
+        #[serde(default)]
+        from: f64,
+        /// Begins where it sounds as what is there does: `from` is found by who has the files.
+        #[serde(default)]
+        by_sound: bool,
+        /// One too short plays slower, to fill the time; else the clip gets shorter.
+        #[serde(default)]
+        slow: bool,
+        /// It has a sound, for the other half of the clip.
+        #[serde(default)]
+        sound: bool,
+    },
+    /// Faster or slower: what follows comes along, or with `keep` the clips stay as long.
+    Speed {
+        ids: Vec<String>,
+        speed: f64,
+        #[serde(default)]
+        keep: bool,
+        /// Its voice goes up and down with the speed; none: as it was.
+        #[serde(default)]
+        tape: Option<bool>,
+    },
+    /// The last picture of a clip before `at` stands still for `len` seconds, and what follows
+    /// makes room. `file` is that picture, made by who has the files; `voice`: it waits.
+    Freeze {
+        id: String,
+        at: f64,
+        len: f64,
+        #[serde(default)]
+        file: Option<String>,
+        #[serde(default)]
+        voice: bool,
+    },
+    /// Cuts through which one file goes on, joined again: those before these clips, or all.
+    Rejoin {
+        #[serde(default)]
+        ids: Vec<String>,
+    },
+    /// Some of what `like` has, by the names of [`SOME`], for these clips.
+    PasteSome {
+        ids: Vec<String>,
+        like: Box<Clip>,
+        what: Vec<String>,
     },
     /// Fields of a clip by their name in the file; null takes one away.
     Set {
@@ -414,13 +465,33 @@ pub fn apply(seq: &Sequence, b: &Bench, what: &Do) -> Result<Sequence> {
             bottom,
         } => crop(find_mut(&mut s, id)?, [*left, *top, *right, *bottom]),
         Do::Add { what, at, track } => add(&mut s, b, what, *at, track.as_deref())?,
-        Do::Replace { id, asset, label } => {
-            let c = find_mut(&mut s, id)?;
-            (c.asset, c.file, c.from) = (Some(*asset), None, 0.0);
-            if !label.is_empty() {
-                c.label = label.chars().take(80).collect();
-            }
+        Do::Replace {
+            id,
+            asset,
+            file,
+            label,
+            from,
+            slow,
+            sound,
+            ..
+        } => {
+            let to = (*asset, file.clone());
+            replace(&mut s, b, id, to, label, *from, (*slow, *sound))?;
         }
+        Do::Speed {
+            ids,
+            speed,
+            keep,
+            tape,
+        } => pace::speed(&mut s, b, ids, *speed, *keep, *tape)?,
+        Do::Freeze {
+            id, at, len, file, ..
+        } => {
+            let file = file.as_ref().ok_or("The still is not made yet")?;
+            pace::freeze(&mut s, b, id, (*at, *len), file)?;
+        }
+        Do::Rejoin { ids } => pace::rejoin(&mut s, b, ids)?,
+        Do::PasteSome { ids, like, what } => some::paste(&mut s, b, ids, like, what)?,
         Do::Set { id, set } => {
             let c = find_mut(&mut s, id)?;
             *c = with(c, set, &["id"])?;
@@ -488,6 +559,56 @@ fn with<T: Serialize + serde::de::DeserializeOwned>(
     serde_json::from_value(v).map_err(|e| format!("That does not fit: {e}"))
 }
 
+/// Has a clip play another file, and its other half too when both played the same and the new
+/// one has a picture and a sound.
+fn replace(
+    s: &mut Sequence,
+    b: &Bench,
+    id: &str,
+    (asset, file): (Option<i64>, Option<String>),
+    label: &str,
+    from: f64,
+    (slow, sound): (bool, bool),
+) -> Result<()> {
+    if asset.is_none() && file.is_none() {
+        return Err("Say what to put in its place".into());
+    }
+    let was = find(s, id)?.clone();
+    let mut all = vec![id.to_owned()];
+    if sound {
+        let same =
+            |h: &String| find(s, h).is_ok_and(|h| (h.asset, &h.file) == (was.asset, &was.file));
+        all.extend(trim::halves(s, b, id)?.into_iter().filter(same));
+    }
+    for id in all {
+        let c = find_mut(s, &id)?;
+        (c.asset, c.file, c.from) = (asset, file.clone(), ms(from.max(0.0)));
+        c.unreversed = None;
+        if !label.is_empty() {
+            c.label = label.chars().take(80).collect();
+        }
+        let c = c.clone();
+        let Some(all) = (b.source)(&c).filter(|_| b.runs(&c)).and_then(|s| s.len) else {
+            continue;
+        };
+        let (x, y) = (b.start(&c), b.end(&c));
+        let has = c.shown_at(all);
+        if c.repeat || has >= y - x - 0.01 {
+            continue;
+        }
+        if has <= 0.1 {
+            return Err("There is nothing left of the file from there".into());
+        }
+        let now = find_mut(s, &id)?;
+        if slow {
+            now.speed = fine((c.rate() * has / (y - x)).max(pace::PACE.0));
+        }
+        let has = now.shown_at(all).min(y - x);
+        b.lay(now, x, x + has);
+    }
+    Ok(())
+}
+
 fn remove(s: &mut Sequence, b: &Bench, ids: &[String], close: bool) -> Result<()> {
     let (mut gone, kept): (Vec<Clip>, Vec<Clip>) = std::mem::take(&mut s.clips)
         .into_iter()
@@ -541,7 +662,11 @@ fn split(s: &mut Sequence, b: &Bench, ids: &[String], at: f64) -> Result<()> {
             ..c.clone()
         };
         if b.runs(&c) {
-            d.from = ms(c.from + (at - b.start(&c)));
+            d.from = ms(c.source_at(at - b.start(&c)));
+        }
+        // Its movement goes on: the points before it are before its start.
+        for k in &mut d.keys {
+            k.at = ms(k.at - (at - b.start(&c)));
         }
         if let Some(l) = &c.link {
             let new = links.entry(l.clone()).or_insert_with(|| fresh(s, "l"));
@@ -718,6 +843,10 @@ pub fn named(what: &Do, seq: &Sequence, after: &Sequence) -> String {
             [one] => format!("Pasted {}", one.name(24)),
             _ => format!("Pasted {} clips", clips.len()),
         },
+        Do::Speed { ids, speed, .. } => format!("{} at {}%", all(ids), (speed * 100.0).round()),
+        Do::Freeze { id, .. } => format!("A still of {}", name(id)),
+        Do::Rejoin { .. } => "Joined cuts again".into(),
+        Do::PasteSome { ids, what, .. } => format!("Pasted {} on {}", what.join(", "), all(ids)),
         Do::Link { ids, on: true } => format!("Joined {} clips", ids.len()),
         Do::Link { .. } => "Let a picture and its sound go".into(),
         Do::Lead { id, sound } if *sound >= 0.0 => format!("Voice first: {}", name(id)),

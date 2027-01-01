@@ -653,3 +653,190 @@ fn lights_say_where_and_a_free_track_stays() {
         .is_err()
     );
 }
+
+#[test]
+fn a_clip_gets_slower_and_what_follows_comes_along() {
+    let (s, plan) = pairs();
+    let b = Bench {
+        plan: &plan,
+        recorded: 60.0,
+        source: &ten,
+    };
+    let run = |s: &Sequence, v: Value| apply(s, &b, &serde_json::from_value(v).unwrap()).unwrap();
+    let (seen, heard) = (s.clips[0].id.clone(), s.clips[1].id.clone());
+    let slow = run(&s, json!({"do": "speed", "ids": [seen], "speed": 0.5}));
+    assert_eq!(on(&slow, "v1"), [(0.0, 8.0, 1.0), (8.0, 12.0, 1.0)]);
+    assert_eq!(on(&slow, "a4"), on(&slow, "v1"));
+    assert_eq!(slow.clips[1].speed, 0.5);
+    // Split at any speed: the two halves play what the one played.
+    let split = run(&slow, json!({"do": "split", "ids": [heard], "at": 5.0}));
+    assert_eq!(on(&split, "v1")[..2], [(0.0, 5.0, 1.0), (5.0, 8.0, 3.5)]);
+    assert_eq!(on(&split, "a4"), on(&split, "v1"));
+    // As long as it was, and more of its source: no more than there is.
+    let fast = json!({"do": "speed", "ids": [seen], "speed": 3.0, "keep": true});
+    assert_eq!(on(&run(&s, fast), "v1"), [(0.0, 3.0, 1.0), (4.0, 8.0, 1.0)]);
+    // Back at its speed it is what it was.
+    let back = run(&slow, json!({"do": "speed", "ids": [seen], "speed": 1.0}));
+    assert_eq!(back, s);
+    // Trimmed and slipped by what is seen: three seconds are one and a half of its file.
+    let trim = json!({"do": "edge", "id": seen, "side": "start", "to": 3.0, "how": "trim"});
+    assert_eq!(on(&run(&slow, trim), "v1")[0], (3.0, 8.0, 2.5));
+    let on_to = json!({"do": "edge", "id": seen, "to": 99.0, "how": "ripple"});
+    assert_eq!(on(&run(&slow, on_to), "v1")[0], (0.0, 18.0, 1.0));
+    // An edge pulled stretches it, and it stays in step with a sound that leads.
+    let pull = json!({"do": "edge", "id": seen, "to": 2.0, "how": "stretch"});
+    let pulled = run(&s, pull);
+    assert_eq!(
+        (on(&pulled, "a4")[0], pulled.clips[0].speed),
+        ((0.0, 2.0, 1.0), 2.0)
+    );
+    let second = s.clips[2].id.clone();
+    let led = run(&s, json!({"do": "lead", "id": second, "sound": 0.5}));
+    for keep in [false, true] {
+        let v = json!({"do": "speed", "ids": [second], "speed": 0.5, "keep": keep});
+        let now = run(&led, v);
+        assert!(adrift(&now, &b, &second).unwrap().abs() < 0.002, "{keep}");
+    }
+}
+
+#[test]
+fn a_cut_through_which_a_file_goes_on_is_joined_again() {
+    let (mut s, plan) = pairs();
+    s.clips.iter_mut().for_each(|c| c.speed = 0.8);
+    let b = Bench {
+        plan: &plan,
+        recorded: 60.0,
+        source: &by_name,
+    };
+    let run = |s: &Sequence, v: Value| apply(s, &b, &serde_json::from_value(v).unwrap());
+    let seen = s.clips[0].id.clone();
+    s.clips[0].fade_out = 0.5;
+    s.clips[0].keys = vec![key()];
+    let mut cut = s.clone();
+    for at in [0.9, 1.7, 3.1] {
+        let id = cut
+            .clips
+            .iter()
+            .filter(|c| c.track == "v1")
+            .map(|c| (b.start(c), c.id.clone()));
+        let id = id
+            .filter(|c| c.0 < at)
+            .max_by(|p, q| p.0.total_cmp(&q.0))
+            .unwrap()
+            .1;
+        cut = run(&cut, json!({"do": "split", "ids": [id], "at": at})).unwrap();
+    }
+    assert_eq!((cut.clips.len(), through(&cut, &b).len()), (10, 6));
+    let mut joined = run(&cut, json!({"do": "rejoin"})).unwrap();
+    joined
+        .clips
+        .sort_by_key(|c| s.clips.iter().position(|o| o.id == c.id));
+    assert_eq!(joined, s);
+    // One in other colours is another look: that cut is meant.
+    let id = cut
+        .clips
+        .iter()
+        .find(|c| c.track == "v1" && c.id != seen && c.start < 3.0);
+    let id = id.unwrap().id.clone();
+    let grey = json!({"do": "set", "id": id, "set": {"grade": {"saturation": 0.0}}});
+    assert_eq!(through(&run(&cut, grey).unwrap(), &b).len(), 4);
+}
+
+#[test]
+fn only_what_is_named_is_pasted() {
+    let (s, plan) = pairs();
+    let b = Bench {
+        plan: &plan,
+        recorded: 60.0,
+        source: &ten,
+    };
+    let run = |s: &Sequence, v: Value| apply(s, &b, &serde_json::from_value(v).unwrap());
+    let mut like = s.clips[0].clone();
+    (like.gain, like.rotate, like.opacity) = (0.3, 20.0, 0.4);
+    like.grade.contrast = 1.4;
+    let id = s.clips[2].id.clone();
+    let paste = json!({"do": "paste-some", "ids": [id], "like": like, "what": ["colours"]});
+    let after = run(&s, paste).unwrap();
+    let mut want = s.clone();
+    (want.clips[2].grade.contrast, want.clips[2].opacity) = (1.4, 0.4);
+    assert_eq!(after, want);
+    let wrong = json!({"do": "paste-some", "ids": [id], "like": like, "what": ["smell"]});
+    assert!(run(&s, wrong).unwrap_err().contains("place"));
+    // Every field it names is one a clip has.
+    let full = serde_json::to_value(Clip {
+        fade_in: 1.0,
+        fade_out: 1.0,
+        speed: 2.0,
+        tape: true,
+        pitch: 1.0,
+        pan: 1.0,
+        gain: 0.5,
+        duck: true,
+        rotate: 1.0,
+        tilt: [1.0; 2],
+        flip_x: true,
+        flip_y: true,
+        opacity: 0.5,
+        motion: Move::In,
+        fit: Fit::Contain,
+        place: Some([0.0; 4]),
+        crop: Some([0.0; 4]),
+        anim_in: Some("pop".into()),
+        anim_out: Some("pop".into()),
+        into: Some("dip".into()),
+        out: Some("dip".into()),
+        keys: vec![key()],
+        grade: Grade {
+            blur: 1.0,
+            ..Grade::default()
+        },
+        ..s.clips[0].clone()
+    })
+    .unwrap();
+    for f in SOME.iter().flat_map(|x| x.1) {
+        assert!(full.get(f).is_some(), "{f}");
+    }
+}
+
+#[test]
+fn another_file_keeps_all_but_the_file() {
+    let (mut s, plan) = pairs();
+    s.clips[0].fade_in = 0.4;
+    let len = |c: &Clip| {
+        let len = if c.file.as_deref() == Some("short.mp4") {
+            3.0
+        } else {
+            10.0
+        };
+        Some(Source {
+            kind: by_name(c)?.kind,
+            len: Some(len),
+        })
+    };
+    let b = Bench {
+        plan: &plan,
+        recorded: 60.0,
+        source: &len,
+    };
+    let run = |v: Value| apply(&s, &b, &serde_json::from_value(v).unwrap()).unwrap();
+    let id = s.clips[0].id.clone();
+    let put = json!({"do": "replace", "id": id, "file": "short.mp4", "from": 1.0, "sound": true});
+    let gap = run(put.clone());
+    assert_eq!(on(&gap, "v1")[0], (0.0, 2.0, 1.0));
+    assert_eq!(on(&gap, "a4")[0], (0.0, 2.0, 1.0));
+    assert_eq!(
+        (gap.clips[0].fade_in, &gap.clips[0].link),
+        (0.4, &s.clips[0].link)
+    );
+    let mut slow = put;
+    slow["slow"] = json!(true);
+    let slow = run(slow);
+    assert_eq!(
+        (on(&slow, "v1")[0], slow.clips[0].speed),
+        ((0.0, 4.0, 1.0), 0.5)
+    );
+}
+
+fn key() -> Key {
+    serde_json::from_value(json!({"at": 1.0, "x": 0.2, "y": 0.5})).unwrap()
+}

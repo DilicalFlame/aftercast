@@ -252,10 +252,14 @@ pub(super) fn overlays(
                     quoted(&m.path)
                 ),
                 MediaKind::Gif => format!("movie={}:loop=0,fps={fps}", quoted(&m.path)),
+                // It is sought to a whole picture before that second, and what is too early
+                // is left out.
                 _ => format!(
-                    "movie={}:seek_point={:.3},fps={fps},setpts=PTS-STARTPTS",
+                    "movie={}:seek_point={:.3},trim=start={:.4},setpts=PTS-STARTPTS,{}fps={fps}",
                     quoted(&m.path),
-                    m.from
+                    m.from,
+                    m.from,
+                    paced(c.rate()),
                 ),
             };
             // A scene in front of another fills the frame, as it would underneath.

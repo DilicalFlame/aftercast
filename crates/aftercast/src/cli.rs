@@ -1384,8 +1384,73 @@ pub enum ClipAction {
         #[arg(long)]
         remove: bool,
     },
-    /// Play another asset in a clip's place
-    Replace { id: String, asset: i64 },
+    /// Play something else in a clip's place, all else as it is: an asset (a123) or a file
+    Replace {
+        id: String,
+        what: String,
+        /// The second of it to begin with
+        #[arg(long, conflicts_with = "by_sound")]
+        from: Option<String>,
+        /// Begin where it sounds as what is there does
+        #[arg(long)]
+        by_sound: bool,
+        /// Play one that is too short slower, so that it fills the time
+        #[arg(long)]
+        slow: bool,
+    },
+    /// Play clips faster or slower: 100 is as they were made
+    Speed {
+        #[arg(required = true)]
+        ids: Vec<String>,
+        /// Per cent
+        #[arg(long)]
+        percent: f64,
+        /// The clips stay as long as they are and play more or less of their file
+        #[arg(long)]
+        keep_length: bool,
+        /// Let the voice go up and down with the speed
+        #[arg(long, conflicts_with = "voice")]
+        tape: bool,
+        /// Keep the voice as high as it is
+        #[arg(long)]
+        voice: bool,
+    },
+    /// Let a clip stand still on the picture seen at a moment
+    Freeze {
+        id: String,
+        #[arg(long)]
+        at: String,
+        /// Seconds
+        #[arg(long, default_value_t = 2.0)]
+        len: f64,
+        /// Your voice waits while it stands
+        #[arg(long)]
+        voice: bool,
+    },
+    /// Join cuts again where one file goes on through them: before these clips, or all
+    Rejoin { ids: Vec<String> },
+    /// Give other clips some of what one has
+    PasteSome {
+        from: String,
+        #[arg(required = true)]
+        to: Vec<String>,
+        #[arg(long)]
+        place: bool,
+        #[arg(long)]
+        crop: bool,
+        #[arg(long)]
+        colours: bool,
+        #[arg(long)]
+        speed: bool,
+        #[arg(long)]
+        sound: bool,
+        #[arg(long)]
+        fades: bool,
+        #[arg(long)]
+        movement: bool,
+        #[arg(long)]
+        transitions: bool,
+    },
     /// Set fields of a clip as they are in ai/timeline.json: opacity=0.5 into=dissolve (empty: taken away)
     Set {
         id: String,

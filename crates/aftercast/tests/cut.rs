@@ -153,6 +153,173 @@ fn two_sounds_cross_without_a_dip() {
     }
 }
 
+/// One frame of a video, as it stands `at` seconds into it.
+fn frame(of: &Path, at: f64, to: PathBuf) -> PathBuf {
+    let at = format!("{at:.4}");
+    let of = of.to_str().unwrap();
+    ffmpeg(&["-ss", &at, "-i", of, "-frames:v", "1", to.to_str().unwrap()]);
+    to
+}
+
+/// A video that counts its frames and clicks at every half second, its whole pictures far
+/// apart: at half its speed, standing still, laid over another, higher, and found by its sound.
+#[test]
+fn footage_plays_at_its_speed_and_stands_still() {
+    let tmp = tempfile::tempdir().unwrap();
+    let at = |name: &str| tmp.path().join(name);
+    let (root, dir) = project(tmp.path(), "sine=f=100:d=20:sample_rate=48000,volume=0.001");
+    let run = |args: &[&str]| aftercast(&root, args);
+    let file = dir.join("imports/a.mp4");
+    let clicks = "aevalsrc='0.8*sin(2*PI*440*t)*lt(mod(t,1)-0.5,0.1)*gt(mod(t,1),0.5)\
+                  *(0.3+0.7*mod(floor(t)*7,5)/4)':d=8:s=48000";
+    let src = ["-f", "lavfi", "-i", "testsrc=r=30:d=8:s=640x360"];
+    let how = ["-g", "250", "-pix_fmt", "yuv420p", file.to_str().unwrap()];
+    ffmpeg(&[&src[..], &["-f", "lavfi", "-i", clicks], &how].concat());
+    let made = |said: String| -> Vec<String> {
+        let ids = said.lines().filter_map(|l| l.strip_prefix("made "));
+        ids.map(str::to_owned).collect()
+    };
+    // From 1 s in, at half its speed: its click at 1.5 is heard at 1, and the next at 3.
+    let ids = made(run(&[
+        "clip",
+        "add",
+        "imports/a.mp4",
+        "--at",
+        "0",
+        "--track",
+        "v1",
+    ]));
+    run(&["clip", "trim", &ids[0], "--end-at", "6"]);
+    run(&["clip", "slip", &ids[0], "--by", "1"]);
+    run(&["clip", "speed", &ids[0], "--percent", "50"]);
+    // It stands still on what is seen at 4 s, for two seconds.
+    let still = made(run(&["clip", "freeze", &ids[0], "--at", "4"]));
+    // Over it, from a second between two whole pictures.
+    let over = made(run(&[
+        "clip",
+        "add",
+        "imports/a.mp4",
+        "--at",
+        "9",
+        "--track",
+        "v2",
+    ]));
+    run(&["clip", "trim", &over[0], "--end-at", "11"]);
+    run(&["clip", "slip", &over[0], "--by", "4.5"]);
+    run(&["board", "render"]);
+    let video = video(&dir);
+    let alike = |t: f64, second: f64| {
+        let seen = frame(&video, t, at("seen.png"));
+        alike(&seen, &frame(&file, second, at("want.png")))
+    };
+    for (t, second) in [
+        (1.0, 1.5),
+        (3.0, 2.5),
+        (4.0, 3.0),
+        (5.5, 3.0),
+        (8.0, 4.0),
+        (9.5, 5.0),
+    ] {
+        let db = alike(t, second);
+        assert!(
+            db > 30.0,
+            "{t} s should show {second} s of the file: {db} dB\n{still:?}"
+        );
+    }
+    let look = "silencedetect=n=-45dB:d=0.3";
+    let heard = ffmpeg(&[
+        "-i",
+        video.to_str().unwrap(),
+        "-af",
+        look,
+        "-f",
+        "null",
+        "-",
+    ]);
+    for click in [1.0, 3.0] {
+        let near = heard.split("silence_end: ").skip(1).any(|s| {
+            let t: f64 = s.split_whitespace().next().unwrap().parse().unwrap();
+            (t - click).abs() < 1.0 / 30.0
+        });
+        assert!(near, "a click should be heard at {click}: {heard}");
+    }
+
+    // Twelve half tones up is twice as high, and as long.
+    let timeline = dir.join("ai/timeline.json");
+    let all: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&timeline).unwrap()).unwrap();
+    for c in all["clips"].as_array().unwrap() {
+        run(&["clip", "remove", c["id"].as_str().unwrap()]);
+    }
+    let tone = dir.join("imports/tone.wav");
+    let sine = "sine=f=440:d=4:sample_rate=48000";
+    ffmpeg(&["-f", "lavfi", "-i", sine, tone.to_str().unwrap()]);
+    let id = made(run(&[
+        "clip",
+        "add",
+        "imports/tone.wav",
+        "--at",
+        "0",
+        "--track",
+        "a2",
+    ]));
+    run(&["clip", "set", &id[0], "pitch=12"]);
+    run(&["board", "render"]);
+    let level = |hertz: u32, from: f64| -> f64 {
+        let cut = format!(
+            "atrim={from}:{},bandpass=f={hertz}:w=60,volumedetect",
+            from + 0.3
+        );
+        let said = ffmpeg(&[
+            "-i",
+            video.to_str().unwrap(),
+            "-af",
+            &cut,
+            "-f",
+            "null",
+            "-",
+        ]);
+        let (_, db) = said.split_once("mean_volume: ").unwrap();
+        db.split(' ').next().unwrap().parse().unwrap()
+    };
+    assert!(level(880, 2.0) > level(440, 2.0) + 20.0);
+    assert!(
+        (level(880, 3.6) - level(880, 2.0)).abs() < 2.0,
+        "it ended early"
+    );
+
+    // The same sound in another file, 1.25 s later there.
+    let late = dir.join("imports/late.mp4");
+    let pad = [
+        "-i",
+        file.to_str().unwrap(),
+        "-vf",
+        "tpad=start_duration=1.25",
+    ];
+    ffmpeg(&[&pad[..], &["-af", "adelay=1250", late.to_str().unwrap()]].concat());
+    let id = made(run(&[
+        "clip",
+        "add",
+        "imports/a.mp4",
+        "--at",
+        "0",
+        "--track",
+        "v1",
+    ]));
+    run(&["clip", "trim", &id[0], "--end-at", "5"]);
+    run(&["clip", "slip", &id[0], "--by", "1"]);
+    run(&["clip", "replace", &id[0], "imports/late.mp4", "--by-sound"]);
+    let all: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&timeline).unwrap()).unwrap();
+    for c in all["clips"].as_array().unwrap() {
+        if id.contains(&c["id"].as_str().unwrap().to_owned()) {
+            assert_eq!(c["file"], "imports/late.mp4");
+            let from = c["from"].as_f64().unwrap();
+            assert!((from - 2.25).abs() < 0.02, "{from}");
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_frames_of_an_open_cut_are_those_of_the_export() {
     let tmp = tempfile::tempdir().unwrap();

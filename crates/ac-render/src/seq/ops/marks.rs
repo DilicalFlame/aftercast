@@ -56,7 +56,7 @@ pub(super) fn marker(
                 if e < b.start(c) - 0.01 || e > b.end(c) + 0.01 {
                     return Err("The marker would not be on its clip".into());
                 }
-                ms(c.from + e - b.start(c))
+                ms(c.source_at(e - b.start(c)))
             }
             None => b.at(e.max(0.0)),
         };
@@ -96,7 +96,7 @@ pub(super) fn follow(s: &mut Sequence, b: &Bench, was: &Sequence) {
     let made: Vec<&Clip> = (s.clips.iter())
         .filter(|c| !was.clips.iter().any(|w| w.id == c.id))
         .collect();
-    let plays = |c: &Clip, at: f64| at >= c.from - 0.001 && at < c.from + b.end(c) - b.start(c);
+    let plays = |c: &Clip, at: f64| at >= c.from - 0.001 && at < c.source_at(b.end(c) - b.start(c));
     let clips = &s.clips;
     s.markers.retain_mut(|m| {
         let Some(id) = m.clip.clone() else {

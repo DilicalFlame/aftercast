@@ -251,12 +251,14 @@ async fn hear_clip(State(app): State<Arc<App>>, Json(req): Json<HearClipReq>) ->
             .ok_or("that clip is gone")?;
         let media = board_cmd::media(&home, &ctx.dir, &s);
         let m = media.get(&clip.id).ok_or("the clip's file is not found")?;
-        let (file, from) = (m.path.clone(), m.from + clip.from);
+        let speed = clip.rate();
+        let (file, from) = (m.path.clone(), (m.from + clip.from) / speed);
         let at = [clip.start, clip.end];
         // Past the recording the lines are the clip's: they move and go with it.
-        let own = (clip.start >= ctx.master()?.duration_s - 0.05).then_some(clip.id.as_str());
+        let own =
+            (clip.start >= ctx.master()?.duration_s - 0.05).then(|| board_cmd::heard_as(clip));
         super::keeping_lines(ctx, |ctx| {
-            ac_render::edit::hear_file(ctx, &file, from, at, own).map(drop)
+            ac_render::edit::hear_file(ctx, &file, (from, speed), at, own.as_deref()).map(drop)
         })
     })
 }

@@ -337,6 +337,15 @@ pub struct Clip {
     /// Clips of one group are picked and moved together in the editor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// How fast it plays: 1 as it was made, 2 in half the time.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub speed: f64,
+    /// Its voice gets higher and lower with the speed, as on a tape; else it keeps its pitch.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub tape: bool,
+    /// How many half tones its sound is higher.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pitch: f64,
     /// The other half of a piece of footage has the same: its picture and its sound, which are
     /// moved and trimmed as one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -623,6 +632,22 @@ pub(super) fn eased(points: &[(f64, f64)], var: &str) -> String {
 }
 
 impl Clip {
+    /// Its speed, within what is played.
+    pub fn rate(&self) -> f64 {
+        self.speed.clamp(0.1, 10.0)
+    }
+
+    /// The second of its source that is played `t` seconds after it comes on: the one place
+    /// where time on the timeline becomes time in the file.
+    pub fn source_at(&self, t: f64) -> f64 {
+        self.from + t * self.rate()
+    }
+
+    /// The same the other way: how long after it comes on a second of its source is played.
+    pub fn shown_at(&self, second: f64) -> f64 {
+        (second - self.from) / self.rate()
+    }
+
     pub fn new(id: impl Into<String>, track: impl Into<String>, start: f64, end: f64) -> Self {
         Self {
             id: id.into(),
@@ -652,6 +677,9 @@ impl Clip {
             anim_out: None,
             unreversed: None,
             group: None,
+            speed: 1.0,
+            tape: false,
+            pitch: 0.0,
             link: None,
             cross: Cross::default(),
             repeat: false,
