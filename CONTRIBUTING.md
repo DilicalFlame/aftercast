@@ -30,7 +30,7 @@ pnpm --dir app run names
 ```
 
 - Every change raises the version and says what changed in `docs/releases/`: see
-  [CLAUDE.md](CLAUDE.md).
+  [AGENTS.md](AGENTS.md).
 - A new way to do something goes into the core first, as a command or a `Command`, and then into the
   apps. What only one of them can do is a mistake.
 - Nothing in the apps moves when it is picked or hovered.

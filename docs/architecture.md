@@ -91,19 +91,24 @@ Dependencies go one way: `ac-core` knows none of the others, and nothing but the
 | To change | Go to |
 | --- | --- |
 | a command | `crates/aftercast/src/cli.rs` for its words, `<name>_cmd.rs` for its work |
-| a setting | `ac-core/src/config.rs` and `config/`, its row in `aftercast/src/settings.rs` |
+| a setting | `ac-core/src/config.rs` and `config/`, its row in `aftercast/src/settings/`, by section |
 | what a live command does | `aftercast/src/live/commands.rs` |
+| how a session starts, its title, its description | `aftercast/src/live/start.rs`, `title.rs`, `describe.rs` |
 | the checks before a stream | `aftercast/src/live/preflight.rs` |
-| scenes and sources | `aftercast/src/live/obs.rs`, then `ac-obs/src/scenes.rs` |
+| scenes, the stream, the sound in OBS | `aftercast/src/live/obs/`, then `ac-obs/src/scenes.rs` |
+| chat, questions, the delay | `aftercast/src/live/chat.rs` and `chat/` |
 | what the editor asks | `aftercast/src/editor/`: `cuts`, `videos`, `projects`, `chat`, `publish`, `seq` ... |
 | how a video is made | `ac-render/src/make.rs`, the timeline in `ac-render/src/seq/` |
 | a pane or a key in the terminal | `ac-tui/src/panes.rs`, `keys.rs`, `modals.rs` |
 | a page of the app | `app/src/<page>/` |
-| the editor's page | `app/src/editor/`: `core.svelte.js` and `seq.svelte.js` hold, `.svelte` files draw |
+| the editor's page | `app/src/editor/`: `core/` and `seq/` hold, `.svelte` files draw |
+| Shorts | `app/src/editor/shorts/`: what is open (`short`), how it plays (`play`), how it is framed (`framing`), a component for each panel |
 | an overlay | `crates/ac-server/overlays/`, or a [plugin](plugins/README.md) |
 
 A big file has its parts in a folder of the same name, and its tests in `tests.rs` there. A part
-begins with `use super::*;`: it is one piece of that file, not a library of its own.
+begins with `use super::*;`: it is one piece of that file, not a library of its own. The pages do the
+same: `core.svelte.js` gives out everything in `core/`, `seq.svelte.js` everything in `seq/`, and the
+rest of the page imports from those two. The rules for it all are in [AGENTS.md](../AGENTS.md).
 
 ## Keeping it quick
 
