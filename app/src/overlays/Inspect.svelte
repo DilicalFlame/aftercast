@@ -12,7 +12,7 @@
   import Param from "./Param.svelte";
   import Settings from "./Settings.svelte";
   import { align, spread } from "./geometry.js";
-  import { O, arrange, behind, box, change, clampTo, docked, dockable, edit, frame, front, heard, lock, looks, picked, plugin, put, reset, see, setFrame, setSound, show, slideFrame, title, u } from "./store.svelte.js";
+  import { ALL, O, arrange, behind, box, change, clampTo, docked, dockable, edit, frame, front, heard, linked, lock, looks, picked, plugin, put, reset, see, setFrame, setSound, show, slideFrame, title, u } from "./store.svelte.js";
   let { all, onremove, tell } = $props();
   let list = $derived(picked()), l = $derived(list.length === 1 ? list[0] : null), id = $derived(l?.overlay), f = $derived(id && frame(id)), p = $derived(id && plugin(id)), i = $derived(l?.item);
   const PLAIN = { starting: 1, alert: 1, brb: 1, status: 1 }; // they draw a background of their own
@@ -33,15 +33,19 @@
   }
   let samples = $derived(p?.scenarios.length > 1 && !f.dock), hasLook = $derived(id && (!PLAIN[id] || id === "status" || samples || docked(l) || looks(id).length));
   // The parts of the panel, by what is chosen: an overlay, a source of OBS, or nothing.
-  const TABS = { set: ["gear", "Settings"], place: ["move", "Place"], look: ["drop", "Look"], sound: ["vol", "Sound"], filters: ["spark", "Filters"], all: ["layers", "What is chosen"] };
-  let tabs = $derived((id ? ["place", hasLook && "look", (groups.length || id === "status") && "set", SOUND[id] && "sound"].filter(Boolean) : l ? ["set", "place", "filters"] : ["all"]).map(t => ({ id: t, icon: TABS[t][0], label: TABS[t][1] })));
+  const BLENDS = [["normal", "Normal"], ["additive", "Add"], ["subtract", "Subtract"], ["screen", "Screen"], ["multiply", "Multiply"], ["lighten", "Lighten"], ["darken", "Darken"]];
+  const TABS = { set: ["gear", "Settings"], place: ["move", "Place"], look: ["drop", "Look"], sound: ["vol", "Sound"], filters: ["spark", "Filters"], all: ["layers", "All overlays"] };
+  let tabs = $derived((id ? ["place", hasLook && "look", (groups.length || id === "status") && "set", SOUND[id] && "sound"].filter(Boolean) : l ? ["set", "place", "filters"] : !list.length && linked() && O.scene !== ALL ? ["all", "filters"] : ["all"]).map(t => ({ id: t, icon: TABS[t][0], label: TABS[t][1] })));
   let groups = $derived.by(() => { const out = []; for (const x of p?.params ?? []) { if (docked(l) && x.in_bar === false) continue; if (!out.length || (x.group && out.at(-1).name !== x.group)) out.push({ name: x.group || "Settings", params: [] }); out.at(-1).params.push(x); } return out; });
 </script>
 
 <Side name="overlays" label="What is chosen" {tabs}>
 {#snippet part(part)}
 <section>
-  {#if !list.length}
+  {#if !list.length && part === "filters"}
+    <header><Icon name="screen" size={19} /><h2 title={O.scene}>{O.scene}</h2></header>
+    <Settings l={{ item: { source: O.scene } }} {part} />
+  {:else if !list.length}
     <header><Icon name="vol" size={19} /><h2>Overlay sounds</h2></header>
     <Switch label="On" on={O.d.sound.enabled} set={enabled => setSound({ enabled })} />
     <Slide label="How loud" value={O.d.sound.volume} say={v => v + "%"} disabled={!O.d.sound.enabled} onchange={volume => setSound({ volume })} />
@@ -104,6 +108,7 @@
         <Switch label="Keep the shape" on={O.view.keep} set={keep => see({ keep })} />
         {#if !i.bounds}<h3>Cut from the edges</h3>
           <div class="two">{#each ["Left", "Right", "Top", "Bottom"] as name, side}<Field label={name} value={i.crop[side]} set={v => cut(side, v)} />{/each}</div>{/if}
+        <div class="set"><span title="How it mixes with what is behind it">Blend</span><Choose label="Blend" value={i.blend} options={BLENDS} pick={blend => change([l], l => edit(l, { blend }))} /></div>
       {/if}
       <h3>Order</h3>
       <div class="two"><button class="btn" onclick={() => front([l])}>To the front</button><button class="btn" onclick={() => behind([l])}>To the back</button></div>

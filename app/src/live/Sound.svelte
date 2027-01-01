@@ -6,7 +6,7 @@
   import Dialog from "../ui/Dialog.svelte";
   import Icon from "../ui/Icon.svelte";
   import { L, tell, meters } from "./live.svelte.js";
-  let { h = "h2" } = $props();
+  let { h = "h2", row = false } = $props(); // in a row: two of them beside each other, without a heading
   onMount(meters);
   const own = a => /(input|output)_capture|process/.test(a.kind), overlay = a => /^aftercast ./i.test(a.name);
   const plain = a => a.kind.includes("input_capture") ? "Mic" : a.kind.includes("output_capture") ? "Computer" : overlay(a) ? a.name[10].toUpperCase() + a.name.slice(11) : a.name;
@@ -14,7 +14,7 @@
   let all = $derived((L.v?.obs.audio ?? []).toSorted((a, b) => (plain(b) === "Mic") - (plain(a) === "Mic") || own(b) - own(a) || overlay(a) - overlay(b)));
   let twice = $derived(new Set(all.map(plain).filter((n, i, l) => l.indexOf(n) !== i)));
   const word = a => (twice.has(plain(a)) ? a.name : plain(a));
-  let rest = $derived(all.filter(a => !own(a))), few = $derived(rest.length < 3 ? all : all.filter(own)), open = $state(false);
+  let rest = $derived(all.filter(a => !own(a))), few = $derived(rest.length < 3 ? all : all.filter(own)), open = $state(false), listed = $derived(row ? few.slice(0, 2) : few);
   let loudest = $derived(Math.max(-60, ...rest.filter(a => !a.muted).map(a => L.levels[a.name] ?? -60)));
   let sliding = $state({});
   const GROUPS = [["You and your computer", own], ["Videos and pages", a => !own(a) && !overlay(a)], ["Overlays", a => !own(a) && overlay(a)]];
@@ -33,10 +33,10 @@
   </div>
 {/snippet}
 
-<div class="sound">
-  <div class="head"><svelte:element this={h}>Sound</svelte:element>
-    {#if few.length < all.length}<button onclick={() => (open = true)}>All {all.length}<Icon name="right" size={15} /><i style:width="{part(loudest) * 100}%"></i></button>{/if}</div>
-  {#each few as a (a.name)}{@render bar(a)}{:else}<p class="dim">Shows when OBS is open</p>{/each}
+<div class="sound" class:row>
+  <div class="head">{#if !row}<svelte:element this={h}>Sound</svelte:element>{/if}
+    {#if listed.length < all.length}<button title="Every sound" onclick={() => (open = true)}>All {all.length}<Icon name="right" size={15} /><i style:width="{part(loudest) * 100}%"></i></button>{/if}</div>
+  {#each listed as a (a.name)}{@render bar(a)}{:else}<p class="dim">{L.v?.obs.scenes.length ? "OBS has no sound in it" : "Shows when OBS is open"}</p>{/each}
 </div>
 
 {#if open}
@@ -50,6 +50,7 @@
 
 <style>
   .sound { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; flex: none; }
+  .row { display: flex; align-items: center; } .row .bar { flex: 1 1 150px; min-width: 104px; background: linear-gradient(90deg, var(--hover) var(--p), var(--raised) var(--p)); } .row .head { order: 1; } .row .head button { margin: 0; height: 42px; border-radius: 14px; }
   .head { display: flex; align-items: center; justify-content: space-between; min-height: 28px; } .head > :global(:first-child) { font-size: 19px; }
   .head button { position: relative; overflow: hidden; display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 5px 0 10px; margin-right: -5px; border-radius: 9px; font-weight: 600; font-size: 14px; color: var(--dim); } .head button:hover { background: var(--raised); color: var(--text); }
   .head i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--moss); transition: width .12s linear; }

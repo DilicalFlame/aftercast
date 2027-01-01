@@ -5,6 +5,7 @@
   import { clock } from "../lib/time.js";
   import { fail } from "../shell/shell.svelte.js";
   import Dialog from "../ui/Dialog.svelte";
+  import { editScene } from "../overlays/store.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import { L, at, by, length, mic, paused, recording, stamp, tell } from "./live.svelte.js";
   import Banner from "./Banner.svelte";
@@ -35,7 +36,7 @@
   const ACTS = {
     c: () => (box = { do: "chapter", t: stamp() }), m: () => tell("mark", { pressed_at: stamp(), ...by }), n: () => field.focus(),
     x: () => tell("retake", { pressed_at: stamp(), ...by }), X: () => tell("retake", { since_mark: true, pressed_at: stamp(), ...by }),
-    " ": () => tell("record", { action: still ? "resume" : "pause" }), p: () => tell("privacy", by),
+    " ": () => tell("record", { action: still ? "resume" : "pause" }), p: () => tell("privacy", by), o: () => editScene(v.state.scene ?? v.scenes.main),
   };
   function keys(e) {
     if (!on || box || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest("input, textarea, [contenteditable], dialog, [popover]")) return;

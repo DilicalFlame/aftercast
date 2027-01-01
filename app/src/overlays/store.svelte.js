@@ -1,7 +1,7 @@
 // The overlays of a scene and the sources OBS has in it: what they are, where, and every change
 // to them, each with its way back. Overlays are kept in aftercast.toml, sources in OBS.
 import { api } from "../lib/api.js";
-import { say, fail } from "../shell/shell.svelte.js";
+import { say, fail, go } from "../shell/shell.svelte.js";
 import { L, send, tell } from "../live/live.svelte.js";
 import { frameBox, itemBox, toFrame, toItem } from "./geometry.js";
 
@@ -113,7 +113,7 @@ export function reset(id) { // place, settings and parts as they came, for the l
 }
 
 // ---- sources of OBS: each change shows here at once, and goes out a few times a second ----
-const ITEM = ["x", "y", "scale_x", "scale_y", "rotation", "crop", "enabled", "locked"], BOUNDS = ["x", "y", "rotation", "bounds_w", "bounds_h", "enabled", "locked"];
+const ITEM = ["x", "y", "scale_x", "scale_y", "rotation", "crop", "blend", "enabled", "locked"], BOUNDS = ["x", "y", "rotation", "bounds_w", "bounds_h", "blend", "enabled", "locked"];
 let quiet = 0, waiting = new Map(), going = 0, soon = 0;
 const flush = () => { going = 0; for (const [id, w] of waiting) tell("edit_item", { scene: w.scene, id, edit: w.edit }); waiting.clear(); hush(); };
 const hush = (ms = 1500) => { quiet = Date.now() + ms; clearTimeout(soon); soon = setTimeout(take, ms + 20); };
@@ -306,9 +306,27 @@ export function open(scene) {
   O.scene = scene; O.items = []; O.picks = []; quiet = 0;
   watchAll(); take();
 }
+// The scenes changed, here or in OBS: the one that is edited goes on under its new name, one just
+// made is opened, and in place of one that is gone comes the one that is on.
+let known = [], coming = null;
+export const awaitScene = name => { coming = { name, until: Date.now() + 8000 }; };
+export function scenesNow(names, on) {
+  const was = known; known = names;
+  if (!names.length || !was.length) return;
+  const gone = was.filter(s => !names.includes(s)), made = names.filter(s => !was.includes(s));
+  if (gone.length) { O.past = []; O.next = []; load(); } // their steps back are to scenes that are not there
+  if (coming && made.includes(coming.name) && Date.now() < coming.until) { coming = null; open(made[0]); }
+  else if (gone.includes(O.scene)) open(gone.length === 1 && made.length === 1 ? made[0] : names.includes(on) ? on : names[0]);
+}
+// From a page that shows a scene, to changing it.
+export function editScene(scene) {
+  go("overlays/" + encodeURIComponent(scene));
+  if (O.d && scene !== O.scene) open(scene);
+}
 export function watchAll() {
   if (!linked()) return;
   if (O.scene !== ALL) tell("watch_scene", { scene: O.scene });
   const one = picked(), l = one.length === 1 && one[0];
   if (l && l.item && !l.overlay) tell("watch_source", { source: l.item.source });
+  else if (!one.length && O.scene !== ALL) tell("watch_source", { source: O.scene }); // its filters
 }

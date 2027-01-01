@@ -5,6 +5,7 @@
   import { tint, seriesOf } from "../lib/projects.js";
   import { clock } from "../lib/time.js";
   import { go, fail, say } from "../shell/shell.svelte.js";
+  import { editScene } from "../overlays/store.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import { menu } from "../ui/Menu.svelte";
   import { L, at, by, length, mic, overlay, since, stamp, tell } from "./live.svelte.js";
@@ -38,14 +39,14 @@
       ["The name of the stream", () => (box = "name")],
       ["Measure the delay", () => (box = "delay"), { key: "L" }],
       [overlay(v, "captions") ? "Hide captions" : "Show captions", () => tell("overlay", { name: "captions", on: !overlay(v, "captions") }), { key: "T" }], null,
-      ["Edit the overlays", () => go("overlays"), { key: "O" }],
+      ["Edit the scene", ACTS.o, { key: "O" }],
       v.state.obs_record === "started" || v.state.obs_record === "resumed" ? ["Stop OBS recording", () => tell("record", { action: "stop" })] : ["Start OBS recording", () => tell("record", { action: "start" })],
       ...(pretend ? [] : [["Copy the link", () => navigator.clipboard.writeText("https://youtu.be/" + v.video_id).then(() => say("Copied"))], ["Open on YouTube", () => window.open("https://youtu.be/" + v.video_id)]]),
     ]);
   }
   const ACTS = {
     c: () => (box = { do: "chapter", t: stamp() }), m: () => (box = { do: "mark", t: stamp() }), n: () => (box = { do: "note", t: stamp() }),
-    b: () => tell("brb", by), p: () => tell("privacy", by), d: () => (box = "description"), l: () => (box = "delay"), o: () => go("overlays"),
+    b: () => tell("brb", by), p: () => tell("privacy", by), d: () => (box = "description"), l: () => (box = "delay"), o: () => editScene(v.state.scene ?? v.scenes.main),
     t: () => tell("overlay", { name: "captions", on: !overlay(v, "captions") }),
   };
   function keys(e) {

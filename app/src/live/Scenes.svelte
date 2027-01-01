@@ -2,23 +2,10 @@
   // Which scene is on. With pictures, each is a small picture of itself, all of one size.
   import { onMount } from "svelte";
   import ScenePic from "./ScenePic.svelte";
-  import { L, pics, tell, watch } from "./live.svelte.js";
+  import { L, tell, turns, watch } from "./live.svelte.js";
   let { pictures = false, on = true } = $props();
   let all = $derived(L.v?.obs.scenes ?? []), seen = $derived(all.filter(s => s !== L.v.scenes.privacy));
-  // OBS makes one picture at a time, also for the big one: those that miss first, then one in
-  // turn now and then.
-  onMount(() => {
-    if (!pictures) return;
-    let i = 0, last = 0, tried = {};
-    return watch(() => {
-      if (!on) return null;
-      const none = seen.find(s => !pics[s] && (tried[s] ?? 0) < 3);
-      if (none) { tried[none] = (tried[none] ?? 0) + 1; return none; }
-      if (Date.now() - last < 2500 || !seen.length) return null;
-      last = Date.now();
-      return seen[i++ % seen.length];
-    });
-  });
+  onMount(() => (pictures ? watch(turns(() => (on ? seen : []))) : undefined));
 </script>
 
 {#if pictures}

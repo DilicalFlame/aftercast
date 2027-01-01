@@ -2,7 +2,7 @@
   // What shows in the scene that is on, as buttons or as a list, like the scenes of OBS: lit while
   // it shows. Every scene has its own, more or fewer: keep it last in its column.
   import Icon from "../ui/Icon.svelte";
-  import { go } from "../shell/shell.svelte.js";
+  import { editScene } from "../overlays/store.svelte.js";
   import { L, tell } from "./live.svelte.js";
   import { connected, parts } from "./scene.js";
   let { h = "" } = $props();
@@ -17,7 +17,7 @@
 {#if L.v && connected(L.v)}
   <section>
     <header>{#if h}<h2>{h}</h2>{:else}<p>{shown} of {all.length} show</p>{/if}
-      <button class="edit" title="Move, resize and add things in the overlay editor" onclick={() => go("overlays")}><Icon name="note" size={15} />Edit scene</button>
+      <button class="edit" title="Move, resize and add things in the overlay editor" onclick={() => editScene(L.v.state.scene ?? L.v.scenes.main)}><Icon name="note" size={15} />Edit scene</button>
       <div class="how" role="radiogroup" aria-label="Show them as">{#each [["grid", "Buttons"], ["list", "A list"]] as [id, name]}<button role="radio" aria-checked={how === id} title={name} aria-label={name} onclick={() => lay(id)}><Icon name={id} size={16} /></button>{/each}</div></header>
     <div class={how} style:min-height="{tall}px">
       {#each all as p (p.name)}<button role="switch" aria-checked={p.on} title="{p.name}: {p.on ? 'press to hide it' : 'press to show it'}" onclick={p.flip}><Icon name={p.icon} size={17} /><span>{p.name}</span>{#if how === "list"}<Icon name={p.on ? "eye" : "eyeoff"} size={16} />{/if}</button>{/each}

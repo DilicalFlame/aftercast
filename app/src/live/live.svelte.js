@@ -137,6 +137,19 @@ export function watch(scene) {
   if (asked.length === 1) draw();
   return () => asked.splice(asked.indexOf(scene), 1);
 }
+// The scenes one after another, for a page with a small picture of each: those that miss first,
+// then one now and then, as OBS makes one picture at a time, also for the big one.
+export function turns(scenes) {
+  let i = 0, last = 0;
+  const tried = {};
+  return () => {
+    const all = scenes(), none = all.find(s => !pics[s] && (tried[s] ?? 0) < 3);
+    if (none) { tried[none] = (tried[none] ?? 0) + 1; return none; }
+    if (Date.now() - last < 2500 || !all.length) return null;
+    last = Date.now();
+    return all[i++ % all.length];
+  };
+}
 async function draw() {
   while (asked.length) {
     let want = null;

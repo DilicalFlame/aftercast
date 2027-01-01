@@ -43,7 +43,7 @@
 </div>
 
 <style>
-  .bar { container-type: inline-size; display: flex; justify-content: safe center; gap: 8px; flex: none; min-width: 0; } .tools { display: flex; align-items: center; background: var(--panel); border-radius: 16px; padding: 5px; min-width: 0; overflow-x: auto; scrollbar-width: none; } .tools i { width: 1px; height: 20px; background: var(--line); margin: 0 5px; flex: none; }
+  .bar { height: 44px; container-type: inline-size; display: flex; justify-content: safe center; gap: 8px; flex: none; min-width: 0; } .tools { display: flex; align-items: center; background: var(--panel); border-radius: 16px; padding: 5px; min-width: 0; overflow-x: auto; scrollbar-width: none; } .tools i { width: 1px; height: 20px; background: var(--line); margin: 0 5px; flex: none; }
   .tool { flex: none; width: 34px; height: 34px; border-radius: 11px; } .tool.on { background: var(--hover); color: var(--text); } .tool:disabled { opacity: .35; }
   .watch { height: 44px; border-radius: 16px; flex: none; } @container (max-width: 710px) { .watch { padding: 0 14px; } .watch span { display: none; } }
 </style>

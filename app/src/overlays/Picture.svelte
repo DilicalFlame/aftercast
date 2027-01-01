@@ -11,16 +11,20 @@
   import { ALL, O, box, docked, edit, frame, heard, hold, keep, pick, picked, put, see, shown, u } from "./store.svelte.js";
   let { all, on, onmenu } = $props();
   let W = $state(0), H = $state(0), frames = $state({});
-  const EDGE = 12;
-  let rule = $derived(O.view.ruler ? 22 : 0);
-  let wide = $derived(Math.max(200, Math.min(W - 2 * EDGE - rule, (H - 2 * EDGE - rule) * 16 / 9))), k = $derived(wide / 1920);
+  // Room for the rulers all the time: the picture stays where it is when they come and go.
+  const EDGE = 22, UNDER = 6;
+  let rule = $derived(O.view.ruler ? EDGE : 0);
+  let wide = $derived(Math.max(200, Math.min(W - EDGE - UNDER, (H - EDGE - UNDER) * 16 / 9))), k = $derived(wide / 1920);
   let live = $derived(all.filter(l => shown(l) || (O.picks.includes(l.key) && !docked(l)))), chosen = $derived(picked().filter(l => !docked(l)));
   let around = $derived(chosen.length > 1 ? union(chosen.map(box)) : chosen.length ? box(chosen[0]) : null);
   let sources = $derived(live.filter(l => !l.overlay && !heard(l.item.kind)));
   let lines = $state.raw({ v: [], h: [] }), tip = $state.raw(null), marks = $derived(O.view.guides ?? { v: [], h: [] }), pulled = $state.raw(null);
 
   // The scene that is on moves as OBS shows it. Any other is put together from its sources.
-  let camera = $derived(on && O.view.pictures && O.scene !== ALL && L.v.obs.camera && O.scene === L.v.state.scene), moving = $state(false);
+  let camera = $derived(on && !L.v.obs.studio && O.view.pictures && O.scene !== ALL && L.v.obs.camera && O.scene === L.v.state.scene), moving = $state(false);
+  // While it is live the overlays are in that picture already, with what is really in them: only
+  // a chosen one is drawn over it, with its sample.
+  let real = $derived(moving && L.v.begun && !L.v.state.ended);
 
   // OBS makes one picture at a time: each source that shows in turn.
   const OPAQUE = /monitor|display|screen|window|game/;
@@ -101,12 +105,12 @@
 </script>
 
 <div class="area" bind:clientWidth={W} bind:clientHeight={H} role="presentation" onpointerdown={e => e.button || pick(null)}>
-  <div class="pane" style:width="{wide}px" style:height="{wide * 9 / 16}px" style:margin="{rule}px 0 0 {rule}px">
+  <div class="pane" style:width="{wide}px" style:height="{wide * 9 / 16}px">
     <div class="paper" bind:this={paper} style:background={O.view.back} role="presentation" oncontextmenu={e => { if (!e.target.closest(".hit")) onmenu(e, null); }}>
       <div class="full" style:transform="scale({k})">
         {#if camera}<Camera bind:shows={moving} />{/if}
         {#each moving ? [] : sources as l (l.key)}<Source {l} z={l.item.index + 1} pictures={O.view.pictures} />{/each}
-        {#each live.filter(l => l.overlay) as l (l.key)}<Frame {l} {all} port={L.v.port} z={all.length - all.findIndex(x => x.key === l.key)} alone={O.picks.length === 1 && O.picks[0] === l.key} bind:frame={frames[l.overlay]} />{/each}
+        {#each live.filter(l => l.overlay && (!real || O.picks.includes(l.key))) as l (l.key)}<Frame {l} {all} port={L.v.port} z={all.length - all.findIndex(x => x.key === l.key)} alone={O.picks.length === 1 && O.picks[0] === l.key} bind:frame={frames[l.overlay]} />{/each}
         {#if O.view.grid}<i class="grid" style:--g="{O.view.grid}px" style:--l="{1 / k}px"></i>{/if}
         {#each live as l (l.key)}{#if !l.locked && l.on && !(l.item && heard(l.item.kind))}{@const b = box(l)}
           <div class="hit" role="presentation" style:left="{b.cx - b.w / 2}px" style:top="{b.cy - b.h / 2}px" style:width="{b.w}px" style:height="{b.h}px" style:transform="rotate({b.r}deg)" style:z-index={1000 - all.findIndex(x => x.key === l.key)} style:--l="{2 / k}px" onpointerdown={e => grab(e, l)} oncontextmenu={e => onmenu(e, l)}></div>{/if}{/each}
@@ -130,7 +134,7 @@
 </div>
 
 <style>
-  .area { flex: 1; min-height: 0; min-width: 0; display: grid; place-items: center; position: relative; overflow: hidden; }
+  .area { flex: 1; min-height: 0; min-width: 0; display: grid; place-items: center; padding: 22px 6px 6px 22px; position: relative; overflow: hidden; }
   .pane { position: relative; flex: none; } .paper { position: absolute; inset: 0; overflow: hidden; border-radius: 14px; }
   .full { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; }
   .hit { position: absolute; cursor: move; } .hit:hover { box-shadow: inset 0 0 0 var(--l) #fbbf3a99; }

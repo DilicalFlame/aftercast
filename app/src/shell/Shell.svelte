@@ -14,6 +14,7 @@
   import Sessions from "../sessions/Sessions.svelte";
   import Air from "../live/Air.svelte";
   import { follow } from "../live/live.svelte.js";
+  import { followObs, obs, showObs } from "../live/obs.svelte.js";
   import Player from "../live/Player.svelte";
   import Overlays from "../overlays/Overlays.svelte";
   import Library from "../library/Library.svelte";
@@ -41,7 +42,7 @@
   }
   $effect(() => { localStorage.tabs = JSON.stringify(shell.tabs.map(({ id, place, title, icon }) => ({ id, place, title, icon }))); });
   $effect(() => { const id = shell.at; untrack(() => seen(id)); });
-  onMount(() => { window.asked = asked; asked(); follow(); newer(); });
+  onMount(() => { window.asked = asked; asked(); follow(); newer(); followObs(); });
 
   // Whether the window fills the screen. Also changed by a double click, a drag to the edge or Win and an arrow.
   let full = $state(false), sized;
@@ -79,6 +80,7 @@
     <button class="tool plus" title="Open a tab  Ctrl T" aria-label="Open a tab" popovertarget="opener"><Icon name="plus" size={16} /></button>
   </div>
   {#if U.v?.ready && shell.at !== "settings"}<button class="new" title="Aftercast {U.v.next} is ready" onclick={() => go("update")}><Icon name="down2" size={15} />Update</button>{/if}
+  {#if obs.window.installed}<button class="obs" class:on={obs.window.shown} class:there={obs.window.open} aria-pressed={!!obs.window.shown} disabled={obs.opening} title={obs.window.shown ? "Hide the window of OBS. It goes on running" : obs.window.open ? "OBS runs unseen. Show its window" : obs.opening ? "OBS is opening" : "OBS is closed. Open it"} onclick={() => showObs()}><i></i>OBS</button>{/if}
   <button class="tool" title="Search anything  Ctrl K" aria-label="Search anything" onclick={() => go("search")}><Icon name="search" /></button>
   <button class="tool" title="Settings  Ctrl ," aria-label="Settings" onclick={() => go("settings")}><Icon name="gear" /></button>
   <span class="gap" data-tauri-drag-region></span>
@@ -123,6 +125,8 @@
   .x:hover { background: var(--raised); color: var(--text); }
   .tool:hover { background: var(--raised); }
   .new { display: flex; align-items: center; gap: 6px; height: 28px; min-height: 0; padding: 0 12px; margin-right: 6px; border-radius: 10px; background: var(--marigold); color: var(--on-marigold); font-size: 14px; font-weight: 600; }
+  .obs { flex: none; display: flex; align-items: center; gap: 8px; height: 30px; min-height: 0; padding: 0 12px 0 10px; margin-right: 4px; border-radius: 10px; color: var(--dim); font-size: 13.5px; font-weight: 600; } .obs:hover { background: var(--raised); color: var(--text); } .obs.on { background: var(--hover); color: var(--text); }
+  .obs i { width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--faint); } .obs.there i { background: var(--moss); box-shadow: none; } .obs:disabled i { animation: wait 1s ease-in-out infinite alternate; } @keyframes wait { to { opacity: .2; } }
   .plus { width: 34px; height: 34px; border-radius: 10px; margin: 0 0 4px 2px; }
   header:has(~ :global(#opener:popover-open)) .plus { background: var(--raised); }
   .bye:hover { background: var(--red); color: var(--on-red); }

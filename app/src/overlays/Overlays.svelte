@@ -5,24 +5,25 @@
   import { fail, go } from "../shell/shell.svelte.js";
   import { read } from "../shell/places.js";
   import { pathsOf } from "../lib/api.js";
-  import { L, leave, start, want as need } from "../live/live.svelte.js";
-  import AskObs from "../live/AskObs.svelte";
+  import { L, leave, start, tell as order, want as need } from "../live/live.svelte.js";
   import Dialog from "../ui/Dialog.svelte";
   import Icon from "../ui/Icon.svelte";
-  import { innerWidth } from "svelte/reactivity/window";
+  import { innerHeight, innerWidth } from "svelte/reactivity/window";
   import { sized } from "../ui/sized.svelte.js";
   import Edge from "../ui/Edge.svelte";
   import { menu } from "../ui/Menu.svelte";
   import Ring from "../ui/Ring.svelte";
+  import Dock from "./Dock.svelte";
   import Inspect from "./Inspect.svelte";
   import Layers from "./Layers.svelte";
   import Picture from "./Picture.svelte";
   import Tools from "./Tools.svelte";
-  import { ALL, O, add, addOverlay, behind, box, change, copy, docked, file, folders, free, front, hold, inFolder, keep, layers, linked, load, lock, newFolder, open, pick, picked, plugin, put, redo, remove, show, take, title, undo, watchAll } from "./store.svelte.js";
+  import { ALL, O, add, addOverlay, behind, box, change, copy, docked, file, folders, free, front, hold, inFolder, keep, layers, linked, load, lock, newFolder, open, pick, picked, plugin, put, redo, remove, scenesNow, show, take, title, undo, watchAll } from "./store.svelte.js";
   let { place, on } = $props();
   let wide = $derived(innerWidth.current ?? 1440); // the sides' widths, dragged
-  const right = sized("overlays.side", 300, 268, () => Math.min(480, wide - 660));
-  const left = sized("overlays.list", 236, 180, () => Math.min(480, wide - 452 - right.now));
+  // One column beside the picture, the list over what is set: the picture has the whole rest.
+  const side = sized("overlays.side", 300, 268, () => Math.min(480, wide - 640));
+  const list = sized("overlays.rows", 300, 130, () => (innerHeight.current ?? 778) - 300);
   let v = $derived(L.v), gone = $derived(v?.gone), all = $derived(layers()), leaving = $state.raw(null), naming = $state(null), files = $state();
 
   // Nothing runs, or only a stream that is still waited for: the overlays alone then. A session
@@ -32,6 +33,17 @@
   let session = $derived(v && !gone ? v.session : null);
   $effect(() => { if (session && on) untrack(load); });
   $effect(() => { L.v?.editing; take(); });
+  let names = $derived(JSON.stringify(v?.obs.scenes ?? []));
+  $effect(() => { const all = JSON.parse(names); if (O.d) untrack(() => { scenesNow(all, v?.state.scene); watchAll(); }); });
+  // While it is live or recorded, the scene that is on is seen as viewers see it: through OBS
+  // Virtual Camera, started once. Stopped in OBS, it stays off.
+  let asked = null;
+  $effect(() => {
+    if (!on || !v || v.obs.camera || !linked() || asked === v.session || L.filmed === v.session) return;
+    // In studio mode what viewers see is beside what is edited.
+    if (!v.obs.studio && (!v.begun || v.state.ended || O.scene !== v.state.scene || !O.view.pictures)) return;
+    asked = v.session; order("camera");
+  });
   $effect(() => { if (on) { O.picks; untrack(watchAll); } });
 
   // Where a link leads: overlays/<scene>/<layer>; else the scene that is on.
@@ -75,7 +87,7 @@
     const here = all.map(l => l.overlay), more = O.d.order.filter(id => plugin(id) && !here.includes(id)), scenes = v.obs.scenes.filter(s => s !== O.scene);
     menu(e, [`Add to ${O.scene}`, ...KINDS.filter(k => O.kinds.some(x => k[2].test(x))).map(k => [k[0], () => make(k), { icon: k[1] }]),
       ...(more.length ? [null, "One of your overlays", ...more.map(id => [title(id), () => addOverlay(id), { icon: "globe" }])] : []),
-      ...(scenes.length ? [null, "Another scene in it", ...scenes.map(s => [s, () => add("scene", s), { icon: "layers" }])] : []), null, ["Get more looks and overlays", () => go("addons"), { icon: "plus" }]], { under });
+      ...(scenes.length ? [null, "Another scene in it", ...scenes.map(s => [s, () => add("scene", s), { icon: "layers" }])] : []), null, [picked().length ? "A folder with the chosen ones" : "A folder", () => (naming = newFolder(picked())), { icon: "folderplus" }], ["Get more looks and overlays", () => go("addons"), { icon: "plus" }]], { under });
   }
   const taking = () => { const list = picked().filter(l => l.item); if (list.length) leaving = list; };
   function onmenu(e, l) {
@@ -117,12 +129,12 @@
 <input type="file" class="sr" tabindex="-1" aria-hidden="true" bind:this={files} onchange={chosen}>
 
 {#if v && !gone && O.d}
-  <div class="overlays" style:--left="{left.now}px" style:--right="{right.now}px">
-    <Edge size={left} label="The list's width" style="left: {left.now + 5}px; top: 8px; bottom: 8px" />
-    <Edge size={right} way={-1} label="The right side's width" style="right: {right.now + 5}px; top: 8px; bottom: 8px" />
-    <Layers {all} {onmenu} onadd={adding} bind:naming />
-    <div class="mid"><Tools {all} onremove={taking} />{#if !linked()}<div class="obs"><AskObs {on} text="Your scenes, cameras and screens are in it. Without it only the overlays themselves can be changed." /></div>{/if}<Picture {all} {on} {onmenu} /></div>
-    <Inspect {all} onremove={taking} {tell} />
+  <div class="overlays" style:--side="{side.now}px" style:--list="{list.now}px">
+    <div class="mid"><Tools {all} onremove={taking} /><Picture {all} {on} {onmenu} /><Dock {on} /></div>
+    <div class="side"><Layers {all} {onmenu} onadd={adding} bind:naming />
+      <Edge size={list} flat label="The list's height" style="left: 8px; right: 8px; top: {list.now - 3}px" />
+      <Inspect {all} onremove={taking} {tell} /></div>
+    <Edge size={side} way={-1} label="The width of the side" style="right: {side.now + 5}px; top: 8px; bottom: 8px" />
   </div>
 {:else if gone}
   <div class="alone"><h1>It has ended</h1><p>What it left is in its own tab.</p><button class="btn big next" onclick={() => start("overlays")}><Icon name="layers" size={18} />Edit the overlays</button></div>
@@ -138,9 +150,8 @@
 {/if}
 
 <style>
-  .overlays { position: relative; height: 100%; display: grid; grid-template-columns: var(--left) minmax(0, 1fr) var(--right); gap: 8px; padding: 8px; } .mid { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; }
+  .overlays { position: relative; height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) var(--side); gap: 8px; padding: 8px; } .side { position: relative; min-height: 0; display: grid; grid-template-rows: var(--list) minmax(0, 1fr); gap: 8px; } .mid { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 8px; }
   .alone { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 40px; } .alone h1 { font-size: 44px; font-weight: 800; } .alone p { color: var(--dim); font-size: 17px; max-width: 520px; margin-bottom: 18px; user-select: text; overflow-wrap: anywhere; }
-  .obs :global(.ask) { margin: 0; max-width: none; }
   .wait { color: var(--raised); animation: turn 1.6s linear infinite; } @keyframes turn { to { transform: rotate(360deg); } }
   .sure { padding: 28px 28px 22px; } .sure h2 { font-size: 24px; overflow-wrap: anywhere; } .sure p { color: var(--dim); margin: 8px 0 24px; } .sure div { display: flex; justify-content: flex-end; gap: 8px; }
 </style>
