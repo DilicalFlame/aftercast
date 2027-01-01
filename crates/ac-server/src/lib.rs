@@ -301,7 +301,12 @@ pub async fn bind(
             let ids: Vec<String> = found.iter().map(|p| p.id.clone()).collect();
             seen.retain(|k, _| ids.contains(k));
             for p in &found {
-                let at = plugins::newest(&p.dir);
+                // Only a rehearsal reloads a saved file: on air every file need not be looked at.
+                let at = if rehearsing {
+                    plugins::newest(&p.dir)
+                } else {
+                    0
+                };
                 let was = seen.insert(p.id.clone(), at);
                 if rehearsing && !first && was.is_some_and(|w| w != at) {
                     overlays.emit(OverlayMsg {
