@@ -921,5 +921,4 @@ id = "type-time"
 words = "Type where to go"
 group = "Playing"
 in = ["video"]
-premiere = ["="]
 find = "timecode go to time jump"

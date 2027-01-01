@@ -2,7 +2,7 @@
   // What Check found, close up, in the picture's place: the two tries, which goes out, and
   // the cut with its two edges to drag.
   import { hint } from "../ui/actions.svelte.js";
-  import { app, ui, nr, C, KIND, clock, toEdit, ax, kept, change, start, reviewDo, playSpan, un, total, audio } from "./core.svelte.js";
+  import { app, ui, nr, C, KIND, clock, toEdit, ax, kept, change, start, reviewDo, playSpan, un, total, audio, doSeq } from "./core.svelte.js";
   import { fit, loudest } from "./wave.js";
   import Icon from "../ui/Icon.svelte";
 
