@@ -1,0 +1,160 @@
+//! The stretches of a video and where each second of them lies in the recording.
+
+use super::*;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Range {
+    pub start: f64,
+    pub end: f64,
+    #[serde(default = "one")]
+    pub speed: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// This stretch's own layers in an upright video, in place of the video's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<Layer>,
+    /// The ids of the video's picked layers that show in this stretch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub with: Vec<u32>,
+    /// Its start was set by ear: used as it is, not moved to a word's edge nor padded.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub exact_start: bool,
+    /// The same for its end.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub exact_end: bool,
+}
+
+pub(super) fn is_false(b: &bool) -> bool {
+    !b
+}
+
+pub(super) fn yes() -> bool {
+    true
+}
+
+pub(super) fn one() -> f64 {
+    1.0
+}
+
+/// A range after snapping and padding, in master seconds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Cut {
+    pub start: f64,
+    pub end: f64,
+    pub speed: f64,
+    /// The range as suggested.
+    pub suggested: [f64; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+impl Cut {
+    /// Length in the output.
+    pub fn out_len(&self) -> f64 {
+        (self.end - self.start) / self.speed
+    }
+}
+
+/// What the renderer needs to know about the session's timeline.
+pub struct Timeline {
+    pub duration: f64,
+    pub fps: f64,
+    /// Every transcribed word, by start time.
+    pub words: Vec<Word>,
+    pub redacted: Vec<(f64, f64)>,
+    pub dead: Vec<(f64, f64)>,
+}
+
+impl Timeline {
+    pub fn load(ctx: &Ctx) -> Result<Self> {
+        let master = ctx.master()?;
+        let segments: Segments = read_json(&ctx.derived("segments.json"))
+            .map_err(|e| format!("{e} (run aftercast post first)"))?;
+        let of = |kind| {
+            segments
+                .segments
+                .iter()
+                .filter(|s| s.kind == kind)
+                .map(|s| (s.start, s.end))
+                .collect()
+        };
+        let mut words: Vec<Word> = read_json::<Words>(&ctx.derived("words.json"))
+            .map(|w| w.segments.into_iter().flat_map(|s| s.words).collect())
+            .unwrap_or_default();
+        words.sort_by(|a, b| a.start.total_cmp(&b.start));
+        Ok(Self {
+            duration: master.duration_s + added_end(ctx),
+            fps: master.fps,
+            words,
+            redacted: of(SegmentKind::Redacted),
+            dead: of(SegmentKind::Dead),
+        })
+    }
+
+    /// Snaps `r` to the nearest word edges within [`SNAP_S`], then pads it. Padding stops
+    /// at the master's ends and at redacted segments.
+    pub(super) fn cut(&self, r: &Range, cfg: &config::Render) -> Cut {
+        let snap = |t: f64, edge: fn(&Word) -> f64| {
+            self.words
+                .iter()
+                .map(edge)
+                .filter(|e| (e - t).abs() <= SNAP_S)
+                .min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs()))
+                .unwrap_or(t)
+        };
+        let start = snap(r.start, |w| w.start);
+        let end = snap(r.end, |w| w.end);
+        let lo = self
+            .redacted
+            .iter()
+            .map(|&(_, e)| e)
+            .filter(|&e| e <= start)
+            .fold(0.0, f64::max);
+        let hi = self
+            .redacted
+            .iter()
+            .map(|&(s, _)| s)
+            .filter(|&s| s >= end)
+            .fold(self.duration, f64::min);
+        // The padding is breath around the words, never a piece of the word before or
+        // after: one cut out of the middle of a sentence stays out.
+        let lo = self
+            .words
+            .iter()
+            .map(|w| w.end)
+            .filter(|&e| e <= start + 0.001)
+            .fold(lo, f64::max);
+        let hi = self
+            .words
+            .iter()
+            .map(|w| w.start)
+            .filter(|&s| s >= end - 0.001)
+            .fold(hi, f64::min);
+        // An edge set by ear is where the sound was heard to end: a word's times are only
+        // near it.
+        let from = if r.exact_start {
+            r.start
+        } else {
+            (start - f64::from(cfg.pad_start_ms) / 1000.0).max(lo)
+        };
+        let to = if r.exact_end {
+            r.end
+        } else {
+            (end + f64::from(cfg.pad_end_ms) / 1000.0).min(hi)
+        };
+        Cut {
+            start: round_ms(from),
+            end: round_ms(to),
+            speed: r.speed,
+            suggested: [r.start, r.end],
+            label: r.label.clone(),
+        }
+    }
+}
+
+pub(crate) fn round_ms(s: f64) -> f64 {
+    (s * 1000.0).round() / 1000.0
+}

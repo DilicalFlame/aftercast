@@ -1,0 +1,530 @@
+//! The timeline as it is written in `ai/timeline.json`: its tracks and its clips.
+
+use super::*;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Sequence {
+    #[serde(default = "size")]
+    pub size: [u32; 2],
+    #[serde(default = "fps")]
+    pub fps: f64,
+    /// What an export is also written as, next to the .mp4: one of [`FORMATS`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    #[serde(default = "tracks")]
+    pub tracks: Vec<Track>,
+    #[serde(default)]
+    pub clips: Vec<Clip>,
+    /// The voice's level (the edit, track A1): 1 as it is.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub voice: f64,
+    /// Seconds the video goes on after the recording ends: silence and black, but for
+    /// what the tracks put there. Clips there are at seconds past the recording's length.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub tail: f64,
+}
+
+impl Default for Sequence {
+    fn default() -> Self {
+        Self {
+            size: size(),
+            fps: fps(),
+            format: None,
+            tracks: tracks(),
+            clips: Vec::new(),
+            voice: 1.0,
+            tail: 0.0,
+        }
+    }
+}
+
+/// The plan with the seconds added after the recording's end ([`Sequence::tail`]).
+pub fn with_tail(mut plan: Vec<Seg>, recorded: f64, tail: f64) -> Vec<Seg> {
+    if tail > 0.0 {
+        plan.push(Seg {
+            start: recorded,
+            end: recorded + tail,
+            speed: 1.0,
+        });
+    }
+    plan
+}
+
+pub(super) fn size() -> [u32; 2] {
+    [1920, 1080]
+}
+
+pub(super) fn fps() -> f64 {
+    30.0
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Track {
+    pub id: String,
+    pub kind: TrackKind,
+    pub name: String,
+    /// Hidden (a video track) or muted (an audio one): left out of the render.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
+    /// Its clips cannot be moved in the editor.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lock: bool,
+    /// A sound track's level, over each clip's own: 1 as it is.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub gain: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TrackKind {
+    Video,
+    Audio,
+}
+
+/// The track whose sound is voice: it goes into the transcript.
+pub const VOICEOVER: &str = "a1";
+
+/// The tracks a new timeline has. The voice is the edit itself, under all of them.
+pub(super) fn tracks() -> Vec<Track> {
+    let t = |id: &str, kind, name: &str| Track {
+        id: id.into(),
+        kind,
+        name: name.into(),
+        off: false,
+        lock: false,
+        gain: 1.0,
+    };
+    vec![
+        t("v2", TrackKind::Video, "Overlays"),
+        t("v1", TrackKind::Video, "Scenes"),
+        t(VOICEOVER, TrackKind::Audio, "Voice +"),
+        t("a2", TrackKind::Audio, "Effects"),
+        t("a3", TrackKind::Audio, "Music"),
+    ]
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fit {
+    /// Fills the frame, cropped to its shape.
+    #[default]
+    Cover,
+    /// Whole, on a blurred copy of itself.
+    Contain,
+}
+
+/// How the view moves over a picture while it is on screen.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Move {
+    #[default]
+    None,
+    In,
+    Out,
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+pub(super) fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
+}
+
+pub(super) fn one() -> f64 {
+    1.0
+}
+
+pub(super) fn is_one(v: &f64) -> bool {
+    *v == 1.0
+}
+
+pub(super) fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Clip {
+    pub id: String,
+    pub track: String,
+    /// Where it begins and ends, in seconds of the recording.
+    pub start: f64,
+    pub end: f64,
+    /// An asset of the library, by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset: Option<i64>,
+    /// Or a file: relative to the project's folder, or a whole path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// Seconds into its source where it starts.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub from: f64,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub fit: Fit,
+    #[serde(default, rename = "move", skip_serializing_if = "is_default")]
+    pub motion: Move,
+    /// How it comes in from what is before it on its track: a transition's name, and a
+    /// length after a space (`whip-left 0.4`). None: a cut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub into: Option<String>,
+    /// How it goes out into what follows, when what follows is no clip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out: Option<String>,
+    /// A sound's level (1 as it is).
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub gain: f64,
+    /// A sound's place between the speakers: -1 left, 0 the middle, 1 right.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pan: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fade_in: f64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub fade_out: f64,
+    /// An overlay's place: x, y, width, height as fractions of the frame (height 0 keeps
+    /// its own shape). None: the whole frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<[f64; 4]>,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub opacity: f64,
+    /// Turned about its middle, in degrees clockwise.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rotate: f64,
+    /// Tilted in space, in degrees: how far the top goes back, and the right side.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub tilt: [f64; 2],
+    /// Its filters.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub grade: Grade,
+    /// The part of its source that shows: x, y, width, height as fractions of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<[f64; 4]>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flip_x: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flip_y: bool,
+    /// How an overlay comes on and goes off: one of [`ANIMATIONS`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anim_in: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anim_out: Option<String>,
+    /// What the clip played before it was turned backwards: `file` is that, reversed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreversed: Option<serde_json::Value>,
+    /// Clips of one group are picked and moved together in the editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Played again from the start when it runs out (music under a long stretch).
+    #[serde(default, rename = "loop", skip_serializing_if = "std::ops::Not::not")]
+    pub repeat: bool,
+    /// Quieter while the voice speaks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub duck: bool,
+    /// A title: words drawn on the frame, in place of an asset or a file.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    /// An overlay's keyframes: where it is and how opaque, at seconds into it (of the
+    /// edit), changing evenly from one to the next. Its size stays the place's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<Key>,
+    /// How the editor drew the picture of a text, a shape or an overlay (its `file`), for
+    /// drawing it again. Only the page reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<serde_json::Value>,
+    /// The storyboard's scene it was made for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene: Option<u32>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
+}
+
+/// A picture's filters, as CSS has them (the page draws them that way): 1 leaves
+/// brightness, contrast and saturation as they are; blur is in pixels of a frame 1920 wide.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Grade {
+    pub brightness: f64,
+    pub contrast: f64,
+    pub saturation: f64,
+    pub blur: f64,
+}
+
+impl Default for Grade {
+    fn default() -> Self {
+        Self {
+            brightness: 1.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            blur: 0.0,
+        }
+    }
+}
+
+impl Grade {
+    /// Its filters for a frame `w` wide, each led by a comma; nothing when nothing is changed.
+    pub(super) fn filters(&self, w: u32) -> String {
+        let mut f = String::new();
+        let (b, c) = (self.brightness.max(0.0), self.contrast.max(0.0));
+        if !is_one(&b) || !is_one(&c) {
+            let v = format!("clip((clip(val*{b:.3},0,255)-128)*{c:.3}+128,0,255)");
+            let _ = write!(
+                f,
+                ",format=rgba,lutrgb=r='{v}':g='{v}':b='{v}',format=yuva420p"
+            );
+        }
+        if !is_one(&self.saturation) {
+            let _ = write!(f, ",hue=s={:.3}", self.saturation.clamp(0.0, 10.0));
+        }
+        if self.blur > 0.0 {
+            let _ = write!(f, ",gblur=sigma={:.2}", self.blur * f64::from(w) / 1920.0);
+        }
+        f
+    }
+}
+
+/// The animations an overlay may come on or go off with. Lite ones: what needs more is
+/// made in Motion.
+pub const ANIMATIONS: [&str; 7] = [
+    "fade",
+    "slide-up",
+    "slide-down",
+    "slide-left",
+    "slide-right",
+    "zoom",
+    "pop",
+];
+
+pub(super) const ANIM_S: f64 = 0.45;
+
+/// The crop and the flips, on the source before anything else; each led by a comma.
+pub(super) fn cut_and_flip(c: &Clip) -> String {
+    let mut f = String::new();
+    if let Some([x, y, w, h]) = c.crop {
+        let (w, h) = (w.clamp(0.01, 1.0), h.clamp(0.01, 1.0));
+        let (x, y) = (x.clamp(0.0, 1.0 - w), y.clamp(0.0, 1.0 - h));
+        let _ = write!(f, ",crop=iw*{w:.4}:ih*{h:.4}:iw*{x:.4}:ih*{y:.4}");
+    }
+    if c.flip_x {
+        f.push_str(",hflip");
+    }
+    if c.flip_y {
+        f.push_str(",vflip");
+    }
+    f
+}
+
+/// What a clip's animations add to an overlay on the chunk's clock (it comes on at `a` and
+/// goes at `b`): to its place across and down (in pixels of a `w` by `h` frame), and the
+/// zoom of its picture over its own clock, if any.
+pub(super) fn animated(
+    c: &Clip,
+    (a, b): (f64, f64),
+    (w, h): (f64, f64),
+) -> (String, String, Option<String>) {
+    let (mut x, mut y, mut zoom) = (String::new(), String::new(), Vec::new());
+    let d = ANIM_S.min((b - a) / 2.0).max(0.05);
+    for (name, out) in [(&c.anim_in, false), (&c.anim_out, true)] {
+        let Some(name) = name.as_deref() else {
+            continue;
+        };
+        // How far from in place: 1 at the outer end, 0 once there, slowing as it arrives.
+        let from = |t: &str, at: f64| {
+            if out {
+                format!("pow(clip(({t}-{:.4})/{d:.4},0,1),2)", at - d)
+            } else {
+                format!("pow(1-clip(({t}-{at:.4})/{d:.4},0,1),2)")
+            }
+        };
+        let away = from("t", if out { b } else { a });
+        let (dx, dy) = match name {
+            "slide-up" => (0.0, 0.18 * h),
+            "slide-down" => (0.0, -0.18 * h),
+            "slide-left" => (0.18 * w, 0.0),
+            "slide-right" => (-0.18 * w, 0.0),
+            _ => (0.0, 0.0),
+        };
+        // It leaves the way it was going.
+        let way = if out { -1.0 } else { 1.0 };
+        if dx != 0.0 {
+            let _ = write!(x, "+({:.1})*{away}", dx * way);
+        }
+        if dy != 0.0 {
+            let _ = write!(y, "+({:.1})*{away}", dy * way);
+        }
+        let own = from("t", if out { b - a } else { 0.0 });
+        match name {
+            "zoom" => zoom.push(format!("(1-0.4*{own})")),
+            // Past its size and back.
+            "pop" => zoom.push(format!("(1-0.8*{own}+0.6*{own}*(1-{own}))")),
+            _ => {}
+        }
+    }
+    let zoom = (!zoom.is_empty()).then(|| zoom.join("*"));
+    (x, y, zoom)
+}
+
+/// `rotate` turns about the middle, the picture's corners kept and nothing round them.
+pub(super) fn turned(deg: f64) -> String {
+    if deg == 0.0 {
+        return String::new();
+    }
+    let a = deg.to_radians();
+    format!(",format=yuva420p,rotate={a:.5}:ow=rotw({a:.5}):oh=roth({a:.5}):c=black@0")
+}
+
+/// A `w` by `h` picture tilted in space, about its middle: `ax` degrees about its level
+/// axis, `ay` about its upright one, seen from 1.6 times its longer side away, as the
+/// preview's CSS `perspective` has it. It comes out as large as it then looks.
+pub(super) fn tilted([ax, ay]: [f64; 2], (w, h): (u32, u32)) -> String {
+    if ax == 0.0 && ay == 0.0 {
+        return String::new();
+    }
+    let (a, b) = (
+        ax.clamp(-60.0, 60.0).to_radians(),
+        ay.clamp(-60.0, 60.0).to_radians(),
+    );
+    let (w, h) = (f64::from(w), f64::from(h));
+    let d = 1.6 * w.max(h);
+    // Flat (x, y, 1) from the middle, to (u q, v q, q) on the screen.
+    let m = [
+        [d * b.cos(), 0.0, 0.0],
+        [d * a.sin() * b.sin(), d * a.cos(), 0.0],
+        [a.cos() * b.sin(), -a.sin(), d],
+    ];
+    let through = |m: &[[f64; 3]; 3], x: f64, y: f64| {
+        let row = |r: [f64; 3]| r[0] * x + r[1] * y + r[2];
+        (row(m[0]) / row(m[2]), row(m[1]) / row(m[2]))
+    };
+    let corners =
+        |w: f64, h: f64| [(-w, -h), (w, -h), (-w, h), (w, h)].map(|(x, y)| (x / 2.0, y / 2.0));
+    let reach = corners(w, h)
+        .map(|(x, y)| through(&m, x, y))
+        .iter()
+        .fold((0.0_f64, 0.0_f64), |r, p| {
+            (r.0.max(p.0.abs()), r.1.max(p.1.abs()))
+        });
+    let even = |v: f64| (v.ceil() as u32).div_ceil(2) * 2;
+    let (ow, oh) = (even(2.0 * reach.0), even(2.0 * reach.1));
+    // The canvas it is read from: the picture with nothing round it, at least as large
+    // as what comes out.
+    let (pw, ph) = (ow.max(w as u32) + 4, oh.max(h as u32) + 4);
+    // The adjugate: the inverse to a factor, which does not matter here.
+    let minor = |r: usize, c: usize| {
+        m[(r + 1) % 3][(c + 1) % 3] * m[(r + 2) % 3][(c + 2) % 3]
+            - m[(r + 1) % 3][(c + 2) % 3] * m[(r + 2) % 3][(c + 1) % 3]
+    };
+    let inverse = [0, 1, 2].map(|r| [0, 1, 2].map(|c| minor(c, r)));
+    // Which points of that canvas are seen at the corners of what comes out.
+    let from: Vec<String> = corners(f64::from(pw), f64::from(ph))
+        .iter()
+        .enumerate()
+        .map(|(i, &(x, y))| {
+            let (u, v) = through(&inverse, x, y);
+            format!(
+                "x{i}={:.2}:y{i}={:.2}",
+                u + f64::from(pw) / 2.0,
+                v + f64::from(ph) / 2.0
+            )
+        })
+        .collect();
+    format!(
+        ",format=yuva420p,pad={pw}:{ph}:(ow-iw)/2:(oh-ih)/2:color=black@0,perspective={}:interpolation=linear,crop={ow}:{oh}",
+        from.join(":")
+    )
+}
+
+/// What is done to a clip's picture, at its box's size, for a still of it in a frame `w`
+/// wide: crop, flips, filters, opacity, tilt and turn. `bh` 0: the picture's own height.
+pub fn still(c: &Clip, w: u32, (bw, bh): (u32, u32)) -> String {
+    let bh = if (c.rotate != 0.0 || c.tilt != [0.0; 2]) && bh == 0 {
+        bw
+    } else {
+        bh
+    };
+    let size = if bh > 0 {
+        format!("scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh}")
+    } else {
+        format!("scale={bw}:-2")
+    };
+    let mut f = format!("format=rgba{},{size},format=yuva420p", cut_and_flip(c));
+    f.push_str(&c.grade.filters(w));
+    if c.opacity < 1.0 {
+        let _ = write!(f, ",colorchannelmixer=aa={:.3}", c.opacity.max(0.0));
+    }
+    f.push_str(&tilted(c.tilt, (bw, bh)));
+    f.push_str(&turned(c.rotate));
+    f
+}
+
+/// A side of a box, a fraction of the frame's, in even pixels.
+pub(super) fn even(part: f64, of: u32) -> u32 {
+    ((part * f64::from(of) / 2.0).round() as u32).max(1) * 2
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Key {
+    /// Seconds into the clip, as the edit plays it.
+    pub at: f64,
+    pub x: f64,
+    pub y: f64,
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub opacity: f64,
+}
+
+/// An ffmpeg expression of `var` through `points` (time, value), even between them and
+/// held before the first and after the last.
+pub(super) fn eased(points: &[(f64, f64)], var: &str) -> String {
+    let Some(&(_, last)) = points.last() else {
+        return "0".into();
+    };
+    let mut e = format!("{last:.4}");
+    for w in points.windows(2).rev() {
+        let ((t0, v0), (t1, v1)) = (w[0], w[1]);
+        let dt = (t1 - t0).max(0.001);
+        e = format!(
+            "if(lt({var},{t1:.4}),{v0:.4}+({:.4})*({var}-{t0:.4})/{dt:.4},{e})",
+            v1 - v0
+        );
+    }
+    format!("if(lt({var},{:.4}),{:.4},{e})", points[0].0, points[0].1)
+}
+
+impl Clip {
+    pub fn new(id: impl Into<String>, track: impl Into<String>, start: f64, end: f64) -> Self {
+        Self {
+            id: id.into(),
+            track: track.into(),
+            start,
+            end,
+            asset: None,
+            file: None,
+            from: 0.0,
+            fit: Fit::Cover,
+            motion: Move::None,
+            into: None,
+            out: None,
+            gain: 1.0,
+            pan: 0.0,
+            fade_in: 0.0,
+            fade_out: 0.0,
+            place: None,
+            opacity: 1.0,
+            rotate: 0.0,
+            tilt: [0.0; 2],
+            grade: Grade::default(),
+            crop: None,
+            flip_x: false,
+            flip_y: false,
+            anim_in: None,
+            anim_out: None,
+            unreversed: None,
+            group: None,
+            repeat: false,
+            duck: false,
+            text: String::new(),
+            keys: Vec::new(),
+            style: None,
+            scene: None,
+            label: String::new(),
+        }
+    }
+}
