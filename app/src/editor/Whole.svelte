@@ -1,14 +1,15 @@
 <script>
-  // With nothing in hand: the whole video, its captions, voice, pauses and music.
-  import { app, clock, doSeq, change, setting, keepVideo, openPanel, start, toast, audio } from "./core.svelte.js";
+  // With nothing in hand: the video that is open, its captions, voice, pauses and music.
+  import { app, clock, doSeq, change, setting, keepVideo, openPanel, toast, audio, filmOf, ui } from "./core.svelte.js";
   import { choose, pick, addClip, setTail, dB, nameOf } from "./seq.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import Slide from "../ui/Slide.svelte";
   import Switch from "../ui/Switch.svelte";
   import Choose from "../ui/Choose.svelte";
   import Num from "./Num.svelte";
+  import Short from "./Short.svelte";
 
-  let P = $derived(app.P), Q = $derived(app.Q), full = $derived(app.V?.items.find(x => x.item.kind === "full"));
+  let P = $derived(app.P), Q = $derived(app.Q), full = $derived(filmOf(ui.film)), mine = $derived(ui.film !== "full"); // mine: a video of its own, not the whole
   let it = $derived(full?.item), picture = $derived(P.picture || !!Q?.seq.clips.some(c => Q.seq.tracks.find(t => t.id === c.track)?.kind === "video"));
   const cap = patch => keepVideo({ ...it, ...patch });
   let skin = $derived(it?.caption_skin === "words" ? "big" : it?.caption_skin ?? "plain"), lit = $derived(it?.caption_highlight ?? (it?.caption_skin === "words" ? "colour" : ""));
@@ -18,8 +19,9 @@
   let saved = $derived(P.pauses.max_s == null ? 0 : P.pz.reduce((s, x) => s + Math.max(0, x.quiet - x.left), 0));
 </script>
 
-<header><b>{picture ? "Video" : "Sound"}</b><small>{clock(P.length, 0)}{P.duration - P.length > 1 ? ", was " + clock(P.duration, 0) : ""}</small></header>
+<header><b class="say" title={mine ? it?.title : null}>{mine && it ? it.title : picture ? "Video" : "Sound"}</b><small>{clock(P.length, 0)}{P.duration - P.length > 1 ? ", was " + clock(P.duration, 0) : ""}</small></header>
 <div class="box">
+  {#if mine && it}<Short {it} recorded={!!P.picture} /><h3>Words on it</h3>{/if}
   {#if it && picture}
     <Switch label="Captions" on={!!it.captions} set={v => cap({ captions: v })} />
     {#if it.captions}
@@ -32,7 +34,7 @@
     {#if punch}<Slide label="How close" value={Math.round(punch.sizes[1] * 100)} min={102} max={150} step={1} say={v => v + "%"} onchange={v => doSeq({ do: "closer", size: v / 100 })} />{/if}
   {/if}
   <h3>Your voice</h3>
-  {#if app.S}<Switch label="Hum and echo taken out" on={!!app.S.clean} title="Done when the project is prepared" set={v => { setting({ clean: v }); if (v !== !!P.voice) toast("Done the next time you prepare it."); }} />{/if}
+  {#if app.S && !mine}<Switch label="Hum and echo taken out" on={!!app.S.clean} title="Done when the project is prepared" set={v => { setting({ clean: v }); if (v !== !!P.voice) toast("Done the next time you prepare it."); }} />{/if}
   <Switch label="One steady loudness" on={P.loudness != null} set={v => change("api/loudness", { lufs: v ? -16 : null })} />
   {#if P.loudness != null}<Slide label="Loudness" value={P.loudness} min={-30} max={-8} step={0.5} say={v => v + " LUFS"} title="YouTube plays at -14, podcasts at -16" onchange={v => change("api/loudness", { lufs: v })} />{/if}
   <h3>Pauses</h3>
@@ -48,7 +50,7 @@
 </div>
 
 <style>
-  header { padding: 18px 16px 8px; background: none; height: auto; display: block; } header b { font: 600 20px var(--head); display: block; } small { color: var(--dim); font-size: 14px; }
+  header { padding: 18px 16px 8px; background: none; height: auto; display: block; } header b { font: 600 20px/1.25 var(--head); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } small { color: var(--dim); font-size: 14px; }
   .box { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 16px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2px; }
   h3 { font: 600 15.5px var(--ui); margin: 14px 0 2px; } .last { margin-top: 12px; }
   .opens { display: flex; align-items: center; gap: 6px; font-weight: 600; min-width: 0; } .opens span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .opens :global(svg) { color: var(--dim); } .opens:hover { color: var(--marigold-text); } .quiet { margin-left: -8px; }

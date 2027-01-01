@@ -1,7 +1,7 @@
 <script>
   import { api, project } from "../lib/api.js";
   import { size, tint } from "../lib/projects.js";
-  import { close as closeTab, fail, changed } from "../shell/shell.svelte.js";
+  import { closeProject, fail, changed } from "../shell/shell.svelte.js";
   import Dialog from "../ui/Dialog.svelte";
   import Icon from "../ui/Icon.svelte";
   import Ring from "../ui/Ring.svelte";
@@ -16,7 +16,7 @@
     busy = true;
     try {
       await api("/api/projects/delete", { name: p.name });
-      closeTab("editor/" + p.name); closeTab("session/" + p.name); changed(); close();
+      closeProject(p.name); changed(); close();
     } catch (e) { fail(e); busy = false; }
   }
 </script>

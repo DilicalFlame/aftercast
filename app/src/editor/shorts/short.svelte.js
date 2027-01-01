@@ -7,6 +7,7 @@ export const span = c => (c.end - c.start) / c.speed;
 export class Short {
   items = $derived((app.V?.items ?? []).filter(x => x.item.kind !== "full")); // the whole one has a page of its own
   sel = $derived(this.items.find(x => x.item.id === ui.video) ?? null);
+  chosen = $state([]); // those picked on the board
   join = $state(null); // the stretch before the join that is open
 
   get cuts() { return this.sel?.cuts ?? []; }
@@ -22,7 +23,7 @@ export class Short {
   async copy() { // a copy of the full video is a work of its own
     this.#open(await keepVideo({ ...this.sel.item, id: "", slug: "", title: this.sel.item.title + " copy" }));
   }
-  #open(got) { if (got) ui.video = got.items[got.items.length - 1].item.id; }
+  #open(got) { if (got) { ui.video = got.items[got.items.length - 1].item.id; ui.board = false; } }
 
   split(i, at) { // the stretch at the playhead becomes two
     const t = +at.toFixed(2), r = this.sel.item.ranges[i];

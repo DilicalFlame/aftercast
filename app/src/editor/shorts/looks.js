@@ -1,6 +1,11 @@
 // What a short can be and look like: the lists its page offers.
 export const KINDS = [["short", "Shorts"], ["clip", "Clips"], ["topic", "Topics"]];
+// How far the owner is with one.
+export const STAGES = [["", "Found"], ["work", "In work"], ["ready", "Ready"]];
 export const STATE = { new: ["dim", "Not exported"], changed: ["next", "Changed"], exported: ["done", "Exported"] };
+// The board: what was found, what is worked on, what waits for an export, and what is out.
+export const COLUMNS = [["found", "Found", "What Claude finds comes here."], ["work", "In work", "What you change comes here."], ["ready", "Ready", "Drag here what can go out."], ["out", "Out", "Exported ones come here."]];
+export const columnOf = x => (x.state === "exported" ? "out" : x.item.stage ?? (x.state === "changed" || x.own ? "work" : "found"));
 // The frames a video can be made in.
 export const SIZES = [["1920x1080", "1920 by 1080"], ["1280x720", "1280 by 720"], ["3840x2160", "3840 by 2160"], ["1080x1920", "1080 by 1920"], ["1080x1080", "1080 by 1080"], ["1080x1350", "1080 by 1350"]];
 

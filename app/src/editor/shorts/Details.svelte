@@ -1,6 +1,6 @@
 <script>
   // The right side of a short: its layers, captions and keys, its title, its export, and Claude.
-  import { app, ui, api, fail, toast, short as asKind, canAsk, saveSeq } from "../core.svelte.js";
+  import { app, ui, api, fail, toast, short as asKind, canAsk, saveSeq, openFilm } from "../core.svelte.js";
   import { copy as seqCopy } from "../seq.svelte.js";
   import { menu } from "../../ui/Menu.svelte";
   import Icon from "../../ui/Icon.svelte";
@@ -29,7 +29,7 @@
   });
   const out = how => api("api/out", { what: sel.item.id, open: how }).catch(fail);
   function more(e) {
-    menu(e, [["Make a copy", () => short.copy()], ...(sel.file ? [["Show the file", () => out("folder")]] : []), ...(canAsk() ? [["Ask Claude about it", () => (side = "chat")]] : []), null, ["Take it away", remove, { bad: true }]], { under: e.currentTarget });
+    menu(e, [["On the timeline", () => openFilm(sel.item.id)], ["Make a copy", () => short.copy()], ...(sel.file ? [["Show the file", () => out("folder")]] : []), ...(canAsk() ? [["Ask Claude about it", () => (side = "chat")]] : []), null, ["Take it away", remove, { bad: true }]], { under: e.currentTarget });
   }
   async function remove() { try { app.V = await api("api/videos", { remove: sel.item.id }); toast("Taken away. Its exported files are in the trash."); } catch (e) { fail(e); } }
 </script>
@@ -71,11 +71,11 @@
       {/if}
     </div>{/if}
   {/snippet}
-  {#snippet foot(id)}{#if id !== "chat"}<footer class="foot"><button class="btn next bare" disabled={(!!app.job?.running && !remaking() && !batching()) || !!mineOut || !!sel.errors.length || !!ui.next} title={sel.errors[0] ?? null} onclick={() => exportThese([sel.item.id])}>{mineOut ? progress(mineOut) : "Export"}</button></footer>{/if}{/snippet}
+  {#snippet foot(id)}{#if id !== "chat"}<footer class="foot"><button class="btn raised bare" title="Edit it with all that Video has: the timeline, pictures, sounds, titles" onclick={() => openFilm(sel.item.id)}>Timeline</button><button class="btn next bare" disabled={(!!app.job?.running && !remaking() && !batching()) || !!mineOut || !!sel.errors.length || !!ui.next} title={sel.errors[0] ?? null} onclick={() => exportThese([sel.item.id])}>{mineOut ? progress(mineOut) : "Export"}</button></footer>{/if}{/snippet}
 </Side>
 
 <style>
-  .foot { flex: none; padding: 10px 14px 14px; } .foot .btn { width: 100%; justify-content: center; } .note { color: var(--dim); font-size: 15px; }
+  .foot { flex: none; padding: 10px 14px 14px; } .foot { display: flex; gap: 8px; } .foot .btn { flex: 1; justify-content: center; } .note { color: var(--dim); font-size: 15px; }
   /* Layers and Captions are in the box too, so what is said of its parts reaches into them. */
   .box { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 18px; display: flex; flex-direction: column; gap: 4px; } .box > :global(*) { flex: none; }
   .box :global(header) { display: flex; align-items: center; background: none; height: auto; min-height: 40px; padding: 0; } .box :global(h2) { flex: 1; font: 700 20px var(--head); } .box :global(header:not(:first-child)) { margin-top: 14px; }

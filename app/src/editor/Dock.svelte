@@ -26,7 +26,7 @@
   let P = $derived(app.P);
   let dot = $derived({ review: P.items.length, assistant: app.claude?.running }); // what waits there
   let sound = $derived(soundOnly()); // sound alone has no board or layers yet, and is offered pictures
-  const other = id => (sound ? ["board", "layers"] : ["pictures"]).includes(id);
+  const other = id => (sound ? ["board", "layers"] : ["pictures"]).includes(id) || (ui.film !== "full" && ["board", "chapters"].includes(id)); // those are of the whole video
   let rail = $derived(dock.order.filter(id => !dock.hidden.includes(id) && !other(id)));
   $effect(() => { if (other(dock.at)) openPanel(sound ? "pictures" : "words"); });
 

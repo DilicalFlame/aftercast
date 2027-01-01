@@ -1,7 +1,7 @@
 <script>
   // The picture of a short: the recording, what is taken from it, and the upright frame it makes.
   import { app, ui, audio, clock } from "../core.svelte.js";
-  import { pts, view, moving } from "../layers.js";
+  import { colours, pts, view, moving } from "../layers.js";
   import Burn from "../Burn.svelte";
   import { W, H } from "./framing.svelte.js";
   // animating: a place that is dragged is the place at the key in hand.
@@ -24,7 +24,7 @@
     {#if frame.moves}<p class="tip">{frame.layered ? "Drag what is taken from the picture" : "Drag the frame onto what matters"}</p>{/if}
     <div class="fitted">
     <!-- svelte-ignore a11y_media_has_caption -->
-    <div class="vframe" style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9}>
+    <div class="vframe" style:--tint={colours(sel?.item.grade) || "none"} style:--aspect={V.picture ? (V.aspect ?? 16 / 9) : 16 / 9}>
       {#each [0, 1] as i}<video muted class:waits={i !== play.front} disablepictureinpicture disableremoteplayback bind:this={play.vids[i]} src={play.src} preload="auto" onclick={play.toggle} onloadedmetadata={() => i === play.front && play.loaded()} onseeking={() => i === play.front && play.seeked()}></video>{/each}
       <audio bind:this={play.snd} src={audio.src} preload="auto"></audio>
       {#if ui.scrub && ui.pic === "ok"}<video class="scrubpic" bind:this={play.sv} src="media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture disableremoteplayback hidden={!play.scrub}></video>{/if}
@@ -49,7 +49,7 @@
   </div>
   {#if up}
     <div class="upframe">
-      <canvas bind:this={frame.cv} width={W} height={H} onpointerdown={e => frame.pan(e)}></canvas>
+      <canvas style:filter={colours(sel?.item.grade) || null} bind:this={frame.cv} width={W} height={H} onpointerdown={e => frame.pan(e)}></canvas>
       {#if !play.free}<Burn video={sel} save={short.save} at={play.pos} upright />{/if}
       {#each layers ?? [] as l, k}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -64,7 +64,7 @@
   .shown { border-radius: 24px; background: #101011; color: #f6f5f2; padding: 14px 18px; display: grid; min-height: 0; grid: minmax(0, 1fr) / minmax(0, 1fr); gap: 32px; } .shown.two { grid-template-columns: minmax(0, 1fr) auto; padding-right: 32px; }
   .from { display: flex; flex-direction: column; min-height: 0; min-width: 0; } .chips.dark button { color: #b5b4b0; } .chips.dark [aria-pressed="true"] { background: #f6f5f2; color: #101011; } .tip { color: var(--dim); font-size: 14.5px; margin: 8px 2px; }
   .shown .tip { color: #a3a29e; } .fitted { flex: 1; min-height: 0; display: grid; place-items: start; container-type: size; } .shown:not(.two) .fitted { place-items: center; margin-top: 10px; }
-  .vframe { position: relative; width: min(100cqw, 100cqh * var(--aspect)); aspect-ratio: var(--aspect); } .vframe video { width: 100%; height: 100%; display: block; border-radius: 14px; }
+  .vframe { position: relative; width: min(100cqw, 100cqh * var(--aspect)); aspect-ratio: var(--aspect); } .vframe video { filter: var(--tint); width: 100%; height: 100%; display: block; border-radius: 14px; }
   .vframe .waits { position: absolute; inset: 0; opacity: 0; pointer-events: none; } .vframe .scrubpic { position: absolute; inset: 0; pointer-events: none; } .vframe [hidden] { display: none; }
   .shade { position: absolute; top: 0; bottom: 0; background: rgb(0 0 0 / .6); pointer-events: none; } .window { position: absolute; top: 0; bottom: 0; border: 4px solid var(--marigold); border-radius: 8px; cursor: ew-resize; touch-action: none; }
   .wait { position: absolute; inset: 0; display: grid; place-items: center; color: #a3a29e; } .upframe { position: relative; height: 100%; min-height: 0; aspect-ratio: 9/16; border-radius: 22px; overflow: hidden; background: #000; }

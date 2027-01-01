@@ -94,7 +94,7 @@
   const openFile = (a, where) => api("/api/assets/open", { id: a.id, folder: where }).catch(fail);
   // The open projects it can go into.
   let projects = $derived(shell.tabs.filter(t => t.id.startsWith("editor/")).map(t => ({ name: decodeURIComponent(t.id.slice(7)), title: t.title, id: t.id })));
-  function use(a, p) { window.editors.get(p.name)?.put($state.snapshot(a)); shell.at = p.id; }
+  function use(a, p) { window.editors.get(p.id)?.put($state.snapshot(a)); shell.at = p.id; }
 
   function onmenu(e, a) {
     if (!picks.includes(a.id)) picks = [a.id];

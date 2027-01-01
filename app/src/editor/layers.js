@@ -46,6 +46,14 @@ export const sized = (r, w) => { const a = r.w / r.h; w = lim(w, 0.03, Math.min(
 export const hidden = o => { const R = pts(o).map(p => p.r), x = Math.min(...R.map(r => r.x)), y = Math.min(...R.map(r => r.y)); return [x, y, Math.max(...R.map(r => r.x + r.w)) - x, Math.max(...R.map(r => r.y + r.h)) - y]; };
 /** The upright frame as it will be, drawn on `g` (W by H) from the picture `pic`, layer by layer: `p` is how far
  * through the stretch (0 to 1), `total` how long the stretch plays, `x` where a plain frame is taken from. */
+// The layers of an upright video that show in its stretch `i`; none: the plain window, or all of it.
+export function shownIn(item, i) {
+  const up = item.vertical, r = item.ranges[i]; if (!up || up.plain) return null;
+  const own = r?.layers?.length ? r.layers : null, here = own ?? (up.layers ?? []).filter(l => !l.picked || r?.with?.includes(l.id));
+  return here.length ? here : null;
+}
+// The colours of a picture as CSS has them.
+export const colours = g => (g ? [["brightness", g.brightness], ["contrast", g.contrast], ["saturate", g.saturation]].filter(([, v]) => (v ?? 1) !== 1).map(([f, v]) => `${f}(${v})`).join(" ") : "");
 export function paintUp(g, pic, W, H, up, layers, p, total, x) {
   const vw = pic.videoWidth, vh = pic.videoHeight;
   g.filter = "none"; g.fillStyle = "#000"; g.fillRect(0, 0, W, H);

@@ -67,6 +67,9 @@ export const ui = $state({
   pen: null, // the points of an outline being drawn on the canvas, with how: { points, smooth }
   shuttle: 0, // below 0: playing backwards, at that speed
   video: null, // the video open in Videos
+  safe: localStorage.getItem("safe") !== "off", // what a phone's app leaves free is shown over an upright video
+  board: true, // Videos shows all of them on the board, not one
+  film: new URLSearchParams(location.search).get("t") ?? "full", // the video open in Edit, "full" for the whole
   model: "sonnet", // which Claude is asked: Sonnet whenever the page opens
   scrub: false, // the small copy of the picture, for looking through it fast, is there
   pic: "", // the picture to look at: "" not asked yet, ok, making (its copy), none (sound only)

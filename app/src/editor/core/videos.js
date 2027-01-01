@@ -1,7 +1,7 @@
 // The picture to look at, the videos cut from the recording, and what the stream shows on YouTube.
 import { start } from "./jobs.js";
 import { kept, setPick } from "./lines.js";
-import { change, show } from "./project.js";
+import { show } from "./project.js";
 import { api, app, fail, ui } from "./state.svelte.js";
 import { lineAt } from "./time.js";
 
@@ -27,10 +27,12 @@ export async function wantPicture() {
 }
 export const short = it => (it.kind === "short" && !it.vertical ? { ...it, vertical: { x: 0.5 } } : it); // shorts are upright
 /* ---- the videos cut from the recording ---- */
-// Audio is the open video's: its stretches are what is left, and a cut there is a cut in it.
+// The edit is the open video's: its stretches are what is left, and a cut there is a cut in it.
 // The full video is the edit of the whole recording.
-export const scoped = () => (ui.view === "videos" ? ui.video ?? "full" : "full");
-export const scope = () => change("api/scope", { id: scoped() });
+export const scoped = () => (ui.view === "videos" ? ui.video ?? "full" : ui.film);
+export const openFilm = id => { ui.film = id; show("edit"); }; // with all there is to edit it with
+export const filmOf = id => app.V?.items.find(x => x.item.id === id) ?? null;
+export async function manyVideos(ids, change) { try { app.V = await api("api/videos/many", { ids, ...change }); return true; } catch (e) { fail(e); return false; } } // the same for all of them, in one step
 export async function loadVideos() { try { app.V = await api("api/videos"); } catch (e) { fail(e); } }
 export async function keepVideo(item) { try { return (app.V = await api("api/videos", { item })); } catch (e) { fail(e); } }
 export async function videoFrom(a, b, into) { // the selection: a video of its own, or one more stretch of the open one
@@ -41,6 +43,6 @@ export async function videoFrom(a, b, into) { // the selection: a video of its o
   const got = await keepVideo(open ? { ...open, ranges: [...open.ranges, range] }
     : short({ id: "", kind: b - a <= (app.V?.short_max_s ?? 60) ? "short" : "clip", title, slug: "", ranges: [range], keys_overlay: true, captions: true }));
   if (!got) return;
-  if (!open) ui.video = got.items[got.items.length - 1].item.id;
+  ui.board = false; if (!open) ui.video = got.items[got.items.length - 1].item.id;
   setPick(null); show("videos");
 }

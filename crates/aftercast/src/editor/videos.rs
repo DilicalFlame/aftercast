@@ -62,12 +62,16 @@ pub(super) async fn videos(State(app): State<Arc<App>>) -> Api {
             let dir = ac_render::out_dir(&ctx.dir, &c.item);
             let done = rendered(&dir);
             let own = films.contains(&c.item.id);
-            let (now, timeline) = match own {
+            let ((now, timeline), redraw) = match own {
                 true => {
                     let place = ac_render::seq::films::place(&ctx.dir, &c.item.id);
-                    ctx.at(place, |ctx| made_from(ctx))
+                    ctx.at(place, |ctx| {
+                        let none = !ctx.made("seq/picture.json").is_file();
+                        let old = sound && (none || ac_render::seq::picture_stale(ctx));
+                        (made_from(ctx), old)
+                    })
                 }
-                false => whole.clone(),
+                false => (whole.clone(), false),
             };
             // Words fixed since: the captions it was exported with are no longer these.
             let said = |m: &ac_render::Meta| {
@@ -98,6 +102,7 @@ pub(super) async fn videos(State(app): State<Arc<App>>) -> Api {
                 "errors": c.errors,
                 "state": state,
                 "own": own,
+                "redraw": redraw,
                 "folder": dir,
                 "file": done.as_ref().map(|(_, f)| f),
                 "thumb": dir.join("thumb.jpg").exists(),

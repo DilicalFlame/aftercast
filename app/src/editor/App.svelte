@@ -1,8 +1,8 @@
 <script>
   import { onMount, untrack } from "svelte";
-  import { app, ui, nr, tab, clock, toast, fail, load, poll, start, startAgain, show, openPanel, seekTo, audio, onSelection, loadVideos, scope, scoped } from "./core.svelte.js";
+  import { app, ui, nr, tab, clock, toast, fail, load, poll, start, startAgain, show, openPanel, seekTo, audio, onSelection, loadVideos, scope, filmOf, only } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { picked, putAsset, soundOnly } from "./seq.svelte.js";
+  import { choose, picked, putAsset, soundOnly } from "./seq.svelte.js";
   import { menuFor, editKey } from "./menus.js";
   import "./does.js";
   import { act, actionOf, loadActions, possible } from "../ui/actions.svelte.js";
@@ -20,20 +20,23 @@
   // With a short open, the project tells the length of that: the whole of it is with the videos.
   let long = $derived((P?.scope && app.V?.items.find(x => x.item.kind === "full")?.length) || P?.length);
   let shorts = $derived(app.V?.items.filter(x => x.item.kind !== "full").length);
-  $effect(() => { if (P) tab.title(P.title || P.name, P.ready && soundOnly() ? "mic" : "film"); });
+  $effect(() => { if (P) tab.title((only && filmOf(only)?.item.title) || P.title || P.name, only ? "phone" : P.ready && soundOnly() ? "mic" : "film"); });
   $effect(() => { tab.busy(job?.running ? job.fraction : null); }); // the tab shows how far it is
   loadActions().catch(fail);
   const loaded = load().then(() => { poll(); if (app.P?.ready) loadVideos(); }, fail);
   onMount(() => tab.ready({
     asked: (part, q) => loaded.then(() => { // a link: "editor/<project>/spelling?t=8"
       if (part) { if (["prepare", "edit", "videos", "shorts", "motion"].includes(part)) open(part === "shorts" ? "videos" : part); else if (app.P?.ready) { open("edit"); openPanel(part); } }
+      if (q.film) ui.film = q.film;
       if (q.t && app.P?.ready) seekTo(+q.t);
     }),
     actions: possible, act, // for Ctrl K, which is the window's
     put: a => loaded.then(() => putAsset(a)),
     shown: on => { inSight(on); if (!on) { audio.pause(); if (document.fullscreenElement) document.exitFullscreen(); } },
   }));
-  $effect(() => { ui.video; ui.folder; ui.view; untrack(() => { if (app.P?.ready && (app.P.scope?.id ?? "full") !== scoped()) scope(); }); });
+  // What is open decides what the edit is: the one in Shorts, or the one over the timeline.
+  $effect(() => { ui.video; ui.film; ui.folder; ui.view; untrack(() => { if (app.P?.ready) scope(); }); });
+  $effect(() => { ui.film; untrack(() => choose(null)); });
 
   function open(v) {
     if (["edit", "videos"].includes(v) && !P?.ready) return toast("Get the project ready first");
@@ -43,6 +46,7 @@
       return start("api/seq/render", { draft: true });
     }
     if (v === "videos" && !P.videos) return toast("Wait for what is running to finish");
+    if (v === "videos" && ui.view === "edit" && ui.film !== "full") { ui.video = ui.film; ui.board = false; }
     show(v);
   }
   function keys(e) {
@@ -60,8 +64,8 @@
 
 <nav class="chips views" aria-label="Parts">
   <button aria-pressed={ui.view === "prepare"} onclick={() => open("prepare")}>Prepare{#if P?.lines_stale || P?.audio_stale}<i class="dot" title="The recording changed since"></i>{/if}</button>
-  <button aria-pressed={ui.view === "edit"} disabled={!P?.ready} onclick={() => open("edit")}>{P && !P.picture && !app.Q?.seq.clips.length ? "Recording" : "Video"}{#if P?.ready}<small>{clock(long, 0)}</small>{/if}</button>
-  <button aria-pressed={ui.view === "videos"} disabled={!P?.ready || (!P.videos && !app.Q?.seq.clips.length)} title={P?.ready && !P.videos ? "Shorts are cut from a picture: add some to this recording first" : null} onclick={() => open("videos")}>Shorts{#if P?.ready}<small>{shorts ?? 0}</small>{/if}</button>
+  <button aria-pressed={ui.view === "edit"} disabled={!P?.ready} onclick={() => { ui.film = only ?? "full"; open("edit"); }}>{P && !P.picture && !app.Q?.seq.clips.length ? "Recording" : "Video"}{#if P?.ready}<small>{clock(long, 0)}</small>{/if}</button>
+  <button aria-pressed={ui.view === "videos"} disabled={!P?.ready || (!P.videos && !app.Q?.seq.clips.length)} title={P?.ready && !P.videos ? "Shorts are cut from a picture: add some to this recording first" : null} onclick={() => { ui.board = true; open("videos"); }}>Shorts{#if P?.ready}<small>{shorts ?? 0}</small>{/if}</button>
   <button aria-pressed={ui.view === "motion"} disabled={!P} onclick={() => open("motion")}>Motion</button>
 </nav>
 

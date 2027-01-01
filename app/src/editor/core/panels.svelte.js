@@ -2,8 +2,10 @@
 import { ui } from "./state.svelte.js";
 
 /* ---- the tab this project is in ---- */
-export const project = new URLSearchParams(location.search).get("p");
-export const tab = parent.editors?.get(project) ?? { go() {}, ready() {}, title() {}, busy() {}, key() {} };
+const asked = new URLSearchParams(location.search);
+export const project = asked.get("p");
+export const only = asked.get("t"); // the one video this tab was opened for, else null
+export const tab = parent.editors?.get("editor/" + project + (only ? "?film=" + only : "")) ?? { go() {}, ready() {}, title() {}, busy() {}, key() {} };
 /* ---- the panels at the left: which, in what order, how wide ---- */
 export const PANELS = { add: "Add", words: "Words", review: "Check", pauses: "Pauses", spelling: "Spelling", board: "Board", layers: "Layers", markers: "Markers", chapters: "Chapters", pictures: "Pictures", assistant: "Claude", history: "History", export: "Export" };
 const ALIAS = { check: "review", claude: "assistant", storyboard: "board", description: "chapters" }; // as links name them

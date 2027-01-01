@@ -189,4 +189,6 @@ render all, some ids, or adjust. Render only when asked: `render` with `confirm:
   what is needed to judge a clip.
 - Times you report to the user: `HH:MM:SS` on the master timeline (say so if they compare with the YouTube VOD:
   VOD time ≈ master time − `vod_offset`, see manifest).
+- Leave `stage` out: it is how far the owner is. A video with a file in `ai/timelines/` is being edited by the owner:
+  keep its item as it is, and change it only when asked, with `aftercast clip --timeline <id> ...`.
 - Don't invent moments: every suggestion must cite evidence you actually read.

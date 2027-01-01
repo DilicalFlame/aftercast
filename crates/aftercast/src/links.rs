@@ -23,7 +23,7 @@ pub const PLACES: [(&str, &str); 17] = [
     ("series/<slug>", "one series"),
     (
         "editor/<project>/[panel]",
-        "a project in the editor, or `latest` (?t=seconds)",
+        "a project in the editor, or `latest` (?t=seconds, ?film=id)",
     ),
     (
         "live/[panel]",

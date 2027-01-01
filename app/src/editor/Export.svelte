@@ -1,14 +1,16 @@
 <script>
-  // Exporting the whole video: what is made, how far it is, and what to do with it after. A
+  // Exporting the video that is open: what is made, how far it is, and what to do with it after. A
   // panel, so that the player keeps its place while the settings are looked at.
-  import { app, ui, start, stop, clock, saveSeq, show, api, fail, loadVideos } from "./core.svelte.js";
+  import { app, ui, start, stop, clock, saveSeq, show, api, fail, loadVideos, filmOf } from "./core.svelte.js";
   import { copy, scenesTrack, laid, media, clipUrl, exportVideo } from "./seq.svelte.js";
   import Choose from "../ui/Choose.svelte";
   import Switch from "../ui/Switch.svelte";
   import Icon from "../ui/Icon.svelte";
+  import { exportThese } from "./shorts/exports.js";
 
   let P = $derived(app.P), Q = $derived(app.Q), q = $derived(Q.seq), job = $derived(app.job);
   let clips = $derived(q.clips.some(c => q.tracks.find(t => t.id === c.track)?.kind === "video")), picture = $derived(!!P.picture || clips);
+  let mine = $derived(ui.film === "full" ? null : filmOf(ui.film)), up = $derived(!!mine?.item.vertical && !mine.item.vertical.off); // a video of its own, not the whole
   let what = $state("video"), withShorts = $state(false);
   $effect(() => { if (!picture) what = "sound"; });
   let shorts = $derived(app.V?.items.filter(x => x.item.kind !== "full" && !x.errors.length) ?? []);
@@ -21,7 +23,7 @@
   let running = $derived(!!job?.running && ["export", "videos", "video"].includes(job.kind) || (!!ui.next && job?.kind === "video")), other = $derived(!!job?.running && !running);
   let done = $derived(ui.exported && !running);
   let file = $state.raw(null); // { path, bytes }
-  const kindOf = () => (ui.exported === "export" ? "sound" : "video");
+  const kindOf = () => (mine ? mine.item.id : ui.exported === "export" ? "sound" : "video");
   $effect(() => { if (done) api("api/out", { what: kindOf() }).then(f => (file = f), fail); });
   const openFile = how => api("api/out", { what: kindOf(), open: how }).catch(fail);
 
@@ -33,13 +35,13 @@
     const more = ((1 - f) * s) / (f - first); left = more < 50 ? "Less than a minute left" : `About ${Math.round(more / 60) || 1} ${Math.round(more / 60) > 1 ? "minutes" : "minute"} left`;
   });
   function go() {
-    ui.exported = ""; const ids = withShorts ? shorts.map(x => x.item.id) : [];
+    ui.exported = ""; if (mine) return exportThese([mine.item.id]); const ids = withShorts ? shorts.map(x => x.item.id) : [];
     if (what === "sound") return start("api/export");
     if (clips || !P.picture) { if (ids.length) ui.next = ids; return exportVideo(); }
     start("api/videos/export", { ids: ["full", ...ids] });
   }
   const size = b => (b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : b > 1e6 ? Math.round(b / 1e6) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB");
-  let name = $derived(P.title || P.name);
+  let name = $derived(mine?.item.title || P.title || P.name);
 </script>
 
 {#snippet picked()}
@@ -57,16 +59,16 @@
     {:else if done}
       <div class="after">
         <button onclick={() => openFile("folder")} title={file?.path.split(/[\\/]/).pop()}><Icon name="folder" />Show the file</button>
-        {#if picture}<button onclick={() => { ui.exported = ""; show("videos"); loadVideos(); }}><Icon name="phone" />Make shorts from it</button>{/if}
+        {#if picture && !mine}<button onclick={() => { ui.exported = ""; show("videos"); loadVideos(); }}><Icon name="phone" />Make shorts from it</button>{/if}
         <button onclick={() => (ui.exported = "")}><Icon name="redo" />Export again</button>
       </div>
     {:else}
-      {#if clips && !P.picture}<span>What</span><div class="chips">{#each [["video", "Video"], ["sound", "Sound alone"]] as [v, t]}<button aria-pressed={what === v} onclick={() => (what = v)}>{t}</button>{/each}</div>{/if}
+      {#if clips && !P.picture && !mine}<span>What</span><div class="chips">{#each [["video", "Video"], ["sound", "Sound alone"]] as [v, t]}<button aria-pressed={what === v} onclick={() => (what = v)}>{t}</button>{/each}</div>{/if}
       {#if what === "video"}
-        <span>Size</span><div class="chips">{#each SIZES as [t, s]}<button aria-pressed={q.size.join() === s.join()} title={s.join(" x ")} onclick={() => setSeq({ size: s })}>{t}</button>{/each}{#if own}<button aria-pressed="true">{q.size.join(" x ")}</button>{/if}</div>
+        <span>Size</span><div class="chips">{#if up}<button aria-pressed="true">1080 x 1920</button>{:else}{#each SIZES as [t, s]}<button aria-pressed={q.size.join() === s.join()} title={s.join(" x ")} onclick={() => setSeq({ size: s })}>{t}</button>{/each}{#if own}<button aria-pressed="true">{q.size.join(" x ")}</button>{/if}{/if}</div>
         <span>Frames a second</span><div class="chips">{#each [...new Set([24, 30, 60, q.fps])].sort((a, b) => a - b) as f}<button aria-pressed={q.fps === f} onclick={() => setSeq({ fps: f })}>{f}</button>{/each}</div>
         <span>Kind</span><div class="chips">{#each [["mp4", "MP4"], ["webm", "WebM"], ["mov", "MOV"], ["mkv", "MKV"], ["gif", "GIF"]] as [v, t]}<button aria-pressed={(q.format ?? "mp4") === v} title={v === "mp4" ? null : "Beside an MP4"} onclick={() => setSeq({ format: v === "mp4" ? undefined : v })}>{t}</button>{/each}</div>
-        {#if shorts.length}<Switch label="With {shorts.length} {shorts.length > 1 ? "shorts" : "short"}" on={withShorts} set={v => (withShorts = v)} />{/if}
+        {#if shorts.length && !mine}<Switch label="With {shorts.length} {shorts.length > 1 ? "shorts" : "short"}" on={withShorts} set={v => (withShorts = v)} />{/if}
       {:else}<div class="set"><span>Kind</span><b>M4A</b></div><div class="set"><span>Loudness</span><b>{P.loudness == null ? "As recorded" : P.loudness + " LUFS"}</b></div>{/if}
     {/if}
   </div>
@@ -74,7 +76,7 @@
 <footer>
   {#if running}<button class="btn raised big" onclick={stop}>Stop</button>
   {:else if done}<button class="btn next big" onclick={() => openFile("play")}><Icon name="play" />Play it</button>
-  {:else}{#if other}<p>Something else is running. It can start after that.</p>{/if}<button class="btn next big" title="Saved in the project's out folder" disabled={other} onclick={go}><Icon name="up" />Export</button>{/if}
+  {:else}{#if other}<p>Something else is running. It can start after that.</p>{:else if mine?.errors.length}<p>{mine.errors[0]}</p>{/if}<button class="btn next big" title="Saved in the project's out folder" disabled={other || !!mine?.errors.length} onclick={go}><Icon name="up" />Export</button>{/if}
 </footer>
 
 <style>

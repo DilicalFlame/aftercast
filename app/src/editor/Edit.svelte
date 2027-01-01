@@ -3,7 +3,7 @@
   // the right, and the timeline under them all.
   import { hint, keyOf } from "../ui/actions.svelte.js";
   import { onMount, untrack } from "svelte";
-  import { app, ui, dock, audio, wantPicture, frame, clock, setMode, loadVideos, keepVideo, stepBack, panelShown } from "./core.svelte.js";
+  import { app, ui, dock, audio, wantPicture, frame, clock, setMode, loadVideos, keepVideo, stepBack, panelShown, filmOf } from "./core.svelte.js";
   import { wire } from "./wave.js";
   import { everyFrame } from "./frames.js";
   import { tlx, preview, soundOnly, setMode as show } from "./seq.svelte.js";
@@ -19,6 +19,9 @@
   import Canvas from "./Canvas.svelte";
   import Stage from "./Stage.svelte";
   import Burn from "./Burn.svelte";
+  import Framed from "./Framed.svelte";
+  import Films from "./Films.svelte";
+  import { colours } from "./layers.js";
   import ClipPanel from "./ClipPanel.svelte";
   import Compare from "./Compare.svelte";
   import CheckSide from "./CheckSide.svelte";
@@ -44,7 +47,12 @@
   const insp = sized("inspector", () => (W > 1240 ? 300 : 250), 240, () => Math.min(520, W - 784));
   const side = sized("panel", 434, 248, () => W - 536 - insp.now);
   const cover = sized("cover", 340, 220, () => W - 430 - insp.now);
-  let shape = $derived(((s = [1920, 1080]) => s[0] / s[1])(Q?.seq.size));
+  // The video that is open; upright: of a filmed recording, its picture is framed for a phone.
+  let full = $derived(filmOf(ui.film)), up = $derived(!ui.original && full?.item.vertical && !full.item.vertical.off ? full.item.vertical : null);
+  let upright = $derived(!!up && !!P.picture), size = $derived(upright ? [1080, 1920] : Q?.seq.size ?? [1920, 1080]), shape = $derived(size[0] / size[1]);
+  let tint = $derived(ui.original ? "" : colours(full?.item.grade)), look = $derived((upright ? "" : closer) + (tint && !upright ? `;filter:${tint}` : "") + (upright ? "opacity:0" : ""));
+  const drawn = () => (scrub && smon?.readyState >= 2 ? smon : mon);
+  let part = $derived(((9 / 16) * size[1]) / size[0]), left = $derived((1 - part) * (up?.x ?? 0.5)); // of a made picture, what the upright one keeps
   onMount(() => {
     wire(detail, overview);
     loadFiles().then(() => { if (lostOnes().length) ui.missing = true; });
@@ -74,7 +82,6 @@
     const want = `transform:scale(${p.sizes[n % 2]});transform-origin:${p.about[0] * 100}% ${p.about[1] * 100}%`; if (want !== closer) closer = want;
   }
   let checking = $derived(ui.compare && panelShown("review") && !!P.items[ui.review]);
-  let full = $derived(app.V?.items.find(x => x.item.kind === "full"));
   $effect(() => { P?.removed; untrack(() => { if (P?.ready && ui.view === "edit") loadVideos(); }); }); // a cut here moves what the videos show
 
   /* ---- what the picture shows ---- */
@@ -93,14 +100,16 @@
   <div class="top {sound ? "sound " + wide : ""}" class:folded={!dock.open} style:--side="{side.now}px" style:--insp="{insp.now}px" style:--cover="{cover.now}px">
     <Dock reset={side.reset} />
     <div class="mid">
-      <div class="pic" style:--shape={shape}>
-        {#if sound}<Cover />{:else}<Canvas size={Q?.seq.size ?? [1920, 1080]}>
+      <div class="pic" class:tall={shape < 1} style:--shape={shape}>
+        {#if sound}<Cover />{:else}<Canvas {size}>
           {#if ui.pic === "ok" && P.picture}
-            <video class="under" bind:this={mon} muted preload="auto" src="media/video?v={encodeURIComponent(P.name)}" disablepictureinpicture disableremoteplayback style={closer}></video>
-            {#if ui.scrub}<video class="under" bind:this={smon} src="media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture hidden={!scrub} style={closer}></video>{/if}
+            <video class="under" bind:this={mon} muted preload="auto" src="media/video?v={encodeURIComponent(P.name)}" disablepictureinpicture disableremoteplayback style={look}></video>
+            {#if ui.scrub}<video class="under" bind:this={smon} src="media/scrub?v={encodeURIComponent(P.name)}" muted preload="auto" disablepictureinpicture hidden={!scrub} style={look}></video>{/if}
+            {#if upright}<Framed video={full} from={drawn} style={closer + (tint ? ";filter:" + tint : "")} />{/if}
           {/if}
           <Stage />
-          {#if full && !ui.original}<Burn video={full} save={change => keepVideo({ ...full.item, ...change })} />{/if}
+          {#if up && !upright && !up.fit && !up.layers?.length}<i class="shade" style:width="{left * 100}%"></i><i class="shade" style:width="{(1 - left - part) * 100}%" style:right="0"></i>{/if}
+          {#if full && !ui.original}<Burn video={full} {upright} save={change => keepVideo({ ...full.item, ...change })} />{/if}
         </Canvas>{/if}
         {#if checking}<Compare />{:else if ui.cut}{#key ui.cut}<TrimView />{/key}{:else if ui.viewer}{#key ui.viewer.f}<Viewer />{/key}{/if}
         {#if ["slip", "slide"].includes(tlx.held?.how)}<Frames held={tlx.held} />{/if}
@@ -115,7 +124,7 @@
           <button class="tool" title="Redo{hint("redo")}" aria-label="Redo" onclick={() => stepBack(true)}><Icon name="redo" /></button>
         </div>
       </div>
-      <canvas id="overview" aria-label="The whole recording" title="The whole recording. Click to go there." bind:this={overview}></canvas>
+      <div class="strip"><Films /><canvas id="overview" aria-label="The whole recording" title="The whole recording. Click to go there." bind:this={overview}></canvas></div>
     </div>
     {#if checking}<CheckSide />{:else}<ClipPanel />{/if}
     {#if dock.open && wide !== "pictures" && !(sound && wide === "words")}<Edge size={side} label="The panel's width" style="left: {side.now + (sound ? 90 : 80)}px; top: 60px; bottom: 14px" />{/if}
@@ -140,11 +149,13 @@
   .over { position: absolute; right: var(--corner); top: var(--roof); display: flex; gap: 6px; }
   .over :global(button) { height: 34px; padding: 0 10px 0 13px; border-radius: 17px; background: #101011; color: #f6f5f2; font-weight: 500; font-size: 14px; display: flex; align-items: center; gap: 6px; }
   .over :global(.fill) { width: 34px; padding: 0; justify-content: center; } .over :global(button:hover) { background: #262629; }
+  .tall { --corner: 0px; --roof: 48px; } .tall .over { flex-direction: column; align-items: flex-end; } /* beside a narrow picture, not on it */
   .wait { position: absolute; left: var(--corner); top: var(--roof); height: 34px; padding: 0 14px; border-radius: 17px; background: #101011; color: #f6f5f2; line-height: 34px; font-size: 14px; font-weight: 500; }
   .bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 62px; gap: 12px; container-type: inline-size; }
   @container (max-width: 612px) { .bar :global(.far) { display: none; } } @container (max-width: 430px) { .bar :global(.five) { display: none; } } @container (max-width: 360px) { .bar :global(.speed) { display: none; } }
   .end { display: flex; justify-content: flex-end; align-items: center; gap: 2px; }
-  #overview { width: 100%; height: 42px; border-radius: 13px; background: var(--panel); cursor: pointer; touch-action: none; }
+  .strip { display: flex; gap: 8px; min-width: 0; } .shade { position: absolute; top: 0; bottom: 0; background: #000a; pointer-events: none; }
+  #overview { flex: 1; min-width: 0; width: 0; height: 42px; border-radius: 13px; background: var(--panel); cursor: pointer; touch-action: none; }
   /* The whole screen is the player's: the picture, its buttons and the strip of it all. */
   :global(:root:fullscreen) .mid { position: fixed; inset: 0; z-index: 30; padding: 12px 16px 14px; background: var(--page); }
   /* Sound alone: the words wide with the cover beside them, or another panel and a wide cover. */
@@ -152,6 +163,6 @@
   .beside { grid-template: "nav side pic insp" minmax(0, 1fr) "nav side bar insp" 62px "nav side over insp" 42px / 68px var(--side) minmax(0, 1fr) var(--insp); }
   .sound.folded { grid-template: "nav pic insp" minmax(0, 1fr) "nav bar insp" 62px "nav over insp" 42px / 68px minmax(0, 1fr) var(--insp); }
   .pictures { grid-template: "nav side side" minmax(0, 1fr) "nav bar insp" 62px "nav over insp" 42px / 68px minmax(0, 1fr) var(--insp); }
-  .sound .mid { display: contents; } .sound .pic { grid-area: pic; } .sound .bar { grid-area: bar; } .sound #overview { grid-area: over; }
+  .sound .mid { display: contents; } .sound .pic { grid-area: pic; } .sound .bar { grid-area: bar; } .sound .strip { grid-area: over; }
   .sound.folded .pic { padding-top: 48px; } .pictures .pic, .pictures > :global(aside) { display: none; } .sound > :global(aside) { grid-area: insp; }
 </style>

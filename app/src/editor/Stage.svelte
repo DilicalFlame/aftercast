@@ -266,7 +266,8 @@
       {@const src = tried ? `asset/file/${tried.id}` : clipUrl(l.c)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div class="layer" data-clip={l.role === "in" ? l.c.id : null} onpointerdown={e => grab(e, l.c.id, "move")} class:over={!l.scene} class:boxed={!!l.c.place?.[3]} class:text={!!l.c.text && !l.c.file} class:passive={l.c.style?.kind === "overlay"} class:still={still(l.c.id)} style={place(l) + (wrapped(m) ? ";container-type:size;" + shape(m) : "")} style:rotate={l.c.rotate ? l.c.rotate + "deg" : null} style:transform={s.outer + tiltOf(l)} style:opacity={s.op * an.op} style:translate={an.x || an.y ? `${an.x}px ${an.y}px` : null} style:scale={an.k === 1 ? null : an.k} style:mask-image={s.mask || null} style:filter={filters(l.c, s.blur)} ondblclick={() => showClip(l.c.id)}>
-        {#if l.c.fit === "contain" && m?.kind !== "audio"}<img class="bg" src={tried ? `asset/thumb/${tried.id}` : src} alt="" />{/if}
+        {#if l.c.fit === "contain" && m?.kind === "video" && !tried}<video class="bg" {src} data-at={l.a} data-rate={fileRate(l.c)} data-from={fileAt(l.c, l.c.from || 0)} muted preload="auto" disablepictureinpicture></video>
+        {:else if l.c.fit === "contain" && m?.kind !== "audio"}<img class="bg" src={tried ? `asset/thumb/${tried.id}` : src} alt="" />{/if}
         {#if l.c.text && !l.c.file}
           <div class="title">{#each l.c.text.trim().split("\n") as line}<p>{line}</p>{/each}</div>
         {:else if m?.kind === "video"}

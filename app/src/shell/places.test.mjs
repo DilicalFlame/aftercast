@@ -6,6 +6,7 @@ import { KINDS, latest, read, tabOf } from "./places.js";
 test("a place opens in its tab", () => {
   assert.deepEqual(read("editor/ep2/spelling?t=8.5"), { kind: "editor", rest: ["ep2", "spelling"], q: { t: "8.5" } });
   assert.equal(tabOf("editor/ep2/spelling?t=8"), "editor/ep2");
+  assert.equal(tabOf("editor/ep2/words?t=8&film=003"), "editor/ep2?film=003");
   assert.equal(tabOf("settings/obs"), "settings");
   assert.equal(tabOf("new"), "home");
 });

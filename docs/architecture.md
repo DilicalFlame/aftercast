@@ -60,6 +60,7 @@ requests. That is why the page, a command in a terminal and Claude can take turn
 | `derived/` | words, lines, frames, activity: can be made again | `ac-post` |
 | `.trash/cuts.json` | what is cut | `ac_render::edit` |
 | `ai/timeline.json` | pictures, titles and sounds over the edit | `ac_render::seq` |
+| `ai/timelines/<id>.json` | the timeline a short or another video has of its own, its cuts inside (`cut`) | `ac_render::seq::films` |
 | `ai/suggestions.json` | the videos made of it | `ac_render` |
 | `out/` | what was exported | `ac_render` |
 
@@ -122,6 +123,8 @@ Dependencies go one way: `ac-core` knows none of the others, and nothing but the
 | a pane or a key in the terminal | `ac-tui/src/panes.rs`, `keys.rs`, `modals.rs` |
 | a page of the app | `app/src/<page>/` |
 | the editor's page | `app/src/editor/`: `core/` and `seq/` hold, `.svelte` files draw |
+| which timeline a request is about | its address, `/p/<project>/t/<video>/...`, read in `aftercast/src/editor/films.rs`; the page turns to another in `app/src/editor/core/project.js` (`scope`), and its list is `app/src/editor/Films.svelte`. In Rust a place says it: `ctx.place`, see `ac-render/src/seq/films.rs` |
+| the board Shorts opens on | `app/src/editor/shorts/Shelf.svelte` and `Card.svelte` beside it; many at once: `set_many` in `aftercast/src/editor/videos.rs` |
 | Shorts | `app/src/editor/shorts/`: what is open (`short`), how it plays (`play`), how it is framed (`framing`), a component for each panel |
 | an overlay | `crates/ac-server/overlays/`, or a [plugin](plugins/README.md) |
 

@@ -244,7 +244,7 @@ find = "zoom"
 id = "let-go"
 words = "Let it go"
 group = "Cutting"
-in = ["viewer", "clip", "pick", "video", "overlays", "library"]
+in = ["viewer", "clip", "pick", "video", "shorts", "overlays", "library"]
 keys = ["escape"]
 find = "deselect nothing"
 

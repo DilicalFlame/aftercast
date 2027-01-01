@@ -4,12 +4,31 @@ import { differ } from "../seq/differ.js";
 import { poll } from "./jobs.js";
 import { keptPick } from "./lines.js";
 import { api, app, esc, fail, nr, skipped, tl, toast, ui, unfolded } from "./state.svelte.js";
-import { lineAt, overlap, tellPlayer, view } from "./time.js";
-import { loadVideos, scope } from "./videos.js";
+import { lineAt, overlap, segAt, tellPlayer, view } from "./time.js";
+import { seekTo } from "./playback.js";
+import { loadVideos, scoped } from "./videos.js";
 
-export async function change(path, body) { try { apply(await api(path, body)); } catch (e) { fail(e); } }
+/* ---- which video the page is about: its address says it, "api/..." and "media/..." are that one's ---- */
+let about = "full";
+function turn(id) {
+  const base = document.querySelector("base");
+  base.href = base.href.replace(/t\/[^/]*\/$/, "") + (id === "full" ? "" : `t/${id}/`); about = id;
+}
+if (typeof document !== "undefined" && ui.film !== "full") turn(ui.film);
+// After what is being kept: that is still about the last one.
+export function scope() {
+  return (saving = saving.then(async () => {
+    const id = scoped(); if (id === about) return;
+    turn(id); saves++; trying = null; tl.set = false;
+    await asked("api/project"); await loadSeq();
+    const first = app.P?.plan?.[0]; if (ui.view === "edit" && first && segAt(audio.currentTime) < 0) seekTo(first.start);
+  }).catch(fail));
+}
+// The project as it is after that. What was asked of another video says nothing of this one.
+async function asked(path, body) { const was = about, p = await api(path, body); if (was === about) apply(p); return p; }
+export async function change(path, body) { try { await asked(path, body); } catch (e) { fail(e); } }
 // One step back through the edit, or forward again.
-export async function stepBack(redo) { try { apply(await api("api/history", { redo })); await loadSeq(); toast(redo ? "Redone" : "Undone", false, 1200); } catch (e) { toast(esc(e.message || e)); } }
+export async function stepBack(redo) { try { await asked("api/history", { redo }); await loadSeq(); if (ui.film !== "full") loadVideos(); toast(redo ? "Redone" : "Undone", false, 1200); } catch (e) { toast(esc(e.message || e)); } }
 /* ---- the timeline: clips on tracks over the edit, in recording seconds (ai/timeline.json) ---- */
 export async function loadSeq() { try { app.Q = await api("api/seq"); kept = app.Q.seq; syncVoice(); } catch (e) { return fail(e); } if (opened !== ui.folder) { opened = ui.folder; if (!ui.pick) keptPick(app.Q.seq.marks); } }
 let opened = ""; // the project whose in and out were taken from its timeline
@@ -25,7 +44,7 @@ async function syncVoice() {
     if (got.busy) return;
     voiced = sig;
     if (got.hearing) { toast("Listening to the voiceover. Its words join the transcript."); poll(); }
-    else if (got.moved) apply(await api("api/project"));
+    else if (got.moved) await asked("api/project");
   } catch (e) { fail(e); }
 }
 let saving = Promise.resolve();
@@ -38,22 +57,25 @@ export function saveSeq(seq, name) {
   const one = kept && differ(kept, seq);
   app.Q = { ...app.Q, seq };
   if (one === "same") return saving;
-  const me = ++saves; kept = seq;
-  saving = saving.then(() => (one ? api("api/seq/do", { change: one }) : api("api/seq", { seq, name }))).then(got => { if (me === saves) { app.Q = got; kept = got.seq; syncVoice(); } }, fail);
+  const me = ++saves, of = about; kept = seq;
+  saving = saving.then(() => mine(of)).then(() => (one ? api("api/seq/do", { change: one }) : api("api/seq", { seq, name }))).then(got => { if (me === saves) { app.Q = got; kept = got.seq; syncVoice(); } if (first()) return asked("api/project"); }).catch(fail);
   return saving;
 }
+const mine = of => { if (of !== about) throw new Error("Another video was opened meanwhile: that change was not kept."); };
 // Changes that are to the voice and the marks too, which the project has.
+// A video's first change gives it a timeline of its own, which the project tells.
+const first = () => !!app.P?.scope && !app.P.scope.own;
 const VOICE = new Set(["freeze", "insert", "lift", "extract", "wait", "marker", "unmark"]);
 // One change, made by the core (`Do` in ac-render): the clips it made, or null when it refused.
 export function doSeq(change) {
-  const me = ++saves; trying = null;
-  const done = saving.then(() => api("api/seq/do", { change, original: ui.original })).then(async got => { await took(got, me); if (me === saves && VOICE.has(change.do)) apply(await api("api/project")); return got.made; });
+  const me = ++saves, of = about; trying = null;
+  const done = saving.then(() => mine(of)).then(() => api("api/seq/do", { change, original: ui.original })).then(async got => { await took(got, me); if (me === saves && (VOICE.has(change.do) || first())) await asked("api/project"); return got.made; });
   saving = done.catch(() => {});
   return done.catch(e => { if (me === saves && kept) app.Q = { ...app.Q, seq: kept }; fail(e); return null; });
 }
 // In and out, kept beside everything else: no step of undo, and nothing to say when it cannot be.
 export function keepMarks(change) {
-  if (app.P?.scope) return;
+  if (app.P?.scope && !app.P.scope.own) return;
   saving = saving.then(() => api("api/seq/do", { change, original: ui.original })).then(got => { if (kept) kept = { ...kept, marks: got.seq.marks }; if (app.Q) app.Q = { ...app.Q, seq: { ...app.Q.seq, marks: got.seq.marks } }; }, () => {});
 }
 // The same, only looked at while something is dragged: one question at a time, the newest next.
@@ -79,6 +101,7 @@ function gapInfo(g) { // one pause: how long it is, and how long it plays
 }
 export function apply(p) {
   nr.rev++;
+  if (p.ready && about !== "full" && !p.scope) { turn("full"); ui.film = "full"; } // the one that was open is there no more
   app.P = p; // what follows is added before anything draws from it
   if (ui.folder !== p.folder) { // another project: nothing of the last one carries over
     app.V = null; app.Pub = null; app.Q = null;
@@ -119,13 +142,13 @@ export function show(v) {
   if (v === "videos" && ui.view !== "videos") { ui.carry = !audio.paused; audio.pause(); }
   ui.view = v;
   if (v === "videos") loadVideos();
-  if (v === "edit" && app.P?.scope) scope(); // the whole of it again
   if (v !== "prepare") return;
   api("api/settings").then(got => (app.S = got), fail); // what the edit changed since shows
 }
 export async function load() {
-  const p = await api("api/project");
+  const was = about, p = await api("api/project");
   [app.S, app.A] = await Promise.all([api("api/settings"), api("api/assistant")]);
+  if (was !== about) return load();
   apply(p);
   if (p.ready && ui.view === "videos") loadVideos();
   if (p.ready) await loadSeq();

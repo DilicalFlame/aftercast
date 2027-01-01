@@ -12,12 +12,13 @@ export const KINDS = {
   player: ["Player", "play"], overlays: ["Overlays", "layers"], library: ["Library", "pic"],
   settings: ["Settings", "gear"], addons: ["Settings", "gear"], update: ["Settings", "gear"],
 };
-// One tab a project, a session and a series; everything else has one tab. What opens over Home
+// One tab a project, a session and a series, and one a video of a project that was opened in a
+// tab of its own ("?film=<id>"); everything else has one tab. What opens over Home
 // is in Home's tab.
 export function tabOf(place) {
-  const { kind, rest } = read(place);
+  const { kind, rest, q } = read(place);
   if (["home", "new", "search", "welcome"].includes(kind)) return "home";
-  if (["editor", "session", "series"].includes(kind)) return `${kind}/${rest[0]}`;
+  if (["editor", "session", "series"].includes(kind)) return `${kind}/${rest[0]}` + (kind === "editor" && q.film ? `?film=${q.film}` : "");
   if (["settings", "addons", "update"].includes(kind)) return "settings";
   return kind;
 }

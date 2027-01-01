@@ -24,7 +24,7 @@
   ];
   const GO = [["Past sessions", "folder", "sessions"], ["Overlays", "layers", "overlays"], ["Library", "pic", "library"], ["Settings", "gear", "settings"], ["Add-ons", "plug", "addons"]];
   // What can be done here now: the page's own actions, those of the open project among them.
-  const editor = window.editors?.get(read(shell.tabs.find(t => t.id === shell.at)?.place ?? "home").rest?.[0]);
+  const editor = window.editors?.get(shell.at);
   const can = [...(editor?.acts() ?? []).map(a => ({ ...a, run: () => editor.act(a.id) })), ...possible().filter(a => a.id !== "search").map(a => ({ ...a, run: () => act(a.id) }))];
   const last = kept("used"), ICONS = { Playing: "play", Cutting: "cut", Clips: "film", Adding: "plus", Marking: "flag", Words: "text", Looking: "eye", Checking: "check", Edit: "undo", Library: "pic", Overlays: "layers" };
   function kept(name) { try { return JSON.parse(localStorage[name]); } catch { return []; } }

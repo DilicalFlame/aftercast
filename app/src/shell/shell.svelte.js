@@ -41,6 +41,8 @@ export function close(id) {
   shell.tabs.splice(i, 1);
   if (shell.at === id) shell.at = shell.tabs[Math.min(i, shell.tabs.length - 1)].id;
 }
+// Every tab of a project that is not there any more under that name.
+export function closeProject(name) { for (const t of [...shell.tabs]) if ([`editor/${name}`, `session/${name}`].includes(t.id.split("?")[0])) close(t.id); }
 // The tabs beside this one: all others, or only those after it.
 export function closeOthers(id, after = false) {
   const i = shell.tabs.findIndex(t => t.id === id), keep = (t, n) => n === 0 || t.id === id || (after && n < i);

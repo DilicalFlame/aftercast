@@ -176,10 +176,10 @@ fn walk(dir: &Path, deep: u8, out: &mut Vec<(PathBuf, u64)>) {
     }
 }
 
-/// Files are somewhere else now: the timeline, the list and the library follow. Nothing on the
+/// Files are somewhere else now: every timeline, the list and the library follow. Nothing on the
 /// disk is moved.
 pub fn moved(home: &Home, dir: &Path, files: &[Found]) -> Words<()> {
-    let mut seq = seq::load(dir)?;
+    let mut every = seq::films::all(dir)?;
     let mut to: HashMap<String, String> = HashMap::new();
     for f in files {
         if !f.path.is_file() || lib::kind_of(&f.path).is_none() {
@@ -196,7 +196,7 @@ pub fn moved(home: &Home, dir: &Path, files: &[Found]) -> Words<()> {
             to.insert(f.key.clone(), path.to_string_lossy().replace('\\', "/"));
         }
     }
-    for c in &mut seq.clips {
+    for c in every.iter_mut().flat_map(|(_, s)| &mut s.clips) {
         let key = media::key(None, c.file.as_deref());
         if let Some(new) = key.and_then(|k| to.get(&k)) {
             c.file = Some(new.clone());
@@ -210,7 +210,7 @@ pub fn moved(home: &Home, dir: &Path, files: &[Found]) -> Words<()> {
         }
         Ok(())
     })?;
-    seq::save(dir, &seq)
+    every.iter().try_for_each(|(at, s)| seq::save(at, s))
 }
 
 /// Stars and a colour of a library file, kept in its tags: every project and the library page
@@ -266,7 +266,7 @@ pub fn tag(home: &Home, id: i64, stars: Option<&Value>, colour: Option<&Value>) 
 /// The cuts in what a clip plays: seconds of its source, and how sure each is. `look`: read the
 /// file when that was not done before; else none is an answer too.
 pub fn scenes(home: &Home, ctx: &mut Ctx, id: &str, look: bool) -> Words<Option<Vec<(f64, f64)>>> {
-    let seq = seq::load(&ctx.dir)?;
+    let seq = seq::load(&ctx.place)?;
     let m = board_cmd::media(home, &ctx.dir, &seq).remove(id);
     let m = m
         .filter(|m| m.kind == seq::MediaKind::Video)
@@ -332,7 +332,7 @@ fn cuts(said: &str) -> Vec<(f64, f64)> {
 
 /// `aftercast clip files`: what the project uses, a line a file.
 pub fn list(home: &Home, ctx: &Ctx, unused: bool) -> Words<()> {
-    let seq = seq::load(&ctx.dir)?;
+    let seq = seq::films::together(&ctx.dir)?;
     let (shelf, all) = shelf(home, ctx, &seq)?;
     for (key, path) in all {
         let plays = |c: &&seq::Clip| media::key(c.asset, c.file.as_deref()).as_ref() == Some(&key);

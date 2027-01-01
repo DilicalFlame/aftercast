@@ -145,7 +145,7 @@ pub fn paste(
     let _ = fs::remove_dir_all(&parts);
     made?;
 
-    let mut s = seq::load(&ctx.dir)?;
+    let mut s = seq::load(&ctx.place)?;
     let recorded = ctx.master()?.duration_s;
     let at = at.unwrap_or(recorded + s.tail).max(0.0);
     let end = at + length;
@@ -190,7 +190,7 @@ pub fn paste(
             );
         }
     }
-    seq::save(&ctx.dir, &s)?;
+    seq::save(&ctx.place, &s)?;
     Ok((at, length))
 }
 

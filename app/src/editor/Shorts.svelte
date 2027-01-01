@@ -7,7 +7,7 @@
   import { onMount, untrack } from "svelte";
   import { innerWidth, innerHeight } from "svelte/reactivity/window";
   import { everyFrame } from "./frames.js";
-  import { app, ui, clock, toast, sendAsk, askBusy, loadVideos, wantPicture, canAsk, typingIn, letGo, stepBack, show } from "./core.svelte.js";
+  import { app, ui, clock, toast, sendAsk, askBusy, loadVideos, wantPicture, canAsk, typingIn, letGo, stepBack, show, scope, audio } from "./core.svelte.js";
   import { preview } from "./seq.svelte.js";
   import { loadFonts } from "./elements.svelte.js";
   import Icon from "../ui/Icon.svelte";
@@ -18,6 +18,7 @@
   import { Play } from "./shorts/play.svelte.js";
   import { Framing } from "./shorts/framing.svelte.js";
   import List from "./shorts/List.svelte";
+  import Shelf from "./shorts/Shelf.svelte";
   import Picture from "./shorts/Picture.svelte";
   import Dock from "./shorts/Dock.svelte";
   import Details from "./shorts/Details.svelte";
@@ -39,7 +40,11 @@
   $effect(() => { if (!sel && items.length) ui.video = items[0].item.id; });
   $effect(() => { if (V?.ready && !items.length && ui.video !== "full") ui.video = "full"; });
   $effect(() => { ui.video; untrack(() => { short.join = null; play.restart(); }); }); // another video: from its start
+  let board = $derived(ui.board && items.length > 0);
+  $effect(() => { if (board) ui.carry = false; });
   $effect(() => { if (!app.job?.running) wantPicture(); });
+  // Of sound alone, one with a timeline of its own is seen once its picture was made from that.
+  $effect(() => { if (!board && sel?.redraw && !app.job?.running) untrack(() => scope().then(preview)); });
   // The made video looks unlike the timeline now: brought up to date, only the pieces that
   // changed. A change to sounds alone waits for an export (they are played beside it here).
   onMount(() => { loadVideos().then(() => { if (app.V?.redraw && !app.job?.running) { toast("Updating the small preview. Export makes it full size."); preview(); } }); });
@@ -49,20 +54,21 @@
   });
   onMount(() => { loadFonts().catch(() => {}); });
 
-  const fresh = () => short.fresh(play.vid?.currentTime || 0);
-  const find = () => { side = "chat"; sendAsk(app.Prompts.find(p => p.id === "first0")?.text ?? "Find the shorts, clips and topic videos in this recording. Frame every short with layers."); };
+  const fresh = () => short.fresh(play.vid?.currentTime || audio.currentTime || 0);
+  const find = () => { side = "chat"; ui.board = false; sendAsk(app.Prompts.find(p => p.id === "first0")?.text ?? "Find the shorts, clips and topic videos in this recording. Frame every short with layers."); };
   const inIt = () => !!sel && !play.free && !!play.vid, vid = () => !!play.vid;
   onMount(() => can("shorts", {
     play: [play.toggle, vid], "play-toggle": [play.toggle, vid], "second-back": [() => play.move(-1), vid], "second-on": [() => play.move(1), vid], "short-back": [() => play.move(-1), vid], "short-on": [() => play.move(1), vid],
     "five-back": [() => play.move(-5), vid], "five-on": [() => play.move(5), vid], "frame-back": [() => play.byFrame(-1), vid], "frame-on": [() => play.byFrame(1), vid], "fill-screen": fillScreen, "to-start": [() => play.seekItem(0), () => !!sel && vid()],
     "from-here": [() => short.setRange(play.at, { start: +play.source.toFixed(2) }), inIt], "to-here": [() => short.setRange(play.at, { end: +play.source.toFixed(2) }), inIt], "stretch-split": [() => short.split(play.at, play.source), inIt],
-    undo: () => stepBack().then(loadVideos), redo: () => stepBack(true).then(loadVideos), ...parts,
+    "let-go": [() => (short.chosen = []), () => board && short.chosen.length > 0], undo: () => stepBack().then(loadVideos), redo: () => stepBack(true).then(loadVideos), ...parts,
   }));
   function key(e) { if (!typingIn(e) && onKey(e)) { e.preventDefault(); letGo(e); } }
 </script>
 
 <svelte:document onkeydown={key} />
 
+{#if board}<Shelf {short} src={play.src} onfind={find} onfresh={fresh} />{:else}
 <section class:none={!sel} style:--left="{listW.now}px" style:--right="{sideW.now}px" style:--low="{low.now}px">
   <Edge size={listW} label="The list's width" style="left: {listW.now + 11}px; top: 12px; bottom: 12px" />
   {#if sel}<Edge size={sideW} way={-1} label="The right side's width" style="right: {sideW.now + 11}px; top: 12px; bottom: 12px" />
@@ -88,6 +94,7 @@
       {:else}<h1>Getting it ready</h1>{/if}</div>
   {/if}
 </section>
+{/if}
 
 <style>
   section { position: absolute; inset: 0; display: grid; grid: minmax(0, 1fr) / var(--left) minmax(0, 1fr) var(--right); gap: 12px; padding: 12px; } section.none { grid-template-columns: var(--left) minmax(0, 1fr); } h1 { font: 700 25px var(--head); }
