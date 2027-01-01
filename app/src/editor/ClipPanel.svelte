@@ -5,7 +5,7 @@
   import { everyFrame } from "./frames.js";
   import { onMount } from "svelte";
   import { app, ui, toast, toEdit, audio } from "./core.svelte.js";
-  import { tlx, rate, soundOf, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, MOVES, picked, keyed, into, setKeyed, toggleKey, align, spread, order, dB, gainOf, live, group, setCrop, trySeq, swap, hearClip, canHear, reverseClip, wayOf, trans, MOVED, LOOKS, lookOf, nameOf, clipUrl } from "./seq.svelte.js";
+  import { tlx, rate, soundOf, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, MOVES, picked, keyed, into, setKeyed, moves, pointHere, standStill, toggleKey, align, spread, order, dB, gainOf, live, group, setCrop, trySeq, swap, hearClip, canHear, reverseClip, wayOf, trans, MOVED, LOOKS, lookOf, nameOf, clipUrl } from "./seq.svelte.js";
   import { restyle, fonts, loadFonts, merge, canMerge, redraw, restyled } from "./elements.svelte.js";
   import { menu } from "./pop.js";
   import Icon from "../ui/Icon.svelte";
@@ -33,7 +33,7 @@
   let now = $state(0);
   $effect(() => everyFrame(() => { if (Math.abs(audio.currentTime - now) > 0.03) now = audio.currentTime; }));
   let k = $derived.by(() => { now; return c ? keyed(c, into(c)) : null; });
-  let onKey = $derived.by(() => { now; return !!c?.keys?.some(y => Math.abs(y.at - into(c)) < 0.05); });
+  let onKey = $derived.by(() => { now; return !!c && pointHere(c); });
   let whole = $derived(c?.place ?? [0, 0, 1, scene ? 1 : 0]);
   const sized = (j, v, how) => { const p = [...whole]; p[j] = v; set("place", p, how); };
 
@@ -111,9 +111,9 @@
       {#if open.colour}<div class="nums">{#each [["brightness", "Light", 1, 200], ["contrast", "Contrast", 1, 200], ["saturation", "Colour", 1, 300], ["blur", "Blur", 0, 60]] as [key, label, plain, top]}<Num {label} value={plain ? Math.round((c.grade?.[key] ?? 1) * 100) : c.grade?.blur ?? 0} min={0} max={top} unit={plain ? "%" : ""} base={plain * 100} {...live(grade(key, plain))} />{/each}</div>{/if}
       {#if !scene}
         {@render part("points", "Movement points")}
-        {#if open.points}<div class="row"><button class="btn small raised bare" title="It moves from one point to the next{hint("clip-key")}" onclick={() => toggleKey(c)}>{onKey ? "Take this point away" : "A point here"}</button>{#if c.keys?.length}<button class="quiet" onclick={() => set("keys", null)}>Clear all {c.keys.length}</button>{/if}</div>{/if}
+        {#if open.points}<div class="row"><button class="btn small raised bare" title="It moves from one point to the next{hint("clip-key")}" onclick={() => toggleKey(c)}>{onKey ? "Take this point away" : "A point here"}</button>{#if moves(c)}<button class="quiet" onclick={() => change(c.id, standStill)}>Clear all {c.keys.x?.length ?? ""}</button>{/if}</div>{/if}
       {/if}
-      {#if c.place || c.rotate || c.keys?.length || c.crop || c.tilt}<button class="quiet" onclick={() => change(c.id, x => { for (const y of ["place", "rotate", "keys", "crop", "tilt", "flip_x", "flip_y"]) delete x[y]; })}><Icon name="undo" size={16} />As it was at first</button>{/if}
+      {#if c.place || c.rotate || moves(c) || c.crop || c.tilt}<button class="quiet" onclick={() => change(c.id, x => { for (const y of ["place", "rotate", "crop", "tilt", "flip_x", "flip_y"]) delete x[y]; standStill(x); })}><Icon name="undo" size={16} />As it was at first</button>{/if}
     {:else}
       {#if c.text}
         {@const s = c.style ?? { font: "", size: 96, weight: 700, color: "#ffffff", back: "", outline: "", shadow: true }}

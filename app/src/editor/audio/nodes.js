@@ -8,11 +8,11 @@ import { matrix, placed } from "./sides.js";
 // The parts that no node of the browser does the way ffmpeg does it, each on the sound's thread.
 const CODE = `const evener = ${evener}, meter = ${meter};
 registerProcessor("even", class extends AudioWorkletProcessor {
-  constructor(o) { super(); this.keyed = o.processorOptions?.keyed; this.e = evener(sampleRate); this.on = false; this.least = 1; this.n = 0; this.port.onmessage = m => { this.e.set(m.data); this.makeup = 10 ** (m.data.makeup / 20); this.on = true; }; }
-  process([from, by], [to]) {
-    const key = this.keyed ? by : from, l = from[0], r = from[1] ?? l;
+  constructor() { super(); this.e = evener(sampleRate); this.on = false; this.least = 1; this.n = 0; this.port.onmessage = m => { this.e.set(m.data); this.makeup = 10 ** (m.data.makeup / 20); this.on = true; }; }
+  process([from], [to]) {
+    const l = from[0], r = from[1] ?? l;
     for (let i = 0; i < to[0].length; i++) {
-      const g = this.on ? this.e.gain(key[0]?.[i] ?? 0, (key[1] ?? key[0])?.[i] ?? 0) : 1;
+      const g = this.on ? this.e.gain(l?.[i] ?? 0, r?.[i] ?? 0) : 1;
       if (g < this.least) this.least = g; to[0][i] = (l?.[i] ?? 0) * g; if (to[1]) to[1][i] = (r?.[i] ?? 0) * g;
     }
     if (++this.n === 12) { this.port.postMessage(20 * Math.log10(this.least / (this.on ? this.makeup : 1))); this.n = 0; this.least = this.on ? this.makeup : 1; }
@@ -39,9 +39,9 @@ export function sided(out) {
   const from = stereo(out), cut = new ChannelSplitterNode(out, { numberOfOutputs: 2 }), to = new ChannelMergerNode(out, { numberOfInputs: 2 }), g = [0, 1, 2, 3].map(i => { const n = new GainNode(out, { gain: i % 3 ? 0 : 1 }); cut.connect(n, i % 2).connect(to, 0, i >> 1); return n; });
   from.connect(cut); return { from, to, set: m => m.forEach((v, i) => near(g[i].gain, v, out)) };
 }
-// What one sound holds down by another, or by itself. `held`: how many dB it takes off now.
-export function evened(out, keyed = false) {
-  const n = new AudioWorkletNode(out, "even", { numberOfInputs: 2, outputChannelCount: [2], channelCount: 2, channelCountMode: "explicit", processorOptions: { keyed } }), me = { from: n, to: n, held: 0, set: v => n.port.postMessage(v) };
+// What is louder held down. `held`: how many dB it takes off now.
+export function evened(out) {
+  const n = new AudioWorkletNode(out, "even", { outputChannelCount: [2], channelCount: 2, channelCountMode: "explicit" }), me = { from: n, to: n, held: 0, set: v => n.port.postMessage(v) };
   n.port.onmessage = m => (me.held = m.data); return me;
 }
 function band(out) {

@@ -8,6 +8,8 @@ export const tlx = $state({
   carried: null, // a file dragged from Add, over the timeline or on its way: { file, kind, len, name, sound }
   held: null, // what is dragged on the timeline: see `said` in timeline/Drag.js
   mode: "live", // the picture: drawn live, or the rendered preview
+  moves: "", // whether moves of the mixer are kept as points while it plays: see WAYS in audio/record.js
+  point: null, // a point of a line that is in hand: { id, at }
   solo: [], // the strips of the mixer that alone are heard; never saved
   waits: localStorage.getItem("waits") === "on", // the voice waits for what is put in
   snap: localStorage.getItem("snap") !== "off", // what is dragged lines up with what is near
@@ -48,8 +50,8 @@ export function through() {
     l.forEach(({ c: r, a }, i) => {
       if (r.into || !runs(r)) return;
       const p = l.slice(0, i).findLast(p => near(p.b, a) && near(sourceAt(p.c, p.b - p.a), r.from || 0)); if (!p) return;
-      const k = p.c.keys ?? [], n = r.keys ?? [];
-      if (look(p.c) === look(r) && k.length === n.length && k.every((x, j) => near(x.at - (p.b - p.a), n[j].at))) out.add(r.id);
+      const k = p.c.keys ?? {}, n = r.keys ?? {}, on = (v, w) => v.length === w?.length && v.every((x, j) => near(x[0] - (p.b - p.a), w[j][0]) && x[1] === w[j][1] && x[2] === w[j][2]);
+      if (look(p.c) === look(r) && Object.keys(k).join() === Object.keys(n).join() && Object.keys(k).every(v => on(k[v], n[v]))) out.add(r.id);
     });
   }
   return out;

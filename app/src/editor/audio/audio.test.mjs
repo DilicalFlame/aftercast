@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { BANDS, bands, coefs, response, RATE, STARTS } from "./tone.js";
-import { DUCK, evener, numbers } from "./even.js";
+import { evener, numbers } from "./even.js";
 import { meter } from "./loud.js";
 import { matrix } from "./sides.js";
 
@@ -31,13 +31,6 @@ test("each step is ffmpeg's", { skip: no }, () => {
     const is = heard(NOISE, filter), ours = through(chain, plain), off = is.map((v, i) => v - ours[i]);
     assert.ok(power(off) < power(is) - 40, `${filter}: ${power(off)} beside ${power(is)}`);
   }
-});
-test("what the voice presses down is ffmpeg's too", { skip: no }, () => {
-  const key = "anoisesrc=r=48000:d=3:a=0.4:seed=5,volume='gt(mod(t,1),0.6)':eval=frame", bed = "sine=f=300:r=48000:d=3";
-  const st = "aformat=channel_layouts=stereo", is = heard(bed, `[0]${st}[a];[1]${st}[k];[a][k]sidechaincompress=threshold=0.015:ratio=6:attack=40:release=500:mix=0.6`, ["-f", "lavfi", "-i", key]);
-  const a = heard(bed, ""), k = heard(key, ""), e = evener(RATE); e.set(DUCK);
-  const off = is.slice(); for (let i = 0; i < is.length; i += 2) { const g = e.gain(k[i], k[i + 1]); off[i] -= a[i] * g; off[i + 1] -= a[i + 1] * g; }
-  assert.ok(power(off) < power(is) - 40, `${power(off)} beside ${power(is)}`);
 });
 test("the curve that is drawn is the one a tone goes by", () => {
   const values = cases[0].chain[0].values;

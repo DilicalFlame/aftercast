@@ -1,6 +1,7 @@
 // Changes to the timeline: clips put on it, taken off, split, grouped, pasted.
 import { api, app, audio, ax, change as recut, clock, doSeq, fail, load, loadVideos, openPanel, saveSeq, seekTo, start, toast, total, tryDo, ui, un, view } from "../core.svelte.js";
 import { choose, clipById, copy, halves, shownAt, sourceAt,  media, newId, picked, scenesTrack, tlx, trackOf } from "./clips.svelte.js";
+import { withLine } from "./keys.js";
 
 export function change(id, fn, how = saveSeq) { const s = copy(), c = s.clips.find(x => x.id === id); if (!c) return; fn(c, s); return how(s); }
 const hold = made => { if (made?.length) { tlx.clip = made.at(-1); tlx.sel = made; } return made; }; // what was made is in hand
@@ -10,6 +11,12 @@ export function removeClip(ids = picked(), ripple = false) {
   ids = [].concat(ids ?? []); if (!ids.length) return;
   tlx.sel = tlx.sel.filter(id => !ids.includes(id)); if (ids.includes(tlx.clip)) tlx.clip = null;
   return doSeq({ do: "remove", ids, close: ripple });
+}
+// The point of a line that is in hand goes, when there is one.
+export function unpoint() {
+  const p = tlx.point, c = p && p.id === tlx.clip && clipById(p.id), line = c?.keys?.gain?.filter(x => x[0] !== p.at); tlx.point = null;
+  if (!c || line?.length === c.keys?.gain?.length) return false;
+  change(c.id, x => { x.keys = withLine(x.keys, "gain", line); if (!x.keys) delete x.keys; }); return true;
 }
 // A title over the frame, at `at` on an overlay track (one is made when there is none).
 export const addTitle = async (at = audio.currentTime, track) => { const made = await act({ do: "add", what: { text: "Title" }, at: ax(at), track }); if (made) showClip(made[0]); };
@@ -95,7 +102,7 @@ export const rejoin = (ids = []) => doSeq({ do: "rejoin", ids }); // the cuts be
 // What can be given from one clip to another: its name and its fields, as `SOME` in ac-render.
 export const SOME = {
   place: ["Place and size", ["place", "rotate", "tilt", "flip_x", "flip_y", "fit"]], crop: ["What is cut off", ["crop"]], colours: ["Colours", ["grade", "opacity"]], speed: ["Speed", ["speed", "tape"]],
-  sound: ["Sound", ["gain", "pan", "duck", "pitch"]], fades: ["Fades", ["fade_in", "fade_out"]], movement: ["Movement", ["move", "keys", "anim_in", "anim_out"]], transitions: ["Transitions", ["into", "out"]],
+  sound: ["Sound", ["gain", "pan", "duck", "ducking", "pitch", "chain"]], fades: ["Fades", ["fade_in", "fade_out"]], movement: ["Movement", ["move", "keys", "anim_in", "anim_out"]], transitions: ["Transitions", ["into", "out"]],
 };
 export const rest = ({ kind, on, off, ...c }) => c; // a copied clip without what only the clipboard says
 // Another file in a clip's place, with all else as it is.

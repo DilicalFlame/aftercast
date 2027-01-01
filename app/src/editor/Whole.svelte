@@ -1,7 +1,7 @@
 <script>
   // With nothing in hand: the video that is open, its captions, voice, pauses and music.
-  import { app, clock, doSeq, change, setting, keepVideo, openPanel, toast, audio, filmOf, ui } from "./core.svelte.js";
-  import { choose, pick, addClip, setTail, dB, nameOf, setStrip, stepOf, withStep } from "./seq.svelte.js";
+  import { app, esc, saveSeq, clock, doSeq, change, setting, keepVideo, openPanel, toast, audio, filmOf, ui } from "./core.svelte.js";
+  import { copy, choose, pick, addClip, setTail, dB, nameOf, setStrip, stepOf, withStep } from "./seq.svelte.js";
   import { onlySide } from "./audio/sides.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import Slide from "../ui/Slide.svelte";
@@ -17,6 +17,10 @@
   let punch = $derived(Q?.seq.punch);
   let music = $derived(Q?.seq.clips.find(c => /music/i.test(Q.seq.tracks.find(t => t.id === c.track)?.name ?? "")));
   const addMusic = () => pick(true, a => { const T = Q.seq.tracks.filter(t => t.kind === "audio" && t.id !== "a1"), t = T.find(t => /music/i.test(t.name)) ?? T.at(-1); if (t) addClip(t.id, 0, a); }, { first: "music", at: 0 });
+  async function room(on) { // heard once before it is switched on: a recording may have no quiet moment
+    if (on) { const r = await fetch("media/room"); if (!r.ok) return toast(esc(await r.text()), true); }
+    const s = copy(); if (on) s.room = true; else delete s.room; saveSeq(s);
+  }
   let only = $derived(P.ready ? onlySide("") : null), sides = $derived(stepOf(Q?.seq.voice_chain, "sides")); // one side of the recording is silent
   let saved = $derived(P.pauses.max_s == null ? 0 : P.pz.reduce((s, x) => s + Math.max(0, x.quiet - x.left), 0));
 </script>
@@ -40,6 +44,7 @@
   <Switch label="One steady loudness" on={P.loudness != null} set={v => change("api/loudness", { lufs: v ? -16 : null })} />
   {#if P.loudness != null}<Slide label="Loudness" value={P.loudness} min={-30} max={-8} step={0.5} say={v => v + " LUFS"} title="YouTube plays at -14, podcasts at -16. Export measures it" onchange={v => change("api/loudness", { lufs: v })} />{/if}
   {#if only && !sides}<button class="card" title="Your voice is then in both ears" onclick={() => setStrip("voice", { chain: withStep(Q?.seq.voice_chain, "sides", { how: only }) })}><Icon name="swap" /><span><b>{only === "left" ? "Left" : "Right"} to both</b><small>Only the {only} side of it has sound</small></span></button>{/if}
+  <Switch label="Fill the holes with the room" on={!!Q?.seq.room} title="Where your voice waits, is silenced or is cut, the quiet sound of your room goes on" set={room} />
   <div class="set"><span>Its sound</span><button class="opens" title="Tone, evenness, sides" onclick={() => (ui.strip = "voice")}>{Q?.seq.voice_chain?.length ? "Changed" : "As recorded"}<Icon name="right" size={16} /></button></div>
   <h3>Pauses</h3>
   <div class="set"><span>Longest pause</span><button class="opens" onclick={() => openPanel("pauses")}>{P.pauses.max_s == null ? "As recorded" : P.pauses.max_s + " s"}<Icon name="right" size={16} /></button></div>

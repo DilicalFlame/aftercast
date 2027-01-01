@@ -17,6 +17,7 @@
   <div class="box">
     <Steps id={s.id} chain={s.chain} set={(chain, how) => setStrip(s.id, { chain }, how)} ask={s.id === "voice" ? "" : null} />
     <h3>Level</h3>
+    {#if s.keys}<div class="set"><span>It moves</span><button class="quiet" onclick={() => setStrip(s.id, { keys: undefined })}>Let it stand still</button></div>{/if}
     <Slide label="Loudness" value={dB(s.gain)} min={-40} max={12} step={0.5} say={v => (v > 0 ? "+" : "") + v + " dB"} {...live((d, how) => setStrip(s.id, { gain: gainOf(d) }, how))} />
     {#if !s.whole}<Slide label="Left or right" value={Math.round(s.pan * 100)} min={-100} max={100} step={5} say={pan} {...live((v, how) => setStrip(s.id, { pan: v / 100 }, how))} />{/if}
   </div>

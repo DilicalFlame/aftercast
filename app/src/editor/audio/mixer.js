@@ -1,11 +1,14 @@
 // The sounds of the timeline under the playhead, played beside the voice.
-import { app, toEdit } from "../core.svelte.js";
+import { app, audio, toEdit } from "../core.svelte.js";
 import { curve } from "../seq/curves.js";
 import { wayIn } from "../seq/ways.js";
 import { pitcher } from "../seq/pitch.js";
 import { crossings, fileAt, fileRate, heardUrl, laid, lanes, scenesTrack, sourceAt, tlx } from "../seq/clips.svelte.js";
 import { sync } from "../seq/sound.js";
 import * as graph from "./graph.js";
+import * as record from "./record.js";
+import { keepMoves, levelAt } from "./strips.js";
+import { duckAt, valueAt } from "./lines.js";
 
 const going = new Map(); // what each clip plays through now, for what shows it
 export const heldOf = clip => going.get(clip)?.way.held ?? 0;
@@ -24,7 +27,8 @@ export function mixer() {
     play(t, playing, el, beside = true) {
       const Q = app.Q, now = toEdit(t), on = new Set(); let out = null;
       if (playing) { out = graph.wake(me); graph.voice(el); if (now < before - 0.3) graph.again(); before = now; } else graph.rest(me);
-      graph.settle(Q?.seq, tlx.solo);
+      if (playing && tlx.moves && !record.taking()) record.begin(tlx.moves, t); else if (record.taking()) { record.step(t); if (!playing || !tlx.moves) keepMoves(record.end()); }
+      graph.settle(Q?.seq, tlx.solo, (id, name) => levelAt(id, name, t)); if (out) graph.fill(Q?.seq.room ? "media/room?v=" + encodeURIComponent(app.P.name) : null, Q?.seq.room && (audio.waiting || audio.muted));
       const have = url => { let p = sounds.get(url); if (!p && playing) sounds.set(url, (p = player(url))); on.add(url); return p; };
       if (Q && beside) for (const track of Q.seq.tracks) {
         if (track.kind !== "audio" || track.off) continue;
@@ -36,7 +40,7 @@ export function mixer() {
           // Where it crosses another, in that shape. ponytail: set on every frame, as its level is; on the audio's own clock (setValueCurveAtTime) if a step is ever heard.
           const into = over.find(o => o.c === x.c && o.c.cross !== "none"), out_ = over.find(o => o.c !== x.c && o.c.cross !== "none" && Math.abs(o.b - x.b) < 1e-6);
           const up = into ? curve(into.c.cross, Math.min(1, k / (into.b - into.a))) : k / ease(x.c.fade_in, 0.01), down = out_ ? curve(out_.c.cross, Math.min(1, (len - k) / (out_.b - out_.a))) : (len - k) / ease(x.c.fade_out, 0.02);
-          a.loop = !!x.c.loop; p.way.set(x.c, track.id, Math.max(0, (x.c.gain ?? 1) * Math.max(0, Math.min(1, up) * Math.min(1, down))));
+          a.loop = !!x.c.loop; p.way.set(x.c, track.id, valueAt(x.c, "gain", k) * duckAt(x.c, now) * Math.max(0, Math.min(1, up) * Math.min(1, down)), valueAt(x.c, "pan", k));
           a.preservesPitch = !x.c.tape; if (out) pitched(p, x.c.pitch ?? 0, out);
           let want = fileAt(x.c, sourceAt(x.c, now - x.a)); if (a.loop && a.duration) want %= a.duration;
           sync(a, want, playing, fileRate(x.c));
@@ -47,7 +51,7 @@ export function mixer() {
       row.forEach((x, i) => {
         const o = wayIn(row, i); if (!o?.w.sound || now < o.from || now >= o.from + 4) return;
         const s = o.w.sound, url = /^a\d+$/.test(s) ? `asset/file/${s.slice(1)}` : `media/file?key=${encodeURIComponent(s)}`, p = have(url + "#" + x.c.id + "~in"); if (!p) return;
-        p.way.set({}, fx.id, 1); if (playing && now - o.from > (p.a.duration || 9) - 0.05) { p.a.pause(); return; }
+        p.way.set({}, fx.id, 1, 0); if (playing && now - o.from > (p.a.duration || 9) - 0.05) { p.a.pause(); return; }
         sync(p.a, now - o.from, playing);
       });
       for (const [url, p] of sounds) if (!on.has(url) && !p.a.paused) p.a.pause();

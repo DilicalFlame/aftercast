@@ -5,6 +5,7 @@
 // This is the way in: everything in seq/ is imported from here.
 export * from "./seq/clips.svelte.js";
 export * from "./seq/curves.js";
+export * from "./seq/keys.js";
 export * from "./seq/looks.js";
 export * from "./seq/ways.js";
 export * from "./seq/sound.js";

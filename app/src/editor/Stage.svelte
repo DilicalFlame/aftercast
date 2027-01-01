@@ -8,7 +8,7 @@
   import { app, ui, audio, toEdit } from "./core.svelte.js";
   import { add, addFile, penDone, pathOf, reshape } from "./elements.svelte.js";
   import { shape, unturned, wrapped } from "./seq/reading.js";
-  import { tlx, fileAt, fileRate, laid, lanes, scenesTrack, wayIn, drawn as drawnWay, veil, moved, media, showClip, keyed, clipUrl, mixer, sync, choose, transform, place as placeAll, picked, trackOf, saveNow, trySeq } from "./seq.svelte.js";
+  import { tlx, fileAt, fileRate, laid, lanes, scenesTrack, wayIn, drawn as drawnWay, veil, moved, media, showClip, keyed, moves, clipUrl, mixer, sync, choose, transform, place as placeAll, picked, trackOf, saveNow, trySeq } from "./seq.svelte.js";
 
   // live: always drawn, never the rendered preview. view: the view it plays in.
   let { live = false, view = "edit" } = $props();
@@ -62,7 +62,7 @@
     return ` perspective(${d}px) rotateX(${t[0]}deg) rotateY(${t[1]}deg)`;
   };
   const place = l => { // where a layer is, at its keys
-    const c = l.c; if (!c.place && !c.keys?.length && !c.rotate) return "inset:0";
+    const c = l.c; if (!c.place && !moves(c) && !c.rotate) return "inset:0";
     const p = c.place ?? [0, 0, 1, 0], k = keyed(c, te - l.a), h = p[3] || (l.scene || c.rotate || c.tilt ? p[2] : 0);
     return `left:${k.x * 100}%;top:${k.y * 100}%;width:${p[2] * 100}%;${h ? `height:${h * 100}%` : ""}`;
   };
@@ -121,7 +121,7 @@
     const l = layers.find(x => x.c.id === id && x.role === "in"); if (!l || trackOf(l.c)?.lock) return;
     measure(); if (!box) return;
     // Its own numbers where it has them: measured ones are whole pixels and drift.
-    const at = l.c.place || l.c.keys?.length ? keyed(l.c, te - l.a) : null;
+    const at = l.c.place || moves(l.c) ? keyed(l.c, te - l.a) : null;
     const x = at ? at.x : box[0], y = at ? at.y : box[1], w = l.c.place ? l.c.place[2] : box[2], h = l.c.place?.[3] || box[3];
     const f = stage.getBoundingClientRect(), turn = l.c.rotate || 0;
     const mx = f.left + (x + w / 2) * f.width, my = f.top + (y + h / 2) * f.height; // its middle

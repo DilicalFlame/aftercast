@@ -2,42 +2,35 @@
 import { app, audio, saveSeq, toEdit, toast } from "../core.svelte.js";
 import { change } from "./change.js";
 import { clipById, copy, picked } from "./clips.svelte.js";
+import { nearest, put, value, withLine } from "./keys.js";
 
 /* ---- keyframes: an overlay's place and opacity at seconds into it ---- */
-// Its x, y and opacity at `k` seconds into it: even between keys, held outside them.
+// Its x, y and opacity at `k` seconds into it.
 export function keyed(c, k) {
-  const base = { x: c.place?.[0] ?? 0, y: c.place?.[1] ?? 0, opacity: c.opacity ?? 1 }, ks = [...(c.keys ?? [])].sort((p, r) => p.at - r.at);
-  if (!ks.length) return base;
-  if (k <= ks[0].at) return { opacity: 1, ...ks[0] };
-  for (let i = 1; i < ks.length; i++) if (k < ks[i].at) {
-    const p = ks[i - 1], r = ks[i], f = (k - p.at) / Math.max(0.001, r.at - p.at), o = (a, b) => (a ?? 1) + ((b ?? 1) - (a ?? 1)) * f;
-    return { x: p.x + (r.x - p.x) * f, y: p.y + (r.y - p.y) * f, opacity: o(p.opacity, r.opacity) };
-  }
-  return { opacity: 1, ...ks.at(-1) };
+  const base = { x: c.place?.[0] ?? 0, y: c.place?.[1] ?? 0, opacity: c.opacity ?? 1 };
+  return Object.fromEntries(Object.entries(base).map(([name, v]) => [name, value(c.keys?.[name], k) ?? v]));
 }
+export const moves = c => !!(c.keys?.x || c.keys?.y || c.keys?.opacity);
 export const into = c => toEdit(audio.currentTime) - toEdit(c.start); // the playhead, in seconds into the clip
-// Sets x, y or opacity: of the key at the playhead (made when the clip is animated), or of the clip.
+// A point at `k` in all that moves of it, as it is then.
+function hold(x, k) {
+  const now = keyed(x, k), old = x.keys ?? {};
+  x.keys = { ...old, x: put(old.x, k, now.x), y: put(old.y, k, now.y), ...(old.opacity || now.opacity !== 1 ? { opacity: put(old.opacity ?? old.x?.map(p => [p[0], now.opacity]), k, now.opacity) } : {}) };
+}
+// Sets x, y or opacity: of the point at the playhead (made when the clip moves), or of the clip.
 export function setKeyed(c, field, v, how) {
   change(c.id, x => {
-    if (!x.keys?.length) { if (field === "opacity") { if (v === 1) delete x.opacity; else x.opacity = v; } else { x.place = [...(x.place ?? [0, 0, 1, 0])]; x.place[field === "x" ? 0 : 1] = v; } return; }
-    const k = +into(x).toFixed(2), now = keyed(x, k);
-    let key = x.keys.find(y => Math.abs(y.at - k) < 0.05);
-    if (!key) { key = { at: k, x: +now.x.toFixed(4), y: +now.y.toFixed(4), opacity: +now.opacity.toFixed(3) }; x.keys.push(key); }
-    key[field] = +v.toFixed(4); if (key.opacity === 1) delete key.opacity;
-    x.keys.sort((p, r) => p.at - r.at);
+    if (!moves(x)) { if (field === "opacity") { if (v === 1) delete x.opacity; else x.opacity = v; } else { x.place = [...(x.place ?? [0, 0, 1, 0])]; x.place[field === "x" ? 0 : 1] = v; } return; }
+    const k = into(x), was = keyed(x, k); hold(x, k);
+    x.keys[field] = put(x.keys[field] ?? x.keys.x.map(p => [p[0], was[field]]), k, v);
   }, how);
 }
-// A picture's box [x, y, w, h], in fractions of the frame, written on its clip. With keys,
-// where it is belongs to the key at the playhead.
+// A picture's box [x, y, w, h], in fractions of the frame, written on its clip. Where it moves,
+// where it is belongs to the point at the playhead.
 function boxed(x, box) {
   const p = box.map(v => +v.toFixed(4));
-  if (x.keys?.length) {
-    const k = +into(x).toFixed(2);
-    let key = x.keys.find(y => Math.abs(y.at - k) < 0.05);
-    if (!key) { const now = keyed(x, k); key = { at: Math.max(0, k), x: 0, y: 0, opacity: +now.opacity.toFixed(3) }; if (key.opacity === 1) delete key.opacity; x.keys.push(key); x.keys.sort((a, b) => a.at - b.at); }
-    [key.x, key.y] = p;
-  }
-  if (!x.keys?.length && p.join() === "0,0,1,1") delete x.place; else x.place = p;
+  if (moves(x)) { const k = into(x); hold(x, k); x.keys.x = put(x.keys.x, k, p[0]); x.keys.y = put(x.keys.y, k, p[1]); }
+  if (!moves(x) && p.join() === "0,0,1,1") delete x.place; else x.place = p;
 }
 // A picture as the canvas left it: its box and its turn.
 export function transform(id, box, rotate, how) {
@@ -83,13 +76,13 @@ export function order(front) {
   s.clips = front ? [...rest, ...mine] : [...mine, ...rest]; saveSeq(s, front ? "Brought to the front" : "Sent to the back");
 }
 export const saveNow = () => saveSeq(app.Q.seq); // after a drag that was tried
-export function toggleKey(c) { // a key at the playhead: made, or taken away
+export const pointHere = c => ["x", "y", "opacity"].some(n => nearest(c.keys?.[n], into(c)) >= 0);
+export const standStill = x => { let keys = x.keys; for (const n of ["x", "y", "opacity"]) keys = withLine(keys, n); if (keys) x.keys = keys; else delete x.keys; };
+export function toggleKey(c) { // a point at the playhead: made, or taken away
   change(c.id, x => {
-    const k = +into(x).toFixed(2), now = keyed(x, k);
-    x.keys = x.keys ?? [];
-    const i = x.keys.findIndex(y => Math.abs(y.at - k) < 0.05);
-    if (i >= 0) x.keys.splice(i, 1);
-    else { const key = { at: Math.max(0, k), x: +now.x.toFixed(4), y: +now.y.toFixed(4) }; if (now.opacity !== 1) key.opacity = +now.opacity.toFixed(3); x.keys.push(key); x.keys.sort((p, r) => p.at - r.at); }
-    if (!x.keys.length) delete x.keys;
+    const k = into(x);
+    if (!pointHere(x)) return hold(x, k);
+    let keys = x.keys; for (const n of ["x", "y", "opacity"]) keys = withLine(keys, n, keys?.[n]?.filter((_, i) => i !== nearest(x.keys[n], k)));
+    if (keys) x.keys = keys; else delete x.keys;
   });
 }

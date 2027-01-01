@@ -118,6 +118,10 @@ Dependencies go one way: `ac-core` knows none of the others, and nothing but the
 | a clip put in front of another, no gaps left | `ac-render/src/seq/ops/carry.rs` |
 | words said while thinking | the lists and the counts `ac-post/src/fillers.rs`, where they stand alone `ac-render/src/edit/fillers.rs` |
 | how sounds are mixed, and a strip's tone, evenness and sides | the mix is `ac-render/src/seq/sound.rs`, a chain's steps `seq/sound/chain.rs`; the page plays the same in `app/src/editor/audio/`: `graph.js` joins, `nodes.js`, `tone.js`, `even.js` and `sides.js` are the steps, `cases.json` holds both to one result |
+| a value that changes over time (a place, a level) | `ac-render/src/seq/keys.rs`, which the layers of shorts use too; in the page `app/src/editor/seq/keys.js`, `keys.cases.json` beside it holds both to one result. On a clip it is drawn by `app/src/editor/timeline/Line.svelte` |
+| music that goes down when you speak | `ac-render/src/seq/sound/duck.rs`, in the page `app/src/editor/audio/duck.js` |
+| moves of the mixer kept while it plays | `app/src/editor/audio/record.js` |
+| the room's sound in the holes | `ac-render/src/seq/sound/room.rs` |
 | how loud an export is, and what it measures | `ac-render/src/seq/sound/loud.rs`, routes in `aftercast/src/editor/sound.rs`; while it plays `app/src/editor/audio/loud.js` |
 | the mixer | `app/src/editor/audio/Mixer.svelte`, its values `strips.js` beside it, from the terminal `aftercast/src/clip_cmd/sounds.rs` |
 | a sound higher or lower | `paced_sound` in `ac-render/src/seq/sound.rs`, in the page `app/src/editor/seq/pitch.js` |

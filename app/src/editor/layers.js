@@ -1,6 +1,8 @@
 // Layers of an upright video: parts of the picture (cuts) placed in the frame. A layer's
 // view may move over a stretch, from point to point: `from` at its start, `keys` between
 // (each `at` a fraction of the stretch), `end` at its end.
+import { EASES } from "./seq/keys.js";
+export { EASES };
 export const lim = (v, a, b) => Math.max(a, Math.min(b, v)), r3 = v => +v.toFixed(3);
 export const round = r => ({ x: r3(r.x), y: r3(r.y), w: r3(r.w), h: r3(r.h) });
 
@@ -29,7 +31,6 @@ export function withPts(l, list) {
 export const moving = l => { const P = pts(l); return P.some(p => state(p) !== state(P[0])); };
 /** Whether the layer differs between two of its points. */
 export const differ = (a, b) => state(a) !== state(b);
-export const EASES = { smooth: u => u * u * (3 - 2 * u), linear: u => u, in: u => u * u, out: u => u * (2 - u), cut: () => 0 };
 /** The layer at `p` (0 to 1) of the stretch, between its points as the export does: `{r, to, rotate, bright, sat}`. */
 export function view(l, p) {
   const P = pts(l); let i = P.length - 1; while (i > 0 && P[i].at > p) i--;
