@@ -491,19 +491,18 @@ async function ended(job) { // what comes after it: said, shown, or the next thi
       ui.exported = job.kind;
       if (ui.view !== "edit" || !panelShown("export")) toast(`Exported.${ui.view === "edit" ? '<button class="tx" data-out="1">See it</button>' : ""}`, false, 9000);
     }
-    if (job.kind === "video" && !job.error && !job.stopped) {
-      // A recording of sound alone has its picture now: Videos cuts shorts from it.
-      if (!app.P?.picture) { ui.pic = ""; ui.scrub = false; wantPicture(); }
-    }
+    // A recording of sound alone has its picture now: Videos cuts shorts from it. Asked for after
+    // an error too: a clip that was not found is told as one, and the rest is made.
+    if (["video", "preview"].includes(job.kind) && !job.stopped && !app.P?.picture) { ui.pic = ""; ui.scrub = false; wantPicture(); }
     if (job.stopped || job.error) {}
-    else if (job.kind === "preview") { toast("Preview ready."); if (!app.P?.picture) { ui.pic = ""; ui.scrub = false; wantPicture(); } }
+    else if (job.kind === "preview") toast("Preview ready.");
     else if (!["picture", "calibrate", "export", "video", "videos", "motion"].includes(job.kind)) toast("Done.");
     if (job.kind === "calibrate") { await loadPublish(); if (!job.error && !job.stopped) toast(`Measured: the video runs ${(app.Pub.offset_ms / 1000).toFixed(1)} s behind. The chapters are moved.`); }
     if (job.kind === "picture") { ui.pic = job.error || job.stopped ? "" : "ok"; if (ui.pic) wantScrub(); }
     await load();
     if (job.kind === "preview" && ui.toVideos) { // asked for Videos: it opens on the small picture
       ui.toVideos = false;
-      if (!job.error && !job.stopped && app.P?.videos) show("videos");
+      if (!job.stopped && app.P?.videos) show("videos");
     }
     // The storyboard found its pictures: the preview to watch is made next.
     if (job.kind === "fill" && !job.error && !job.stopped && app.Q?.seq.clips.length) return start("api/seq/render", { draft: true });
