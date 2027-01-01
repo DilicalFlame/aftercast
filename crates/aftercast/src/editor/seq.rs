@@ -60,8 +60,8 @@ fn state(app: &App) -> Result<Value, String> {
     let dir = app.dir()?;
     let s = seq::load(&dir)?;
     let board = board_cmd::load(&dir)?;
-    let found = board_cmd::media(&app.home, &dir, &s);
     let cat = crate::assets_cmd::open(&app.home).ok();
+    let found = board_cmd::media_in(cat.as_ref(), &dir, &s);
     let media: serde_json::Map<String, Value> = s
         .clips
         .iter()

@@ -25,7 +25,7 @@
   }
   onMount(() => {
     library().then(l => { total = [...l.values()].filter(a => (a.kind === "audio") === sounds).length; }, () => {});
-    api("api/assets").then(g => { sources = g.sources; source = (sources.find(s => sounds === /sound|audio|music/i.test(s.id + (s.kind ?? ""))) ?? sources[0])?.id ?? ""; }, () => {});
+    api("api/assets/sources").then(g => { sources = g.sources; source = (sources.find(s => sounds === /sound|audio|music/i.test(s.id + (s.kind ?? ""))) ?? sources[0])?.id ?? ""; }, () => {});
     look(); return () => tryAsset(null, null);
   });
   const typed = () => { clearTimeout(timer); if (from !== "online") timer = setTimeout(look, sounds ? 150 : 450); };

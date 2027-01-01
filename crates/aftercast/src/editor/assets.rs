@@ -20,7 +20,7 @@ use axum::{Json, Router};
 use base64::Engine;
 use clap::ValueEnum;
 use notify::{RecursiveMode, Watcher};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -31,6 +31,7 @@ use crate::fetch::{self, Item, Source};
 pub fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/api/assets", get(list))
+        .route("/api/assets/sources", get(only_sources))
         .route("/api/assets/find", get(find))
         .route("/api/assets/delete", post(delete))
         .route("/api/assets/caption", post(caption))
@@ -107,24 +108,95 @@ fn config(app: &App) -> Res<Config> {
     Config::load(&app.config_path).map_err(|e| e.to_string())
 }
 
-/// An asset as the page draws it.
-fn card(a: &Asset) -> Value {
-    json!({
-        "id": a.id, "kind": a.kind, "branch": a.branch,
-        "len": a.length(), "start": a.start, "end": a.end,
-        "w": a.width, "h": a.height, "title": a.title, "caption": a.caption,
-        "free": a.license.as_deref().is_some_and(lib::free), "license": a.license,
-        "source": a.source, "author": a.author, "page": a.page, "credit": a.credit,
-        "tags": a.tags, "ready": a.state & lib::VECTOR != 0, "thumb": a.state & lib::THUMB != 0,
-    })
+/// An asset as the page draws it. There are thousands: what one does not have is left out.
+#[derive(Serialize)]
+struct Card<'a> {
+    id: i64,
+    kind: &'a str,
+    branch: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    len: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    start: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    end: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    w: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    h: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    caption: Option<&'a str>,
+    free: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    license: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    author: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    page: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    credit: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tags: Option<&'a str>,
+    ready: bool,
+    thumb: bool,
+}
+
+impl<'a> From<&'a Asset> for Card<'a> {
+    fn from(a: &'a Asset) -> Self {
+        Self {
+            id: a.id,
+            kind: &a.kind,
+            branch: &a.branch,
+            len: a.length(),
+            start: a.start,
+            end: a.end,
+            w: a.width,
+            h: a.height,
+            title: a.title.as_deref(),
+            caption: a.caption.as_deref(),
+            free: a.license.as_deref().is_some_and(lib::free),
+            license: a.license.as_deref(),
+            source: a.source.as_deref(),
+            author: a.author.as_deref(),
+            page: a.page.as_deref(),
+            credit: a.credit.as_deref(),
+            tags: a.tags.as_deref(),
+            ready: a.state & lib::VECTOR != 0,
+            thumb: a.state & lib::THUMB != 0,
+        }
+    }
 }
 
 /// The whole library, the open project's branches of it, and the sources to search.
-async fn list(State(app): State<Arc<App>>) -> Api {
+async fn list(State(app): State<Arc<App>>) -> std::result::Result<Response, (StatusCode, String)> {
+    #[derive(Serialize)]
+    struct Whole<'a, P, C> {
+        assets: Vec<Card<'a>>,
+        project: Option<P>,
+        sources: Vec<Value>,
+        counts: C,
+    }
     let cat = assets_cmd::open(&app.home).map_err(refuse)?;
-    let all: Vec<Value> = cat.list().map_err(refuse)?.iter().map(card).collect();
-    let project = app.dir().ok().map(|d| assets_cmd::project_branches(&d));
-    let sources: Vec<Value> = Source::value_variants()
+    let all = cat.list().map_err(refuse)?;
+    Ok(Json(Whole {
+        assets: all.iter().map(Card::from).collect(),
+        project: app.dir().ok().map(|d| assets_cmd::project_branches(&d)),
+        sources: sources(),
+        counts: cat.counts().map_err(refuse)?,
+    })
+    .into_response())
+}
+
+async fn only_sources() -> Json<Value> {
+    Json(json!({ "sources": sources() }))
+}
+
+fn sources() -> Vec<Value> {
+    Source::value_variants()
         .iter()
         .map(|s| {
             let v = s.to_possible_value().expect("not hidden");
@@ -134,13 +206,7 @@ async fn list(State(app): State<Arc<App>>) -> Api {
                 "has_key": assets_cmd::key_for(*s).is_ok_and(|k| k.is_some()),
             })
         })
-        .collect();
-    Ok(Json(json!({
-        "assets": all,
-        "project": project,
-        "sources": sources,
-        "counts": cat.counts().map_err(refuse)?,
-    })))
+        .collect()
 }
 
 #[derive(Deserialize)]

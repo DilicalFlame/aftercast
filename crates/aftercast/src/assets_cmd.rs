@@ -296,6 +296,10 @@ fn each<T: Send, R: Send>(
 
 /// Puts files under the roots that are not in the catalog yet; returns how many.
 pub fn scan(home: &Home, cat: &Catalog) -> Res<usize> {
+    cat.together(|| take_in(home, cat))
+}
+
+fn take_in(home: &Home, cat: &Catalog) -> Res<usize> {
     let own = library_dir(home);
     let mut n = 0;
     for root in cat.roots()? {

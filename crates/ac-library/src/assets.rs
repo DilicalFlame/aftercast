@@ -24,6 +24,9 @@ CREATE INDEX IF NOT EXISTS assets_branch ON assets(branch);
 CREATE TABLE IF NOT EXISTS roots(path TEXT PRIMARY KEY);
 ";
 
+/// What opening a catalog has already done to it, once: raised with [`SCHEMA`].
+const VERSION: i64 = 1;
+
 /// Steps done on a row ([`Asset::state`]).
 pub const PROBED: i64 = 1;
 pub const THUMB: i64 = 2;
@@ -194,9 +197,25 @@ impl Catalog {
         // The command line and the editor may write at the same time: wait for the other.
         conn.busy_timeout(std::time::Duration::from_secs(30))
             .map_err(db)?;
-        conn.execute_batch(SCHEMA).map_err(db)?;
         let mut cat = Self { conn };
-        cat.mend_paths()?;
+        let version: i64 = cat
+            .conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .map_err(db)?;
+        if version < VERSION {
+            // Who reads does not wait for who writes (the folders being taken in).
+            // Refused while another program is in it: then it stays as it was.
+            let _ = cat.conn.pragma_update(None, "journal_mode", "WAL");
+            cat.conn.execute_batch(SCHEMA).map_err(db)?;
+            cat.mend_paths()?;
+            cat.conn
+                .pragma_update(None, "user_version", VERSION)
+                .map_err(db)?;
+        }
+        // With WAL a power cut may take the last rows, never the file: a scan finds them again.
+        cat.conn
+            .pragma_update(None, "synchronous", "NORMAL")
+            .map_err(db)?;
         Ok(cat)
     }
 
@@ -230,6 +249,10 @@ impl Catalog {
     }
 
     pub fn add_root(&self, dir: &Path) -> Result<()> {
+        // Asked at every opening: only a new one is a write, which waits for other writers.
+        if self.roots()?.iter().any(|r| key(r) == key(dir)) {
+            return Ok(());
+        }
         self.conn
             .execute("INSERT OR IGNORE INTO roots VALUES (?1)", [key(dir)])
             .map(drop)
@@ -300,6 +323,14 @@ impl Catalog {
                 |r| r.get(0),
             )
             .map_err(db)
+    }
+
+    /// Runs `work` as one write: thousands of rows take no longer than a few.
+    pub fn together<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
+        let tx = self.conn.unchecked_transaction().map_err(db)?;
+        let done = work()?;
+        tx.commit().map_err(db)?;
+        Ok(done)
     }
 
     /// Bytes of the files under `dir` (what the downloads take).
@@ -775,7 +806,7 @@ mod tests {
             .unwrap();
         let clean = tmp.path().join("a").join("b.jpg");
         assert!(cat.has_path(&clean));
-        // A row written before: the same file under its other spelling, found by a scan.
+        // A catalog and a row written before: the same file under its other spelling, found by a scan.
         cat.conn
             .execute(
                 "UPDATE assets SET path = ?1 WHERE id = ?2",
@@ -788,6 +819,7 @@ mod tests {
                 [clean.to_string_lossy()],
             )
             .unwrap();
+        cat.conn.pragma_update(None, "user_version", 0).unwrap();
         drop(cat);
         let cat = Catalog::open_at(&db).unwrap();
         let rows = cat.list().unwrap();

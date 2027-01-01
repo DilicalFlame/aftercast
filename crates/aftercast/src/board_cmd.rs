@@ -1004,12 +1004,19 @@ pub fn heard_clips(ctx: &Ctx) -> Vec<String> {
 
 /// What each clip of the timeline plays: its asset's file, or its own file.
 pub fn media(home: &Home, dir: &Path, seq: &seq::Sequence) -> HashMap<String, Media> {
-    let cat = assets_cmd::open(home).ok();
+    media_in(assets_cmd::open(home).ok().as_ref(), dir, seq)
+}
+
+/// [`media`] from a catalog that is open already.
+pub fn media_in(
+    cat: Option<&ac_library::assets::Catalog>,
+    dir: &Path,
+    seq: &seq::Sequence,
+) -> HashMap<String, Media> {
     let mut out = HashMap::new();
     for c in &seq.clips {
         let m = if let Some(id) = c.asset {
-            cat.as_ref()
-                .and_then(|cat| cat.get(id).ok().flatten())
+            cat.and_then(|cat| cat.get(id).ok().flatten())
                 .map(|a| Media {
                     kind: kind(&a.kind),
                     from: a.start.unwrap_or(0.0),
