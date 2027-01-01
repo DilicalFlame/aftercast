@@ -146,9 +146,53 @@ fn the_assistant_works_beside_an_export() {
     let turn = app.turn_before().take().unwrap();
     app.changed(turn);
     let steps: Vec<_> = (app.history(&project).undo.iter())
-        .map(|s| s[0].as_ref().unwrap().to_vec())
+        .map(|s| s.snap[0].as_ref().unwrap().to_vec())
         .collect();
     assert_eq!(steps, [b"a".to_vec(), b"ab".to_vec(), b"abc".to_vec()]);
+}
+
+#[test]
+fn ten_steps_are_gone_back_and_forward_to_the_byte() {
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Home::resolve(Some(dir.path().join("home"))).unwrap();
+        home.init().unwrap();
+        let project = dir.path().join("ep");
+        let app = App::new(
+            &home,
+            &home.config_file(),
+            Some(project.clone()),
+            Claude::default(),
+            Open::default(),
+        );
+        let file = project.join(ac_render::seq::FILE);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let write = |n: usize| fs::write(&file, format!("{{ \"fps\": {n} }}")).unwrap();
+        write(0);
+        for n in 1..=10 {
+            let before = app.before().unwrap();
+            write(n);
+            app.changed_as(before, Some(format!("Step {n}")));
+        }
+        let at = async |n: usize| {
+            let to = Json(ToReq { at: n });
+            let _ = history_to(State(Arc::clone(&app)), to).await;
+            fs::read_to_string(&file).unwrap()
+        };
+        let Json(list) = steps(State(Arc::clone(&app))).await.unwrap();
+        assert_eq!(list["steps"][2]["name"], "Step 3");
+        assert_eq!(at(3).await, "{ \"fps\": 3 }");
+        assert_eq!(at(0).await, "{ \"fps\": 0 }");
+        assert_eq!(at(10).await, "{ \"fps\": 10 }");
+        // A command wrote meanwhile: that is a step too, and can be taken back.
+        write(77);
+        let Json(list) = steps(State(Arc::clone(&app))).await.unwrap();
+        assert_eq!(
+            (&list["at"], &list["steps"][10]["who"]),
+            (&json!(11), &json!("command"))
+        );
+        assert_eq!(at(10).await, "{ \"fps\": 10 }");
+    });
 }
 
 #[test]

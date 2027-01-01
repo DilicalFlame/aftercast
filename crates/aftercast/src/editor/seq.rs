@@ -2,13 +2,16 @@
 //! storyboard filled into it and its renders as jobs, and what each clip plays served to
 //! the page's monitor.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
 use ac_core::config::Config;
 use ac_library::assets as lib;
-use ac_render::seq::{self, Sequence};
+use ac_render::edit::Seg;
+use ac_render::seq::ops::{self, Bench, Do, Source};
+use ac_render::seq::{self, Clip, MediaKind, Sequence};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -24,6 +27,7 @@ use crate::board_cmd;
 pub fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/api/seq", get(load).post(save))
+        .route("/api/seq/do", post(change))
         .route("/api/paste/part", axum::routing::post(part))
         // ponytail: a file is held in memory while it is written; stream it if files of
         // many gigabytes come.
@@ -62,6 +66,9 @@ fn state(app: &App) -> Result<Value, String> {
     let board = board_cmd::load(&dir)?;
     let cat = crate::assets_cmd::open(&app.home).ok();
     let found = board_cmd::media_in(cat.as_ref(), &dir, &s);
+    let ffprobe = Config::load(&app.config_path)
+        .ok()
+        .map(|c| c.paths.ffmpeg.with_file_name("ffprobe"));
     let media: serde_json::Map<String, Value> = s
         .clips
         .iter()
@@ -77,7 +84,10 @@ fn state(app: &App) -> Result<Value, String> {
                     "found": m.is_some() || !c.text.trim().is_empty(),
                     "kind": if c.text.trim().is_empty() { kind } else { Some("text".into()) },
                     "from": m.map_or(0.0, |m| m.from),
-                    "len": a.as_ref().and_then(|a| a.length()),
+                    "len": a.as_ref().and_then(|a| a.length()).or_else(|| {
+                        let runs = m.filter(|m| matches!(m.kind, MediaKind::Video | MediaKind::Audio));
+                        crate::clip_cmd::length(ffprobe.as_deref()?, &runs?.path)
+                    }),
                     "w": a.as_ref().and_then(|a| a.width),
                     "h": a.as_ref().and_then(|a| a.height),
                     "name": a.as_ref().and_then(|a| a.caption.clone().or(a.title.clone()))
@@ -108,6 +118,9 @@ async fn load(State(app): State<Arc<App>>) -> Api {
 #[derive(Deserialize)]
 struct SaveReq {
     seq: Sequence,
+    /// What was done, in plain words.
+    #[serde(default)]
+    name: Option<String>,
 }
 
 /// The timeline as the page has it now: one step of undo.
@@ -116,9 +129,71 @@ async fn save(State(app): State<Arc<App>>, Json(req): Json<SaveReq>) -> Api {
     let before = app.before();
     seq::save(&dir, &req.seq).map_err(refuse)?;
     if let Some(b) = before {
-        app.changed(b);
+        app.changed_as(b, req.name);
     }
     load(State(app)).await
+}
+
+#[derive(Deserialize)]
+struct DoReq {
+    change: Do,
+    /// Its times are of the recording with nothing cut out: the page shows it that way.
+    #[serde(default)]
+    original: bool,
+    /// Only asked what would come of it, by a page that says what it has itself: a drag asks
+    /// on every frame, and nothing is read or kept for it.
+    #[serde(default, rename = "try")]
+    trial: Option<Trial>,
+}
+
+#[derive(Deserialize)]
+struct Trial {
+    seq: Sequence,
+    plan: Vec<Seg>,
+    recorded: f64,
+    /// What the clips play, by their ids.
+    #[serde(default)]
+    media: HashMap<String, Played>,
+}
+
+#[derive(Deserialize)]
+struct Played {
+    kind: Option<String>,
+    len: Option<f64>,
+}
+
+/// One change to the timeline: kept, one step of undo, and answered with the timeline and
+/// the clips it made; or only tried.
+async fn change(State(app): State<Arc<App>>, Json(req): Json<DoReq>) -> Api {
+    if let Some(t) = req.trial {
+        let source = |c: &Clip| {
+            let m = t.media.get(&c.id)?;
+            Some(Source {
+                kind: board_cmd::kind(m.kind.as_deref()?),
+                len: m.len,
+            })
+        };
+        let bench = Bench {
+            plan: &t.plan,
+            recorded: t.recorded,
+            source: &source,
+        };
+        let after = ops::apply(&t.seq, &bench, &req.change).map_err(refuse)?;
+        return Ok(Json(json!({ "seq": after })));
+    }
+    app.edit_dir()?;
+    let before = app.before();
+    let done = tokio::task::block_in_place(|| {
+        let mut ctx = app.ctx()?;
+        crate::clip_cmd::change(&app.home, &mut ctx, &req.change, req.original)
+    })
+    .map_err(refuse)?;
+    if let Some(b) = before {
+        app.changed_as(b, Some(done.name));
+    }
+    let mut now = state(&app).map_err(refuse)?;
+    now["made"] = json!(done.made);
+    Ok(Json(now))
 }
 
 #[derive(Deserialize)]
@@ -191,6 +266,7 @@ async fn voice(State(app): State<Arc<App>>) -> Api {
     let (due, moved) =
         tokio::task::block_in_place(|| board_cmd::voiceover(&home, &mut ctx, &[], false))
             .map_err(refuse)?;
+    app.settle();
     if due > 0 {
         let _ = app.start("hear", move |ctx| {
             let home = ctx.home.clone();

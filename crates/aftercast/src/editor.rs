@@ -166,7 +166,9 @@ type Open = Arc<Mutex<HashMap<String, Arc<App>>>>;
 /// The videos cut from the recording (shorts, clips, topics): what `aftercast render` reads.
 pub(crate) const VIDEOS: &str = "ai/suggestions.json";
 /// Requests that change the edit at once: what stood before is a step to go back to.
-const EDITS: [&str; 12] = [
+const EDITS: [&str; 14] = [
+    "/api/favorite",
+    "/api/clip/reverse",
     "/api/line",
     "/api/videos",
     "/api/cut",
@@ -343,6 +345,11 @@ impl App {
     /// the middle of the assistant's turn, what it did until then is a step of its own: the
     /// steps stay in the order things were done.
     fn changed(&self, before: (PathBuf, Snap)) {
+        self.changed_as(before, None);
+    }
+
+    /// The same, by the name of what was done; without one it is told from the files.
+    fn changed_as(&self, before: (PathBuf, Snap), name: Option<String>) {
         if let Some(turn) = self.turn_before().as_mut()
             && turn.0 == before.0
         {
@@ -352,34 +359,45 @@ impl App {
             }
             let so_far = std::mem::replace(&mut turn.1, now);
             if so_far != before.1 {
-                self.keep_step(&before.0, so_far, &before.1);
+                self.keep_step(&before.0, so_far, &before.1, Who::Claude, None);
             }
         }
         let now = snap(&before.0);
-        self.keep_step(&before.0, before.1, &now);
+        self.keep_step(&before.0, before.1, &now, Who::You, name);
     }
 
-    fn keep_step(&self, dir: &Path, before: Snap, now: &Snap) {
+    fn keep_step(&self, dir: &Path, before: Snap, now: &Snap, who: Who, name: Option<String>) {
         if before == *now {
             return;
         }
+        let name = name.unwrap_or_else(|| told(&before, now));
         let mut h = self.history(dir);
-        if let Err(e) = versions::keep(dir, &before, now) {
+        if let Err(e) = versions::keep(dir, &before, now, &name) {
             println!("could not keep a version of the edit: {e}");
         }
-        if h.undo.last() == Some(&before) {
+        h.notice(&before);
+        h.last = Some(now.clone());
+        if h.undo.last().is_some_and(|l| l.snap == before) {
             return;
         }
         // A file the step before holds too is held once.
-        let last = h.undo.last();
-        let step: Snap = std::array::from_fn(|i| match (&before[i], last.map(|l| &l[i])) {
+        let last = h.undo.last().map(|l| &l.snap);
+        let snap: Snap = std::array::from_fn(|i| match (&before[i], last.map(|l| &l[i])) {
             (Some(b), Some(Some(l))) if b == l => Some(Arc::clone(l)),
             _ => before[i].clone(),
         });
-        h.undo.push(step);
+        let about = About::new(name, who);
+        h.undo.push(Turned { snap, about });
         h.redo.clear();
         if h.undo.len() > HISTORY_STEPS {
             h.undo.remove(0);
+        }
+    }
+
+    /// The edit as it stands is known: what work of ours wrote is no change of a stranger.
+    fn settle(&self) {
+        if let Ok(dir) = self.dir() {
+            self.history(&dir).last = Some(snap(&dir));
         }
     }
 
@@ -535,9 +553,13 @@ impl App {
             let turn = (kind == "assistant")
                 .then(|| app.turn_before().take())
                 .flatten();
-            if let Some(before) = before.or(turn) {
+            if let Some(before) = before {
                 app.changed(before);
+            } else if let Some((dir, before)) = turn {
+                let now = snap(&dir);
+                app.keep_step(&dir, before, &now, Who::Claude, None);
             }
+            app.settle();
             let (mut job, stop) = app.place(&kind);
             job.running = false;
             job.stopped = result.is_err() && stop.load(Ordering::Relaxed);

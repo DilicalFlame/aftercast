@@ -3,6 +3,7 @@ mod assets_cmd;
 mod board_cmd;
 pub mod browse;
 mod cli;
+mod clip_cmd;
 mod doctor;
 mod edit_cmd;
 pub mod editor;
@@ -167,6 +168,9 @@ fn run(cli: Cli) -> Result<u8> {
         }) => edit_cmd::words(&home, &config_path, session.as_deref(), below, json),
         Some(Command::Board { session, action }) => {
             board_cmd::run(&home, &config_path, session.as_deref(), action)
+        }
+        Some(Command::Clip { session, action }) => {
+            clip_cmd::run(&home, &config_path, session.as_deref(), action)
         }
         Some(Command::Shape { session, action }) => {
             shape_cmd::run(&home, &config_path, session.as_deref(), action)

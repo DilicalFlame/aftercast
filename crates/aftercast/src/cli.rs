@@ -210,6 +210,14 @@ pub enum Command {
         #[command(subcommand)]
         action: BoardAction,
     },
+    /// Change the clips of the timeline, as the editor does: split, move, add, remove
+    Clip {
+        /// Session folder, episode or `latest` (default: latest session)
+        #[arg(long, global = true)]
+        session: Option<String>,
+        #[command(subcommand)]
+        action: ClipAction,
+    },
     /// Draw shapes and paths, merged as in a design tool: to a picture or onto the timeline
     Shape {
         /// Session folder, episode or `latest` (default: latest session)
@@ -1172,4 +1180,68 @@ pub enum SkillsAction {
     },
     /// Which are installed, and whether they are up to date
     List,
+}
+
+/// Times are of the edit, as it is watched: seconds, or 1:02:03.
+#[derive(Debug, Subcommand)]
+pub enum ClipAction {
+    /// The tracks and their clips, with the ids the others take
+    List,
+    /// Take clips off
+    #[command(alias = "rm")]
+    Remove {
+        #[arg(required = true)]
+        ids: Vec<String>,
+        /// Pull what follows on the track into the gap
+        #[arg(long)]
+        close: bool,
+    },
+    /// Cut clips in two
+    Split {
+        #[arg(required = true)]
+        ids: Vec<String>,
+        #[arg(long)]
+        at: String,
+    },
+    /// Put clips on once more, after themselves
+    Duplicate {
+        #[arg(required = true)]
+        ids: Vec<String>,
+    },
+    /// Move clips as one from here on
+    Group {
+        #[arg(required = true)]
+        ids: Vec<String>,
+        /// Each alone again
+        #[arg(long)]
+        apart: bool,
+    },
+    /// Put something on: a file (imports/x.mp4), an asset (a123) or words (--text)
+    Add {
+        what: String,
+        #[arg(long, default_value = "0")]
+        at: String,
+        /// The track it goes on (default: the one for its kind)
+        #[arg(long)]
+        track: Option<String>,
+        /// `what` is the words of a title
+        #[arg(long)]
+        text: bool,
+    },
+    /// Play another asset in a clip's place
+    Replace { id: String, asset: i64 },
+    /// Set fields of a clip as they are in ai/timeline.json: opacity=0.5 into=dissolve (empty: taken away)
+    Set {
+        id: String,
+        #[arg(required = true)]
+        fields: Vec<String>,
+    },
+    /// Set fields of a track: off=true lock=false gain=0.5 name=Names
+    Track {
+        id: String,
+        #[arg(required = true)]
+        fields: Vec<String>,
+    },
+    /// Any change, as JSON: {"do":"split","ids":["c1"],"at":12.5}
+    Do { json: String },
 }

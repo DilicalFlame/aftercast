@@ -17,16 +17,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const FOLDER: &str = ".history";
 /// The file of a version that says what the change was to.
 const WHAT: &str = "what";
-/// What each of [`EDIT_FILES`] is called in a list.
-const NAMES: [&str; 7] = [
-    "Cuts",
-    "Marks",
-    "Words",
-    "Spelling",
-    "Videos",
-    "Timeline",
-    "Storyboard",
-];
 /// Changes to the same thing within this are one version: a drag saves many times.
 const TOGETHER_MS: u64 = 60_000;
 const MOST: usize = 200;
@@ -55,14 +45,6 @@ fn read(version: &Path) -> Snap {
     EDIT_FILES.map(|f| fs::read(version.join(name(f))).ok().map(Arc::new))
 }
 
-fn what(from: &Snap, to: &Snap) -> String {
-    let changed: Vec<_> = (0..NAMES.len())
-        .filter(|&i| from[i] != to[i])
-        .map(|i| NAMES[i])
-        .collect();
-    changed.join(", ")
-}
-
 fn add(dir: &Path, at: u64, label: &str, files: &Snap) -> std::io::Result<()> {
     let last = kept(dir).pop();
     let version = dir.join(FOLDER).join(at.to_string());
@@ -83,11 +65,10 @@ fn add(dir: &Path, at: u64, label: &str, files: &Snap) -> std::io::Result<()> {
 
 /// Keeps the edit as a change left it. What the history does not have yet, from before the
 /// first change or made outside the editor, is kept first.
-pub(super) fn keep(dir: &Path, before: &Snap, now: &Snap) -> std::io::Result<()> {
+pub(super) fn keep(dir: &Path, before: &Snap, now: &Snap, label: &str) -> std::io::Result<()> {
     let at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64);
-    let label = what(before, now);
     let mut all = kept(dir);
     match all.last() {
         None => add(dir, at.saturating_sub(1), "As it was", before)?,
@@ -109,7 +90,7 @@ pub(super) fn keep(dir: &Path, before: &Snap, now: &Snap) -> std::io::Result<()>
             }
         }
     }
-    add(dir, at, &label, now)?;
+    add(dir, at, label, now)?;
     all = kept(dir);
     for (_, old) in all.iter().take(all.len().saturating_sub(MOST)) {
         fs::remove_dir_all(old)?;
@@ -166,17 +147,17 @@ mod tests {
     fn changes_close_together_are_one_version() {
         let dir = std::env::temp_dir().join(format!("aftercast-versions-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
-        keep(&dir, &with("a"), &with("b")).unwrap();
-        keep(&dir, &with("b"), &with("c")).unwrap();
+        keep(&dir, &with("a"), &with("b"), "Moved").unwrap();
+        keep(&dir, &with("b"), &with("c"), "Moved").unwrap();
         let all = kept(&dir);
         assert_eq!(all.len(), 2); // as it was, and the two changes as one
         assert_eq!(read(&all[0].1), with("a"));
         assert_eq!(read(&all[1].1), with("c"));
         // Gone back: what was left stays in the history.
-        keep(&dir, &with("c"), &with("a")).unwrap();
+        keep(&dir, &with("c"), &with("a"), "Moved").unwrap();
         assert_eq!(kept(&dir).len(), 3);
         // Something else wrote the file meanwhile: that state is not lost.
-        keep(&dir, &with("x"), &with("y")).unwrap();
+        keep(&dir, &with("x"), &with("y"), "Moved").unwrap();
         assert!(kept(&dir).iter().any(|(_, v)| read(v) == with("x")));
         fs::remove_dir_all(&dir).unwrap();
     }

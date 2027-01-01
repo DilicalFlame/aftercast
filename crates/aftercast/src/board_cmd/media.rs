@@ -44,7 +44,7 @@ pub fn media_in(
     out
 }
 
-pub(super) fn kind(k: &str) -> MediaKind {
+pub fn kind(k: &str) -> MediaKind {
     match k {
         "image" => MediaKind::Image,
         "gif" => MediaKind::Gif,
