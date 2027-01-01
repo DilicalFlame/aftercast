@@ -109,6 +109,9 @@ Dependencies go one way: `ac-core` knows none of the others, and nothing but the
 | a clip's speed, a still, cuts joined again | `ac-render/src/seq/ops/pace.rs`; time inside a clip is `Clip::source_at`, and `sourceAt` in `app/src/editor/seq/clips.svelte.js`; the box is `app/src/editor/clip/Pace.svelte` |
 | some of a clip pasted on others | `ac-render/src/seq/ops/some.rs` and `SOME` in `app/src/editor/seq/change.js`, which name the same fields |
 | a still made, or another take found by its sound | `aftercast/src/clip_cmd/files.rs` |
+| the project's files: what each is, stars, pieces, read another way | `ac-render/src/media.rs` (`ai/media.json`); which they are, and where one went that is gone: `aftercast/src/media_cmd.rs`; routes in `aftercast/src/editor/media.rs`; on the page `app/src/editor/files.svelte.js`, `Files.svelte`, `Viewer.svelte` and `files/` |
+| a part of a file put in by its marks, cuts found in a clip | `ac-render/src/seq/ops/fit.rs` |
+| how a file read another way is drawn | `Reading` in `ac-render/src/media.rs` for the export, `app/src/editor/seq/reading.js` for the page |
 | a sound higher or lower | `paced_sound` in `ac-render/src/seq/sound.rs`, in the page `app/src/editor/seq/pitch.js` |
 | a key, or what Ctrl K finds | `ac-core/defaults/actions.toml` (`ac-core/src/action.rs` reads it), then who does it: `can` of `app/src/ui/actions.svelte.js`, for the editor in `app/src/editor/does.js` |
 | how a video is made | `ac-render/src/make.rs`, the timeline in `ac-render/src/seq/` |
