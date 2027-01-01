@@ -215,6 +215,10 @@ pub enum Command {
         /// Session folder, episode or `latest` (default: latest session)
         #[arg(long, global = true)]
         session: Option<String>,
+        /// The video whose timeline this is, by the number `clip timelines` shows (default: the
+        /// whole video)
+        #[arg(long, global = true)]
+        timeline: Option<String>,
         #[command(subcommand)]
         action: ClipAction,
     },
@@ -448,6 +452,30 @@ pub enum BoardAction {
     Render {
         #[arg(long)]
         draft: bool,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TimelineAction {
+    /// One more, of all the recording
+    New {
+        title: String,
+        /// Upright, for phones
+        #[arg(long)]
+        upright: bool,
+    },
+    /// A copy of one: its number, or `full`
+    Copy {
+        id: String,
+        title: Option<String>,
+    },
+    Rename {
+        id: String,
+        title: String,
+    },
+    /// Take one away, to the project's `.trash/`
+    Remove {
+        id: String,
     },
 }
 
@@ -1392,6 +1420,11 @@ pub enum ClipAction {
         len: Option<f64>,
         #[arg(long)]
         remove: bool,
+    },
+    /// The timelines of the project: the whole video, and its shorts and other videos
+    Timelines {
+        #[command(subcommand)]
+        action: Option<TimelineAction>,
     },
     /// How every clip of a track comes in after the one before it
     Ways {

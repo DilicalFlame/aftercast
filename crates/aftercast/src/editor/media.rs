@@ -90,7 +90,7 @@ async fn list(State(app): State<Arc<App>>) -> Api {
     let ctx = app.ctx().map_err(refuse)?;
     let home = app.home.clone();
     let done = tokio::task::spawn_blocking(move || -> Result<Value, String> {
-        let s = seq::load(&ctx.dir)?;
+        let s = seq::films::together(&ctx.dir)?;
         let (shelf, all) = media_cmd::shelf(&home, &ctx, &s)?;
         let cat = assets_cmd::open(&home).ok();
         let mut out = Vec::new();
@@ -112,7 +112,7 @@ struct SetReq {
 async fn set(State(app): State<Arc<App>>, Json(req): Json<SetReq>) -> Api {
     let dir = app.edit_dir()?;
     let ctx = app.ctx().map_err(refuse)?;
-    let s = seq::load(&dir).map_err(refuse)?;
+    let s = seq::films::together(&dir).map_err(refuse)?;
     for key in &req.keys {
         let mut set = req.set.clone();
         let asset = key.strip_prefix('a').and_then(|n| n.parse::<i64>().ok());
@@ -192,7 +192,7 @@ async fn find(State(app): State<Arc<App>>, Json(req): Json<FindReq>) -> Api {
     let ctx = app.ctx().map_err(refuse)?;
     let home = app.home.clone();
     let done = tokio::task::spawn_blocking(move || -> Result<Value, String> {
-        let s = seq::load(&ctx.dir)?;
+        let s = seq::films::together(&ctx.dir)?;
         let cat = assets_cmd::open(&home).ok();
         let shelf = media::load(&ctx.dir)?;
         let all = media_cmd::files(cat.as_ref(), &ctx.dir, &s);
@@ -230,7 +230,7 @@ struct FaceReq {
 /// Where a file of the project is, by its key.
 fn place(app: &App, key: &str) -> Option<PathBuf> {
     let dir = app.dir().ok()?;
-    let s = seq::load(&dir).ok()?;
+    let s = seq::films::together(&dir).ok()?;
     let cat = assets_cmd::open(&app.home).ok();
     if let Some(id) = key.strip_prefix('a').and_then(|n| n.parse().ok()) {
         return Some(cat?.get(id).ok()??.path);

@@ -241,3 +241,32 @@ fn a_turn_is_read_from_claudes_stream() {
     assert_eq!(turn.reply, "Cut C4, a retake.");
     assert!(turn.error.is_none());
 }
+
+/// The timelines videos have of their own are one thing in a step: one that is new goes again,
+/// one that changed is as it was, and a request says by its address which it is about.
+#[test]
+fn a_step_back_takes_a_new_timeline_away() {
+    use ac_render::seq::films;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::create_dir_all(dir.join("ai/timelines")).unwrap();
+    let write = |id: &str, fps: u8| {
+        fs::write(films::place(dir, id), format!("{{\"fps\":{fps}.0}}")).unwrap();
+    };
+    write("001", 30);
+    let before = snap(dir);
+    write("001", 25);
+    write("002", 30);
+    let after = snap(dir);
+    assert_eq!(told(&before, &after), "Changed a short's timeline");
+    restore(dir, &before).unwrap();
+    assert_eq!(films::ids(dir), ["001"]);
+    assert!(snap(dir) == before);
+    restore(dir, &after).unwrap();
+    assert!(snap(dir) == after);
+    assert_eq!(
+        super::films::parted("t/001/api/seq"),
+        (Some("001".into()), "api/seq")
+    );
+    assert_eq!(super::films::parted("t/../api/seq"), (None, "t/../api/seq"));
+}

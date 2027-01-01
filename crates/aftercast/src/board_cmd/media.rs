@@ -62,14 +62,9 @@ pub fn kind(k: &str) -> MediaKind {
 
 /// Turns a video or sound clip backwards in place: what it plays is made again, reversed,
 /// into the project's `elements/`, and a second call puts back what it played before.
-pub fn reverse(
-    home: &Home,
-    dir: &Path,
-    ffmpeg: &Path,
-    plan: &[Seg],
-    id: &str,
-) -> std::result::Result<(), String> {
-    let mut s = seq::load(dir)?;
+pub fn reverse(home: &Home, ctx: &Ctx, plan: &[Seg], id: &str) -> std::result::Result<(), String> {
+    let (dir, ffmpeg) = (&ctx.dir, &ctx.config.paths.ffmpeg);
+    let mut s = seq::load(&ctx.place)?;
     let found = media(home, dir, &s).remove(id);
     let clip = s
         .clips
@@ -118,7 +113,7 @@ pub fn reverse(
         clip.file = Some(file);
         clip.from = 0.0;
     }
-    seq::save(dir, &s)
+    seq::save(&ctx.place, &s)
 }
 
 /// `length` seconds of `src` from `from`, played backwards into `out`. ffmpeg holds all it

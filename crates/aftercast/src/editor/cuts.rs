@@ -41,15 +41,18 @@ pub(super) async fn cut(State(app): State<Arc<App>>, Json(req): Json<CutReq>) ->
     {
         return Err(refuse("nothing to cut, or a range outside the recording"));
     }
-    if let Some(open) = app.scoped(&ctx) {
+    // A video without a timeline of its own is its stretches; silencing is more than those say.
+    let old = app
+        .scoped(&ctx)
+        .filter(|_| ctx.film().is_none() && req.kind != edit::Kind::Mute);
+    if let Some(open) = old {
         let ranges = edit::merge(ranges);
         let mut list = load_videos(&ctx);
         let item = list.items.iter_mut().find(|i| i.id == open.id);
         let item = item.ok_or_else(|| refuse("the video is gone"))?;
         item.ranges = match req.kind {
             edit::Kind::Cut => cut_from(&item.ranges, &ranges),
-            edit::Kind::Restore => put_back(&item.ranges, &ranges),
-            edit::Kind::Mute => return Err(refuse("silencing is for the full video")),
+            _ => put_back(&item.ranges, &ranges),
         };
         if item.ranges.is_empty() {
             return Err(refuse("that would leave nothing of the video"));
@@ -57,7 +60,7 @@ pub(super) async fn cut(State(app): State<Arc<App>>, Json(req): Json<CutReq>) ->
         ac_post::write_json(&ctx.dir.join(VIDEOS), &list).map_err(refuse)?;
         return project(State(app)).await;
     }
-    edit::push(&ctx.dir, req.why.trim(), ranges, req.kind).map_err(refuse)?;
+    edit::push(&app.edit_place()?, req.why.trim(), ranges, req.kind).map_err(refuse)?;
     let counts = Fillers::path(&ctx).map_err(refuse)?;
     Fillers::count(&counts, &req.fillers, true).map_err(refuse)?;
     project(State(app)).await
@@ -170,17 +173,6 @@ pub(super) fn put_back(ranges: &[ac_render::Range], back: &[[f64; 2]]) -> Vec<ac
     out
 }
 
-#[derive(Deserialize)]
-pub(super) struct ScopeReq {
-    pub(super) id: Option<String>,
-}
-
-/// The video open in the page: from here on the edit is that video's.
-pub(super) async fn set_scope(State(app): State<Arc<App>>, Json(req): Json<ScopeReq>) -> Api {
-    *app.scope.lock().unwrap_or_else(PoisonError::into_inner) = req.id;
-    project(State(app)).await
-}
-
 /// The marks of a project made before there were markers: `.trash/marks.json`, seconds of the
 /// recording and a note.
 #[derive(Deserialize)]
@@ -193,8 +185,8 @@ struct Mark {
 pub(super) const MARKS: &str = ".trash/marks.json";
 
 /// The markers that stand at a moment of the recording, not on a clip.
-pub(super) fn marks(dir: &Path) -> Vec<ac_render::seq::Marker> {
-    let seq = ac_render::seq::load(dir).unwrap_or_default();
+pub(super) fn marks(place: &Path) -> Vec<ac_render::seq::Marker> {
+    let seq = ac_render::seq::load(place).unwrap_or_default();
     let of_all = seq.markers.into_iter().filter(|m| m.clip.is_none());
     of_all.collect()
 }
@@ -247,9 +239,12 @@ pub(super) async fn loudness(State(app): State<Arc<App>>, Json(req): Json<LoudRe
     if req.lufs.is_some_and(|l| !(-40.0..=-5.0).contains(&l)) {
         return Err(refuse("loudness is -40 to -5 LUFS"));
     }
-    edit::set_loudness(&app.edit_dir()?, req.lufs).map_err(refuse)?;
-    let lufs = req.lufs.map(config::Value::Float);
-    keep_for_series(&app, vec![("loudness", lufs)])?;
+    edit::set_loudness(&app.edit_place()?, req.lufs).map_err(refuse)?;
+    // What one short is like is no rule for the series.
+    if open_film().is_none() {
+        let lufs = req.lufs.map(config::Value::Float);
+        keep_for_series(&app, vec![("loudness", lufs)])?;
+    }
     project(State(app)).await
 }
 
@@ -262,7 +257,7 @@ pub(super) struct UndoReq {
 }
 
 pub(super) async fn undo(State(app): State<Arc<App>>, Json(req): Json<UndoReq>) -> Api {
-    let dir = app.edit_dir()?;
+    let dir = app.edit_place()?;
     if req.ids.is_empty() {
         edit::pop(&dir, req.id).map_err(refuse)?;
     }
@@ -300,12 +295,14 @@ impl PauseReq {
 pub(super) async fn pauses(State(app): State<Arc<App>>, Json(req): Json<PauseReq>) -> Api {
     let req = req.checked()?;
     let speed = req.speed.filter(|s| *s > 1.0);
-    edit::set_pauses(&app.edit_dir()?, req.max_s, speed).map_err(refuse)?;
-    let rule = vec![
-        ("pause_max_s", req.max_s.map(config::Value::Float)),
-        ("pause_speed", speed.map(config::Value::Float)),
-    ];
-    keep_for_series(&app, rule)?;
+    edit::set_pauses(&app.edit_place()?, req.max_s, speed).map_err(refuse)?;
+    if open_film().is_none() {
+        let rule = vec![
+            ("pause_max_s", req.max_s.map(config::Value::Float)),
+            ("pause_speed", speed.map(config::Value::Float)),
+        ];
+        keep_for_series(&app, rule)?;
+    }
     project(State(app)).await
 }
 
@@ -317,7 +314,7 @@ pub(super) async fn pause(State(app): State<Arc<App>>, Json(req): Json<PauseReq>
         max_s: req.max_s,
         speed: req.speed.filter(|s| *s > 1.0),
     });
-    edit::set_pause_rule(&app.edit_dir()?, gap, rule).map_err(refuse)?;
+    edit::set_pause_rule(&app.edit_place()?, gap, rule).map_err(refuse)?;
     project(State(app)).await
 }
 

@@ -1,10 +1,13 @@
 //! Undo: the files of an edit as they were, step by step.
 
+use std::collections::BTreeMap;
+
 use super::*;
+use ac_render::seq::films;
 
 /// The files the edit lives in: cuts and pause rules, marks, the lines, the spelling
 /// findings. The transcript files are written from the lines, so they follow.
-pub(super) const EDIT_FILES: [&str; 7] = [
+pub(super) const EDIT_FILES: [&str; 8] = [
     ".trash/cuts.json",
     MARKS,
     "derived/chunks.json",
@@ -12,13 +15,18 @@ pub(super) const EDIT_FILES: [&str; 7] = [
     VIDEOS,
     ac_render::seq::FILE,
     crate::board_cmd::BOARD,
+    TIMELINES,
 ];
+
+/// Not a file but a folder: the timelines videos have of their own, kept as one file that holds
+/// them all by name.
+const TIMELINES: &str = "ai/timelines";
 
 /// Steps kept to go back through.
 pub(super) const HISTORY_STEPS: usize = 100;
 
 /// [`EDIT_FILES`] as they stand; none: no such file.
-pub(super) type Snap = [Option<Arc<Vec<u8>>>; 7];
+pub(super) type Snap = [Option<Arc<Vec<u8>>>; 8];
 
 /// Who made a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -98,10 +106,28 @@ pub(super) fn told(from: &Snap, to: &Snap) -> String {
     let cuts = |s: &Snap| -> Option<edit::Cuts> {
         s[0].as_ref().and_then(|b| serde_json::from_slice(b).ok())
     };
+    // The one of the videos' timelines that changed, its cuts as it was and as it is.
+    let films = |s: &Snap| -> BTreeMap<String, ac_render::seq::Sequence> {
+        let all = s[7].as_ref().and_then(|b| serde_json::from_slice(b).ok());
+        let all: BTreeMap<String, String> = all.unwrap_or_default();
+        let read = |(k, t): (String, String)| Some((k, serde_json::from_str(&t).ok()?));
+        all.into_iter().filter_map(read).collect()
+    };
     let mut parts: Vec<String> = Vec::new();
     for i in (0..from.len()).filter(|&i| from[i] != to[i]) {
         let (a, b) = match i {
             0 => (cuts(from).unwrap_or_default(), cuts(to).unwrap_or_default()),
+            7 => {
+                let (mut a, b) = (films(from), films(to));
+                let other = b.into_iter().find(|(k, s)| a.get(k) != Some(s));
+                match other.map(|(k, s)| (a.remove(&k).and_then(|s| s.cut), s.cut)) {
+                    Some((Some(a), Some(b))) if a != b => (a, b),
+                    _ => {
+                        parts.push("Changed a short's timeline".into());
+                        continue;
+                    }
+                }
+            }
             _ => {
                 parts.push(
                     [
@@ -142,11 +168,39 @@ pub(super) fn told(from: &Snap, to: &Snap) -> String {
 }
 
 pub(super) fn snap(dir: &Path) -> Snap {
-    EDIT_FILES.map(|f| fs::read(dir.join(f)).ok().map(Arc::new))
+    EDIT_FILES.map(|f| match f {
+        TIMELINES => {
+            let text = |id: &String| fs::read_to_string(films::place(dir, id)).ok();
+            let all = films::ids(dir).into_iter();
+            let all: BTreeMap<String, String> = all
+                .filter_map(|id| Some((id.clone(), text(&id)?)))
+                .collect();
+            let held = serde_json::to_vec(&all).ok();
+            held.filter(|_| !all.is_empty()).map(Arc::new)
+        }
+        _ => fs::read(dir.join(f)).ok().map(Arc::new),
+    })
 }
 
 pub(super) fn restore(dir: &Path, snap: &Snap) -> std::io::Result<()> {
     for (file, bytes) in EDIT_FILES.iter().zip(snap) {
+        if *file == TIMELINES {
+            let all: BTreeMap<String, String> = match bytes {
+                Some(b) => serde_json::from_slice(b)?,
+                None => BTreeMap::new(),
+            };
+            for id in films::ids(dir).iter().filter(|id| !all.contains_key(*id)) {
+                fs::remove_file(films::place(dir, id))?;
+            }
+            for (id, text) in &all {
+                let to = films::place(dir, id);
+                if fs::read_to_string(&to).ok().as_ref() != Some(text) {
+                    fs::create_dir_all(to.parent().expect("has a parent"))?;
+                    fs::write(to, text)?;
+                }
+            }
+            continue;
+        }
         let path = dir.join(file);
         match bytes {
             Some(bytes) => fs::write(&path, bytes.as_slice())?,

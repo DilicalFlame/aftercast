@@ -138,6 +138,7 @@ fn timeline() -> Timeline {
         words: vec![word("hello", 10.1, 10.5), word("there", 10.6, 19.8)],
         redacted: vec![(100.0, 160.0)],
         dead: vec![(300.0, 400.0)],
+        ends: Default::default(),
     }
 }
 
@@ -270,6 +271,8 @@ fn item(id: &str, kind: Kind, ranges: &[(f64, f64, f64)]) -> Item {
         confidence: None,
         notes: None,
         vertical: None,
+        grade: None,
+        stage: None,
     }
 }
 

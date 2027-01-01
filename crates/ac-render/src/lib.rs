@@ -145,6 +145,20 @@ pub struct Item {
     /// Exported upright (1080x1920) for phones; none: as wide as the recording.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vertical: Option<Vertical>,
+    /// The colours of the recording's picture in this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grade: Option<seq::Grade>,
+    /// How far the owner is with it; none: found, and not looked at yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Stage>,
+}
+
+/// How far the work on a video is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Stage {
+    Work,
+    Ready,
 }
 
 /// How a wide picture becomes an upright one.
@@ -362,14 +376,16 @@ pub fn check(s: &Suggestions, session: &str, tl: &Timeline, cfg: &config::Render
                     ));
                     continue;
                 }
-                let waits = item.kind == Kind::Full && edit::waits(r.speed);
+                // Only where an edit made the stretch is a wait one.
+                let waits = r.exact_start && r.exact_end && edit::waits(r.speed);
                 if !(0.5..=16.0).contains(&r.speed) && !waits {
                     errors.push(format!("range {n}: speed {} is outside 0.5 to 16", r.speed));
                 }
-                if !(r.start >= 0.0 && r.start < r.end && r.end <= tl.duration + 0.001) {
+                let ends = tl.ends.get(&item.id).copied().unwrap_or(tl.duration);
+                if !(r.start >= 0.0 && r.start < r.end && r.end <= ends + 0.001) {
                     errors.push(format!(
                         "range {n}: {:.3} to {:.3} is not a range inside the master (0 to {:.3})",
-                        r.start, r.end, tl.duration
+                        r.start, r.end, ends
                     ));
                     continue;
                 }
@@ -428,6 +444,13 @@ pub struct Options {
     pub force: bool,
     pub keys: KeysOverlay,
     pub captions: Captions,
+    /// What the videos are made with, by the video that has its own timeline; "" is the
+    /// project's, for all the others.
+    pub made: std::collections::HashMap<String, Made>,
+}
+
+#[derive(Clone, Default)]
+pub struct Made {
     /// What the timeline's clips play, by clip id: laid over a video cut from a recording
     /// with its own picture.
     pub media: std::collections::HashMap<String, seq::Media>,
@@ -575,31 +598,63 @@ fn added_end(ctx: &Ctx) -> f64 {
     }
 }
 
+/// Where each video with a timeline of its own can end at the latest.
+fn ends(ctx: &Ctx, recorded: f64) -> std::collections::HashMap<String, f64> {
+    let tail = |id: &str| Some(seq::load(&seq::films::place(&ctx.dir, id)).ok()?.tail);
+    (seq::films::ids(&ctx.dir).into_iter())
+        .filter_map(|id| Some((tail(&id)? + recorded, id)))
+        .map(|(end, id)| (id, end))
+        .collect()
+}
+
 /// The id of the full video.
 pub const FULL: &str = "full";
 
 /// The stretches the edit keeps of the recording, to the hundredth of a second: the ranges
 /// of the full video. None before the project has lines.
 pub fn full_plan(ctx: &Ctx) -> Option<Vec<edit::Seg>> {
-    let cuts = edit::load(&ctx.dir).ok()?;
-    let lines: edit::Chunks = read_json(&ctx.derived("chunks.json")).ok()?;
+    plan_at(ctx, &ctx.dir)
+}
+
+/// The same of the timeline at `place`.
+pub fn plan_at(ctx: &Ctx, place: &Path) -> Option<Vec<edit::Seg>> {
+    let cuts = edit::load(place).ok()?;
+    // A video's own says what plays without the lines too: they only tell its pauses.
+    let lines = read_json::<edit::Chunks>(&ctx.derived("chunks.json")).map(|c| c.chunks);
+    let lines = match lines {
+        Err(_) if !seq::films::own(place) => return None,
+        lines => lines.unwrap_or_default(),
+    };
     let hundredth = |t: f64| (t * 100.0).round() / 100.0;
     let length = edit::duration(ctx).ok()?;
-    let mut plan = edit::plan(&cuts, &lines.chunks, length);
+    let mut plan = edit::plan(&cuts, &lines, length);
     for s in &mut plan {
         // Rounded, but never past the recording's end (507.7376 is not 507.74).
         (s.start, s.end) = (hundredth(s.start), hundredth(s.end).min(length));
     }
     plan.retain(|s| s.end - s.start >= 0.01);
-    Some(seq::with_tail(plan, hundredth(length), added_end(ctx)))
+    let tail = match seq::films::own(place) {
+        true => seq::load(place).ok()?.tail,
+        false => added_end(ctx),
+    };
+    Some(seq::with_tail(plan, hundredth(length), tail))
 }
 
 /// Puts the full video first in `list`: the recording as the edit leaves it, every stretch
 /// the edit keeps a range taken as it is. Its looks and text are its own and stay as they
 /// were kept; its ranges are always the edit's, so a cut in one is a cut in the other.
-// ponytail: the edit's silenced parts and loudness are not in a video's export yet, only in
-// the edit's own; carry them into `graph` when the full video is exported for good.
+// ponytail: the edit's loudness is not in a video's export yet, only in the edit's own; carry it
+// into `graph` when the full video is exported for good.
+///
+/// The stretches of a video with a timeline of its own are that one's, the same way.
 pub fn with_full(ctx: &Ctx, list: &mut Suggestions) {
+    for id in seq::films::ids(&ctx.dir) {
+        if let Some(item) = list.items.iter_mut().find(|i| i.id == id)
+            && let Some(plan) = plan_at(ctx, &seq::films::place(&ctx.dir, &id))
+        {
+            item.ranges = ranges(&plan, &item.ranges);
+        }
+    }
     let Some(plan) = full_plan(ctx) else { return };
     let was = list
         .items
@@ -607,8 +662,21 @@ pub fn with_full(ctx: &Ctx, list: &mut Suggestions) {
         .position(|i| i.kind == Kind::Full)
         .map(|i| list.items.remove(i));
     let old = was.as_ref().map(|i| i.ranges.clone()).unwrap_or_default();
-    let ranges = plan
-        .iter()
+    let mut item = was.unwrap_or_else(|| {
+        let title = ctx.session.meta.title_at_start.clone().unwrap_or_default();
+        serde_json::from_value(serde_json::json!({
+            "id": FULL, "kind": "full", "slug": FULL, "ranges": [],
+            "title": if title.trim().is_empty() { "Full video" } else { title.trim() },
+        }))
+        .expect("an item")
+    });
+    item.ranges = ranges(&plan, &old);
+    list.items.insert(0, item);
+}
+
+/// A plan as the stretches of a video, those of `old` keeping how they are framed.
+fn ranges(plan: &[edit::Seg], old: &[Range]) -> Vec<Range> {
+    plan.iter()
         .map(|s| {
             let mid = (s.start + s.end) / 2.0;
             let was = old.iter().find(|r| mid >= r.start && mid < r.end);
@@ -625,42 +693,46 @@ pub fn with_full(ctx: &Ctx, list: &mut Suggestions) {
                 exact_end: true,
             }
         })
-        .collect();
-    let mut item = was.unwrap_or_else(|| {
-        let title = ctx.session.meta.title_at_start.clone().unwrap_or_default();
-        serde_json::from_value(serde_json::json!({
-            "id": FULL, "kind": "full", "slug": FULL, "ranges": [],
-            "title": if title.trim().is_empty() { "Full video" } else { title.trim() },
-        }))
-        .expect("an item")
-    });
-    item.ranges = ranges;
-    list.items.insert(0, item);
+        .collect()
 }
 
-pub fn run(ctx: &mut Ctx, opts: &Options) -> Result<Vec<(Checked, Outcome)>> {
+/// The videos as `ai/suggestions.json` has them, the full one and those with a timeline of their
+/// own brought up to date, each checked.
+fn listed(ctx: &Ctx) -> Result<(Vec<Checked>, Timeline)> {
     let path = ctx.dir.join("ai/suggestions.json");
-    let mut suggestions: Suggestions = read_json(&path)?;
-    with_full(ctx, &mut suggestions);
-    one_framing(&mut suggestions);
-    if suggestions.schema_version != 1 {
+    let mut list: Suggestions = read_json(&path)?;
+    with_full(ctx, &mut list);
+    one_framing(&mut list);
+    if list.schema_version != 1 {
         return Err(format!(
             "{}: schema_version {} (expected 1)",
             path.display(),
-            suggestions.schema_version
+            list.schema_version
         ));
     }
-    if let Some(id) = opts
-        .ids
-        .iter()
-        .find(|id| !suggestions.items.iter().any(|i| &i.id == *id))
-    {
-        return Err(format!("no item {id} in {}", path.display()));
-    }
     let tl = Timeline::load(ctx)?;
-    let session = ctx.session.name();
+    let all = check(&list, &ctx.session.name(), &tl, &ctx.config.render);
+    Ok((all, tl))
+}
+
+/// Video `id`, checked; refused with what is wrong with it.
+pub fn checked(ctx: &Ctx, id: &str) -> Result<Checked> {
+    let all = listed(ctx)?.0;
+    let c = all.into_iter().find(|c| c.item.id == id);
+    let c = c.ok_or_else(|| format!("There is no video {id}"))?;
+    match c.errors.is_empty() {
+        true => Ok(c),
+        false => Err(c.errors.join("; ")),
+    }
+}
+
+pub fn run(ctx: &mut Ctx, opts: &Options) -> Result<Vec<(Checked, Outcome)>> {
+    let (all, tl) = listed(ctx)?;
+    if let Some(id) = (opts.ids.iter()).find(|id| !all.iter().any(|c| &c.item.id == *id)) {
+        return Err(format!("no item {id} in ai/suggestions.json"));
+    }
     let mut report = Vec::new();
-    for checked in check(&suggestions, &session, &tl, &ctx.config.render) {
+    for checked in all {
         if !opts.ids.is_empty() && !opts.ids.contains(&checked.item.id) {
             continue;
         }
@@ -669,26 +741,34 @@ pub fn run(ctx: &mut Ctx, opts: &Options) -> Result<Vec<(Checked, Outcome)>> {
         } else if opts.dry_run {
             Outcome::Valid
         } else {
-            render(ctx, &checked, &tl, opts).unwrap_or_else(Outcome::Failed)
+            let place = place_of(ctx, &checked.item.id);
+            ctx.at(place, |ctx| render(ctx, &checked, &tl, opts))
+                .unwrap_or_else(Outcome::Failed)
         };
         report.push((checked, outcome));
     }
     Ok(report)
 }
 
+/// The ids of all videos, the full one's too.
+pub fn listed_ids(ctx: &Ctx) -> Result<Vec<String>> {
+    Ok(listed(ctx)?.0.into_iter().map(|c| c.item.id).collect())
+}
+
+/// The timeline video `id` is made with: its own when it has one, else the project's.
+pub fn place_of(ctx: &Ctx, id: &str) -> PathBuf {
+    let own = seq::films::place(&ctx.dir, id);
+    if own.is_file() { own } else { ctx.dir.clone() }
+}
+
 /// The seconds of the recording the videos `ids` (empty: all) are cut from.
 pub fn cuts(ctx: &mut Ctx, ids: &[String]) -> Result<Vec<(f64, f64)>> {
-    let mut suggestions: Suggestions = read_json(&ctx.dir.join("ai/suggestions.json"))?;
-    with_full(ctx, &mut suggestions);
-    one_framing(&mut suggestions);
-    let tl = Timeline::load(ctx)?;
-    Ok(
-        check(&suggestions, &ctx.session.name(), &tl, &ctx.config.render)
-            .into_iter()
-            .filter(|c| c.errors.is_empty() && (ids.is_empty() || ids.contains(&c.item.id)))
-            .flat_map(|c| c.cuts.into_iter().map(|k| (k.start, k.end)))
-            .collect(),
-    )
+    Ok(listed(ctx)?
+        .0
+        .into_iter()
+        .filter(|c| c.errors.is_empty() && (ids.is_empty() || ids.contains(&c.item.id)))
+        .flat_map(|c| c.cuts.into_iter().map(|k| (k.start, k.end)))
+        .collect())
 }
 
 /// `out/<kind>s/<id>_<slug>/` of an item.

@@ -63,7 +63,7 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
             let d = read(&drawing).map_err(usage)?;
             let mut ctx = Ctx::open(home.clone(), config, &dir).map_err(usage)?;
             let mut s = seq::load(&dir).map_err(usage)?;
-            let plan = favorites::plan(&mut ctx, &dir).map_err(usage)?;
+            let plan = favorites::plan(&mut ctx).map_err(usage)?;
             let track = match track {
                 Some(t)
                     if s.tracks
@@ -129,15 +129,14 @@ pub fn favorite(
     let config = Config::load(config_path)?;
     let dir = crate::session_dir(home, &config, session)?;
     let mut ctx = Ctx::open(home.clone(), config, &dir).map_err(usage)?;
-    let plan = favorites::plan(&mut ctx, &dir).map_err(usage)?;
+    let plan = favorites::plan(&mut ctx).map_err(usage)?;
     match action {
         FavoriteAction::Save { name, ids } => {
-            favorites::save(root, &dir, &plan, &name, &ids, &ctx.config.paths.ffmpeg)
-                .map_err(usage)?;
+            favorites::save(root, &ctx, &plan, &name, &ids).map_err(usage)?;
             println!("saved {name:?}");
         }
         FavoriteAction::Add { name, at } => {
-            let ids = favorites::put(root, &dir, &plan, &name, at).map_err(usage)?;
+            let ids = favorites::put(root, &ctx, &plan, &name, at).map_err(usage)?;
             println!("added {} at {at:.2} s", ids.join(", "));
         }
         FavoriteAction::List | FavoriteAction::Remove { .. } => {}

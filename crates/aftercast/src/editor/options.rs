@@ -8,7 +8,7 @@ pub(super) async fn settings(State(app): State<Arc<App>>) -> Api {
     let ctx = app.ctx().map_err(refuse)?;
     let p = &ctx.config.post;
     let lines = ac_post::read_json::<edit::Chunks>(&ctx.derived("chunks.json")).ok();
-    let cuts = edit::load(&ctx.dir).map_err(refuse)?;
+    let cuts = edit::load(&ctx.place).map_err(refuse)?;
     let keys: Vec<String> = keys(&ctx.config)
         .unwrap_or_default()
         .iter()

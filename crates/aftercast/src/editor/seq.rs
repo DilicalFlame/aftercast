@@ -61,8 +61,8 @@ fn modified(p: &Path) -> Option<u64> {
 
 /// The timeline, the storyboard, and what each clip plays as the page shows it.
 fn state(app: &App) -> Result<Value, String> {
-    let dir = app.dir()?;
-    let s = seq::load(&dir)?;
+    let (dir, ctx) = (app.dir()?, app.ctx());
+    let s = seq::load(&app.place()?)?;
     let board = board_cmd::load(&dir)?;
     let cat = crate::assets_cmd::open(&app.home).ok();
     let found = board_cmd::media_in(cat.as_ref(), &dir, &s);
@@ -102,8 +102,10 @@ fn state(app: &App) -> Result<Value, String> {
             )
         })
         .collect();
-    let preview = dir.join(seq::PREVIEW);
-    let fin = app.ctx().ok().map(|c| seq::out_path(&c));
+    // None before there is a recording.
+    let ctx = ctx.ok();
+    let preview = ctx.as_ref().map(seq::preview_path);
+    let fin = ctx.as_ref().map(seq::out_path);
     Ok(json!({
         "seq": s,
         "board": board,
@@ -111,7 +113,10 @@ fn state(app: &App) -> Result<Value, String> {
         "transitions": seq::TRANSITIONS,
         // The library's branches the project uses: what the picker shows first.
         "branches": crate::assets_cmd::project_branches(&dir),
-        "preview": { "at": modified(&preview), "stale": seq::preview_stale(&dir) },
+        "preview": {
+            "at": preview.as_deref().and_then(modified),
+            "stale": ctx.as_ref().is_none_or(seq::preview_stale),
+        },
         "final": { "at": fin.as_deref().and_then(modified) },
     }))
 }
@@ -130,9 +135,9 @@ struct SaveReq {
 
 /// The timeline as the page has it now: one step of undo.
 async fn save(State(app): State<Arc<App>>, Json(req): Json<SaveReq>) -> Api {
-    let dir = app.edit_dir()?;
+    app.edit_dir()?;
     let before = app.before();
-    seq::save(&dir, &req.seq).map_err(refuse)?;
+    seq::save(&app.edit_place()?, &req.seq).map_err(refuse)?;
     if let Some(b) = before {
         app.changed_as(b, req.name);
     }
@@ -188,6 +193,7 @@ async fn change(State(app): State<Arc<App>>, Json(req): Json<DoReq>) -> Api {
     }
     app.edit_dir()?;
     let before = app.before();
+    app.edit_place()?;
     let done = tokio::task::block_in_place(|| {
         let mut ctx = app.ctx()?;
         crate::clip_cmd::change(&app.home, &mut ctx, &req.change, req.original)
@@ -248,7 +254,7 @@ struct HearClipReq {
 async fn hear_clip(State(app): State<Arc<App>>, Json(req): Json<HearClipReq>) -> Api {
     app.start("hear", move |ctx| {
         let home = ctx.home.clone();
-        let s = seq::load(&ctx.dir)?;
+        let s = seq::load(&ctx.place)?;
         let clip = s
             .clips
             .iter()
@@ -401,7 +407,7 @@ async fn import_remove(State(app): State<Arc<App>>, Json(req): Json<NameReq>) ->
     let dir = app.edit_dir()?;
     let name = plain(&req.name)?;
     let used = format!("imports/{name}");
-    let s = seq::load(&dir).map_err(refuse)?;
+    let s = seq::films::together(&dir).map_err(refuse)?;
     if s.clips.iter().any(|c| c.file.as_deref() == Some(&used)) {
         return Err(refuse("It is on the timeline: delete its clips first"));
     }
@@ -491,10 +497,10 @@ async fn clip_file(
     UrlPath(id): UrlPath<String>,
     headers: HeaderMap,
 ) -> Response {
-    let Ok(dir) = app.dir() else {
+    let (Ok(dir), Ok(place)) = (app.dir(), app.place()) else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    let Ok(s) = seq::load(&dir) else {
+    let Ok(s) = seq::load(&place) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     match board_cmd::media(&app.home, &dir, &s).remove(&id) {
@@ -510,10 +516,10 @@ struct ReverseReq {
 
 async fn reverse(State(app): State<Arc<App>>, axum::Json(req): axum::Json<ReverseReq>) -> Response {
     let done = (|| {
-        let dir = app.dir()?;
+        app.edit_place().map_err(|e| e.1)?;
         let mut ctx = app.ctx()?;
-        let plan = crate::favorites::plan(&mut ctx, &dir)?;
-        board_cmd::reverse(&app.home, &dir, &ctx.config.paths.ffmpeg, &plan, &req.id)
+        let plan = crate::favorites::plan(&mut ctx)?;
+        board_cmd::reverse(&app.home, &ctx, &plan, &req.id)
     })();
     match done {
         Ok(()) => axum::Json(serde_json::json!({})).into_response(),
@@ -526,8 +532,8 @@ async fn reverse(State(app): State<Arc<App>>, axum::Json(req): axum::Json<Revers
 }
 
 async fn preview(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
-    match app.dir() {
-        Ok(dir) => file(&dir.join(seq::PREVIEW), &headers),
+    match app.ctx() {
+        Ok(ctx) => file(&seq::preview_path(&ctx), &headers),
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }

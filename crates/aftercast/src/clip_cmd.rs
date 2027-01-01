@@ -42,14 +42,14 @@ pub fn change(home: &Home, ctx: &mut Ctx, what: &Do, original: bool) -> Words<Do
     } else {
         edit::plan_for(ctx)?
     };
-    let before = seq::load(&ctx.dir)?;
+    let before = seq::load(&ctx.place)?;
     let mut from = before.clone();
     let mut what = ops::worked_out(what)?.unwrap_or_else(|| what.clone());
     if let Do::Lift { voice, .. } | Do::Extract { voice, .. } = &mut what {
         *voice &= before.voice_aim;
     }
     from_files(home, ctx, &before, &plan, recorded, &mut what)?;
-    let cuts = edit::load(&ctx.dir)?; // put back when it does not come to a change
+    let cuts = edit::load(&ctx.place)?; // put back when it does not come to a change
     if !original && let Some((at, len)) = waits(home, ctx, &before, &plan, recorded, &what)? {
         // The voice first: what the change is worked out with is the edit that waits.
         let bench = Bench {
@@ -57,7 +57,7 @@ pub fn change(home: &Home, ctx: &mut Ctx, what: &Do, original: bool) -> Words<Do
             recorded,
             source: &|_| None,
         };
-        let at = edit::set_wait(&ctx.dir, bench.rec(at), len, recorded)?;
+        let at = edit::set_wait(&ctx.place, bench.rec(at), len, recorded)?;
         if let Do::Insert { at: to, .. } | Do::Freeze { at: to, .. } = &mut what {
             from = ops::make_way(&from, &bench, at);
             plan = edit::plan_for(ctx)?;
@@ -75,11 +75,11 @@ pub fn change(home: &Home, ctx: &mut Ctx, what: &Do, original: bool) -> Words<Do
     let after = match ops::apply(&from, &bench, what) {
         Ok(after) => after,
         Err(e) => {
-            edit::save(dir, &cuts)?;
+            edit::save(&ctx.place, &cuts)?;
             return Err(e);
         }
     };
-    seq::save(dir, &after)?;
+    seq::save(&ctx.place, &after)?;
     if let Do::Lift {
         from,
         to,
@@ -97,7 +97,7 @@ pub fn change(home: &Home, ctx: &mut Ctx, what: &Do, original: bool) -> Words<Do
             _ => ("taken out", edit::Kind::Cut),
         };
         if b > a {
-            edit::push(dir, why, vec![[a, b]], kind)?;
+            edit::push(&ctx.place, why, vec![[a, b]], kind)?;
         }
     }
     Ok(Done {
@@ -302,20 +302,38 @@ fn fields(pairs: &[String]) -> Result<Map<String, Value>> {
     Ok(out)
 }
 
-pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) -> Result<u8> {
+pub fn run(
+    home: &Home,
+    config_path: &Path,
+    session: Option<&str>,
+    timeline: Option<&str>,
+    action: A,
+) -> Result<u8> {
     let config = Config::load(config_path)?;
     let dir = crate::session_dir(home, &config, session)?;
     let mut ctx = Ctx::open(home.clone(), config, &dir).map_err(usage)?;
-    let fps = seq::load(&ctx.dir).map_err(usage)?.fps;
+    if let Some(id) = timeline.filter(|id| *id != ac_render::FULL) {
+        // Only looked at, a video needs none of its own.
+        let looks = matches!(action, A::List | A::Files { .. } | A::Timelines { .. });
+        ctx.place = match looks {
+            true => ac_render::place_of(&ctx, id),
+            false => seq::films::start(&ctx, id).map_err(usage)?,
+        };
+    }
+    let fps = seq::load(&ctx.place).map_err(usage)?.fps;
     let time = |t: &str| time(t, fps);
     let what = match action {
         A::List => return list(&mut ctx),
+        A::Timelines { action } => {
+            crate::editor::timelines(&ctx, action).map_err(usage)?;
+            return Ok(ac_core::exit::OK);
+        }
         A::Files { unused } => {
             media_cmd::list(home, &ctx, unused).map_err(usage)?;
             return Ok(ac_core::exit::OK);
         }
         A::Ways { way, track } => {
-            let seq = ac_render::seq::load(&ctx.dir).map_err(usage)?;
+            let seq = ac_render::seq::load(&ctx.place).map_err(usage)?;
             let on = seq.clips.iter().filter(|c| c.track == track);
             let mut on: Vec<&Clip> = on.collect();
             on.sort_by(|a, b| a.start.total_cmp(&b.start));
@@ -492,7 +510,7 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
             movement,
             transitions,
         } => {
-            let s = seq::load(&ctx.dir).map_err(usage)?;
+            let s = seq::load(&ctx.place).map_err(usage)?;
             let like = s.clips.into_iter().find(|c| c.id == from);
             let like = like.ok_or_else(|| usage(format!("There is no clip {from}")))?;
             let said = [
@@ -610,7 +628,7 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
 
 /// Where a clip starts and ends in the edit, and where in its source it begins.
 pub(crate) fn stands(ctx: &mut Ctx, id: &str) -> Result<[f64; 3]> {
-    let s = seq::load(&ctx.dir).map_err(usage)?;
+    let s = seq::load(&ctx.place).map_err(usage)?;
     let bench = Bench {
         plan: &edit::plan_for(ctx).map_err(usage)?,
         recorded: ctx.master().map_err(usage)?.duration_s,
@@ -634,14 +652,14 @@ fn trim_voice(ctx: &mut Ctx, at: f64, side: Side) -> Result<u8> {
     let range = edit::beside(&lines.chunks, bench.rec(at), side == Side::Start, true);
     let range = range.map_err(usage)?;
     let why = "trimmed to the playhead";
-    edit::push(&ctx.dir, why, vec![range], edit::Kind::Cut).map_err(usage)?;
+    edit::push(&ctx.place, why, vec![range], edit::Kind::Cut).map_err(usage)?;
     println!("Cut {:.2} s of what you said", range[1] - range[0]);
     Ok(ac_core::exit::OK)
 }
 
 /// From in to out, unless the command says where.
 fn between(ctx: &mut Ctx, from: Option<String>, to: Option<String>) -> Result<(f64, f64)> {
-    let seq::Sequence { marks, fps, .. } = seq::load(&ctx.dir).map_err(usage)?;
+    let seq::Sequence { marks, fps, .. } = seq::load(&ctx.place).map_err(usage)?;
     let bench = Bench {
         plan: &edit::plan_for(ctx).map_err(usage)?,
         recorded: ctx.master().map_err(usage)?.duration_s,
@@ -722,7 +740,7 @@ fn file_new(ctx: &Ctx, file: &str) -> Result<New> {
 
 /// The timeline, a line a clip, at the edit's own times: what the other commands take.
 fn list(ctx: &mut Ctx) -> Result<u8> {
-    let s = seq::load(&ctx.dir).map_err(usage)?;
+    let s = seq::load(&ctx.place).map_err(usage)?;
     let bench = Bench {
         plan: &edit::plan_for(ctx).map_err(usage)?,
         recorded: ctx.master().map_err(usage)?.duration_s,

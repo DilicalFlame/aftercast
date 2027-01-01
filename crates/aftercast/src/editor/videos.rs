@@ -28,24 +28,47 @@ pub(super) fn rendered(dir: &Path) -> Option<(ac_render::Meta, PathBuf)> {
 /// moved to word edges and padded) and with where it stands: `new`, `exported`, or
 /// `changed` since it was exported.
 pub(super) async fn videos(State(app): State<Arc<App>>) -> Api {
-    let ctx = app.ctx().map_err(refuse)?;
+    let mut ctx = app.ctx().map_err(refuse)?;
+    ctx.place.clone_from(&ctx.dir);
     let list = load_videos(&ctx);
     let tl = match ac_render::Timeline::load(&ctx) {
         Ok(tl) => tl,
         Err(why) => return Ok(Json(json!({ "ready": false, "why": why, "items": [] }))),
     };
     let stale = ac_render::seq::made_stale(&ctx);
+    // How far the work on it is changes nothing of what is exported.
+    let bare = |i: &ac_render::Item| {
+        let mut i = i.clone();
+        i.stage = None;
+        json!(i)
+    };
+    // Of sound alone, a video with a timeline of its own is always made anew.
+    let sound = ctx.master().is_ok_and(|m| m.width == 0);
     // A video exported while the made one was behind carries what it was made from.
-    let now = ac_render::seq::made_of(&ctx.dir);
-    let timeline = ac_render::seq::added(&ctx);
+    let made_from = |ctx: &Ctx| {
+        (
+            ac_render::seq::made_of(&ctx.place),
+            ac_render::seq::added(ctx),
+        )
+    };
+    let whole = made_from(&ctx);
     let modified = |p: PathBuf| fs::metadata(p).and_then(|m| m.modified()).ok();
     // When the made video in use was made; none: the recording has its own picture.
     let made = modified(ctx.derived("seq/picture.json"));
+    let films = ac_render::seq::films::ids(&ctx.dir);
     let items: Vec<Value> = ac_render::check(&list, &ctx.session.name(), &tl, &ctx.config.render)
         .into_iter()
         .map(|c| {
             let dir = ac_render::out_dir(&ctx.dir, &c.item);
             let done = rendered(&dir);
+            let own = films.contains(&c.item.id);
+            let (now, timeline) = match own {
+                true => {
+                    let place = ac_render::seq::films::place(&ctx.dir, &c.item.id);
+                    ctx.at(place, |ctx| made_from(ctx))
+                }
+                false => whole.clone(),
+            };
             // Words fixed since: the captions it was exported with are no longer these.
             let said = |m: &ac_render::Meta| {
                 !m.outputs.iter().any(|o| o == "captions.srt")
@@ -54,11 +77,11 @@ pub(super) async fn videos(State(app): State<Arc<App>>) -> Api {
             };
             let state = match &done {
                 Some((m, _))
-                    if json!(m.item) == json!(c.item)
+                    if bare(&m.item) == bare(&c.item)
                         && json!(m.ranges) == json!(c.cuts)
                         && said(m)
                         && (m.timeline.as_ref() == Some(&now)
-                            || (!stale
+                            || (!(if own { sound } else { stale })
                                 && m.timeline == timeline
                                 && made <= modified(dir.join("meta.json")))) =>
                 {
@@ -74,6 +97,7 @@ pub(super) async fn videos(State(app): State<Arc<App>>) -> Api {
                 "warnings": c.warnings,
                 "errors": c.errors,
                 "state": state,
+                "own": own,
                 "folder": dir,
                 "file": done.as_ref().map(|(_, f)| f),
                 "thumb": dir.join("thumb.jpg").exists(),
@@ -143,59 +167,29 @@ pub(super) async fn set_video(State(app): State<Arc<App>>, Json(req): Json<Video
             let _ = fs::remove_dir_all(&to);
             fs::rename(&dir, &to).map_err(refuse)?;
         }
+        films::trash(&ctx.dir, &id).map_err(refuse)?;
     }
     if let Some(mut item) = req.item {
         if item.title.trim().is_empty() {
             return Err(refuse("a video needs a title"));
         }
-        let full = item.id == ac_render::FULL || item.kind == ac_render::Kind::Full;
-        if full {
-            // Its stretches are the edit's: what was cut from them, or put back, is an edit.
-            (item.id, item.kind) = (ac_render::FULL.into(), ac_render::Kind::Full);
-            let spans = |it: &mut dyn Iterator<Item = [f64; 2]>| edit::merge(it.collect());
-            if let Some(plan) = ac_render::full_plan(&ctx) {
-                let all = [[0.0, edit::duration(&ctx).map_err(refuse)?]];
-                let was = edit::less(&all, &spans(&mut plan.iter().map(|s| [s.start, s.end])));
-                let now = edit::less(
-                    &all,
-                    &spans(&mut item.ranges.iter().map(|r| [r.start, r.end])),
-                );
-                let (cut, back) = (edit::less(&now, &was), edit::less(&was, &now));
-                if !cut.is_empty() {
-                    edit::push(&ctx.dir, "Cut in Video", cut, edit::Kind::Cut).map_err(refuse)?;
-                }
-                if !back.is_empty() {
-                    edit::push(&ctx.dir, "Put back in Video", back, edit::Kind::Restore)
-                        .map_err(refuse)?;
-                }
-            }
+        if item.kind == ac_render::Kind::Full {
+            item.id = ac_render::FULL.into();
+        }
+        let own = ac_render::seq::films::place(&ctx.dir, &item.id);
+        if item.id == ac_render::FULL {
+            item.kind = ac_render::Kind::Full;
+            follow(&ctx, &ctx.dir, &item).map_err(refuse)?;
+        } else if !item.id.is_empty() && own.is_file() {
+            follow(&ctx, &own, &item).map_err(refuse)?;
         }
         let old = list.items.iter().position(|i| i.id == item.id);
-        if old.is_none() {
-            item.id = (1..)
-                .map(|n| format!("{n:03}"))
-                .find(|id| list.items.iter().all(|i| &i.id != id))
-                .expect("an endless range");
+        // Made by hand, or changed for the first time: it is in work.
+        let begun = old.is_none_or(|at| json!(list.items[at]) != json!(item));
+        if begun && item.stage.is_none() && item.kind != ac_render::Kind::Full {
+            item.stage = Some(ac_render::Stage::Work);
         }
-        let taken = |slug: &str| list.items.iter().any(|i| i.id != item.id && i.slug == slug);
-        let mut base: String = ac_core::series::slugify(&item.title)
-            .chars()
-            .take(50)
-            .collect();
-        base = base.trim_matches('-').to_owned();
-        if base.is_empty() {
-            base = "video".into();
-        }
-        item.slug = (1..)
-            .map(|n| {
-                if n == 1 {
-                    base.clone()
-                } else {
-                    format!("{base}-{n}")
-                }
-            })
-            .find(|slug| !taken(slug))
-            .expect("an endless range");
+        name(&list, &mut item, old.is_none());
         match old {
             Some(at) => {
                 // Its exported files follow it to the folder of its new name or kind.
@@ -217,6 +211,88 @@ pub(super) async fn set_video(State(app): State<Arc<App>>, Json(req): Json<Video
     list.schema_version = 1;
     list.session = ctx.session.name();
     fs::create_dir_all(ctx.dir.join("ai")).map_err(refuse)?;
+    ac_post::write_json(&ctx.dir.join(VIDEOS), &list).map_err(refuse)?;
+    videos(State(app)).await
+}
+
+#[derive(Deserialize)]
+pub(super) struct ManyReq {
+    ids: Vec<String>,
+    /// Fields of an item, put over those each one has; null takes one away.
+    #[serde(default)]
+    set: serde_json::Map<String, Value>,
+    /// The loudness of their sound (LUFS), or null for as recorded.
+    #[serde(default, deserialize_with = "said")]
+    loudness: Option<Option<f64>>,
+}
+
+/// Tells `null` from not there.
+fn said<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Option<f64>>, D::Error> {
+    Option::deserialize(d).map(Some)
+}
+
+/// What can be given to many videos at once.
+const MANY: [&str; 8] = [
+    "captions",
+    "caption_skin",
+    "caption_highlight",
+    "caption_place",
+    "caption_words",
+    "vertical",
+    "grade",
+    "stage",
+];
+
+/// The same look, sound or stage for many videos: all of them or none, in one step.
+pub(super) async fn set_many(State(app): State<Arc<App>>, Json(req): Json<ManyReq>) -> Api {
+    app.edit_dir()?;
+    if let Some(no) = req.set.keys().find(|k| !MANY.contains(&k.as_str())) {
+        return Err(refuse(format!("{no} is each video's own")));
+    }
+    if (req.loudness.flatten()).is_some_and(|l| !(-40.0..=-5.0).contains(&l)) {
+        return Err(refuse("loudness is -40 to -5 LUFS"));
+    }
+    let ctx = app.ctx().map_err(refuse)?;
+    let mut list = load_videos(&ctx);
+    for id in &req.ids {
+        let item = (list.items.iter_mut()).find(|i| &i.id == id && i.id != ac_render::FULL);
+        let item = item.ok_or_else(|| refuse(format!("There is no video {id}")))?;
+        let mut now = json!(item);
+        let fields = now.as_object_mut().expect("an item is an object");
+        for (key, value) in &req.set {
+            match value {
+                Value::Null => drop(fields.remove(key)),
+                // One frame keeps its place: only what is said of it changes.
+                Value::Object(change) if key == "vertical" => {
+                    let had = fields.entry("vertical").or_insert(json!({ "x": 0.5 }));
+                    for (k, v) in change {
+                        had[k] = v.clone();
+                    }
+                }
+                _ => drop(fields.insert(key.clone(), value.clone())),
+            }
+        }
+        let mut now: ac_render::Item = serde_json::from_value(now).map_err(refuse)?;
+        if !req.set.contains_key("stage") && now.stage.is_none() {
+            now.stage = Some(ac_render::Stage::Work);
+        }
+        *item = now;
+    }
+    if let Some(lufs) = req.loudness {
+        // Which of them cannot have a timeline of its own is known before one is changed.
+        let place = |id: &String| {
+            ac_render::seq::films::start(&ctx, id).map_err(|e| {
+                let of = list.items.iter().find(|i| &i.id == id);
+                refuse(format!("{}: {e}", of.map_or(id.as_str(), |i| &i.title)))
+            })
+        };
+        let places = (req.ids.iter().map(place)).collect::<std::result::Result<Vec<_>, _>>()?;
+        for p in places {
+            edit::set_loudness(&p, lufs).map_err(refuse)?;
+        }
+    }
     ac_post::write_json(&ctx.dir.join(VIDEOS), &list).map_err(refuse)?;
     videos(State(app)).await
 }
@@ -277,10 +353,7 @@ pub(super) async fn export_videos(
 
 /// What a video is encoded from: what the timeline's clips play, and the made video where it
 /// had to be made again. Shared by the videos made together, the last one removes its files.
-pub(super) type Made = Arc<(
-    std::collections::HashMap<String, ac_render::seq::Media>,
-    Option<ac_render::seq::Slices>,
-)>;
+pub(super) type Made = Arc<HashMap<String, ac_render::Made>>;
 
 /// Takes the batch's videos as they come. The pictures of all those waiting are made in one
 /// go ([`prepare_videos`]), then they are encoded [`AT_ONCE`] at a time, while the pictures
@@ -347,8 +420,10 @@ pub(super) fn export_batch(app: &Arc<App>) -> std::result::Result<(), String> {
                     let done = std::panic::catch_unwind(run).unwrap_or_else(|_| {
                         Err("it crashed: see the log in the video's folder".into())
                     });
-                    if let Some((_, Some(slices))) = Arc::into_inner(made) {
-                        slices.remove();
+                    for slices in Arc::into_inner(made).into_iter().flatten() {
+                        if let Some(slices) = slices.1.slices {
+                            slices.remove();
+                        }
                     }
                     ended(app, &id, done);
                 });
@@ -373,6 +448,69 @@ pub(super) fn export_batch(app: &Arc<App>) -> std::result::Result<(), String> {
     } else {
         Err(failed.join("\n"))
     }
+}
+
+/// The stretches of a video whose timeline says them (the full one, or one with its own): what
+/// was cut from them, or put back, is an edit there, and so is another speed.
+fn follow(ctx: &Ctx, place: &Path, item: &ac_render::Item) -> std::result::Result<(), String> {
+    let spans = |it: &mut dyn Iterator<Item = [f64; 2]>| edit::merge(it.collect());
+    let Some(plan) = ac_render::plan_at(ctx, place) else {
+        return Ok(());
+    };
+    let all = [[0.0, edit::duration(ctx)?]];
+    let was = edit::less(&all, &spans(&mut plan.iter().map(|s| [s.start, s.end])));
+    let now = spans(&mut item.ranges.iter().map(|r| [r.start, r.end]));
+    let now = edit::less(&all, &now);
+    let (cut, back) = (edit::less(&now, &was), edit::less(&was, &now));
+    if !cut.is_empty() {
+        edit::push(place, "Cut in Shorts", cut, edit::Kind::Cut)?;
+    }
+    if !back.is_empty() {
+        edit::push(place, "Put back in Shorts", back, edit::Kind::Restore)?;
+    }
+    let mut cuts = edit::load(place)?;
+    let before = cuts.speeds.clone();
+    for r in item.ranges.iter().filter(|r| !edit::waits(r.speed)) {
+        let mid = (r.start + r.end) / 2.0;
+        let plays = plan.iter().find(|s| mid >= s.start && mid < s.end);
+        if plays.is_some_and(|s| (s.speed - r.speed).abs() > 1e-6) {
+            cuts.speeds
+                .retain(|p| p.to <= r.start + 0.01 || p.from >= r.end - 0.01);
+            cuts.speeds.push(edit::Pace {
+                from: r.start,
+                to: r.end,
+                speed: r.speed,
+            });
+        }
+    }
+    cuts.speeds.retain(|p| p.speed != 1.0);
+    if cuts.speeds != before {
+        edit::save(place, &cuts)?;
+    }
+    Ok(())
+}
+
+/// Gives a video its slug after its title, and its id when it is `new`.
+pub(super) fn name(list: &ac_render::Suggestions, item: &mut ac_render::Item, new: bool) {
+    if new {
+        item.id = (1..)
+            .map(|n| format!("{n:03}"))
+            .find(|id| list.items.iter().all(|i| &i.id != id))
+            .expect("an endless range");
+    }
+    let taken = |slug: &str| (list.items.iter()).any(|i| i.id != item.id && i.slug == slug);
+    let slug = ac_core::series::slugify(&item.title);
+    let mut base: String = slug.chars().take(50).collect();
+    base = base.trim_matches('-').to_owned();
+    if base.is_empty() {
+        base = "video".into();
+    }
+    let numbered = |n: u32| match n {
+        1 => base.clone(),
+        _ => format!("{base}-{n}"),
+    };
+    let free = (1..).map(numbered).find(|slug| !taken(slug));
+    item.slug = free.expect("an endless range");
 }
 
 /// Changes the batch's entry of `id`; the job's one bar is how far the whole batch is.
@@ -422,7 +560,8 @@ pub(super) fn export_one(app: &Arc<App>, id: &str, made: &Made) -> std::result::
     let mut ctx = app.ctx()?;
     ctx.stop = Some(Arc::clone(&app.stop));
     let (tell, mine) = (Arc::clone(app), id.to_owned());
-    let from = if made.1.is_some() { PICTURES } else { 0.0 };
+    let sliced = made.values().any(|m| m.slices.is_some());
+    let from = if sliced { PICTURES } else { 0.0 };
     ctx.on_progress = Some(Box::new(move |_, fraction| {
         let at = from + (1.0 - from) * fraction;
         entry(&tell, &mine, |e| e.fraction = e.fraction.max(at));
@@ -435,8 +574,7 @@ pub(super) fn export_one(app: &Arc<App>, id: &str, made: &Made) -> std::result::
         // `render.keys_overlay` and `render.captions`.)
         keys: config::KeysOverlay::Burn,
         captions: config::Captions::Burn,
-        media: made.0.clone(),
-        slices: made.1.clone(),
+        made: made.as_ref().clone(),
     };
     for (c, outcome) in ac_render::run(&mut ctx, &opts)? {
         if let ac_render::Outcome::Failed(why) = outcome {

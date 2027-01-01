@@ -31,6 +31,8 @@ pub(crate) struct Read<'a> {
     pub at: f64,
     pub sound_at: f64,
     pub len: f64,
+    /// It plays at the stretch's own speed already.
+    pub paced: bool,
     pub seen: String,
     pub heard: String,
 }
@@ -48,8 +50,12 @@ impl Slices {
             .iter()
             .find(|f| f.from <= a + 0.05 && f.to >= b - 0.05)
             .ok_or_else(|| format!("nothing was made at {start:.1} s"))?;
-        if edit::waits(speed) {
+        // Another speed the edit has there too: made once, not slowed down and sped up again.
+        let same = |s: &&Seg| s.start <= start + 0.011 && s.end >= end - 0.011;
+        let same = speed != 1.0 && (self.plan.iter().find(same)).is_some_and(|s| s.speed == speed);
+        if edit::waits(speed) || same {
             return Ok(Read {
+                paced: true,
                 path: &file.path,
                 at: a - file.from,
                 sound_at: a,
@@ -80,6 +86,7 @@ impl Slices {
             at: e0 - file.from,
             sound_at: e0,
             len: e1 - e0,
+            paced: false,
             seen: format!(
                 "setpts=PTS-STARTPTS,setpts='({at})/TB',fps={fps}:start_time=0,tpad=stop_mode=clone:stop=-1,trim=duration={len:.4}"
             ),
@@ -265,21 +272,29 @@ pub(super) fn hash(text: &str) -> String {
 }
 
 /// What a video is made from, the timeline and the edit, to tell when it no longer is.
-pub fn made_of(dir: &Path) -> String {
-    let read = |f: &str| fs::read_to_string(dir.join(f)).unwrap_or_default();
-    let mut seq = read(FILE);
+pub fn made_of(place: &Path) -> String {
+    let read = |f: PathBuf| fs::read_to_string(f).unwrap_or_default();
+    let mut seq = read(films::file(place));
     // Marks and markers are not seen: the file as it is without them.
     if seq.contains("\"mark") {
-        seq = load(dir)
+        seq = load(place)
             .and_then(|s| ac_post::json_text(&s.plain()))
             .unwrap_or(seq);
     }
-    hash(&(seq + &read(".trash/cuts.json")))
+    hash(&(seq + &cuts_of(place)))
+}
+
+/// The cuts as they are written; a video's own are in its timeline.
+fn cuts_of(place: &Path) -> String {
+    match films::own(place) {
+        true => String::new(),
+        false => fs::read_to_string(place.join(".trash/cuts.json")).unwrap_or_default(),
+    }
 }
 
 /// What of it is seen: the edit and the video tracks.
-pub(super) fn seen_of(dir: &Path) -> String {
-    let seq = load(dir).unwrap_or_default();
+pub(super) fn seen_of(place: &Path) -> String {
+    let seq = load(place).unwrap_or_default();
     let tracks: Vec<&Track> = seq
         .tracks
         .iter()
@@ -290,7 +305,10 @@ pub(super) fn seen_of(dir: &Path) -> String {
         .iter()
         .filter(|c| tracks.iter().any(|t| t.id == c.track))
         .collect();
-    let cuts = fs::read_to_string(dir.join(".trash/cuts.json")).unwrap_or_default();
+    let cuts = match &seq.cut {
+        Some(c) => serde_json::to_string(c).unwrap_or_default(),
+        None => cuts_of(place),
+    };
     let seen =
         serde_json::to_string(&(seq.size, seq.fps, seq.tail, tracks, clips)).unwrap_or_default();
     hash(&(seen + &cuts))
@@ -300,9 +318,9 @@ pub(super) fn seen_of(dir: &Path) -> String {
 /// changed, which the editor plays beside it (an export still makes it again first).
 pub fn picture_stale(ctx: &Ctx) -> bool {
     made_stale(ctx)
-        && fs::read_to_string(ctx.derived("seq/picture.json")).is_ok_and(|t| {
+        && fs::read_to_string(ctx.made("seq/picture.json")).is_ok_and(|t| {
             serde_json::from_str::<serde_json::Value>(&t)
-                .is_ok_and(|p| p["seen"] != seen_of(&ctx.dir).as_str())
+                .is_ok_and(|p| p["seen"] != seen_of(&ctx.place).as_str())
         })
 }
 
@@ -311,8 +329,8 @@ pub fn picture_stale(ctx: &Ctx) -> bool {
 /// still heard in it.
 pub fn made_stale(ctx: &Ctx) -> bool {
     ctx.master().is_ok_and(|m| m.width == 0)
-        && fs::read_to_string(ctx.derived("seq/picture.json")).is_ok_and(|t| {
+        && fs::read_to_string(ctx.made("seq/picture.json")).is_ok_and(|t| {
             serde_json::from_str::<serde_json::Value>(&t)
-                .is_ok_and(|p| p["of"] != made_of(&ctx.dir).as_str())
+                .is_ok_and(|p| p["of"] != made_of(&ctx.place).as_str())
         })
 }

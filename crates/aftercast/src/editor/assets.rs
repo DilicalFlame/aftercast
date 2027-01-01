@@ -337,11 +337,8 @@ struct IdReq {
 async fn used(State(app): State<Arc<App>>, Query(req): Query<IdReq>) -> Api {
     let config = config(&app).map_err(refuse)?;
     let uses = |dir: &std::path::Path| {
-        fs::read_to_string(dir.join(ac_render::seq::FILE))
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .and_then(|v| Some(v["clips"].as_array()?.iter().any(|c| c["asset"] == req.id)))
-            .unwrap_or(false)
+        let all = ac_render::seq::films::together(dir);
+        all.is_ok_and(|s| s.clips.iter().any(|c| c.asset == Some(req.id)))
     };
     let names: Vec<String> = ac_core::session::Session::list(&app.home, &config)
         .into_iter()

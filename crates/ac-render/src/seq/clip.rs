@@ -37,6 +37,10 @@ pub struct Sequence {
     /// The marks made while live and while listening are among the markers.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub marked: bool,
+    /// What plays of the recording, for a video with a timeline of its own (see [`films`]); the
+    /// project's are in `.trash/cuts.json`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<edit::Cuts>,
     /// What a newer Aftercast wrote here and this one does not know: kept as it is.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -57,6 +61,7 @@ impl Default for Sequence {
             marks: Marks::default(),
             markers: Vec::new(),
             marked: false,
+            cut: None,
             extra: Default::default(),
         }
     }
@@ -408,7 +413,7 @@ impl Default for Grade {
 
 impl Grade {
     /// Its filters for a frame `w` wide, each led by a comma; nothing when nothing is changed.
-    pub(super) fn filters(&self, w: u32) -> String {
+    pub(crate) fn filters(&self, w: u32) -> String {
         let mut f = String::new();
         let (b, c) = (self.brightness.max(0.0), self.contrast.max(0.0));
         if !is_one(&b) || !is_one(&c) {

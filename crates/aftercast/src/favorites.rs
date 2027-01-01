@@ -45,8 +45,8 @@ pub fn played_at(plan: &[Seg], recorded: f64) -> f64 {
 }
 
 /// The segments the project's video is made of, with what it goes on for after the recording.
-pub fn plan(ctx: &mut Ctx, dir: &Path) -> Result<Vec<Seg>, String> {
-    let s = seq::load(dir)?;
+pub fn plan(ctx: &mut Ctx) -> Result<Vec<Seg>, String> {
+    let s = seq::load(&ctx.place)?;
     let recorded = ctx.master().map_err(|e| e.to_string())?.duration_s;
     let plan = edit::plan_for(ctx).map_err(|e| e.to_string())?;
     Ok(seq::with_tail(plan, recorded, s.tail))
@@ -87,16 +87,16 @@ pub fn list(home: &Path) -> Vec<Favorite> {
     out
 }
 
-/// Keeps the clips `ids` of the project at `dir` under `name`, over one of that name.
+/// Keeps the clips `ids` of the timeline worked on under `name`, over one of that name.
 pub fn save(
     home: &Path,
-    dir: &Path,
+    ctx: &Ctx,
     plan: &[Seg],
     name: &str,
     ids: &[String],
-    ffmpeg: &Path,
 ) -> Result<(), String> {
-    let s = seq::load(dir)?;
+    let (dir, ffmpeg) = (&ctx.dir, &ctx.config.paths.ffmpeg);
+    let s = seq::load(&ctx.place)?;
     let chosen: Vec<&Clip> = s.clips.iter().filter(|c| ids.contains(&c.id)).collect();
     let first = chosen
         .iter()
@@ -216,7 +216,7 @@ fn over(s: &mut Sequence) -> String {
 /// Returns the new clips' ids.
 pub fn put(
     home: &Path,
-    dir: &Path,
+    ctx: &Ctx,
     plan: &[Seg],
     name: &str,
     at: f64,
@@ -224,7 +224,8 @@ pub fn put(
     let text =
         fs::read_to_string(file_of(home, name)?).map_err(|_| format!("no favourite {name:?}"))?;
     let kept: Favorite = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let mut s = seq::load(dir)?;
+    let dir = &ctx.dir;
+    let mut s = seq::load(&ctx.place)?;
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
@@ -263,7 +264,7 @@ pub fn put(
         ids.push(clip.id.clone());
         s.clips.push(clip);
     }
-    seq::save(dir, &s)?;
+    seq::save(&ctx.place, &s)?;
     Ok(ids)
 }
 

@@ -71,12 +71,10 @@ pub(super) fn render(
     let mut ctx = ac_post::Ctx::open(home.clone(), config, &dir).map_err(AppError::Usage)?;
     println!("render {}", dir.display());
     if !opts.dry_run && dir.join("ai/suggestions.json").exists() {
-        opts.slices = board_cmd::made_for(home, &mut ctx, &opts.ids)
-            .map_err(AppError::Usage)?
-            .1;
+        opts.made = board_cmd::made_for(home, &mut ctx, &opts.ids).map_err(AppError::Usage)?;
     }
     let report = ac_render::run(&mut ctx, &opts);
-    if let Some(s) = &opts.slices {
+    for s in opts.made.values().filter_map(|m| m.slices.as_ref()) {
         s.remove();
     }
     let report = report.map_err(AppError::Usage)?;

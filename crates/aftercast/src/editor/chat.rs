@@ -473,7 +473,7 @@ pub(super) fn assistant(
         };
     }
     if let Some(here) = req.here.as_ref().filter(|_| req.motion.is_none()) {
-        let seq = ac_render::seq::load(&ctx.dir).unwrap_or_default();
+        let seq = ac_render::seq::load(&ctx.place).unwrap_or_default();
         let lines = ac_post::read_json::<edit::Chunks>(&ctx.derived("chunks.json"));
         let lines = lines.map(|l| l.chunks).unwrap_or_default();
         prompt.push_str(&whereabouts(here, &seq, &lines));

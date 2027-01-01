@@ -119,17 +119,18 @@ async fn favorite(State(app): State<Arc<App>>, Json(req): Json<FavoriteReq>) -> 
         favorites::remove(root, name).map_err(refuse)?;
         return Ok(Json(json!({})));
     }
-    let dir = app.dir().map_err(refuse)?;
+    if let FavoriteReq::Add { .. } = &req {
+        app.edit_place()?;
+    }
     let mut ctx = app.ctx().map_err(refuse)?;
-    let plan = favorites::plan(&mut ctx, &dir).map_err(refuse)?;
+    let plan = favorites::plan(&mut ctx).map_err(refuse)?;
     let ids = match req {
         FavoriteReq::Save { name, ids } => {
-            favorites::save(root, &dir, &plan, &name, &ids, &ctx.config.paths.ffmpeg)
-                .map_err(refuse)?;
+            favorites::save(root, &ctx, &plan, &name, &ids).map_err(refuse)?;
             Vec::new()
         }
         FavoriteReq::Add { name, at } => {
-            favorites::put(root, &dir, &plan, &name, at).map_err(refuse)?
+            favorites::put(root, &ctx, &plan, &name, at).map_err(refuse)?
         }
         FavoriteReq::Remove { .. } => Vec::new(),
     };

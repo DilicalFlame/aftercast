@@ -137,14 +137,8 @@ fn run(cli: Cli) -> Result<u8> {
         }) => {
             use ac_core::config::{Captions, KeysOverlay};
             let config = Config::load(&config_path)?;
-            // What the timeline plays, for a recording with its own picture.
-            let media = session_dir(&home, &config, session.as_deref())
-                .ok()
-                .and_then(|d| Some(board_cmd::media(&home, &d, &ac_render::seq::load(&d).ok()?)))
-                .unwrap_or_default();
             let opts = ac_render::Options {
-                media,
-                slices: None,
+                made: Default::default(),
                 ids,
                 dry_run,
                 force,
@@ -170,9 +164,17 @@ fn run(cli: Cli) -> Result<u8> {
         Some(Command::Board { session, action }) => {
             board_cmd::run(&home, &config_path, session.as_deref(), action)
         }
-        Some(Command::Clip { session, action }) => {
-            clip_cmd::run(&home, &config_path, session.as_deref(), action)
-        }
+        Some(Command::Clip {
+            session,
+            timeline,
+            action,
+        }) => clip_cmd::run(
+            &home,
+            &config_path,
+            session.as_deref(),
+            timeline.as_deref(),
+            action,
+        ),
         Some(Command::Shape { session, action }) => {
             shape_cmd::run(&home, &config_path, session.as_deref(), action)
         }

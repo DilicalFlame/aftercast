@@ -153,7 +153,7 @@ pub(super) fn sound(
 
 /// Whether [`mix`] has anything to put into the edit's sound.
 pub fn mixes(ctx: &Ctx) -> bool {
-    load(&ctx.dir)
+    load(&ctx.place)
         .map(|s| s.sounded())
         .is_ok_and(|seq| seq.voice != 1.0 || on(&seq).any(|(_, k)| k == TrackKind::Audio))
 }
@@ -167,7 +167,7 @@ pub fn mix(
     voice: Option<(PathBuf, Option<f64>)>,
     resolve: &dyn Fn(&Clip) -> Option<Media>,
 ) -> Result<Vec<String>> {
-    let mut seq = load(&ctx.dir)?.sounded();
+    let mut seq = load(&ctx.place)?.sounded();
     let audio: Vec<String> = on(&seq)
         .filter(|(_, k)| *k == TrackKind::Audio)
         .map(|(c, _)| c.id.clone())

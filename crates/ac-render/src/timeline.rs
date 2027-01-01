@@ -66,6 +66,8 @@ pub struct Timeline {
     pub words: Vec<Word>,
     pub redacted: Vec<(f64, f64)>,
     pub dead: Vec<(f64, f64)>,
+    /// Where each video with a timeline of its own can end at the latest.
+    pub ends: std::collections::HashMap<String, f64>,
 }
 
 impl Timeline {
@@ -91,6 +93,7 @@ impl Timeline {
             words,
             redacted: of(SegmentKind::Redacted),
             dead: of(SegmentKind::Dead),
+            ends: ends(ctx, master.duration_s),
         })
     }
 

@@ -5,8 +5,10 @@ use super::*;
 pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<Outcome> {
     let item = &c.item;
     let dir = out_dir(&ctx.dir, item);
-    let slices = opts.slices.as_ref();
-    if slices.is_none() && ctx.shown_draft() {
+    let made = opts.made.get(ctx.film().unwrap_or_default());
+    let slices = made.and_then(|m| m.slices.as_ref());
+    let recorded = ctx.master()?;
+    if slices.is_none() && (ctx.shown_draft() || (ctx.film().is_some() && recorded.width == 0)) {
         return Err(
             "the video is only made small so far: export this one in the app or with `aftercast render`"
                 .into(),
@@ -63,6 +65,7 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
             evidence: Vec::new(),
             confidence: None,
             notes: None,
+            stage: None,
             ..item.clone()
         };
         let inputs = serde_json::json!({
@@ -210,6 +213,10 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
         true => 0.95,
         false => 1.0,
     };
+    let cuts = edit::load(&ctx.place)?;
+    let muted = edit::muted(&cuts);
+    // Of a made video the sound is as loud as it is wanted already.
+    let loudness = (cuts.loudness).filter(|_| ctx.film().is_some() && slices.is_none());
     let result = ctx.part(0.0, first * whole, |ctx| {
         encode(
             ctx,
@@ -219,6 +226,7 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
             slices,
             &m,
             total,
+            (recorded.duration_s, &muted, loudness),
             keys_mode,
             captions_mode,
             ass.is_some(),
@@ -241,7 +249,7 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
             .collect();
         // ponytail: a second encode where there are pictures, and they lie over the burned
         // captions and keys; one graph for both if either matters.
-        let found = |k: &seq::Clip| opts.media.get(&k.id).cloned();
+        let found = |k: &seq::Clip| made?.media.get(&k.id).cloned();
         let missing = ctx.part(first * whole, whole, |ctx| {
             seq::over(ctx, &dir.join(clip), &plan, frame, m.fps, &found)
         })?;
@@ -338,6 +346,8 @@ pub(super) fn encode(
     slices: Option<&seq::Slices>,
     m: &ac_post::Master,
     total: f64,
+    // Where the recording ends, what of it is silenced, and how loud it is wanted.
+    (recorded, muted, loudness): (f64, &[[f64; 2]], Option<f64>),
     keys: KeysOverlay,
     captions: Captions,
     has_ass: bool,
@@ -357,7 +367,7 @@ pub(super) fn encode(
             .is_some_and(|s| s.iter().any(|s| s["codec_type"] == "audio"));
     let n = c.cuts.len();
     let mut args: Vec<String> = Vec::new();
-    let mut input = |path: &Path, at: f64, len: f64| {
+    let input = |args: &mut Vec<String>, path: &Path, at: f64, len: f64| {
         args.extend([
             "-ss".into(),
             format!("{at:.3}"),
@@ -368,19 +378,36 @@ pub(super) fn encode(
         ]);
     };
     if let Some(s) = slices {
-        reads.iter().for_each(|r| input(r.path, r.at, r.len));
-        reads
-            .iter()
-            .for_each(|r| input(&s.sound, r.sound_at, r.len));
+        for r in &reads {
+            input(&mut args, r.path, r.at, r.len);
+        }
+        for r in &reads {
+            input(&mut args, &s.sound, r.sound_at, r.len);
+        }
     } else {
         for cut in &c.cuts {
+            // After the recording there is black and silence.
+            if cut.start >= recorded - 0.011 {
+                let len = cut.end - cut.start;
+                args.extend(["-f".into(), "lavfi".into(), "-i".into()]);
+                args.push(format!(
+                    "color=c=black:s={}x{}:r={}:d={len:.3}[out0];anullsrc=r=48000:cl=stereo:d={len:.3}[out1]",
+                    m.width, m.height, m.fps
+                ));
+                continue;
+            }
             // Where the voice waits one frame is enough: it is held.
             let least = if edit::waits(cut.speed) {
                 3.0 / m.fps.max(1.0)
             } else {
                 0.0
             };
-            input(master, cut.start, (cut.end - cut.start).max(least));
+            input(
+                &mut args,
+                master,
+                cut.start,
+                (cut.end - cut.start).max(least),
+            );
         }
     }
     if !has_audio && slices.is_none() {
@@ -396,12 +423,17 @@ pub(super) fn encode(
         }
     }
     let audio_only = m.width == 0;
+    // ponytail: set on the voice, what the timeline adds comes on top; set it on the mix in
+    // `seq::over` if loud music under a short matters.
+    let level = loudness.map_or(String::new(), |l| {
+        format!(",loudnorm=I={l:.1}:TP=-1.5:LRA=11,aresample=48000")
+    });
     let mut graph = Vec::new();
     for (i, cut) in c.cuts.iter().enumerate() {
         let s = cut.speed;
         let waits = edit::waits(s);
         // Read from the made video as it plays there, a wait has its length and sound already.
-        let as_is = waits && slices.is_some();
+        let as_is = reads.get(i).is_some_and(|r| r.paced);
         if !audio_only {
             // An upright video is framed stretch by stretch: each may have its own layers.
             let wide = if c.item.upright().is_some() {
@@ -416,7 +448,11 @@ pub(super) fn encode(
                 (true, _) => edit::still(cut.out_len()),
                 _ => format!("setpts=(PTS-STARTPTS)/{s}"),
             };
-            graph.push(format!("[{i}:v]{placed}{pace},fps={}[{wide}]", m.fps));
+            let grade = (c.item.grade).map_or_else(String::new, |g| g.filters(m.width));
+            graph.push(format!(
+                "[{i}:v]{placed}{pace},fps={}{grade}[{wide}]",
+                m.fps
+            ));
             if let Some((v, shown)) = c.item.framing(i) {
                 graph.push(v.graph(
                     &shown,
@@ -433,10 +469,18 @@ pub(super) fn encode(
         let mut chain: Vec<String> = reads.get(i).map(|r| r.heard.clone()).into_iter().collect();
         chain.retain(|f| !f.is_empty());
         chain.push("asetpts=PTS-STARTPTS".to_owned());
+        // Of a made video what is silenced is silent already.
+        let quiet: Vec<String> = (muted.iter())
+            .filter(|r| slices.is_none() && r[0] < cut.end && r[1] > cut.start)
+            .map(|r| format!("between(t,{:.3},{:.3})", r[0] - cut.start, r[1] - cut.start))
+            .collect();
+        if !quiet.is_empty() {
+            chain.push(format!("volume=0:enable='{}'", quiet.join("+")));
+        }
         if waits && !as_is {
             let len = cut.out_len();
             chain.push(format!("volume=0,apad,atrim=duration={len:.3}"));
-        } else if !waits {
+        } else if !as_is {
             chain.extend(atempo(s).into_iter().map(|f| format!("atempo={f}")));
         }
         if s > MUTE_ABOVE {
@@ -446,7 +490,7 @@ pub(super) fn encode(
     }
     if audio_only {
         let inputs: String = (0..n).map(|i| format!("[a{i}]")).collect();
-        graph.push(format!("{inputs}concat=n={n}:v=0:a=1[ca]"));
+        graph.push(format!("{inputs}concat=n={n}:v=0:a=1,anull{level}[ca]"));
         args.extend(
             [
                 "-filter_complex",
@@ -466,7 +510,8 @@ pub(super) fn encode(
         return ffmpeg(ctx, dir, &args, total, commands);
     }
     let inputs: String = (0..n).map(|i| format!("[v{i}][a{i}]")).collect();
-    graph.push(format!("{inputs}concat=n={n}:v=1:a=1[cv][ca]"));
+    graph.push(format!("{inputs}concat=n={n}:v=1:a=1[cv][cm]"));
+    graph.push(format!("[cm]anull{level}[ca]"));
     let mut burn = Vec::new();
     if keys == KeysOverlay::Burn && has_ass {
         burn.push(format!(

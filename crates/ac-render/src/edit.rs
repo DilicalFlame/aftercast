@@ -39,7 +39,7 @@ use std::path::{Path, PathBuf};
 use ac_post::{Ctx, SegmentKind, Segments, Sentence, Word, Words, read_json, tool, write_json};
 use serde::{Deserialize, Serialize};
 
-use crate::Result;
+use crate::{Result, seq};
 
 const CUTS: &str = ".trash/cuts.json";
 const CHUNKS: &str = "chunks.json";
@@ -71,7 +71,7 @@ const NOISE_P: f64 = 0.8;
 /// as the rest, while invented ones sit 9 to 28 dB below.
 const NOISE_QUIET_DB: f64 = 8.0;
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Cuts {
     pub schema_version: u32,
     /// Pauses between kept speech are shortened to this at render (`edit silences`).
@@ -89,6 +89,9 @@ pub struct Cuts {
     /// Where the voice waits, by the second of the recording.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waits: Vec<Wait>,
+    /// Stretches that play at another speed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub speeds: Vec<Pace>,
     pub ops: Vec<Op>,
     /// The `retake` events already made into edits, so one undone stays undone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -105,8 +108,16 @@ pub struct PauseRule {
     pub speed: Option<f64>,
 }
 
+/// Seconds of the recording that play `speed` times as fast.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Pace {
+    pub from: f64,
+    pub to: f64,
+    pub speed: f64,
+}
+
 /// One edit: what was removed and why. Undo removes the whole operation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Op {
     pub id: u32,
     pub why: String,
@@ -274,8 +285,12 @@ impl Chunk {
     }
 }
 
-pub fn load(dir: &Path) -> Result<Cuts> {
-    let path = dir.join(CUTS);
+/// The cuts of a place (see `seq::films`).
+pub fn load(place: &Path) -> Result<Cuts> {
+    if seq::films::own(place) {
+        return Ok(seq::load(place)?.cut.unwrap_or_default());
+    }
+    let path = place.join(CUTS);
     if path.exists() {
         read_json(&path)
     } else {
@@ -286,8 +301,13 @@ pub fn load(dir: &Path) -> Result<Cuts> {
     }
 }
 
-pub fn save(dir: &Path, cuts: &Cuts) -> Result<()> {
-    let path = dir.join(CUTS);
+pub fn save(place: &Path, cuts: &Cuts) -> Result<()> {
+    if seq::films::own(place) {
+        let mut seq = seq::load(place)?;
+        seq.cut = Some(cuts.clone());
+        return write_json(place, &seq);
+    }
+    let path = place.join(CUTS);
     fs::create_dir_all(path.parent().expect("has a parent")).map_err(|e| e.to_string())?;
     write_json(&path, cuts)
 }
@@ -331,6 +351,12 @@ pub fn plan(cuts: &Cuts, chunks: &[Chunk], duration: f64) -> Vec<Seg> {
     let mut fast: Vec<([f64; 2], f64)> = (cuts.waits.iter())
         .flat_map(|w| less(&[w.span()], &cut).into_iter().map(|r| (r, w.speed())))
         .collect();
+    // A wait within a stretch of another speed stays a wait, and parts it.
+    for p in &cuts.speeds {
+        let parts = less(&less(&[[p.from, p.to]], &cut), &waits);
+        fast.extend(parts.into_iter().map(|r| (r, p.speed)));
+    }
+    let paced: Vec<[f64; 2]> = cuts.speeds.iter().map(|p| [p.from, p.to]).collect();
     for gap in gaps(chunks, &cut, duration) {
         let own = cuts
             .pause_overrides
@@ -341,7 +367,7 @@ pub fn plan(cuts: &Cuts, chunks: &[Chunk], duration: f64) -> Vec<Seg> {
             None => (cuts.pause_max_s, cuts.pause_speed),
         };
         let Some(max_s) = max_s else { continue };
-        let middle = less(&middle(gap, &cut, max_s), &waits);
+        let middle = less(&less(&middle(gap, &cut, max_s), &waits), &paced);
         match speed.filter(|s| *s > 1.0) {
             Some(s) => fast.extend(middle.into_iter().map(|m| (m, s))),
             None => dropped.extend(middle),

@@ -227,6 +227,8 @@
             "minimum": 0,
             "maximum": 1
           },
+          "stage": { "enum": ["work", "ready"], "description": "how far the owner is with it; not there: found, and not looked at yet. Leave it out of what you suggest" },
+          "grade": { "type": "object", "additionalProperties": false, "description": "the colours of the recording's picture in this one; 1 leaves brightness, contrast and saturation as they are", "properties": { "brightness": { "type": "number", "minimum": 0 }, "contrast": { "type": "number", "minimum": 0 }, "saturation": { "type": "number", "minimum": 0 }, "blur": { "type": "number", "minimum": 0 } } },
           "notes": {
             "type": "string"
           },

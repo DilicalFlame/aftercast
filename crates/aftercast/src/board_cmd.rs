@@ -200,10 +200,9 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
             println!("the video goes on {:.2} s after the recording", s.tail);
         }
         A::Reverse { id } => {
-            let ffmpeg = config.paths.ffmpeg.clone();
             let mut ctx = Ctx::open(home.clone(), config, &dir).map_err(usage)?;
-            let plan = crate::favorites::plan(&mut ctx, &dir).map_err(usage)?;
-            reverse(home, &dir, &ffmpeg, &plan, &id).map_err(usage)?;
+            let plan = crate::favorites::plan(&mut ctx).map_err(usage)?;
+            reverse(home, &ctx, &plan, &id).map_err(usage)?;
             println!("turned {id}");
         }
         A::Render { draft } => {
@@ -272,7 +271,7 @@ pub fn sound(home: &Home, ctx: &mut Ctx) -> std::result::Result<PathBuf, String>
     }
     let out = ctx.part(0.0, 0.4, ac_render::edit::render)?;
     let plan = ac_render::edit::plan_for(ctx)?;
-    let found = media(home, &ctx.dir, &seq::load(&ctx.dir)?);
+    let found = media(home, &ctx.dir, &seq::load(&ctx.place)?);
     let voice = ctx.part(0.4, 0.7, ac_render::edit::voice_raw)?;
     let missing = ctx.part(0.7, 1.0, |ctx| {
         seq::mix(ctx, &out, &plan, Some(voice), &|c: &Clip| {
@@ -285,24 +284,61 @@ pub fn sound(home: &Home, ctx: &mut Ctx) -> std::result::Result<PathBuf, String>
     Ok(out)
 }
 
-/// What the videos `ids` (all when empty) are cut from: what the timeline's clips play, and
-/// the made video of a recording of sound alone in the stretches they need, at full size,
-/// where it is small or from before the timeline changed. Those files are for the caller to
-/// remove.
+/// What the videos `ids` (all when empty) are made with, by [`ac_render::Options::made`]: what
+/// the clips of their timelines play, and for a recording of sound alone its made video in the
+/// stretches they need, at full size, where it is small or from before the timeline changed, or
+/// where a video has a timeline of its own. Those files are for the caller to remove.
 pub fn made_for(
     home: &Home,
     ctx: &mut Ctx,
     ids: &[String],
-) -> std::result::Result<(HashMap<String, Media>, Option<seq::Slices>), String> {
-    let found = media(home, &ctx.dir, &seq::load(&ctx.dir)?);
+) -> std::result::Result<HashMap<String, ac_render::Made>, String> {
+    let wanted = |id: &String| ids.is_empty() || ids.contains(id);
+    let films: Vec<String> = seq::films::ids(&ctx.dir)
+        .into_iter()
+        .filter(wanted)
+        .collect();
+    let others: Vec<String> = (ac_render::listed_ids(ctx)?.into_iter())
+        .filter(|id| wanted(id) && !films.contains(id))
+        .collect();
+    let mut jobs: Vec<(String, Vec<String>)> = films
+        .iter()
+        .map(|id| (id.clone(), vec![id.clone()]))
+        .collect();
+    if !others.is_empty() {
+        jobs.push((String::new(), others));
+    }
+    let n = jobs.len() as f64;
+    let mut out = HashMap::new();
+    for (i, (film, ids)) in jobs.into_iter().enumerate() {
+        let place = match film.as_str() {
+            "" => ctx.dir.clone(),
+            id => seq::films::place(&ctx.dir, id),
+        };
+        let made = ctx.part(i as f64 / n, (i + 1) as f64 / n, |ctx| {
+            ctx.at(place, |ctx| made_here(home, ctx, &ids))
+        })?;
+        out.insert(film, made);
+    }
+    Ok(out)
+}
+
+/// The same of the videos that are made with the timeline worked on.
+fn made_here(
+    home: &Home,
+    ctx: &mut Ctx,
+    ids: &[String],
+) -> std::result::Result<ac_render::Made, String> {
+    let media = media(home, &ctx.dir, &seq::load(&ctx.place)?);
+    let own = ctx.film().is_some() || ctx.shown_draft();
     let mut slices = None;
-    if seq::made_stale(ctx) || (ctx.master()?.width == 0 && ctx.shown_draft()) {
+    if seq::made_stale(ctx) || (ctx.master()?.width == 0 && own) {
         let want = ac_render::cuts(ctx, ids)?;
         slices = Some(seq::slices(ctx, &want, &|c: &Clip| {
-            found.get(&c.id).cloned()
+            media.get(&c.id).cloned()
         })?);
     }
-    Ok((found, slices))
+    Ok(ac_render::Made { media, slices })
 }
 
 /// Renders the timeline: low resolution with `draft`, else full size.
@@ -311,7 +347,7 @@ pub fn render(
     ctx: &mut Ctx,
     draft: bool,
 ) -> std::result::Result<(PathBuf, Vec<String>), String> {
-    let s = seq::load(&ctx.dir)?;
+    let s = seq::load(&ctx.place)?;
     let found = media(home, &ctx.dir, &s);
     seq::render(ctx, draft, &|c: &Clip| found.get(&c.id).cloned())
 }

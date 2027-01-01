@@ -41,6 +41,9 @@ pub fn out_path(ctx: &Ctx) -> PathBuf {
         Ok(m) if m.width > 0 => "mp4",
         _ => "m4a",
     };
+    if let Some(id) = ctx.film() {
+        name = format!("{name}-{id}");
+    }
     ctx.dir.join("out").join(format!("{name}.{ext}"))
 }
 
@@ -71,13 +74,13 @@ pub fn set_loudness(dir: &Path, lufs: Option<f64>) -> Result<()> {
 
 /// [`set_pauses`], then renders `out/` again.
 pub fn set_pause(ctx: &mut Ctx, max_s: Option<f64>, speed: Option<f64>) -> Result<PathBuf> {
-    set_pauses(&ctx.dir, max_s, speed)?;
+    set_pauses(&ctx.place, max_s, speed)?;
     rendered(ctx)
 }
 
 /// The render as the edit stands (reads the chunks when pauses have a rule).
 pub fn plan_for(ctx: &mut Ctx) -> Result<Vec<Seg>> {
-    let cuts = load(&ctx.dir)?;
+    let cuts = load(&ctx.place)?;
     let chunks = if cuts.pause_max_s.is_some() || !cuts.pause_overrides.is_empty() {
         chunks(ctx, false)?.chunks
     } else {
@@ -86,13 +89,23 @@ pub fn plan_for(ctx: &mut Ctx) -> Result<Vec<Seg>> {
     Ok(plan(&cuts, &chunks, duration(ctx)?))
 }
 
+/// The file a place's cuts are in: when it was written says when they changed.
+// ponytail: a video's own timeline is one file with its cuts, so its voice is made again after a
+// change to its clips too; a second file if that is ever slow.
+fn file(place: &Path) -> PathBuf {
+    match crate::seq::films::own(place) {
+        true => place.to_owned(),
+        false => place.join(CUTS),
+    }
+}
+
 /// Whether `out/` is missing or older than the edit.
 pub fn out_stale(ctx: &Ctx) -> bool {
     let time = |p: PathBuf| fs::metadata(p).and_then(|m| m.modified()).ok();
     time(out_path(ctx)).is_none_or(|out| {
-        [CUTS, crate::seq::FILE]
+        [file(&ctx.place), crate::seq::films::file(&ctx.place)]
             .into_iter()
-            .filter_map(|f| time(ctx.dir.join(f)))
+            .filter_map(time)
             .any(|changed| out < changed)
     })
 }
@@ -126,9 +139,9 @@ pub fn voice(ctx: &mut Ctx) -> Result<PathBuf> {
     } else {
         "m4a"
     };
-    let out = ctx.derived(&format!("voice.{ext}"));
+    let out = ctx.made(&format!("voice.{ext}"));
     let time = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
-    if time(&out).is_none_or(|made| time(&ctx.dir.join(CUTS)).is_some_and(|c| made < c)) {
+    if time(&out).is_none_or(|made| time(&file(&ctx.place)).is_some_and(|c| made < c)) {
         render_to(ctx, &out)?;
     }
     Ok(out)
@@ -138,13 +151,13 @@ pub fn voice(ctx: &mut Ctx) -> Result<PathBuf> {
 /// are mixed with, so their balance against the voice is the one heard while editing. The
 /// loudness is set on the mix.
 pub fn voice_raw(ctx: &mut Ctx) -> Result<(PathBuf, Option<f64>)> {
-    let cuts = load(&ctx.dir)?;
+    let cuts = load(&ctx.place)?;
     let Some(loudness) = cuts.loudness else {
         return Ok((voice(ctx)?, None));
     };
-    let out = ctx.derived("voice-raw.m4a");
+    let out = ctx.made("voice-raw.m4a");
     let time = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
-    if time(&out).is_none_or(|made| time(&ctx.dir.join(CUTS)).is_some_and(|c| made < c)) {
+    if time(&out).is_none_or(|made| time(&file(&ctx.place)).is_some_and(|c| made < c)) {
         let src = source(ctx)?;
         let keep = plan_for(ctx)?;
         let part = out.with_extension("part.m4a");
@@ -169,7 +182,7 @@ pub(super) fn render_to(ctx: &mut Ctx, out: &Path) -> Result<()> {
     // one in place, not a file no player opens.
     let ext = out.extension().unwrap_or_default().to_string_lossy();
     let part = out.with_extension(format!("part.{ext}"));
-    let cuts = load(&ctx.dir)?;
+    let cuts = load(&ctx.place)?;
     let picture = picture(ctx)?;
     let muted = muted(&cuts);
     if let Err(e) = concat(ctx, &src, picture, &keep, &part, &muted, cuts.loudness) {

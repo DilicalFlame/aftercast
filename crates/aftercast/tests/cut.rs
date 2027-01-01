@@ -38,16 +38,21 @@ fn alike(a: &Path, b: &Path) -> f64 {
 
 /// A project of sound alone in a home of its own, its lines written: the home and its folder.
 fn project(tmp: &Path, sound: &str) -> (PathBuf, PathBuf) {
+    let wav = tmp.join("voice.wav");
+    ffmpeg(&["-f", "lavfi", "-i", sound, wav.to_str().unwrap()]);
+    project_of(tmp, &wav)
+}
+
+/// The same of a file that is there.
+fn project_of(tmp: &Path, recording: &Path) -> (PathBuf, PathBuf) {
     let root = tmp.join("home");
     aftercast(&root, &["init"]);
     let config = root.join("aftercast.toml");
     let toml = fs::read_to_string(&config).unwrap();
     let toml = toml.replace("\nclean = true", "\nclean = false");
     fs::write(&config, toml.replace("\"h264_nvenc\" ", "\"libx264\" ")).unwrap();
-    let wav = tmp.join("voice.wav");
-    let wav = wav.to_str().unwrap();
-    ffmpeg(&["-f", "lavfi", "-i", sound, wav]);
-    aftercast(&root, &["project", "new", "--title", "Cut", wav]);
+    let recording = recording.to_str().unwrap();
+    aftercast(&root, &["project", "new", "--title", "Cut", recording]);
     let words = tmp.join("words.json");
     let none = r#"{"language":"en","model":"fixture","segments":[]}"#;
     fs::write(&words, none).unwrap();
@@ -450,6 +455,143 @@ fn a_file_is_read_as_it_is_told_and_its_cuts_are_found() {
         at.iter().zip(&want).all(|(a, b)| (a - b).abs() < 0.05),
         "{at:?}"
     );
+}
+
+/// The sound of a file as numbers, 8000 a second.
+fn heard(file: &Path, tmp: &Path) -> Vec<f64> {
+    let raw = tmp.join("heard.raw");
+    let (from, to) = (file.to_str().unwrap(), raw.to_str().unwrap());
+    ffmpeg(&["-i", from, "-ac", "1", "-ar", "8000", "-f", "s16le", to]);
+    let bytes = fs::read(raw).unwrap();
+    let all = bytes
+        .chunks_exact(2)
+        .map(|b| f64::from(i16::from_le_bytes([b[0], b[1]])));
+    all.map(|v| v / 32768.0).collect()
+}
+
+/// A short of a filmed and of a spoken recording, exported as it always was and then from a
+/// timeline of its own: the same. What is changed in that one is in no other.
+#[test]
+fn a_short_is_the_same_with_a_timeline_of_its_own() {
+    for filmed in [true, false] {
+        let tmp = tempfile::tempdir().unwrap();
+        let rec = tmp.path().join(if filmed { "rec.mp4" } else { "rec.wav" });
+        let tone = "aevalsrc='0.3*sin(2*PI*(200+20*t)*t)*between(mod(t,1),0.1,0.7)':d=20:s=48000";
+        let mut made = vec!["-f", "lavfi", "-i", tone];
+        if filmed {
+            made.extend(["-f", "lavfi", "-i", "testsrc2=r=30:d=20:s=640x360"]);
+            made.extend(["-pix_fmt", "yuv420p", "-g", "15"]);
+        }
+        made.push(rec.to_str().unwrap());
+        ffmpeg(&made);
+        let (root, dir) = project_of(tmp.path(), &rec);
+        let run = |args: &[&str]| aftercast(&root, args);
+        for (name, of) in [
+            ("a.png", "mandelbrot=s=640x360"),
+            ("b.wav", "sine=f=900:d=3"),
+        ] {
+            let to = dir.join("imports").join(name);
+            let one = if name == "a.png" { "1" } else { "200" };
+            ffmpeg(&[
+                "-f",
+                "lavfi",
+                "-i",
+                of,
+                "-frames",
+                one,
+                to.to_str().unwrap(),
+            ]);
+        }
+        let scene = [
+            ("imports/a.png", "4", "9", "v1"),
+            ("imports/b.wav", "5", "7", "a2"),
+        ];
+        for (file, from, to, track) in scene {
+            run(&[
+                "clip", "put", file, "--from", from, "--to", to, "--track", track,
+            ]);
+        }
+        let (name, item) = (dir.file_name().unwrap().to_string_lossy(), |id: &str| {
+            format!(
+                r#"{{"id":"{id}","kind":"short","title":"Short {id}","slug":"short-{id}","captions":false,
+                "keys_overlay":false,"vertical":{{"x":0.3}},"ranges":[{{"start":3.02,"end":6.5}},
+                {{"start":8.2,"end":14.0,"speed":1.5}}]}}"#
+            )
+        });
+        let list = format!(
+            r#"{{"schema_version":1,"session":"{name}","items":[{},{}]}}"#,
+            item("001"),
+            item("002")
+        );
+        fs::write(dir.join("ai/suggestions.json"), list).unwrap();
+        if !filmed {
+            run(&["board", "render", "--draft"]); // the picture it is cut from
+        }
+        run(&["render"]);
+        let out = |id: &str| dir.join(format!("out/shorts/{id}_short-{id}/clip.mp4"));
+        let before = tmp.path().join("before.mp4");
+        fs::copy(out("001"), &before).unwrap();
+        let main = fs::read(dir.join("ai/timeline.json")).unwrap();
+
+        // There and back: a timeline of its own that says what there was.
+        run(&["clip", "--timeline", "001", "closer", "1.3"]);
+        run(&["clip", "--timeline", "001", "closer", "--off"]);
+        assert!(dir.join("ai/timelines/001.json").is_file());
+        let other = fs::metadata(out("002")).unwrap().modified().unwrap();
+        run(&["render"]);
+        let len = |p: &Path| ac_len(p);
+        assert!((len(&before) - len(&out("001"))).abs() < 0.04, "{filmed}");
+        for at in [0.5, 2.0, 4.2, 6.0] {
+            let was = frame(&before, at, tmp.path().join("was.png"));
+            let is = frame(&out("001"), at, tmp.path().join("is.png"));
+            assert!(
+                alike(&was, &is) > 30.0,
+                "{filmed} at {at}: {}",
+                alike(&was, &is)
+            );
+        }
+        let (a, b) = (heard(&before, tmp.path()), heard(&out("001"), tmp.path()));
+        let loud = |v: &[f64]| (v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64).sqrt();
+        for (x, y) in a.chunks(1600).zip(b.chunks(1600)) {
+            assert!(
+                (loud(x) - loud(y)).abs() < 0.02,
+                "{filmed}: {} {}",
+                loud(x),
+                loud(y)
+            );
+        }
+        // Changed: only this one.
+        run(&[
+            "clip",
+            "--timeline",
+            "001",
+            "extract",
+            "--from",
+            "1",
+            "--to",
+            "2",
+        ]);
+        run(&["render"]);
+        let gone = len(&before) - len(&out("001"));
+        assert!((gone - 1.0).abs() < 0.08, "{filmed}: {gone}");
+        assert_eq!(other, fs::metadata(out("002")).unwrap().modified().unwrap());
+        assert_eq!(main, fs::read(dir.join("ai/timeline.json")).unwrap());
+    }
+}
+
+fn ac_len(p: &Path) -> f64 {
+    let args = [
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "csv=p=0",
+    ];
+    ok(Command::new("ffprobe").args(args).arg(p))
+        .trim()
+        .parse()
+        .unwrap()
 }
 
 /// Ways in with fields, as the made video has them: every kind can be made, a dip goes through

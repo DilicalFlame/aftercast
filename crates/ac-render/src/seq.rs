@@ -10,6 +10,7 @@
 //! the voice, music ducking under it.
 
 mod clip;
+pub mod films;
 pub mod ops;
 mod picture;
 mod punch;
@@ -42,7 +43,9 @@ use crate::media::Reading;
 
 pub const FILE: &str = "ai/timeline.json";
 /// The low resolution render to watch while editing.
-pub const PREVIEW: &str = "derived/seq/preview.mp4";
+pub fn preview_path(ctx: &Ctx) -> PathBuf {
+    ctx.made("seq/preview.mp4")
+}
 /// How far a moving picture zooms over its time on screen.
 const ZOOM: f64 = 0.12;
 /// The longest piece of the video made as one file, in seconds.
@@ -52,9 +55,13 @@ const PART_S: f64 = 10.0;
 const SCENES_AT_ONCE: usize = 4;
 const ONE_FORMAT: &str = "scale=out_range=tv:out_color_matrix=bt709,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
 
-pub fn load(dir: &Path) -> Result<Sequence> {
-    let path = dir.join(FILE);
+/// The timeline of a place (see [`films`]).
+pub fn load(place: &Path) -> Result<Sequence> {
+    let path = films::file(place);
     let Ok(text) = fs::read_to_string(&path) else {
+        if films::own(place) {
+            return Err("That timeline is gone".into());
+        }
         return Ok(Sequence::default());
     };
     let mut seq: Sequence =
@@ -71,12 +78,18 @@ pub fn load(dir: &Path) -> Result<Sequence> {
     Ok(seq)
 }
 
-pub fn save(dir: &Path, seq: &Sequence) -> Result<()> {
-    let path = dir.join(FILE);
+pub fn save(place: &Path, seq: &Sequence) -> Result<()> {
+    let path = films::file(place);
+    let mut seq = seq.clone();
+    if films::own(place) {
+        // Its cuts are changed by `edit` alone: whoever saves the clips may have old ones.
+        seq.cut = load(place)?.cut;
+    }
+    let seq = &seq;
     // A note is no change to the video: what was made of the timeline is still right, and
     // that is told by when this file was written.
     let when = fs::metadata(&path).and_then(|m| m.modified()).ok();
-    let same = load(dir).is_ok_and(|was| was.plain() == seq.plain());
+    let same = load(place).is_ok_and(|was| was.plain() == seq.plain());
     ac_post::write_json(&path, seq)?;
     if let (true, Some(when)) = (same, when) {
         let file = fs::File::options().write(true).open(&path);
@@ -127,7 +140,7 @@ pub const FORMATS: [&str; 4] = ["mov", "mkv", "webm", "gif"];
 /// How much of an export's bar is the video itself; the rest is [`also_as`], which for some
 /// formats encodes it again, slowly.
 pub fn main_part(ctx: &Ctx) -> f64 {
-    match load(&ctx.dir).ok().and_then(|s| s.format).as_deref() {
+    match load(&ctx.place).ok().and_then(|s| s.format).as_deref() {
         Some("webm") => 0.3,
         Some("gif") => 0.8,
         _ => 1.0,
@@ -137,7 +150,7 @@ pub fn main_part(ctx: &Ctx) -> f64 {
 /// The export `file`, `length` seconds long, once more in the format the timeline names, next to it. Nothing when
 /// it names none.
 pub fn also_as(ctx: &mut Ctx, file: &Path, length: f64) -> Result<()> {
-    let Some(format) = load(&ctx.dir)?
+    let Some(format) = load(&ctx.place)?
         .format
         .filter(|f| FORMATS.contains(&f.as_str()))
     else {
@@ -238,9 +251,14 @@ fn on(seq: &Sequence) -> impl Iterator<Item = (&Clip, TrackKind)> {
 /// exported with it as it was; none: nothing is added. (The made video of a recording of
 /// sound alone has the timeline in it already.)
 pub fn added(ctx: &Ctx) -> Option<String> {
-    let seq = load(&ctx.dir).ok()?;
-    if !ctx.master().is_ok_and(|m| m.width > 0)
-        || (seq.voice == 1.0 && seq.punch.is_none() && on(&seq).next().is_none())
+    let seq = load(&ctx.place).ok()?;
+    let cuts = edit::load(&ctx.place).unwrap_or_default();
+    let (muted, loudness) = (
+        edit::muted(&cuts),
+        cuts.loudness.filter(|_| ctx.film().is_some()),
+    );
+    let none = seq.voice == 1.0 && seq.punch.is_none() && on(&seq).next().is_none();
+    if !ctx.master().is_ok_and(|m| m.width > 0) || (none && muted.is_empty() && loudness.is_none())
     {
         return None;
     }
@@ -248,12 +266,16 @@ pub fn added(ctx: &Ctx) -> Option<String> {
     let clips: Vec<&Clip> = on(&seq).map(|(c, _)| c).collect();
     serde_json::to_string(&(seq.voice, tracks, clips, &seq.punch))
         .ok()
-        .map(|s| hash(&s))
+        .map(|s| match (muted.is_empty(), loudness) {
+            (true, None) => hash(&s),
+            (_, None) => hash(&format!("{s} {muted:?}")),
+            (_, Some(l)) => hash(&format!("{s} {muted:?} {l}")),
+        })
 }
 
 /// Whether the timeline has pictures to lay over a video.
 pub fn pictured(ctx: &Ctx) -> bool {
-    load(&ctx.dir).is_ok_and(|seq| seen(&seq))
+    load(&ctx.place).is_ok_and(|seq| seen(&seq))
 }
 
 /// Whether it changes what is seen: pictures of its own, or the recording's closer.
@@ -285,7 +307,7 @@ pub fn over(
     fps: f64,
     resolve: &dyn Fn(&Clip) -> Option<Media>,
 ) -> Result<Vec<String>> {
-    let seq = load(&ctx.dir)?.sounded();
+    let seq = load(&ctx.place)?.sounded();
     if !seen(&seq) {
         return mix(ctx, file, plan, None, resolve);
     }
@@ -380,14 +402,16 @@ fn make(
     want: Option<&[(f64, f64)]>,
 ) -> Result<(PathBuf, Vec<String>, Option<Slices>)> {
     let _alone = edit::alone(ctx)?;
-    let of = (made_of(&ctx.dir), seen_of(&ctx.dir)); // as read: a change while it renders is not in it
-    let seq = load(&ctx.dir)?.sounded();
+    let of = (made_of(&ctx.place), seen_of(&ctx.place)); // as read: a change while it renders is not in it
+    let seq = load(&ctx.place)?.sounded();
     let recorded = ctx.master()?.duration_s;
     let picture = ctx.master()?.width > 0;
     // A recording of sound alone: its made video is also the picture videos are cut from. An
     // export makes that one only when there is none: shorts have their own stretches made
     // ([`slices`]), and the small one is what is watched.
-    let laid = !picture && want.is_none() && (draft || !ctx.derived("seq/picture.json").exists());
+    let laid = !picture
+        && want.is_none()
+        && (draft || (ctx.film().is_none() && !ctx.made("seq/picture.json").exists()));
     // How the one bar is shared out, by how long each part takes.
     let whole = if draft || want.is_some() {
         1.0
@@ -432,7 +456,7 @@ fn make(
     if let Some(p) = seq.punch.as_ref().filter(|_| picture) {
         shots = punched(shots, p, &plan, look.fps);
     }
-    let cache = ctx.derived(if draft { "seq/draft" } else { "seq/full" });
+    let cache = ctx.made(if draft { "seq/draft" } else { "seq/full" });
     // The stretches of the edit that are wanted, with a little around them.
     let only: Option<Vec<(f64, f64)>> = want.map(|want| {
         want.iter()
@@ -456,7 +480,7 @@ fn make(
     let (scenes_file, made) = made?;
 
     let out = if draft {
-        ctx.dir.join(PREVIEW)
+        preview_path(ctx)
     } else {
         out_path(ctx)
     };
@@ -501,7 +525,7 @@ fn make(
         })?;
     } else if !picture {
         // Made while videos were cut from the full one.
-        let _ = fs::remove_dir_all(ctx.derived("seq/pieces"));
+        let _ = fs::remove_dir_all(ctx.made("seq/pieces"));
     }
     if !draft && want.is_none() {
         ctx.part(whole, 1.0, |ctx| also_as(ctx, &out, length))?;
@@ -513,7 +537,7 @@ fn make(
 fn own(ctx: &Ctx, ext: &str) -> PathBuf {
     static MADE: AtomicUsize = AtomicUsize::new(0);
     let n = MADE.fetch_add(1, Ordering::Relaxed);
-    ctx.derived(&format!("seq/part-{n}.{ext}"))
+    ctx.made(&format!("seq/part-{n}.{ext}"))
 }
 
 /// The scenes files `made` in `dir`, those that follow each other joined into one.
@@ -536,9 +560,9 @@ fn in_runs(ctx: &mut Ctx, dir: &Path, made: &[(String, f64, f64)]) -> Result<Vec
 }
 
 /// Where the made video's picture and sound lie on the recording.
-pub const PICTURE: &str = "derived/seq/picture.mp4";
+const PICTURE: &str = "seq/picture.mp4";
 /// The same, from the preview: small, to watch and plan with until the full one is made.
-pub const PICTURE_DRAFT: &str = "derived/seq/picture-draft.mp4";
+const PICTURE_DRAFT: &str = "seq/picture-draft.mp4";
 
 /// An expression of the second of a piece (from the recording's `r0`) at the second `T`
 /// of the edit from `e0`: each kept stretch (at `e` in the edit) moved back to where it was
@@ -627,9 +651,8 @@ fn lay_back(
     // The recording's length, and past it when the video goes on.
     let recorded = ctx.master()?.duration_s;
     let length = plan.last().map_or(recorded, |s| s.end.max(recorded));
-    let file = if draft { PICTURE_DRAFT } else { PICTURE };
-    let out = ctx.dir.join(file);
-    let work = ctx.derived(if draft {
+    let out = ctx.made(if draft { PICTURE_DRAFT } else { PICTURE });
+    let work = ctx.made(if draft {
         "seq/pieces-draft"
     } else {
         "seq/pieces"
@@ -739,12 +762,12 @@ fn lay_back(
         let _ = fs::remove_file(ctx.dir.join("media/scrub.mp4"));
     }
     let about = serde_json::json!({
-        "path": file, "width": look.w, "height": look.h, "fps": look.fps, "draft": draft, "of": of, "seen": seen,
+        "path": out.strip_prefix(&ctx.dir).unwrap_or(&out), "width": look.w, "height": look.h, "fps": look.fps, "draft": draft, "of": of, "seen": seen,
     });
-    fs::write(ctx.derived("seq/picture.json"), about.to_string()).map_err(|e| e.to_string())?;
+    fs::write(ctx.made("seq/picture.json"), about.to_string()).map_err(|e| e.to_string())?;
     if draft {
         // The full one is not looked at any more, and is large.
-        let _ = fs::remove_file(ctx.dir.join(PICTURE));
+        let _ = fs::remove_file(ctx.made(PICTURE));
     }
     Ok(())
 }
@@ -782,15 +805,20 @@ fn join(ctx: &mut Ctx, list: &Path, sounds: &Path, bitrate: &str, out: &Path) ->
 }
 
 /// Whether the preview is missing or older than the timeline or the edit.
-pub fn preview_stale(dir: &Path) -> bool {
+pub fn preview_stale(ctx: &Ctx) -> bool {
     let time = |p: PathBuf| fs::metadata(p).and_then(|m| m.modified()).ok();
-    let Some(made) = time(dir.join(PREVIEW)) else {
+    let Some(made) = time(preview_path(ctx)) else {
         return true;
     };
-    [dir.join(FILE), dir.join(".trash/cuts.json")]
-        .into_iter()
-        .filter_map(time)
-        .any(|t| t > made)
+    let cuts = ctx.dir.join(".trash/cuts.json");
+    [
+        Some(films::file(&ctx.place)),
+        ctx.film().is_none().then_some(cuts),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(time)
+    .any(|t| t > made)
 }
 
 #[cfg(test)]

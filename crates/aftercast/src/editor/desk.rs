@@ -45,7 +45,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/api/cut", post(cut))
         .route("/api/fillers/kept", post(fillers_kept))
         .route("/api/cut/to", post(cut_to))
-        .route("/api/scope", post(set_scope))
+        .route("/api/timelines", post(add_film))
         .route("/api/undo", post(undo))
         .route("/api/history", get(steps).post(history))
         .route("/api/history/to", post(history_to))
@@ -59,6 +59,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/api/steps/keep", post(keep_steps))
         .route("/api/export", post(export))
         .route("/api/videos", get(videos).post(set_video))
+        .route("/api/videos/many", post(set_many))
         .route("/api/line", post(set_line))
         .route("/api/prompts", get(prompts).post(set_prompts))
         .route("/api/publish", get(publish))
@@ -143,6 +144,7 @@ impl Desk {
         if path == "api/open" || path.starts_with("api/projects") {
             return StatusCode::NOT_FOUND.into_response();
         }
+        let (film, path) = films::parted(path);
         let (name, target) = (name.to_owned(), format!("/{path}{query}"));
         let app = match self.project(&name) {
             Ok(app) => app,
@@ -154,7 +156,7 @@ impl Desk {
         *req.uri_mut() = target;
         // ponytail: the routes are laid out again for each request, some tens of microseconds;
         // keep the router beside the state if that ever shows.
-        self.send(router(app), req).await
+        films::FILM.scope(film, self.send(router(app), req)).await
     }
 
     pub(super) async fn send(&self, router: Router, req: Request) -> Response {

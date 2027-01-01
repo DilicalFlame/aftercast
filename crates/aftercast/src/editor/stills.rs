@@ -15,7 +15,7 @@ use crate::board_cmd;
 /// itself. `at`: seconds into the clip's source.
 pub(super) fn still(app: &App, clip: &str, at: f64) -> Result<PathBuf, String> {
     let ctx = app.ctx()?;
-    let s = seq::load(&ctx.dir)?;
+    let s = seq::load(&ctx.place)?;
     let cat = crate::assets_cmd::open(&app.home).ok();
     let media = board_cmd::media_in(cat.as_ref(), &ctx.dir, &s).remove(clip);
     let m = media.ok_or("The clip's file is not there")?;

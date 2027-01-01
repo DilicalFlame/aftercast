@@ -62,6 +62,8 @@ mod videos;
 use chat::*;
 use cuts::*;
 use files::*;
+pub(crate) use films::timelines;
+use films::{add_film, film as open_film};
 use options::*;
 use prepare::*;
 use projects::*;
@@ -74,6 +76,7 @@ use crate::{agent, project_cmd, secret, sessions_view};
 mod actions;
 mod assets;
 mod elements;
+mod films;
 mod media;
 mod motion;
 mod prefs;
@@ -157,9 +160,6 @@ struct App {
     /// The edit as it was before the assistant's turn in progress, or before the part of it
     /// since the owner's last change.
     turn_before: Mutex<Option<(PathBuf, Snap)>>,
-    /// The video open in the page, by id: the edit shown and changed is that video's. None,
-    /// or the full video: the edit of the whole recording.
-    scope: Mutex<Option<String>>,
     /// The projects open in the desktop app, each with a state of its own (see [`Desk`]).
     open: Open,
 }
@@ -170,11 +170,12 @@ type Open = Arc<Mutex<HashMap<String, Arc<App>>>>;
 /// The videos cut from the recording (shorts, clips, topics): what `aftercast render` reads.
 pub(crate) const VIDEOS: &str = "ai/suggestions.json";
 /// Requests that change the edit at once: what stood before is a step to go back to.
-const EDITS: [&str; 13] = [
+const EDITS: [&str; 14] = [
     "/api/favorite",
     "/api/clip/reverse",
     "/api/line",
     "/api/videos",
+    "/api/videos/many",
     "/api/cut",
     "/api/undo",
     "/api/loudness",
@@ -277,7 +278,6 @@ impl App {
             turn: Mutex::new(None),
             history: Mutex::new(History::default()),
             turn_before: Mutex::new(None),
-            scope: Mutex::new(None),
             open,
         })
     }
@@ -444,11 +444,7 @@ impl App {
 
     /// The video the edit is narrowed to: the open one, unless that is the full video.
     fn scoped(&self, ctx: &Ctx) -> Option<ac_render::Item> {
-        let id = self
-            .scope
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()?;
+        let id = open_film()?;
         load_videos(ctx)
             .items
             .into_iter()
@@ -459,6 +455,7 @@ impl App {
         let config = Config::load(&self.config_path).map_err(|e| e.to_string())?;
         let mut ctx = Ctx::open(self.home.clone(), config, &self.dir()?)?;
         ctx.progress = false;
+        ctx.place = self.place()?;
         ctx.env = secret::tool_env(&ctx.config)?;
         Ok(ctx)
     }
@@ -472,7 +469,7 @@ impl App {
     }
 
     /// Where work of this kind is kept, and what asks it to stop.
-    fn place(&self, kind: &str) -> (std::sync::MutexGuard<'_, Job>, &Arc<AtomicBool>) {
+    fn work(&self, kind: &str) -> (std::sync::MutexGuard<'_, Job>, &Arc<AtomicBool>) {
         if kind == "assistant" {
             (self.asked(), &self.asked_stop)
         } else {
@@ -526,15 +523,16 @@ impl App {
         if kind == "assistant" {
             *self.turn_before() = self.before();
         }
-        let kind = kind.to_owned();
+        let (kind, film) = (kind.to_owned(), open_film());
         std::thread::spawn(move || {
+            films::job_is_about(film);
             let (tell, what) = (Arc::clone(&app), kind.clone());
-            let stop = Arc::clone(app.place(&kind).1);
+            let stop = Arc::clone(app.work(&kind).1);
             let run = std::panic::AssertUnwindSafe(|| {
                 let mut ctx = app.ctx()?;
                 ctx.stop = Some(Arc::clone(&stop));
                 ctx.on_progress = Some(Box::new(move |label, fraction| {
-                    let (mut job, _) = tell.place(&what);
+                    let (mut job, _) = tell.work(&what);
                     if job.label != label {
                         let last = std::mem::replace(&mut job.label, label.to_owned());
                         if !last.is_empty() {
@@ -563,7 +561,7 @@ impl App {
                 app.keep_step(&dir, before, &now, Who::Claude, None);
             }
             app.settle();
-            let (mut job, stop) = app.place(&kind);
+            let (mut job, stop) = app.work(&kind);
             job.running = false;
             job.stopped = result.is_err() && stop.load(Ordering::Relaxed);
             if !job.stopped {
@@ -675,26 +673,18 @@ fn state(app: &App, whole: bool) -> std::result::Result<Value, String> {
     };
     let c = &lines.chunks;
     let duration = master.duration_s;
-    let cuts = edit::load(&ctx.dir)?;
+    let cuts = edit::load(&ctx.place)?;
     // A video is open: what the page shows as the edit is that video, the rest of the
-    // recording cut away. Its stretches play at their own pace only in Video.
+    // recording cut away.
     let scope = if whole { None } else { app.scoped(&ctx) };
     let (removed, plan) = match &scope {
-        Some(item) => {
-            let keep = edit::merge(item.ranges.iter().map(|r| [r.start, r.end]).collect());
-            let plan = keep.iter().map(|k| edit::Seg {
-                start: k[0],
-                end: k[1],
-                speed: 1.0,
-            });
-            (edit::less(&[[0.0, duration]], &keep), plan.collect())
-        }
-        None => (edit::removed(&cuts), edit::plan(&cuts, c, duration)),
+        Some(item) if ctx.film().is_none() => stretches(&ctx, item, duration),
+        _ => (edit::removed(&cuts), edit::plan(&cuts, c, duration)),
     };
-    // What the video goes on past the recording's end, when no one video is open.
+    // What the video goes on past the recording's end.
     let tail = match &scope {
-        None => ac_render::seq::load(&ctx.dir).map_or(0.0, |s| s.tail),
-        Some(_) => 0.0,
+        Some(_) if ctx.film().is_none() => 0.0,
+        _ => ac_render::seq::load(&ctx.place).map_or(0.0, |s| s.tail),
     };
     let plan = ac_render::seq::with_tail(plan, duration, tail);
     let span = scope.as_ref().map(|_| {
@@ -760,9 +750,9 @@ fn state(app: &App, whole: bool) -> std::result::Result<Value, String> {
             "videos_draft": ctx.shown_draft(),
             "chunks": chunks,
             "removed": removed,
-            "muted": if scope.is_some() { Vec::new() } else { edit::muted(&cuts) },
-            "scope": scope.as_ref().map(|i| json!({ "id": i.id, "title": i.title, "span": span })),
-            "marks": marks(&ctx.dir),
+            "muted": edit::muted(&cuts),
+            "scope": scope.as_ref().map(|i| json!({ "id": i.id, "title": i.title, "span": span, "own": ctx.film().is_some() })),
+            "marks": marks(&ctx.place),
             "loudness": cuts.loudness,
             "plan": plan,
             "gaps": edit::gaps(c, &removed, duration),
@@ -796,11 +786,29 @@ fn state(app: &App, whole: bool) -> std::result::Result<Value, String> {
     Ok(out)
 }
 
+/// What is cut out around the stretches of a video without a timeline of its own, and how they
+/// play. Out of the order they were recorded in, they are shown in it.
+fn stretches(ctx: &Ctx, item: &ac_render::Item, duration: f64) -> (Vec<[f64; 2]>, Vec<edit::Seg>) {
+    let own = item.ranges.iter().map(|r| (r.start, r.end, r.speed));
+    let all: Vec<(f64, f64, f64)> = match ac_render::checked(ctx, &item.id) {
+        Ok(c) => c.cuts.iter().map(|c| (c.start, c.end, c.speed)).collect(),
+        Err(_) => own.collect(),
+    };
+    let keep = edit::merge(all.iter().map(|r| [r.0, r.1]).collect());
+    let removed = edit::less(&[[0.0, duration]], &keep);
+    let seg = |(start, end, speed)| edit::Seg { start, end, speed };
+    let plan = match all.windows(2).any(|w| w[1].0 < w[0].1 - 0.001) {
+        true => keep.iter().map(|k| seg((k[0], k[1], 1.0))).collect(),
+        false => all.into_iter().map(seg).collect(),
+    };
+    (removed, plan)
+}
+
 /// Ends the running job where it is. Stages and tasks it finished stay finished, and the
 /// lines heard so far are kept for the next run.
 async fn stop(State(app): State<Arc<App>>, Json(req): Json<StopReq>) -> Json<Value> {
     {
-        let (work, stop) = app.place(if req.claude { "assistant" } else { "" });
+        let (work, stop) = app.work(if req.claude { "assistant" } else { "" });
         if work.running {
             stop.store(true, Ordering::Relaxed);
         }

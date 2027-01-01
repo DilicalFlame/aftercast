@@ -47,6 +47,9 @@ pub struct Ctx {
     pub config: Config,
     pub session: Session,
     pub dir: PathBuf,
+    /// Which timeline is worked on: the folder is the project's own, a file in it that of one
+    /// video (`seq::films` of ac-render).
+    pub place: PathBuf,
     pub events: Vec<Event>,
     pub recordings: Vec<Recording>,
     /// `--language` for this run.
@@ -88,6 +91,7 @@ impl Ctx {
             home,
             config,
             dir: dir.to_path_buf(),
+            place: dir.to_path_buf(),
             session,
             events,
             recordings,
@@ -115,6 +119,39 @@ impl Ctx {
 
     pub fn derived(&self, rel: &str) -> PathBuf {
         self.dir.join("derived").join(rel)
+    }
+
+    /// What is made of the timeline worked on: of the project's in `derived`, of one video's in a
+    /// folder of its own there.
+    pub fn made(&self, rel: &str) -> PathBuf {
+        match self.film() {
+            Some(id) => self.derived("timelines").join(id).join(rel),
+            None => self.derived(rel),
+        }
+    }
+
+    /// The video whose own timeline is worked on.
+    pub fn film(&self) -> Option<&str> {
+        (self.place != self.dir).then(|| self.place.file_stem()?.to_str())?
+    }
+
+    /// Does `work` on the timeline at `place`.
+    pub fn at<T>(&mut self, place: PathBuf, work: impl FnOnce(&mut Self) -> T) -> T {
+        let was = std::mem::replace(&mut self.place, place);
+        let done = work(self);
+        self.place = was;
+        done
+    }
+
+    /// What `picture.json` says of the picture made of the timeline: the video's own, else the
+    /// project's.
+    fn laid(&self) -> Option<serde_json::Value> {
+        [
+            self.made("seq/picture.json"),
+            self.derived("seq/picture.json"),
+        ]
+        .iter()
+        .find_map(|p| serde_json::from_str(&fs::read_to_string(p).ok()?).ok())
     }
 
     pub fn media(&self, rel: &str) -> PathBuf {
@@ -169,8 +206,7 @@ impl Ctx {
     pub fn shown(&self) -> Result<Master> {
         let mut m = self.master()?;
         if m.width == 0
-            && let Ok(text) = fs::read_to_string(self.derived("seq/picture.json"))
-            && let Ok(p) = serde_json::from_str::<serde_json::Value>(&text)
+            && let Some(p) = self.laid()
             && let Some(path) = p["path"].as_str()
             && self.dir.join(path).is_file()
         {
@@ -185,10 +221,7 @@ impl Ctx {
     /// Whether [`Ctx::shown`] is the small picture made from a preview, to watch and plan
     /// with only: videos are exported from the full one.
     pub fn shown_draft(&self) -> bool {
-        fs::read_to_string(self.derived("seq/picture.json"))
-            .ok()
-            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-            .is_some_and(|p| p["draft"] == true)
+        self.laid().is_some_and(|p| p["draft"] == true)
     }
 
     /// The file of [`Ctx::shown`].
