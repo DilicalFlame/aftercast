@@ -14,13 +14,19 @@ pub fn media_in(
     seq: &seq::Sequence,
 ) -> HashMap<String, Media> {
     let mut out = HashMap::new();
+    let shelf = ac_render::media::load(dir).unwrap_or_default();
     for c in &seq.clips {
+        let read = ac_render::media::key(c.asset, c.file.as_deref())
+            .and_then(|k| shelf.files.get(&k))
+            .map(ac_render::media::Entry::reading)
+            .unwrap_or_default();
         let m = if let Some(id) = c.asset {
             cat.and_then(|cat| cat.get(id).ok().flatten())
                 .map(|a| Media {
                     kind: kind(&a.kind),
                     from: a.start.unwrap_or(0.0),
                     path: a.path,
+                    read,
                 })
         } else if let Some(f) = &c.file {
             let p = Path::new(f);
@@ -33,6 +39,7 @@ pub fn media_in(
                 kind: kind(k),
                 from: 0.0,
                 path: p,
+                read,
             })
         } else {
             None
@@ -81,8 +88,9 @@ pub fn reverse(
         }
         let length = (crate::favorites::played_at(plan, clip.end)
             - crate::favorites::played_at(plan, clip.start))
-            * clip.rate();
-        let from = m.from + clip.from;
+            * clip.rate()
+            * m.read.pace;
+        let from = m.at(clip.from);
         let of = format!("{}|{from:.3}|{length:.3}", m.path.display());
         let name: String = Sha256::digest(of)
             .iter()
@@ -95,6 +103,14 @@ pub fn reverse(
         if !out.is_file() {
             backwards(ffmpeg, &m.path, (from, length), sound, &out)?;
         }
+        // Read as the file it is made of: what it says of itself is the same.
+        ac_render::media::change(dir, |shelf| {
+            let key = ac_render::media::key(clip.asset, clip.file.as_deref());
+            if let Some(e) = key.and_then(|k| shelf.files.get(&k)).cloned() {
+                shelf.files.insert(file.clone(), e);
+            }
+            Ok(())
+        })?;
         clip.unreversed = Some(serde_json::json!({
             "asset": clip.asset, "file": clip.file, "from": clip.from,
         }));

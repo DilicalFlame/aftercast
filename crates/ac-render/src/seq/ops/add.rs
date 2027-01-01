@@ -44,7 +44,10 @@ pub(super) fn add(
         s.clips.push(c);
         return Ok(());
     }
-    if n.asset.is_some() {
+    // A part of one of the library, chosen by its marks, is put in as a file is.
+    if n.asset.is_some() && (n.from.is_some() || n.to.is_some()) {
+        add_file(s, b, n, at, track, label)
+    } else if n.asset.is_some() {
         add_asset(s, b, n, at, track, label)
     } else if n.file.is_some() {
         add_file(s, b, n, at, track, label)
@@ -131,7 +134,16 @@ fn add_file(
     if at >= total - 0.2 {
         at = total;
     }
-    let len = n.len.unwrap_or(5.0);
+    let from = n.from.unwrap_or(0.0).max(0.0);
+    let (speed, all) = (n.speed.unwrap_or(1.0), n.len.unwrap_or(5.0));
+    let len = (n
+        .to
+        .map_or(all, |t| if n.len.is_some() { t.min(all) } else { t })
+        - from)
+        / speed;
+    if len < 0.02 {
+        return Err("The part of the file ends before it begins".into());
+    }
     let on = track.and_then(|id| s.tracks.iter().find(|t| t.id == id));
     let on = on.map(|t| (t.id.clone(), t.kind));
     let heard = matches!(on, Some((_, TrackKind::Audio)));
@@ -140,7 +152,8 @@ fn add_file(
     let lay = |id: String, track: String| {
         let mut c = Clip::new(id, track, 0.0, 0.0);
         b.lay(&mut c, at, at + len);
-        (c.file, c.label) = (n.file.clone(), label.clone());
+        (c.asset, c.file, c.label) = (n.asset, n.file.clone(), label.clone());
+        (c.from, c.speed) = (ms(from), fine(speed));
         c
     };
     if kind != "audio" && !heard {

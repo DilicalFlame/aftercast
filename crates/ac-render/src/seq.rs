@@ -31,6 +31,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use ac_core::config::Encoder;
 use ac_post::{Ctx, tool};
 use serde::{Deserialize, Serialize};
+
+use crate::media::Reading;
 use sha2::{Digest, Sha256};
 
 use crate::edit::{self, Seg};
@@ -165,6 +167,15 @@ pub struct Media {
     /// a longer film).
     pub from: f64,
     pub kind: MediaKind,
+    /// How the file is read, in place of what it says itself.
+    pub read: Reading,
+}
+
+impl Media {
+    /// The second of the file that a second of the clip's source is.
+    pub fn at(&self, second: f64) -> f64 {
+        self.from + second * self.read.pace
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -268,6 +279,7 @@ fn prepare(
                     path: p.clone(),
                     from: 0.0,
                     kind: MediaKind::Image,
+                    read: Reading::default(),
                 })
                 .or_else(|| resolve(c));
             if m.is_none() {
@@ -278,7 +290,7 @@ fn prepare(
                 });
             }
             m.map(|m| {
-                let from = m.from + c.from;
+                let from = m.at(c.from);
                 (Media { from, ..m }, c.fit, c.motion)
             })
         })

@@ -45,6 +45,8 @@ pub fn named(what: &Do, seq: &Sequence, after: &Sequence) -> String {
         },
         Do::Speed { ids, speed, .. } => format!("{} at {}%", all(ids), (speed * 100.0).round()),
         Do::Freeze { id, .. } => format!("A still of {}", name(id)),
+        Do::Fit { what, .. } => format!("Put in {}", new(what)),
+        Do::Scenes { id, .. } => format!("Found the cuts in {}", name(id)),
         Do::Rejoin { .. } => "Joined cuts again".into(),
         Do::PasteSome { ids, what, .. } => format!("Pasted {} on {}", what.join(", "), all(ids)),
         Do::Link { ids, on: true } => format!("Joined {} clips", ids.len()),

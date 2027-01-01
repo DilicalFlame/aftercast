@@ -1384,6 +1384,50 @@ pub enum ClipAction {
         #[arg(long)]
         remove: bool,
     },
+    /// The files the project uses, and how often
+    Files {
+        /// Only those on no track
+        #[arg(long)]
+        unused: bool,
+    },
+    /// Put a part of a file in: three of the four marks are enough
+    Put {
+        /// An asset (a123) or a file
+        what: String,
+        /// Where the part begins in the file
+        #[arg(long)]
+        start_at: Option<String>,
+        /// Where it ends in the file
+        #[arg(long)]
+        end_at: Option<String>,
+        /// Where it begins in the video
+        #[arg(long)]
+        from: Option<String>,
+        /// Where it ends in the video
+        #[arg(long)]
+        to: Option<String>,
+        #[arg(long)]
+        track: Option<String>,
+        /// With all four marks: play it in the time there is, not as long as fits
+        #[arg(long)]
+        speed: bool,
+        /// What follows makes room, else what is there gives way
+        #[arg(long)]
+        push: bool,
+        /// Your voice waits for it
+        #[arg(long, requires = "push")]
+        voice: bool,
+    },
+    /// Find the cuts in what a clip plays, as markers on it
+    Scenes {
+        id: String,
+        /// Cut it there
+        #[arg(long)]
+        cut: bool,
+        /// How sure to be: 10, higher for fewer
+        #[arg(long)]
+        sure: Option<f64>,
+    },
     /// Play something else in a clip's place, all else as it is: an asset (a123) or a file
     Replace {
         id: String,

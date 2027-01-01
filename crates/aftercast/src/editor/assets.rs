@@ -35,6 +35,7 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/api/assets/find", get(find))
         .route("/api/assets/delete", post(delete))
         .route("/api/assets/caption", post(caption))
+        .route("/api/assets/tag", post(tag))
         .route("/api/assets/move", post(move_to))
         .route("/api/assets/add", post(add))
         .route("/api/assets/used", get(used))
@@ -169,6 +170,24 @@ impl<'a> From<&'a Asset> for Card<'a> {
             thumb: a.state & lib::THUMB != 0,
         }
     }
+}
+
+#[derive(Deserialize)]
+struct TagReq {
+    ids: Vec<i64>,
+    #[serde(default)]
+    stars: Option<Value>,
+    #[serde(default)]
+    colour: Option<Value>,
+}
+
+/// Stars and a colour: every project sees them.
+async fn tag(State(app): State<Arc<App>>, Json(req): Json<TagReq>) -> Api {
+    for id in req.ids {
+        crate::media_cmd::tag(&app.home, id, req.stars.as_ref(), req.colour.as_ref())
+            .map_err(refuse)?;
+    }
+    Ok(Json(json!({})))
 }
 
 /// The whole library, the open project's branches of it, and the sources to search.

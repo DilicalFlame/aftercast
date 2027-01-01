@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 use std::collections::HashMap;
 
 mod add;
+mod fit;
 mod marks;
 mod pace;
 mod pair;
@@ -14,6 +15,7 @@ mod some;
 mod trim;
 mod words;
 use add::add;
+pub use fit::fit;
 pub use marks::Note;
 pub use pace::through;
 pub use pair::adrift;
@@ -204,6 +206,31 @@ pub enum Do {
         #[serde(default)]
         voice: bool,
     },
+    /// A part of a file put in by its marks and those of the video: see [`fit`].
+    Fit {
+        what: New,
+        #[serde(default)]
+        from: Option<f64>,
+        #[serde(default)]
+        to: Option<f64>,
+        #[serde(default)]
+        track: Option<String>,
+        /// Four marks: the part plays in the time there is, else its end is left out.
+        #[serde(default)]
+        speed: bool,
+        /// What follows makes room, else what is there gives way.
+        #[serde(default)]
+        push: bool,
+        #[serde(default)]
+        voice: bool,
+    },
+    /// Cuts found in what a clip plays, at seconds of its source: as cuts or as markers.
+    Scenes {
+        id: String,
+        at: Vec<f64>,
+        #[serde(default)]
+        cut: bool,
+    },
     /// Put over what is there, which gives way.
     Overwrite {
         what: New,
@@ -282,6 +309,10 @@ pub struct New {
     pub h: Option<f64>,
     /// A video that has sound: it gets a clip of its own on a sound track.
     pub sound: bool,
+    /// Only the part of it between these seconds, and how fast it plays.
+    pub from: Option<f64>,
+    pub to: Option<f64>,
+    pub speed: Option<f64>,
     /// From the beginning of the video to its end.
     pub whole: bool,
 }
@@ -435,9 +466,36 @@ fn grow(seq: &mut Sequence, b: &Bench, end: f64) {
     }
 }
 
+/// What a change by marks comes to; none: it is one that says where it goes.
+pub fn worked_out(what: &Do) -> Result<Option<Do>> {
+    let Do::Fit {
+        what,
+        from,
+        to,
+        track,
+        speed,
+        push,
+        voice,
+    } = what
+    else {
+        return Ok(None);
+    };
+    fit(
+        what,
+        (*from, *to),
+        *speed,
+        track.as_deref(),
+        (*push, *voice),
+    )
+    .map(Some)
+}
+
 /// `seq` after `what`, as far as the timeline goes: what the voice does is done by whoever
 /// has the project (`aftercast`'s `clip_cmd::change`). The clips it makes are the ones with an id `seq` does not have.
 pub fn apply(seq: &Sequence, b: &Bench, what: &Do) -> Result<Sequence> {
+    if let Some(what) = worked_out(what)? {
+        return apply(seq, b, &what);
+    }
     let mut s = seq.clone();
     match what {
         Do::Remove { ids, close } => remove(&mut s, b, ids, *close)?,
@@ -530,7 +588,8 @@ pub fn apply(seq: &Sequence, b: &Bench, what: &Do) -> Result<Sequence> {
         }
         Do::Lift { from, to, voice } => range::lift(&mut s, b, *from, *to, *voice)?,
         Do::Extract { from, to, voice } => range::extract(&mut s, b, *from, *to, *voice)?,
-        Do::Wait { .. } => {}
+        Do::Scenes { id, at, cut } => fit::scenes(&mut s, b, id, at, *cut)?,
+        Do::Wait { .. } | Do::Fit { .. } => {}
         Do::Marks { from, to } => marks::marks(&mut s, b, *from, *to)?,
         Do::Marker { id, clip, note } => {
             marks::marker(&mut s, b, id.as_deref(), clip.as_deref(), note)?;

@@ -19,7 +19,7 @@ use serde_json::{Map, Value};
 
 use crate::cli::ClipAction as A;
 use crate::error::{AppError, Result};
-use crate::{assets_cmd, board_cmd};
+use crate::{assets_cmd, board_cmd, media_cmd};
 
 type Words<T> = std::result::Result<T, String>;
 
@@ -44,7 +44,7 @@ pub fn change(home: &Home, ctx: &mut Ctx, what: &Do, original: bool) -> Words<Do
     };
     let before = seq::load(&ctx.dir)?;
     let mut from = before.clone();
-    let mut what = what.clone();
+    let mut what = ops::worked_out(what)?.unwrap_or_else(|| what.clone());
     if let Do::Lift { voice, .. } | Do::Extract { voice, .. } = &mut what {
         *voice &= before.voice_aim;
     }
@@ -144,7 +144,7 @@ fn from_files(
             }
             let m = plays(seq, id)?;
             let last = (*at - on - 1.0 / seq.fps).max(0.0);
-            let second = m.from + c.source_at(last);
+            let second = m.at(c.source_at(last));
             *file = Some(files::still(ffmpeg, &ctx.dir, &m, second)?);
         }
         Do::Replace {
@@ -165,9 +165,13 @@ fn from_files(
                 .expect("found above");
             (n.asset, n.file) = (*asset, file.clone());
             let to = plays(&with, id)?;
-            let len = (bench.edit(c.end) - bench.edit(c.start)) * c.rate();
-            let part = (was.from + c.from, len);
-            *from = (files::same_sound(ffmpeg, &was.path, part, &to.path)? - to.from).max(0.0);
+            let rate = c.rate() * was.read.pace;
+            let part = (
+                was.at(c.from),
+                (bench.edit(c.end) - bench.edit(c.start)) * rate,
+            );
+            let at = files::same_sound(ffmpeg, &was.path, part, &to.path)?;
+            *from = ((at - to.from) / to.read.pace).max(0.0);
         }
         _ => {}
     }
@@ -226,11 +230,13 @@ pub fn made(before: &seq::Sequence, after: &seq::Sequence) -> Vec<String> {
 
 /// What a clip plays, looked up in the library or on the disk.
 pub fn source(home: &Home, dir: &Path, ffprobe: &Path, c: &Clip) -> Option<Source> {
+    let pace = ac_render::media::key(c.asset, c.file.as_deref())
+        .map_or(1.0, |k| ac_render::media::reading(dir, &k).pace);
     if let Some(id) = c.asset {
         let a = assets_cmd::open(home).ok()?.get(id).ok().flatten()?;
         return Some(Source {
             kind: board_cmd::kind(&a.kind),
-            len: a.length(),
+            len: a.length().map(|l| l / pace),
         });
     }
     let path = dir.join(c.file.as_ref()?);
@@ -238,7 +244,10 @@ pub fn source(home: &Home, dir: &Path, ffprobe: &Path, c: &Clip) -> Option<Sourc
     let runs = matches!(kind, MediaKind::Video | MediaKind::Audio);
     Some(Source {
         kind,
-        len: runs.then(|| length(ffprobe, &path)).flatten(),
+        len: runs
+            .then(|| length(ffprobe, &path))
+            .flatten()
+            .map(|l| l / pace),
     })
 }
 
@@ -301,6 +310,47 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
     let time = |t: &str| time(t, fps);
     let what = match action {
         A::List => return list(&mut ctx),
+        A::Files { unused } => {
+            media_cmd::list(home, &ctx, unused).map_err(usage)?;
+            return Ok(ac_core::exit::OK);
+        }
+        A::Scenes { id, cut, sure } => {
+            let found = media_cmd::scenes(home, &mut ctx, &id, true).map_err(usage)?;
+            let sure = sure.unwrap_or(media_cmd::SURE);
+            let at = found
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|x| x.1 >= sure);
+            Do::Scenes {
+                id,
+                at: at.map(|x| x.0).collect(),
+                cut,
+            }
+        }
+        A::Put {
+            what,
+            start_at,
+            end_at,
+            from,
+            to,
+            track,
+            speed,
+            push,
+            voice,
+        } => {
+            let mut what = new(home, &ctx, what, false)?;
+            what.from = start_at.as_deref().map(time).transpose()?;
+            what.to = end_at.as_deref().map(time).transpose()?;
+            Do::Fit {
+                what,
+                from: from.as_deref().map(time).transpose()?,
+                to: to.as_deref().map(time).transpose()?,
+                track,
+                speed,
+                push,
+                voice,
+            }
+        }
         A::Remove { ids, close } => Do::Remove { ids, close },
         A::Split { ids, at } => Do::Split {
             ids,
@@ -543,7 +593,7 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
 }
 
 /// Where a clip starts and ends in the edit, and where in its source it begins.
-fn stands(ctx: &mut Ctx, id: &str) -> Result<[f64; 3]> {
+pub(crate) fn stands(ctx: &mut Ctx, id: &str) -> Result<[f64; 3]> {
     let s = seq::load(&ctx.dir).map_err(usage)?;
     let bench = Bench {
         plan: &edit::plan_for(ctx).map_err(usage)?,
@@ -597,10 +647,15 @@ fn new(home: &Home, ctx: &Ctx, what: String, text: bool) -> Result<New> {
             ..New::default()
         });
     }
-    match what.strip_prefix('a').and_then(|n| n.parse().ok()) {
-        Some(id) => asset_new(home, id),
-        None => file_new(ctx, &what),
-    }
+    let mut n = match what.strip_prefix('a').and_then(|n| n.parse().ok()) {
+        Some(id) => asset_new(home, id)?,
+        None => file_new(ctx, &what)?,
+    };
+    // As long as it is the way the project reads it.
+    let key = ac_render::media::key(n.asset, n.file.as_deref());
+    let pace = key.map_or(1.0, |k| ac_render::media::reading(&ctx.dir, &k).pace);
+    n.len = n.len.map(|l| l / pace);
+    Ok(n)
 }
 
 /// An asset of the library as something to add.

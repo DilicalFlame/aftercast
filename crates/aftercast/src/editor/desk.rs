@@ -83,6 +83,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .merge(elements::routes())
         .merge(motion::routes())
         .merge(prefs::routes())
+        .merge(media::routes())
         .merge(seq::routes())
         .merge(shelf::routes())
         .merge(start::routes())

@@ -45,8 +45,8 @@ pub fn voiceover(
 
 /// What the lines heard from a clip say they are from: at another speed they are others, and
 /// are heard again.
-pub fn heard_as(c: &Clip) -> String {
-    match c.rate() {
+pub fn heard_as(c: &Clip, m: &Media) -> String {
+    match c.rate() * m.read.pace {
         1.0 => c.id.clone(),
         speed => format!("{}@{speed}", c.id),
     }

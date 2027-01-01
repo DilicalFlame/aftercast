@@ -66,6 +66,7 @@ fn state(app: &App) -> Result<Value, String> {
     let board = board_cmd::load(&dir)?;
     let cat = crate::assets_cmd::open(&app.home).ok();
     let found = board_cmd::media_in(cat.as_ref(), &dir, &s);
+    let shelf = ac_render::media::load(&dir).unwrap_or_default();
     let ffprobe = Config::load(&app.config_path)
         .ok()
         .map(|c| c.paths.ffmpeg.with_file_name("ffprobe"));
@@ -77,6 +78,8 @@ fn state(app: &App) -> Result<Value, String> {
             let a = c
                 .asset
                 .and_then(|id| cat.as_ref().and_then(|cat| cat.get(id).ok().flatten()));
+            let e = ac_render::media::key(c.asset, c.file.as_deref())
+                .and_then(|k| shelf.files.get(&k));
             let kind = m.map(|m| format!("{:?}", m.kind).to_lowercase());
             (
                 c.id.clone(),
@@ -84,12 +87,14 @@ fn state(app: &App) -> Result<Value, String> {
                     "found": m.is_some() || !c.text.trim().is_empty(),
                     "kind": if c.text.trim().is_empty() { kind } else { Some("text".into()) },
                     "from": m.map_or(0.0, |m| m.from),
+                    "read": m.map(|m| &m.read),
+                    "squeeze": e.and_then(|e| Some(e.read.pixel? / e.facts.pixel.unwrap_or(1.0))),
                     "len": a.as_ref().and_then(|a| a.length()).or_else(|| {
                         let runs = m.filter(|m| matches!(m.kind, MediaKind::Video | MediaKind::Audio));
                         crate::clip_cmd::length(ffprobe.as_deref()?, &runs?.path)
-                    }),
-                    "w": a.as_ref().and_then(|a| a.width),
-                    "h": a.as_ref().and_then(|a| a.height),
+                    }).map(|l| l / m.map_or(1.0, |m| m.read.pace)),
+                    "w": a.as_ref().and_then(|a| a.width).or(e.and_then(|e| e.facts.w.map(i64::from))),
+                    "h": a.as_ref().and_then(|a| a.height).or(e.and_then(|e| e.facts.h.map(i64::from))),
                     "name": a.as_ref().and_then(|a| a.caption.clone().or(a.title.clone()))
                         .or(c.file.clone()),
                     "thumb": a.as_ref().is_some_and(|a| a.state & ac_library::assets::THUMB != 0),
@@ -251,12 +256,12 @@ async fn hear_clip(State(app): State<Arc<App>>, Json(req): Json<HearClipReq>) ->
             .ok_or("that clip is gone")?;
         let media = board_cmd::media(&home, &ctx.dir, &s);
         let m = media.get(&clip.id).ok_or("the clip's file is not found")?;
-        let speed = clip.rate();
-        let (file, from) = (m.path.clone(), (m.from + clip.from) / speed);
+        let speed = clip.rate() * m.read.pace;
+        let (file, from) = (m.path.clone(), m.at(clip.from) / speed);
         let at = [clip.start, clip.end];
         // Past the recording the lines are the clip's: they move and go with it.
         let own =
-            (clip.start >= ctx.master()?.duration_s - 0.05).then(|| board_cmd::heard_as(clip));
+            (clip.start >= ctx.master()?.duration_s - 0.05).then(|| board_cmd::heard_as(clip, m));
         super::keeping_lines(ctx, |ctx| {
             ac_render::edit::hear_file(ctx, &file, (from, speed), at, own.as_deref()).map(drop)
         })

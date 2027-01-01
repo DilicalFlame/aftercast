@@ -155,7 +155,9 @@ pub(super) fn part(
         };
     };
     let runs = matches!(m.kind, MediaKind::Video | MediaKind::Audio);
-    let rate = clip.filter(|_| runs).map_or(1.0, Clip::rate);
+    let rate = clip
+        .filter(|_| runs)
+        .map_or(1.0, |c| c.rate() * m.read.pace);
     let begin = m.from + w0 * rate;
     let mut args: Vec<String> = match m.kind {
         MediaKind::Image => vec![
@@ -193,7 +195,7 @@ pub(super) fn part(
             "split[a{n}][b{n}];[a{n}]scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},boxblur=24:2[g{n}];[b{n}]scale={bw}:{bh}:force_original_aspect_ratio=decrease[f{n}];[g{n}][f{n}]overlay=(W-w)/2:(H-h)/2"
         ),
     };
-    let pace = paced(rate);
+    let pace = m.read.filters() + &paced(rate);
     let mv = moving(*motion, w0, span, fps, fw, fh);
     let grade = clip.map_or_else(String::new, |c| c.grade.filters(w));
     let cut = clip.map_or_else(String::new, cut_and_flip);

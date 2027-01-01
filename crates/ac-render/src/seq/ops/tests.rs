@@ -840,3 +840,80 @@ fn another_file_keeps_all_but_the_file() {
 fn key() -> Key {
     serde_json::from_value(json!({"at": 1.0, "x": 0.2, "y": 0.5})).unwrap()
 }
+
+/// A file of 10 s, 2 to 5 of it marked, and a hole in the video from 20 to 24: each pair of
+/// three marks says the fourth.
+#[test]
+fn three_marks_say_the_fourth() {
+    let (s, plan) = pairs();
+    let b = Bench {
+        plan: &plan,
+        recorded: 60.0,
+        source: &ten,
+    };
+    let put = |file: [Option<f64>; 2], video: [Option<f64>; 2], speed: bool| {
+        let what = json!({"file": "z.mp4", "kind": "video", "len": 10.0, "sound": true,
+            "from": file[0], "to": file[1]});
+        let v = json!({"do": "fit", "what": what, "from": video[0], "to": video[1],
+            "track": "v1", "speed": speed});
+        let after = apply(&s, &b, &serde_json::from_value(v).unwrap())?;
+        assert_eq!(on(&after, "v1"), on(&after, "a4"));
+        let c = after
+            .clips
+            .iter()
+            .find(|c| c.file.as_deref() == Some("z.mp4"))
+            .unwrap();
+        Ok::<_, String>((b.start(c), b.end(c), c.from, c.speed))
+    };
+    let (x, y, a, z) = (Some(2.0), Some(5.0), Some(20.0), Some(24.0));
+    assert_eq!(put([x, y], [a, None], false), Ok((20.0, 23.0, 2.0, 1.0)));
+    assert_eq!(put([x, y], [None, z], false), Ok((21.0, 24.0, 2.0, 1.0)));
+    assert_eq!(put([x, None], [a, z], false), Ok((20.0, 24.0, 2.0, 1.0)));
+    assert_eq!(put([None, y], [a, z], false), Ok((20.0, 24.0, 1.0, 1.0)));
+    // All four: three seconds in the time of four, or as long as they are.
+    assert_eq!(put([x, y], [a, z], true), Ok((20.0, 24.0, 2.0, 0.75)));
+    assert_eq!(
+        put([x, y], [a, Some(22.0)], false),
+        Ok((20.0, 22.0, 2.0, 1.0))
+    );
+    // With none in the file it is all of it.
+    assert_eq!(
+        put([None, None], [a, None], false),
+        Ok((20.0, 30.0, 0.0, 1.0))
+    );
+    assert!(put([None, Some(1.0)], [a, z], false).is_err());
+    assert!(put([Some(9.0), None], [a, z], false).is_err());
+}
+
+#[test]
+fn cuts_found_in_a_clip_are_cuts_or_markers() {
+    let (mut s, plan) = pairs();
+    let b = Bench {
+        plan: &plan,
+        recorded: 60.0,
+        source: &ten,
+    };
+    let run = |s: &Sequence, v: Value| apply(s, &b, &serde_json::from_value(v).unwrap());
+    s.clips[0].speed = 0.5;
+    s.clips[1].speed = 0.5; // 4 s of it play 1 to 3 of the file
+    let id = s.clips[0].id.clone();
+    let found = json!({"do": "scenes", "id": id, "at": [0.5, 1.5, 2.25, 7.0], "cut": true});
+    let cut = run(&s, found.clone()).unwrap();
+    let want = [
+        (0.0, 1.0, 1.0),
+        (1.0, 2.5, 1.5),
+        (2.5, 4.0, 2.25),
+        (4.0, 8.0, 1.0),
+    ];
+    assert_eq!(
+        (on(&cut, "v1"), on(&cut, "a4")),
+        (want.to_vec(), want.to_vec())
+    );
+    let mut marked = found;
+    marked["cut"] = json!(false);
+    let marked = run(&s, marked).unwrap();
+    let at: Vec<f64> = marked.markers.iter().map(|m| m.at).collect();
+    assert_eq!((at, marked.clips.len()), (vec![1.5, 2.25], s.clips.len()));
+    let none = json!({"do": "scenes", "id": id, "at": [9.0]});
+    assert!(run(&s, none).is_err());
+}

@@ -73,6 +73,7 @@ use crate::{agent, project_cmd, secret, sessions_view};
 mod actions;
 mod assets;
 mod elements;
+mod media;
 mod motion;
 mod prefs;
 mod seq;

@@ -320,6 +320,138 @@ fn footage_plays_at_its_speed_and_stands_still() {
     }
 }
 
+/// A file of 60 pictures a second with two sound tracks, read as 30, turned, and the other
+/// track heard; and the cuts found in one that has seven, and none where it only fades.
+#[test]
+fn a_file_is_read_as_it_is_told_and_its_cuts_are_found() {
+    let tmp = tempfile::tempdir().unwrap();
+    let at = |name: &str| tmp.path().join(name);
+    let (root, dir) = project(tmp.path(), "sine=f=100:d=20:sample_rate=48000,volume=0.001");
+    let run = |args: &[&str]| aftercast(&root, args);
+    let file = dir.join("imports/fast.mp4");
+    let src = "testsrc=r=60:d=3:s=640x360";
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        src,
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=300:d=3",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=f=2000:d=3",
+        "-map",
+        "0",
+        "-map",
+        "1",
+        "-map",
+        "2",
+        "-pix_fmt",
+        "yuv420p",
+        file.to_str().unwrap(),
+    ]);
+    run(&["clip", "files"]);
+    let shelf = dir.join("ai/media.json");
+    let read = |p: &Path| -> serde_json::Value {
+        serde_json::from_str(&fs::read_to_string(p).unwrap()).unwrap()
+    };
+    let mut list = read(&shelf);
+    let of = &mut list["files"]["imports/fast.mp4"];
+    assert_eq!((&of["fps"], &of["sounds"]), (&60.0.into(), &2.into()));
+    of["read"] = serde_json::json!({"fps": 30.0, "turn": 180, "sound": 1});
+    fs::write(&shelf, list.to_string()).unwrap();
+    let put = [
+        "clip",
+        "add",
+        "imports/fast.mp4",
+        "--at",
+        "0",
+        "--track",
+        "v1",
+    ];
+    let id = run(&put)
+        .lines()
+        .find_map(|l| l.strip_prefix("made ").map(str::to_owned))
+        .unwrap();
+    let listed = run(&["clip", "list"]);
+    assert!(listed.contains("6.000"), "three seconds are six: {listed}");
+    run(&["board", "render"]);
+    let video = video(&dir);
+    let seen = frame(&video, 4.0, at("seen.png"));
+    let want = at("want.png");
+    let turned = frame(&file, 2.0, at("as it is.png"));
+    ffmpeg(&[
+        "-i",
+        turned.to_str().unwrap(),
+        "-vf",
+        "hflip,vflip",
+        want.to_str().unwrap(),
+    ]);
+    assert!(alike(&seen, &want) > 30.0, "{}", alike(&seen, &want));
+    let level = |hertz: u32| -> f64 {
+        let cut = format!("atrim=4:5.5,bandpass=f={hertz}:w=60,volumedetect");
+        let said = ffmpeg(&[
+            "-i",
+            video.to_str().unwrap(),
+            "-af",
+            &cut,
+            "-f",
+            "null",
+            "-",
+        ]);
+        let (_, db) = said.split_once("mean_volume: ").unwrap();
+        db.split(' ').next().unwrap().parse().unwrap()
+    };
+    assert!(level(2000) > level(300) + 20.0);
+    run(&["clip", "remove", &id]);
+
+    // Eight pictures of a second each, then one that fades to black for three.
+    let eight = (0..8).fold(String::new(), |g, n| {
+        let hue = n * 47;
+        g + &format!(
+            "testsrc2=r=30:d=1:s=640x360,hue=h={hue}:b={}[c{n}];",
+            (n % 3) - 1
+        )
+    });
+    let names: String = (0..8).map(|n| format!("[c{n}]")).collect();
+    let graph = format!(
+        "{eight}testsrc2=r=30:d=3:s=640x360,hue=h=329:b=0,fade=t=out:d=3[c8];\
+         {names}[c8]concat=n=9[v]"
+    );
+    let cuts = dir.join("imports/cuts.mp4");
+    let how = ["-map", "[v]", "-pix_fmt", "yuv420p", cuts.to_str().unwrap()];
+    ffmpeg(&[&["-filter_complex", graph.as_str()][..], &how].concat());
+    let put = [
+        "clip",
+        "add",
+        "imports/cuts.mp4",
+        "--at",
+        "0",
+        "--track",
+        "v1",
+    ];
+    let id = run(&put)
+        .lines()
+        .find_map(|l| l.strip_prefix("made ").map(str::to_owned))
+        .unwrap();
+    run(&["clip", "scenes", &id, "--cut"]);
+    let clips = read(&dir.join("ai/timeline.json"));
+    let mut at: Vec<f64> = (clips["clips"].as_array().unwrap().iter())
+        .filter(|c| c["file"] == "imports/cuts.mp4")
+        .map(|c| c["start"].as_f64().unwrap())
+        .collect();
+    at.sort_by(f64::total_cmp);
+    let want: Vec<f64> = (0..8).map(f64::from).collect();
+    assert_eq!(at.len(), 8, "{at:?}");
+    assert!(
+        at.iter().zip(&want).all(|(a, b)| (a - b).abs() < 0.05),
+        "{at:?}"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_frames_of_an_open_cut_are_those_of_the_export() {
     let tmp = tempfile::tempdir().unwrap();

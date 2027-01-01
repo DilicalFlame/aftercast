@@ -3,6 +3,7 @@
 # `in`: the places it works in. The editor looks from the closest to the widest, so one key may
 # do one thing to the clip in hand and another to the whole video:
 #   cut    a cut is opened, large
+#   viewer a file is looked at, and the keys are its own
 #   pick   a stretch of the recording is chosen        clip   a clip is in hand
 #   check  the Check panel is open                     words  the Words panel is open
 #   video  the Video part of the editor                shorts, motion   its other parts
@@ -15,7 +16,7 @@
 id = "play"
 words = "Play or pause"
 group = "Playing"
-in = ["video", "shorts", "motion", "player"]
+in = ["viewer", "video", "shorts", "motion", "player"]
 keys = ["space"]
 find = "stop start"
 
@@ -23,21 +24,21 @@ find = "stop start"
 id = "play-toggle"
 words = "Play or pause, beside J and L"
 group = "Playing"
-in = ["video", "shorts", "player"]
+in = ["viewer", "video", "shorts", "player"]
 keys = ["k"]
 
 [[action]]
 id = "faster"
 words = "Play, faster at each press"
 group = "Playing"
-in = ["video"]
+in = ["viewer", "video"]
 keys = ["l"]
 
 [[action]]
 id = "backwards"
 words = "Play backwards, faster at each press"
 group = "Playing"
-in = ["video"]
+in = ["viewer", "video"]
 keys = ["j"]
 find = "reverse shuttle"
 
@@ -45,7 +46,7 @@ find = "reverse shuttle"
 id = "frame-back"
 words = "One frame back"
 group = "Playing"
-in = ["clip", "pick", "check", "video", "shorts", "motion"]
+in = ["viewer", "clip", "pick", "check", "video", "shorts", "motion"]
 keys = [","]
 premiere = ["arrowleft"]
 
@@ -53,7 +54,7 @@ premiere = ["arrowleft"]
 id = "frame-on"
 words = "One frame on"
 group = "Playing"
-in = ["clip", "pick", "check", "video", "shorts", "motion"]
+in = ["viewer", "clip", "pick", "check", "video", "shorts", "motion"]
 keys = ["."]
 premiere = ["arrowright"]
 
@@ -61,7 +62,7 @@ premiere = ["arrowright"]
 id = "second-back"
 words = "One second back"
 group = "Playing"
-in = ["video", "shorts", "motion"]
+in = ["viewer", "video", "shorts", "motion"]
 keys = ["arrowleft"]
 premiere = ["ctrl+arrowleft"]
 
@@ -69,7 +70,7 @@ premiere = ["ctrl+arrowleft"]
 id = "second-on"
 words = "One second on"
 group = "Playing"
-in = ["video", "shorts", "motion"]
+in = ["viewer", "video", "shorts", "motion"]
 keys = ["arrowright"]
 premiere = ["ctrl+arrowright"]
 
@@ -121,7 +122,7 @@ keys = ["arrowdown"]
 id = "to-start"
 words = "To the start"
 group = "Playing"
-in = ["video", "shorts"]
+in = ["viewer", "video", "shorts"]
 keys = ["home"]
 find = "beginning"
 
@@ -129,7 +130,7 @@ find = "beginning"
 id = "to-end"
 words = "To the end"
 group = "Playing"
-in = ["video"]
+in = ["viewer", "video"]
 keys = ["end"]
 
 [[action]]
@@ -169,7 +170,7 @@ find = "marker mark this moment note"
 id = "from-here"
 words = "Mark in"
 group = "Marking"
-in = ["pick", "video", "shorts"]
+in = ["viewer", "pick", "video", "shorts"]
 keys = ["["]
 premiere = ["i"]
 find = "choose from here in point start"
@@ -178,7 +179,7 @@ find = "choose from here in point start"
 id = "to-here"
 words = "Mark out"
 group = "Marking"
-in = ["pick", "video", "shorts"]
+in = ["viewer", "pick", "video", "shorts"]
 keys = ["]"]
 premiere = ["o"]
 find = "choose to here out point end"
@@ -243,7 +244,7 @@ find = "zoom"
 id = "let-go"
 words = "Let it go"
 group = "Cutting"
-in = ["clip", "pick", "video", "overlays", "library"]
+in = ["viewer", "clip", "pick", "video", "overlays", "library"]
 keys = ["escape"]
 find = "deselect nothing"
 
@@ -852,7 +853,7 @@ keys = ["escape"]
 id = "marks-forget"
 words = "Forget in and out"
 group = "Marking"
-in = ["pick", "video"]
+in = ["viewer", "pick", "video"]
 premiere = ["ctrl+shift+x"]
 find = "clear marks"
 
@@ -974,3 +975,69 @@ group = "Clips"
 in = ["clip"]
 keys = ["ctrl+alt+v"]
 find = "paste attributes effects"
+
+[[action]]
+id = "put-in"
+words = "Insert what is in the viewer"
+group = "Files"
+in = ["viewer", "video"]
+keys = ["f9"]
+premiere = [","]
+find = "three point edit"
+
+[[action]]
+id = "put-over"
+words = "Overwrite with what is in the viewer"
+group = "Files"
+in = ["viewer", "video"]
+keys = ["f10"]
+premiere = ["."]
+find = "three point edit"
+
+[[action]]
+id = "piece"
+words = "Give this part of the file a name"
+group = "Files"
+in = ["viewer"]
+keys = ["ctrl+u"]
+find = "subclip"
+
+[[action]]
+id = "star-one"
+words = "One star"
+group = "Files"
+in = ["viewer"]
+keys = ["1"]
+find = "rate rating"
+
+[[action]]
+id = "star-two"
+words = "Two stars"
+group = "Files"
+in = ["viewer"]
+keys = ["2"]
+find = "rate rating"
+
+[[action]]
+id = "star-three"
+words = "Three stars"
+group = "Files"
+in = ["viewer"]
+keys = ["3"]
+find = "rate rating"
+
+[[action]]
+id = "star-four"
+words = "Four stars"
+group = "Files"
+in = ["viewer"]
+keys = ["4"]
+find = "rate rating"
+
+[[action]]
+id = "star-five"
+words = "Five stars"
+group = "Files"
+in = ["viewer"]
+keys = ["5"]
+find = "rate rating"

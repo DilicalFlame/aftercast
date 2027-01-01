@@ -209,12 +209,12 @@ pub(super) fn said(
             let m = media.get(&c.id)?;
             matches!(m.kind, MediaKind::Video | MediaKind::Audio).then(|| {
                 let said = edit::Said {
-                    id: heard_as(c),
+                    id: heard_as(c, m),
                     voice: c.track == seq::VOICEOVER,
                     start: c.start,
                     end: c.end,
-                    from: (m.from + c.from) / c.rate(),
-                    speed: c.rate(),
+                    from: m.at(c.from) / (c.rate() * m.read.pace),
+                    speed: c.rate() * m.read.pace,
                 };
                 (said, m.path.clone())
             })

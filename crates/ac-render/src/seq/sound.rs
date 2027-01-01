@@ -4,8 +4,8 @@ use super::*;
 
 /// Its speed and its pitch, `dur` seconds of it. What stretches it keeps some back at the
 /// end, so it is given more than it is asked for.
-fn paced_sound(c: &Clip, dur: f64) -> String {
-    let (rate, mut pitch) = (c.rate(), 2_f64.powf(c.pitch.clamp(-24.0, 24.0) / 12.0));
+fn paced_sound(c: &Clip, rate: f64, dur: f64) -> String {
+    let mut pitch = 2_f64.powf(c.pitch.clamp(-24.0, 24.0) / 12.0);
     let mut out = String::new();
     let mut tempo = rate;
     if c.tape && rate != 1.0 {
@@ -94,15 +94,17 @@ pub(super) fn sound(
             } else {
                 String::new()
             };
+            let rate = c.rate() * m.read.pace;
             let label = format!("s{}", plain.len() + ducked.len());
             let _ = writeln!(
                 g,
-                "amovie={}{},atrim=start={:.3}:duration={:.3},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo{},volume={:.3}{pan},afade=t=in:d={fi:.3}{ci},afade=t=out:st={:.3}:d={fo:.3}{co},adelay={ms}:all=1[{label}];",
+                "amovie={}{}{},atrim=start={:.3}:duration={:.3},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo{},volume={:.3}{pan},afade=t=in:d={fi:.3}{ci},afade=t=out:st={:.3}:d={fo:.3}{co},adelay={ms}:all=1[{label}];",
                 quoted(&m.path),
                 if c.repeat { ":loop=0" } else { "" },
+                (m.read.sound).map_or(String::new(), |n| format!(":s=a\\\\:{n}")),
                 m.from,
-                dur * c.rate(),
-                paced_sound(c, dur),
+                dur * rate,
+                paced_sound(c, rate, dur),
                 (c.gain * t.gain).max(0.0),
                 dur - fo,
             );

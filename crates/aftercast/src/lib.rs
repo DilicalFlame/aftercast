@@ -12,6 +12,7 @@ mod favorites;
 mod fetch;
 pub mod links;
 mod live;
+mod media_cmd;
 mod motion_cmd;
 mod move_home;
 mod plugin_cmd;

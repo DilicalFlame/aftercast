@@ -409,6 +409,16 @@ impl Catalog {
             .map_err(db)
     }
 
+    pub fn set_tags(&self, id: i64, tags: &str) -> Result<()> {
+        self.conn
+            .execute(
+                "UPDATE assets SET tags = nullif(?1, '') WHERE id = ?2",
+                params![tags, id],
+            )
+            .map(drop)
+            .map_err(db)
+    }
+
     fn drop_path(&mut self, path: &Path) -> Result<Vec<i64>> {
         let path = key(path);
         let tx = self.conn.transaction().map_err(db)?;
