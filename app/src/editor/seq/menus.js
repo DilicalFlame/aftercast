@@ -33,6 +33,8 @@ export function clipMenu(e, c) {
     ["Save to the library", () => import("../elements.svelte.js").then(m => m.saveFavorite())],
     runs(c) && [`Speed: ${Math.round(rate(c) * 100)}%`, () => (ui.pace = true), keyOf("speed")],
     media(c)?.kind === "video" && ["Freeze here", () => freeze(c.id), keyOf("freeze")],
+    media(c)?.kind === "video" && ["Find the cuts in it", () => (ui.scenes = c.id)],
+    (c.asset != null || c.file) && !c.file?.startsWith("elements/") && ["Look at its file", () => import("../files.svelte.js").then(m => m.lookAt(c))],
     canPaste() && ["Paste some of it", () => (ui.some = true), keyOf("paste-some")], "-",
     [n > 1 ? `Remove all ${n}` : "Remove", () => removeClip(), keyOf("clip-remove")],
     ["Remove and close the gap", () => removeClip(picked(), true), keyOf("clip-remove-close")],
@@ -40,8 +42,8 @@ export function clipMenu(e, c) {
 }
 // A file dropped on a clip with Alt: what it takes its place as.
 export const replaceMenu = (c, f) => [
-  ["From its start", () => replaceFile(c.id, f)],
-  f.len && ["From its start, slower if it is short", () => replaceFile(c.id, f, { slow: true })],
+  f.from ? ["From where it is marked", () => replaceFile(c.id, f, { from: f.from })] : ["From its start", () => replaceFile(c.id, f)],
+  f.len && ["From there, slower if it is short", () => replaceFile(c.id, f, { from: f.from ?? 0, slow: true })],
   f.sound && soundOf(c) && ["Where it sounds the same", () => replaceFile(c.id, f, { by_sound: true })],
 ];
 export const cutMenu = id => [ // of a cut: the clip that comes after it

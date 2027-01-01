@@ -62,7 +62,12 @@ export async function pasteClip(at = ax(audio.currentTime)) {
 // At `at` seconds of the video (past its end: the video goes on for it). A video brings its
 // picture and, on a sound track, its sound; the two move as one.
 // `how`: "insert" (what follows makes room) or "overwrite" (what is there gives way).
-const asFile = f => ({ file: f.file, label: f.name, kind: f.kind, len: f.len ?? undefined, sound: !!f.sound });
+// A file of the project, a piece of one, or one of the library. `part`: its picture or its sound alone.
+export const asFile = ({ part, ...f }) => ({
+  ...(f.asset != null ? { asset: f.asset } : { file: f.file }), label: f.words || f.name, kind: part === "sound" ? "audio" : f.kind, len: f.len ?? undefined, w: f.w ?? undefined, h: f.h ?? undefined,
+  sound: part !== "picture" && !!f.sound, from: f.from ?? undefined, to: f.to ?? undefined,
+});
+export const lasts = f => (f.to ?? f.len ?? 5) - (f.from ?? 0);
 export const addImport = async (f, at = ax(audio.currentTime), track, how = "add") => { const made = await act({ do: how, what: asFile(f), at, track, ...(how === "insert" ? { voice: tlx.waits } : {}) }); if (made) tlx.clip = made[0]; };
 // The voice waits `len` seconds at a second of the video; null: no more.
 export const setWait = (at, len) => doSeq({ do: "wait", at, len });
@@ -94,7 +99,7 @@ export const SOME = {
 };
 export const rest = ({ kind, on, off, ...c }) => c; // a copied clip without what only the clipboard says
 // Another file in a clip's place, with all else as it is.
-export const replaceFile = (id, f, how = {}) => doSeq({ do: "replace", id, file: f.file, label: f.name, sound: !!f.sound, ...how });
+export const replaceFile = (id, f, how = {}) => doSeq({ do: "replace", id, ...(f.asset != null ? { asset: f.asset } : { file: f.file }), label: f.words || f.name, sound: !!f.sound, ...how });
 /* ---- markers ---- */
 export const PAINT = { yellow: "var(--marigold)", blue: "var(--sky)", green: "var(--moss)", pink: "var(--rose)" }; // their colours, by the names the file has
 export const markers = () => app.Q?.seq.markers ?? [];

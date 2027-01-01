@@ -16,12 +16,12 @@
 <script>
   // What a clip looks like on the timeline: its picture again and again, its words, or its sound.
   import { C, app, nr } from "./core.svelte.js";
-  import { clipUrl, nameOf, rate, sourceAt } from "./seq.svelte.js";
+  import { clipUrl, fileAt, fileRate, heardUrl, nameOf, sourceAt } from "./seq.svelte.js";
   import { loudest } from "./wave.js";
   let { clip: c, m, x, w, full, per, sound } = $props();
 
   let tag = $state(0), cv = $state(), peaks = $state.raw(null);
-  $effect(() => { if (sound) peaksOf(clipUrl(c)).then(got => (peaks = got)); });
+  $effect(() => { if (sound) peaksOf(heardUrl(c)).then(got => (peaks = got)); });
   // Only what shows of it is drawn: from `a` to `b`, in pixels from the clip's start.
   let a = $derived(Math.max(0, -x)), b = $derived(Math.min(w, full - x));
   $effect(() => {
@@ -31,8 +31,8 @@
     const name = a + (tag ? tag + 18 : 0), len = peaks.length / 100;
     for (let k = Math.ceil(a / 5); k * 5 < b; k++) {
       if (k * 5 < name) continue;
-      let s = sourceAt(c, k * 5 * per); if (c.loop && len) s %= len; if (s > len) break;
-      const h = Math.max(3 * d, loudest(peaks, s, s + 5 * per * rate(c)) * (H - 10 * d));
+      let s = fileAt(c, sourceAt(c, k * 5 * per)); if (c.loop && len) s %= len; if (s > len) break;
+      const h = Math.max(3 * d, loudest(peaks, s, s + 5 * per * fileRate(c)) * (H - 10 * d));
       g.beginPath(); g.roundRect((k * 5 - a) * d, (H - h) / 2, 2 * d, h, d); g.fill();
     }
   });
@@ -43,7 +43,7 @@
   <canvas bind:this={cv} style:left="{a}px" style:width="{b - a}px"></canvas>
   {#if w > 40}<span class="dim" bind:clientWidth={tag} style:left="{a + 10}px">{nameOf(c)}</span>{/if}
 {:else if src}<i style:background-image="url({JSON.stringify(src)})"></i>
-{:else if m?.kind === "video"}<!-- svelte-ignore a11y_media_has_caption --><video src="{clipUrl(c)}#t={(c.from || 0) + 0.1}" preload="metadata" muted></video>
+{:else if m?.kind === "video"}<!-- svelte-ignore a11y_media_has_caption --><video src="{clipUrl(c)}#t={fileAt(c, c.from || 0) + 0.1}" preload="metadata" muted></video>
 {:else if w > 24}<span style:left="{a + 10}px">{nameOf(c)}</span>{/if}
 
 <style>

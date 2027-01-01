@@ -31,6 +31,10 @@ export const beside = (c, side) => { const [x, near] = side === "start" ? [toEdi
 export const runs = c => ["video", "audio"].includes(media(c)?.kind);
 export const rate = c => Math.min(10, Math.max(0.1, c.speed ?? 1));
 export const sourceAt = (c, t) => (c.from || 0) + t * rate(c); // the second of its source that plays `t` seconds after it comes on
+// The second of the file itself, and how fast it runs: one read at other pictures a second (Read it as) has another clock.
+const pace = c => media(c)?.read?.pace ?? 1;
+export const fileAt = (c, second) => (media(c)?.from || 0) + second * pace(c);
+export const fileRate = c => rate(c) * pace(c);
 export const shownAt = (c, second) => (second - (c.from || 0)) / rate(c);
 // The cuts one file goes on through, by the clip after each (`through` in ac-render).
 const look = ({ id, label, start, end, from, into, out, group, link, scene, anim_in, anim_out, cross, fade_in, fade_out, keys, ...c }) => JSON.stringify(Object.entries(c).sort(([a], [b]) => (a < b ? -1 : 1)));
@@ -76,6 +80,7 @@ export const media = c => app.Q?.media[c.id];
 // A library file by its own address: a clip swapped a moment ago is not saved yet, and the
 // server would still give the old picture.
 export const clipUrl = c => c.asset != null ? `asset/file/${c.asset}` : `media/clip/${encodeURIComponent(c.id)}?v=${encodeURIComponent(c.file ?? "")}`;
+export const heardUrl = c => media(c)?.read?.sound == null ? clipUrl(c) : `media/heard?key=${encodeURIComponent(c.asset != null ? "a" + c.asset : c.file)}&n=${media(c).read.sound}`; // another of its sound tracks
 export const scenesTrack = () => [...(app.Q?.seq.tracks ?? [])].reverse().find(t => t.kind === "video" && !t.off)?.id;
 export const copy = () => JSON.parse(JSON.stringify(app.Q.seq));
 export const newId = p => p + Date.now().toString(36) + Math.floor(Math.random() * 36).toString(36);

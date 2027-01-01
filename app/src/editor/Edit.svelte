@@ -25,6 +25,12 @@
   import Swap from "./Swap.svelte";
   import Frames from "./Frames.svelte";
   import TrimView from "./TrimView.svelte";
+  import Viewer from "./Viewer.svelte";
+  import Fit from "./files/Fit.svelte";
+  import ReadAs from "./files/ReadAs.svelte";
+  import Cuts from "./files/Cuts.svelte";
+  import Missing from "./files/Missing.svelte";
+  import { loadFiles, lostOnes } from "./files.svelte.js";
   import Clock from "./Clock.svelte";
   import Pace from "./clip/Pace.svelte";
   import Some from "./clip/Some.svelte";
@@ -41,6 +47,7 @@
   let shape = $derived(((s = [1920, 1080]) => s[0] / s[1])(Q?.seq.size));
   onMount(() => {
     wire(detail, overview);
+    loadFiles().then(() => { if (lostOnes().length) ui.missing = true; });
     return everyFrame(() => { frame(); follow(); });
   });
 
@@ -88,7 +95,7 @@
           <Stage />
           {#if full && !ui.original}<Burn video={full} save={change => keepVideo({ ...full.item, ...change })} />{/if}
         </Canvas>{/if}
-        {#if checking}<Compare />{:else if ui.cut}{#key ui.cut}<TrimView />{/key}{/if}
+        {#if checking}<Compare />{:else if ui.cut}{#key ui.cut}<TrimView />{/key}{:else if ui.viewer}{#key ui.viewer.f}<Viewer />{/key}{/if}
         {#if ["slip", "slide"].includes(tlx.held?.how)}<Frames held={tlx.held} />{/if}
         {#if busy}<p class="wait">{busy}</p>{/if}
         {#if !sound}<div class="over"><button onclick={looks}>{ui.original ? "As recorded" : made ? "As it will be made" : "As edited"}<Icon name="down" size={16} /></button><Full class="fill" size={20} /></div>{/if}
@@ -111,6 +118,7 @@
   </div>
   <div class="below"><Timeline bind:detail /></div>
   {#if ui.pace}<Pace />{/if}{#if ui.some}<Some />{/if}
+  {#if ui.viewer && ui.fitting}<Fit />{/if}{#if ui.reading}<ReadAs />{/if}{#if ui.scenes}{#key ui.scenes}<Cuts />{/key}{/if}{#if ui.missing}<Missing />{/if}
 </section>
 
 <style>

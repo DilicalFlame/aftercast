@@ -13,7 +13,7 @@
   import Card from "./Card.svelte";
   import Side from "./Side.svelte";
   import Online from "./Online.svelte";
-  import { under, words as hay } from "./assets.js";
+  import { under, words as hay, stars, tagged } from "./assets.js";
   let { place, on } = $props();
 
   let all = $state.raw(null), sources = $state.raw([]), online = $state(false), job = $state.raw(null);
@@ -51,7 +51,7 @@
   let shown = $derived.by(() => {
     let list = all ?? [];
     if (folder) list = list.filter(a => under(a.branch, folder));
-    if (kind) list = list.filter(a => a.kind === kind);
+    if (kind) list = list.filter(a => (kind === "stars" ? stars(a) : a.kind === kind));
     if (meant) { const at = new Map(meant.map((id, i) => [id, i])); return list.filter(a => at.has(a.id)).sort((a, b) => at.get(a.id) - at.get(b.id)); }
     const ws = q.toLowerCase().split(/\s+/).filter(Boolean);
     return ws.length ? list.filter(a => ws.every(w => hay(a).includes(w))) : list;
@@ -88,6 +88,9 @@
     if (text.trim() === (a.caption ?? "")) return;
     try { const got = await api("/api/assets/caption", { id: a.id, caption: text }); all = all.map(x => (x.id === a.id ? { ...x, caption: got.caption } : x)); } catch (e) { fail(e); }
   }
+  async function tag(a, n, c) { // its stars and its colour: every project sees them
+    try { await api("/api/assets/tag", { ids: [a.id], stars: n, colour: c }); all = all.map(x => (x.id === a.id ? tagged(x, n, c) : x)); } catch (e) { fail(e); }
+  }
   const openFile = (a, where) => api("/api/assets/open", { id: a.id, folder: where }).catch(fail);
   // The open projects it can go into.
   let projects = $derived(shell.tabs.filter(t => t.id.startsWith("editor/")).map(t => ({ name: decodeURIComponent(t.id.slice(7)), title: t.title, id: t.id })));
@@ -117,7 +120,7 @@
     "file-words": [() => (writing = true), () => picked.length === 1 && picked[0].kind !== "audio"], "choose-all": () => (picks = shown.map(a => a.id)),
   }));
   const more = el => { const io = new IntersectionObserver(s => { if (s[0].isIntersecting) limit += 120; }, { root: scroller, rootMargin: "900px" }); io.observe(el); return () => io.disconnect(); };
-  const KINDS = [["", "All kinds"], ["image", "Pictures"], ["video", "Videos"], ["gif", "GIFs"], ["audio", "Sounds"]];
+  const KINDS = [["", "All kinds"], ["image", "Pictures"], ["video", "Videos"], ["gif", "GIFs"], ["audio", "Sounds"], ["stars", "With stars"]];
 </script>
 
 <svelte:window onkeydown={keys} />
@@ -148,7 +151,7 @@
         {#if all && !shown.length}<div class="none"><h2>{all.length ? "Nothing like that here" : "Nothing in it yet"}</h2>{#if all.length && q && !meant}<button class="btn raised" onclick={() => meaning()}>Find by what they show</button><button class="btn" onclick={() => { online = true; asked++; }}>Look online</button>{:else if !all.length}<button class="btn next" onclick={() => files.click()}><Icon name="plus" size={18} />Add files</button><button class="btn" onclick={() => (online = true)}>Look online</button>{/if}</div>{/if}
         <span class="rest"></span>
       </div>
-      {#if picked.length}<Side {picked} {projects} {use} {called} bind:writing {caption} {remove} onmove={e => moving(e, picked)} open={openFile} />{/if}
+      {#if picked.length}<Side {picked} {projects} {use} {called} bind:writing {caption} {remove} onmove={e => moving(e, picked)} open={openFile} {tag} />{/if}
     </div>
   {/if}
 </div>

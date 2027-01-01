@@ -56,6 +56,11 @@ export const ui = $state({
   folder: null, draft: "", pasted: [], fresh: false, steps: -1, noScope: false, // the open project; the talk with Claude
   playing: false,
   pace: false, // the box for how fast a clip plays
+  viewer: null, // the file looked at over the picture: { f, from, to, at, front }; front: the keys are its own
+  fitting: null, // four marks are set: what is to give way is asked
+  reading: "", // the file that is to be read in another way
+  scenes: "", // the clip whose cuts are looked for
+  missing: false, // files of the timeline are not where they were
   some: false, // the list of what to paste of a copied clip
   going: false, // the time under the picture is typed
   note: "", // the marker whose words are written

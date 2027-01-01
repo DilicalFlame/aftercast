@@ -7,7 +7,7 @@
   import Choose from "../ui/Choose.svelte";
   import Icon from "../ui/Icon.svelte";
 
-  const PLACES = [["video", "The video"], ["clip", "A clip in hand"], ["pick", "A stretch chosen"], ["cut", "A cut that is open"], ["words", "The words"], ["check", "Check"], ["shorts", "Shorts"], ["motion", "Motion"], ["live", "While you stream"], ["record", "While you record"], ["player", "The player"], ["overlays", "Overlays"], ["library", "Library"], ["app", "Everywhere"]];
+  const PLACES = [["video", "The video"], ["clip", "A clip in hand"], ["pick", "A stretch chosen"], ["cut", "A cut that is open"], ["viewer", "A file looked at"], ["words", "The words"], ["check", "Check"], ["shorts", "Shorts"], ["motion", "Motion"], ["live", "While you stream"], ["record", "While you record"], ["player", "The player"], ["overlays", "Overlays"], ["library", "Library"], ["app", "Everywhere"]];
   // With a clip or a stretch in hand, the keys of the whole video go on working.
   const UNDER = { clip: "video", pick: "video", words: "video", check: "video" };
   loadActions().catch(fail);

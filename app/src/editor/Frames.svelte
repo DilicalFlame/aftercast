@@ -1,7 +1,7 @@
 <script>
   // The frames a slip or a slide changes, large over the picture while it goes on.
   import { ax } from "./core.svelte.js";
-  import { sourceAt, beside, clipById, clipUrl, media, nameOf, seq } from "./seq.svelte.js";
+  import { fileAt, sourceAt, beside, clipById, clipUrl, media, nameOf, seq } from "./seq.svelte.js";
   let { held } = $props();
   const frame = () => 1 / (seq()?.fps || 30);
   const first = c => ({ c, at: c.from || 0 }), last = c => ({ c, at: sourceAt(c, ax(c.end) - ax(c.start) - frame()) });
@@ -10,14 +10,13 @@
   let all = $derived(!c ? [] : held.how === "slip" ? [first(c), last(c)] : [before && last(before), first(c), last(c), after && first(after)].filter(Boolean));
   const seen = f => ["video", "image", "gif"].includes(media(f.c)?.kind);
   // A video goes to its second, the newest asked for when it has found the one before.
-  const seek = at => el => { const t = at + (media_(el) || 0); const go = () => { if (Math.abs(el.currentTime - t) > 0.005) el.currentTime = t; }; if (el.seeking) el.onseeked = go; else go(); };
-  const media_ = el => +el.dataset.from;
+  const seek = t => el => { const go = () => { if (Math.abs(el.currentTime - t) > 0.005) el.currentTime = t; }; if (el.seeking) el.onseeked = go; else go(); };
 </script>
 
 {#if all.some(seen)}
 <div class="frames">
   {#each all as f, i (i)}{#if seen(f)}<figure>
-    {#if media(f.c).kind === "video"}<video src={clipUrl(f.c)} data-from={media(f.c).from || 0} muted preload="auto" {@attach seek(f.at)}></video>{:else}<img src={clipUrl(f.c)} alt="">{/if}
+    {#if media(f.c).kind === "video"}<video src={clipUrl(f.c)} muted preload="auto" {@attach seek(fileAt(f.c, f.at))}></video>{:else}<img src={clipUrl(f.c)} alt="">{/if}
     <figcaption title={nameOf(f.c)}>{nameOf(f.c)}</figcaption></figure>{/if}{/each}
 </div>
 {/if}

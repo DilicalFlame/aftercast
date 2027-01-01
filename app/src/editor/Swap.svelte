@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { app, ui, api, fail, start, clock, toEdit, lineAt, playSpan, audio, seekTo } from "./core.svelte.js";
   import { clipById, alternatives, tryAsset, library, findIn, forgetLibrary, clipUrl, media, nameOf } from "./seq.svelte.js";
+  import { lookAtAsset } from "./files.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import Choose from "../ui/Choose.svelte";
 
@@ -82,7 +83,7 @@
       <div><small>{clock(toEdit(begin), 0)} to {clock(toEdit(end), 0)}</small><h2>{on ? name(on) : c ? nameOf(c) : "Nothing chosen yet"}</h2>
         <button class="quiet" onclick={() => (audio.paused ? playSpan(begin, end, { loop: true }) : (audio.pause(), seekTo(begin)))}><Icon name="play" size={16} />Hear your voice here</button></div>
     </div>
-    <div class="row"><button class="btn next bare" disabled={!on || bringing} onclick={use}>{bringing ? "Bringing it in" : sounds ? "Use this sound" : "Use this picture"}</button><button class="btn bare" onclick={close}>{c ? "Keep the old one" : "Cancel"}</button></div>
+    <div class="row"><button class="btn next bare" disabled={!on || bringing} onclick={use}>{bringing ? "Bringing it in" : sounds ? "Use this sound" : "Use this picture"}</button>{#if on && !on.item && ["video", "audio"].includes(on.kind) && !c}<button class="btn bare" title="Look at it with an in and an out, then put that part in" onclick={() => { const id = on.id; close(); lookAtAsset(id); }}>Use a part</button>{/if}<button class="btn bare" onclick={close}>{c ? "Keep the old one" : "Cancel"}</button></div>
   </div>
 </section>
 
@@ -98,7 +99,7 @@
   .grid i { position: absolute; left: 10px; bottom: 9px; display: flex; gap: 5px; align-items: center; padding: 2px 8px; border-radius: 8px; background: #101011cc; color: #f6f5f2; font: 500 13px var(--ui); }
   .sounds { grid-template-columns: 1fr 1fr; } .sounds button { aspect-ratio: auto; height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 16px; text-align: left; font-weight: 500; } .sounds span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } small { color: var(--dim); }
   .grid .none { grid-column: 1 / -1; }
-  .view { min-width: 0; display: flex; flex-direction: column; gap: 14px; } .big { position: relative; aspect-ratio: 16/9; border-radius: 22px; overflow: hidden; background: var(--panel); min-height: 0; flex: 0 1 auto; } .big img, .big video { width: 100%; height: 100%; object-fit: cover; }
+  .view { min-width: 0; min-height: 0; padding-bottom: 12px; display: flex; flex-direction: column; gap: 14px; } .big { position: relative; aspect-ratio: 16/9; border-radius: 22px; overflow: hidden; background: var(--panel); min-height: 0; flex: 0 1 auto; } .big img, .big video { width: 100%; height: 100%; object-fit: cover; }
   .big p { position: absolute; left: 5%; right: 5%; bottom: 6%; margin: 0; text-align: center; color: #fff; font-size: 24px; font-weight: 600; text-shadow: 0 0 4px #000, 0 2px 2px #000; }
-  .about { display: flex; gap: 16px; align-items: flex-start; } .about img { width: 150px; aspect-ratio: 16/9; object-fit: cover; border-radius: 16px; } h2 { font: 700 21px var(--head); margin: 1px 0; } .about .quiet { margin-left: -10px; } .view .row { gap: 4px; }
+  .about { display: flex; gap: 16px; align-items: flex-start; } .about img { width: 150px; aspect-ratio: 16/9; object-fit: cover; border-radius: 16px; } h2 { font: 700 21px var(--head); margin: 1px 0; } .about .quiet { margin-left: -10px; } .view .row { gap: 4px; flex: none; } .about { flex: none; }
 </style>

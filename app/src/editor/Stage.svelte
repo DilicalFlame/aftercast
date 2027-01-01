@@ -7,7 +7,8 @@
   import { everyFrame } from "./frames.js";
   import { app, ui, audio, toEdit } from "./core.svelte.js";
   import { add, addFile, penDone, pathOf, reshape } from "./elements.svelte.js";
-  import { tlx, rate, laid, lanes, scenesTrack, trans, moved, media, showClip, keyed, clipUrl, mixer, sync, choose, transform, place as placeAll, picked, trackOf, saveNow, trySeq } from "./seq.svelte.js";
+  import { shape, unturned, wrapped } from "./seq/reading.js";
+  import { tlx, fileAt, fileRate, laid, lanes, scenesTrack, trans, moved, media, showClip, keyed, clipUrl, mixer, sync, choose, transform, place as placeAll, picked, trackOf, saveNow, trySeq } from "./seq.svelte.js";
 
   // live: always drawn, never the rendered preview. view: the view it plays in.
   let { live = false, view = "edit" } = $props();
@@ -93,7 +94,9 @@
     return out;
   }
   // The part of its source that shows, and its flips.
-  const viewbox = c => (c.crop ? `inset(${c.crop[1] * 100}% ${(1 - c.crop[0] - c.crop[2]) * 100}% ${(1 - c.crop[1] - c.crop[3]) * 100}% ${c.crop[0] * 100}%)` : null);
+  const viewbox = c => { if (!c.crop) return null; const p = unturned(c.crop, media(c)?.read?.turn); return `inset(${p[1] * 100}% ${(1 - p[0] - p[2]) * 100}% ${(1 - p[1] - p[3]) * 100}% ${p[0] * 100}%)`; };
+  // How what it plays is drawn: moved, flipped, and read as it was told to be.
+  const drawn = (c, m, inner) => { const way = inner + flip(c), box = viewbox(c); return (wrapped(m, way) || `transform:${way};`) + (box ? `object-view-box:${box};` : ""); };
   const flip = c => (c.flip_x || c.flip_y ? ` scale(${c.flip_x ? -1 : 1}, ${c.flip_y ? -1 : 1})` : "");
 
   // Its filters as CSS has them, the transition's blur with them.
@@ -271,14 +274,14 @@
       {@const m = tried ? { kind: tried.kind, from: tried.start || 0, found: true } : media(l.c)}
       {@const src = tried ? `asset/file/${tried.id}` : clipUrl(l.c)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="layer" data-clip={l.role === "in" ? l.c.id : null} onpointerdown={e => grab(e, l.c.id, "move")} class:over={!l.scene} class:boxed={!!l.c.place?.[3]} class:text={!!l.c.text && !l.c.file} class:passive={l.c.style?.kind === "overlay"} class:still={still(l.c.id)} style={place(l)} style:rotate={l.c.rotate ? l.c.rotate + "deg" : null} style:transform={s.outer + tiltOf(l)} style:opacity={s.op * an.op} style:translate={an.x || an.y ? `${an.x}px ${an.y}px` : null} style:scale={an.k === 1 ? null : an.k} style:clip-path={s.clip || null} style:filter={filters(l.c, s.blur)} ondblclick={() => showClip(l.c.id)}>
+      <div class="layer" data-clip={l.role === "in" ? l.c.id : null} onpointerdown={e => grab(e, l.c.id, "move")} class:over={!l.scene} class:boxed={!!l.c.place?.[3]} class:text={!!l.c.text && !l.c.file} class:passive={l.c.style?.kind === "overlay"} class:still={still(l.c.id)} style={place(l) + (wrapped(m) ? ";container-type:size;" + shape(m) : "")} style:rotate={l.c.rotate ? l.c.rotate + "deg" : null} style:transform={s.outer + tiltOf(l)} style:opacity={s.op * an.op} style:translate={an.x || an.y ? `${an.x}px ${an.y}px` : null} style:scale={an.k === 1 ? null : an.k} style:clip-path={s.clip || null} style:filter={filters(l.c, s.blur)} ondblclick={() => showClip(l.c.id)}>
         {#if l.c.fit === "contain" && m?.kind !== "audio"}<img class="bg" src={tried ? `asset/thumb/${tried.id}` : src} alt="" />{/if}
         {#if l.c.text && !l.c.file}
           <div class="title">{#each l.c.text.trim().split("\n") as line}<p>{line}</p>{/each}</div>
         {:else if m?.kind === "video"}
-          <video {src} data-at={l.a} data-rate={tried ? 1 : rate(l.c)} data-from={(m.from || 0) + (tried ? 0 : l.c.from || 0)} muted preload="auto" style:transform={s.inner + flip(l.c)} style:object-view-box={viewbox(l.c)} class:whole={l.c.fit === "contain"} disablepictureinpicture></video>
+          <video {src} data-at={l.a} data-rate={tried ? 1 : fileRate(l.c)} data-from={tried ? m.from : fileAt(l.c, l.c.from || 0)} muted preload="auto" style={drawn(l.c, m, s.inner)} class:whole={l.c.fit === "contain"} disablepictureinpicture></video>
         {:else if m}
-          <img {src} alt="" style:transform={s.inner + flip(l.c)} style:object-view-box={viewbox(l.c)} class:whole={l.c.fit === "contain" || !l.scene} />
+          <img {src} alt="" style={drawn(l.c, m, s.inner)} class:whole={l.c.fit === "contain" || !l.scene} />
         {/if}
       </div>
     {/each}

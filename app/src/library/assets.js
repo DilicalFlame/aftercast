@@ -2,6 +2,11 @@
 export const under = (branch, folder) => branch === folder || branch.startsWith(folder + "/");
 const kept = new WeakMap();
 export const words = a => { let w = kept.get(a); if (!w) kept.set(a, (w = [a.title, a.caption, a.branch, a.tags, a.kind, a.source].join(" ").toLowerCase())); return w; };
+// Its stars and its colour, kept among its tags: `stars-4, colour-blue`.
+export const stars = a => +(/\bstars-(\d)/.exec(a.tags)?.[1] ?? 0);
+export const colour = a => /\bcolour-(\w+)/.exec(a.tags)?.[1] ?? "";
+export const COLOURS = { yellow: "var(--marigold)", blue: "var(--sky)", green: "var(--moss)", pink: "var(--rose)" };
+export const tagged = (a, n, c) => ({ ...a, tags: [...(a.tags ?? "").split(", ").filter(t => t && !/^(stars|colour)-/.test(t)), n && `stars-${n}`, c && `colour-${c}`].filter(Boolean).join(", ") });
 export const name = a => a.caption || a.title?.replace(/\.\w{2,4}$/, "").replace(/_/g, " ") || "Untitled";
 export const terms = (license, free) => (!license ? "Your own, or not known" : free ? "Free to use" : /\bnc\b/i.test(license) ? "Free with credit, not for money" : /\bnd\b/i.test(license) ? "Free with credit, unchanged" : "Free to use with credit");
 export const free = license => /cc0|pdm|public ?domain|pexels|pixabay/i.test(license ?? "");

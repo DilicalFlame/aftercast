@@ -4,6 +4,7 @@ import { tick } from "svelte";
 import { can, placed } from "../ui/actions.svelte.js";
 import { fillScreen } from "../ui/Full.svelte";
 import { app, audio, ax, cutLines, holdK, jog, lineAt, mark, openPanel, panelShown, pickDo, pickOn, play, q, reveal, reviewDo, scriptRows, seekTo, select, setHalf, setMode, setPick, show, shuttle, stepBack, stepFrame, toEdge, toggle, total, ui, un, view, zoom } from "./core.svelte.js";
+import { put as putFile } from "./files.svelte.js";
 import { closePop } from "./pop.js";
 import { freeze, media, rejoin, runs, through, addClip, addTitle, addTrack, canPaste, choose, closeGaps, laid, pickAhead, toMarker, toggleLink, lead, soundOf, halves, byTime, scenesTrack, slip, trimHere, clipById, copyClips, copyPart, duplicate, group, order, pasteClip, pick, picked, removeClip, setSnap, soundOnly, split, swap, tlx, toggleKey } from "./seq.svelte.js";
 
@@ -12,7 +13,7 @@ placed(() => {
   if (ui.view === "motion") return ["motion"];
   if (ui.view === "videos") return ["shorts"];
   if (ui.view !== "edit" || !app.P?.ready) return ["elsewhere"];
-  return [ui.cut && "cut", pickOn() && "pick", !pickOn() && picked().length && "clip", panelShown("review") && "check", panelShown("words") && "words", "video"].filter(Boolean);
+  return [ui.cut && "cut", ui.viewer?.front && !ui.cut && "viewer", pickOn() && "pick", !pickOn() && picked().length && "clip", panelShown("review") && "check", panelShown("words") && "words", "video"].filter(Boolean);
 });
 
 const now = () => audio.currentTime;
@@ -56,6 +57,7 @@ can("video", {
   "marker-on": [() => toMarker(1), () => byTime().length], "marker-back": [() => toMarker(-1), () => byTime().length], "marker-note": [() => { const t = ax(now()), x = byTime().sort((a, b) => Math.abs(a.at - t) - Math.abs(b.at - t))[0]; ui.note = x.m.id; }, () => byTime().length], markers: () => openPanel("markers"),
   link: [toggleLink, () => hand() && clip() && (halves(clip()).length || picked().length > 1)], "voice-first": [() => lead(heardAt(), 0.5), () => heardAt()], "picture-first": [() => lead(heardAt(), -0.5), () => heardAt()],
   speed: [() => (ui.pace = true), () => hand() && picked().some(id => runs(clipById(id)))], freeze: [() => freeze(clip().id), () => hand() && clip() && clip().track && media(clip())?.kind === "video"], rejoin: [() => rejoin(), () => through().size],
+  "put-in": [() => putFile(true), () => ui.viewer], "put-over": [() => putFile(false), () => ui.viewer],
   "paste-some": [() => (ui.some = true), () => hand() && canPaste()],
   "pick-ahead": [() => pickAhead(), () => app.Q?.seq.clips.length], "pick-ahead-all": [() => pickAhead(true), () => app.Q?.seq.clips.length],
   "line-cut": [() => { const c = here(); cutLines(c.n, c.n, c.cut); }, () => here() && !here().noise], "line-write": [() => { const n = here().n; ui.sel = n; ui.rewrite = n; }, here],

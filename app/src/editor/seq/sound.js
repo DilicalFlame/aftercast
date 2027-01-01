@@ -2,7 +2,7 @@
 import { app, lineAt, toEdit, ui } from "../core.svelte.js";
 import { curve } from "./curves.js";
 import { pitcher } from "./pitch.js";
-import { clipUrl, crossings, lanes, rate, sourceAt } from "./clips.svelte.js";
+import { crossings, fileAt, fileRate, heardUrl, lanes, sourceAt } from "./clips.svelte.js";
 
 /* ---- the sound tracks, heard live ---- */
 // `t`: the second of it that is due, and how fast it plays.
@@ -40,7 +40,7 @@ export function mixer() {
         const over = crossings(track.id);
         for (const x of lanes(track.id)) {
           if (now < x.a || now >= x.b) continue;
-          const url = clipUrl(x.c) + "#" + x.c.id; // two of one sound at once are two players
+          const url = heardUrl(x.c) + "#" + x.c.id; // two of one sound at once are two players
           on.add(url);
           let p = sounds.get(url);
           if (!p) sounds.set(url, (p = player(url)));
@@ -56,8 +56,8 @@ export function mixer() {
           a.loop = !!x.c.loop; p.pan.value = Math.max(-1, Math.min(1, x.c.pan ?? 0));
           p.gain.value = Math.max(0, ((x.c.gain ?? 1) * (track.gain ?? 1) * (x.c.duck && speaking ? 0.55 : 1) * fade) / Math.max(1, Q.seq.voice ?? 1));
           a.preservesPitch = !x.c.tape; pitched(p, x.c.pitch ?? 0);
-          let want = sourceAt(x.c, now - x.a); if (a.loop && a.duration) want %= a.duration;
-          sync(a, want, playing, rate(x.c));
+          let want = fileAt(x.c, sourceAt(x.c, now - x.a)); if (a.loop && a.duration) want %= a.duration;
+          sync(a, want, playing, fileRate(x.c));
         }
       }
       for (const [url, p] of sounds) if (!on.has(url) && !p.a.paused) p.a.pause();

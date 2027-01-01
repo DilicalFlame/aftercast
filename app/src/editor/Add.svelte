@@ -5,10 +5,12 @@
   import Icon from "../ui/Icon.svelte";
   import { app, ui, audio, ax, api, start, fail, toast, clock } from "./core.svelte.js";
   import { add, fonts, loadFonts, installFonts, paint, SHAPES, OVERLAYS, STICKERS, addSticker, TEMPLATES, addTemplate, favorites, loadFavorites, addFavorite, removeFavorite } from "./elements.svelte.js";
-  import { pick, addClip, addTitle, scenesTrack, forgetLibrary, addImport, change, tlx } from "./seq.svelte.js";
+  import { pick, addClip, addTitle, scenesTrack, forgetLibrary, change, tlx } from "./seq.svelte.js";
   import { menu } from "./pop.js";
+  import Files from "./Files.svelte";
 
-  let tab = $state("text");
+  let tab = $state(localStorage.getItem("add") ?? "text");
+  $effect(() => localStorage.setItem("add", tab));
   onMount(() => { loadFonts().catch(() => {}); loadFavorites().catch(() => {}); });
   $effect(() => { if (app.job && !app.job.running && app.job.kind === "fonts") loadFonts().catch(() => {}); });
   const TEXTS = [
@@ -28,23 +30,6 @@
   const place = a => { const t = over(); if (t) addClip(t.id, audio.currentTime, a); };
   const sound = kind => pick(true, a => { const T = app.Q.seq.tracks.filter(x => x.kind === "audio"), t = T.find(x => (kind === "music") === /music/i.test(x.name) && x.id !== "a1") ?? T.at(-1); if (t) addClip(t.id, audio.currentTime, a); }, { first: kind === "music" ? "music" : "" });
 
-  /* ---- the project's own files: brought in, placed, and kept in the library ---- */
-  let files = $state([]), bringing = $state(""), over_ = $state(false);
-  const reload = () => api("api/import").then(got => (files = got.files), fail);
-  $effect(() => { if (tab === "files") reload(); });
-  async function take(list) {
-    for (const f of [...list]) {
-      bringing = f.name;
-      try {
-        const r = await fetch("api/import?name=" + encodeURIComponent(f.name), { method: "POST", headers: { "x-aftercast": "1" }, body: f });
-        if (!r.ok) throw new Error(await r.text());
-      } catch (e) { fail(e); }
-    }
-    bringing = ""; reload();
-  }
-  const src = f => "media/import?name=" + encodeURIComponent(f.name);
-  const fileMenu = (e, f) => { e.preventDefault(); e.stopPropagation(); menu(e, [["Put it at the playhead", () => addImport(f)], ["Keep it in the library, for every project", () => api("api/import/keep", { name: f.name }).then(() => toast("In your library, under favorites."), fail)], "-", ["Remove it from the project", () => api("api/import/remove", { name: f.name }).then(reload, fail)]]); };
-
   // Stickers brought in from Telegram: the library's own branch, looked at again after a job.
   let stickers = $state([]);
   $effect(() => { if (tab === "stickers" && !app.job?.running) api("api/assets").then(got => { forgetLibrary(); stickers = got.assets.filter(a => a.branch === "stickers").reverse(); }, fail); });
@@ -59,6 +44,7 @@
 
 <div class="phead"><h2>Add</h2></div>
 <div class="chips strip">{#each [["text", "Text"], ["shapes", "Shapes"], ["stickers", "Stickers"], ["effects", "Effects"], ["files", "Files"], ["saved", "Saved"]] as [v, t]}<button aria-pressed={tab === v} onclick={() => (tab = v)}>{t}</button>{/each}</div>
+{#if tab === "files"}<Files {place} />{:else}
 <div class="pbox">
   {#if tab === "text"}
     <button class="btn small next" onclick={() => add(item(["Your text", "Inter", 72, 700]))}><Icon name="plus" size={18} />Add a text box</button>
@@ -83,20 +69,6 @@
     <div class="grid two">{#each Object.entries(OVERLAYS) as [overlay, name]}<button class="tile pic" draggable="true" ondragstart={e => carry(e, { kind: "overlay", overlay })} onclick={() => add({ kind: "overlay", overlay })}><canvas use:art={{ kind: "overlay", overlay, color: overlay === "leak" || overlay === "tint" ? "#ff9a3c" : overlay === "border" ? "#ffffff" : "#000000" }}></canvas><small>{name}</small></button>{/each}</div>
     <h3>Sound</h3>
     <div class="grid two"><button class="tile low" onclick={() => sound("")}><Icon name="spark" size={18} />A sound</button><button class="tile low" onclick={() => sound("music")}><Icon name="music" size={18} />Music</button></div>
-  {:else if tab === "files"}
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="drop" class:over={over_} ondragover={e => { e.preventDefault(); over_ = true; }} ondragleave={() => (over_ = false)} ondrop={e => { e.preventDefault(); over_ = false; if (e.dataTransfer.files.length) take(e.dataTransfer.files); }}>
-      <div class="two_"><label class="btn small next"><Icon name="plus" size={18} />{bringing ? "Bringing it in" : "Bring in a file"}<input type="file" accept="video/*,audio/*,image/*,.mkv" multiple hidden disabled={!!bringing} onchange={e => { take(e.target.files).then(() => (e.target.value = "")); }} /></label>
-        <button class="btn small raised bare" onclick={() => pick(false, place)}>From the library</button></div>
-      <div class="grid two">
-        {#each files as f (f.name)}
-          <button class="tile pic" draggable="true" title={f.name} ondragstart={e => { tlx.carried = f; e.dataTransfer.setData("application/x-import", JSON.stringify(f)); }} ondragend={() => (tlx.carried = null)} onclick={() => addImport(f)} oncontextmenu={e => fileMenu(e, f)}>
-            {#if f.kind === "video"}<!-- svelte-ignore a11y_media_has_caption --><video src="{src(f)}#t=0.5" preload="metadata" muted draggable="false"></video>{:else if f.kind === "audio"}<Icon name="music" size={26} />{:else}<img src={src(f)} alt="" loading="lazy" draggable="false" />{/if}
-            <small>{f.name}{f.len ? ", " + clock(f.len, 0) : ""}</small></button>
-        {/each}
-      </div>
-      {#if !files.length}<p class="none">Pictures, videos and sounds for this project. Drop them here.</p>{/if}
-    </div>
   {:else}
     <h3>Ready made</h3>
     <div class="grid two">{#each Object.keys(TEMPLATES) as name}<button class="tile low" onclick={() => addTemplate(name)}>{name}</button>{/each}</div>
@@ -106,6 +78,7 @@
     {:else}<p class="none">Right click a clip, then "Save to the library", and it is here in every project.</p>{/each}
   {/if}
 </div>
+{/if}
 {#if ["text", "shapes", "effects"].includes(tab)}<p class="hint">Drag one onto the picture, or click to add it at {clock(ax(now), 0)}.</p>{/if}
 
 <style>
@@ -115,10 +88,8 @@
   .tile { position: relative; min-height: 84px; border-radius: 16px; background: var(--page); display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 21px; overflow: hidden; padding: 6px; text-align: center; line-height: 1.15; }
   .tile:hover, .tile.on { background: var(--raised); } .tile.on { box-shadow: inset 0 0 0 2px var(--marigold); }
   .low { min-height: 56px; font: 600 15px var(--ui); } .sq { min-height: 0; aspect-ratio: 1.12; flex-direction: column; gap: 4px; } .sq canvas, .sq img { max-width: 74%; max-height: 74%; object-fit: contain; }
-  .pic { aspect-ratio: 16/9; min-height: 0; padding: 0; } .pic canvas, .pic img, .pic video { width: 100%; height: 100%; object-fit: cover; } .pic canvas { background: linear-gradient(135deg, #8a8a8f, #5c5c62); }
+  .pic { aspect-ratio: 16/9; min-height: 0; padding: 0; } .pic canvas, .pic img { width: 100%; height: 100%; object-fit: cover; } .pic canvas { background: linear-gradient(135deg, #8a8a8f, #5c5c62); }
   small { font: 500 13.5px var(--ui); color: var(--dim); } .pic small { position: absolute; left: 8px; bottom: 7px; max-width: calc(100% - 16px); padding: 2px 8px; border-radius: 8px; background: #101011cc; color: #f6f5f2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   h3 { font: 600 15.5px var(--ui); margin: 16px 8px 0; } h3:first-child { margin-top: 6px; }
-  .two_ { display: flex; flex-wrap: wrap; gap: 6px; } label { cursor: pointer; }
-  .drop { min-height: 100%; border-radius: 16px; } .drop.over { outline: 2px dashed var(--marigold); }
   .hint { color: var(--dim); font-size: 14px; margin: 0; padding: 8px 20px 14px; }
 </style>

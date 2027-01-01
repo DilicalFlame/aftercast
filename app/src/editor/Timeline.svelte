@@ -7,7 +7,7 @@
   import { onMount, untrack } from "svelte";
   import { view, zoom, app, ui, nr, tl, audio, ax, un, seekTo, clock, toEdit } from "./core.svelte.js";
   import { menu } from "./pop.js";
-  import { tlx, clipById, beside, clipsOn, media, scenesTrack, clipMenu, cutMenu, replaceMenu, through, laneMenu, aim, aimed as lit, soundOf, crossings, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, addImport, picked, choose, setWaits, dB, gainOf, setVoice, live, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
+  import { tlx, clipById, beside, clipsOn, media, scenesTrack, clipMenu, cutMenu, replaceMenu, lasts, through, laneMenu, aim, aimed as lit, soundOf, crossings, setTrack, addTitle, showClip, addTrack, pick, addClip, lanes, setTail, addImport, picked, choose, setWaits, dB, gainOf, setVoice, live, laid, soundOnly, setSnap, wayOf, nameOf, MOVED } from "./seq.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import { innerHeight } from "svelte/reactivity/window";
   import { sized } from "../ui/sized.svelte.js";
@@ -102,7 +102,7 @@
     const c = e.altKey && clipById(onto(e)); // with Alt it takes the place of a clip
     if (c) return (ghost = { x: X(c.start), w: X(c.end) - X(c.start), top: r.top, h: r.h - GAP, how: "overwrite" });
     const x = e.clientX - body.getBoundingClientRect().left;
-    ghost = { x, w: ((f.len ?? 5) / axis.span) * W, top: r.top, h: r.h - GAP, how: goes(e) };
+    ghost = { x, w: (lasts(f) / axis.span) * W, top: r.top, h: r.h - GAP, how: goes(e) };
   }
   $effect(() => { if (!tlx.carried) ghost = null; });
   function laneCtx(e, t) { e.preventDefault(); e.stopPropagation(); if (e.target.closest(".clip")) return; menu(e, laneMenu(e, t.id, at(e))); }
