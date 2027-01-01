@@ -1,0 +1,51 @@
+// The sound tracks, heard live beside the edit.
+import { app, lineAt, toEdit } from "../core.svelte.js";
+import { clipUrl, lanes } from "./clips.svelte.js";
+
+/* ---- the sound tracks, heard live ---- */
+export function sync(el, t, playing) {
+  if (el.readyState < 1) return;
+  if (playing) { if (el.paused) { el.currentTime = Math.max(0, t); el.play().catch(() => {}); } else if (Math.abs(el.currentTime - t) > 0.3) el.currentTime = Math.max(0, t); }
+  else { if (!el.paused) el.pause(); if (Math.abs(el.currentTime - t) > 0.04 && !el.seeking) el.currentTime = Math.max(0, t); }
+}
+// The sounds under the playhead, played beside the voice. Through Web Audio, so a level above 1
+// and a place between the speakers are heard as exported.
+export function mixer() {
+  const sounds = new Map(); // what a clip plays: its player, level and place
+  let out;
+  function player(url) {
+    out ??= new AudioContext();
+    const a = new Audio(url), pan = out.createStereoPanner(), gain = out.createGain();
+    a.preload = "auto"; out.createMediaElementSource(a).connect(pan).connect(gain).connect(out.destination);
+    return { a, pan: pan.pan, gain: gain.gain };
+  }
+  return {
+    // `t`: the second of the recording; `live` false: none of them (the render has them in it).
+    // ponytail: with a short open, toEdit is that short's, so music begun before it starts over.
+    play(t, playing, live = true) {
+      const Q = app.Q, now = toEdit(t), on = new Set();
+      if (Q && live) for (const track of Q.seq.tracks) {
+        if (track.kind !== "audio" || track.off) continue;
+        for (const x of lanes(track.id)) {
+          if (now < x.a || now >= x.b) continue;
+          const url = clipUrl(x.c) + "#" + x.c.id; // two of one sound at once are two players
+          on.add(url);
+          let p = sounds.get(url);
+          if (!p) sounds.set(url, (p = player(url)));
+          const a = p.a;
+          if (playing && out.state === "suspended") out.resume();
+          // Its level, its track's, against the voice's (a voice above 1 is heard as the rest lower).
+          const line = app.P.chunks[lineAt(t) - 1], speaking = line && !line.cut && t < line.e + 0.5;
+          const k = now - x.a, len = x.b - x.a, ease = (f, min) => Math.max(min, Math.min(f ?? 0, len / 2));
+          const fade = Math.max(0, Math.min(1, k / ease(x.c.fade_in, 0.01), (len - k) / ease(x.c.fade_out, 0.02)));
+          a.loop = !!x.c.loop; p.pan.value = Math.max(-1, Math.min(1, x.c.pan ?? 0));
+          p.gain.value = Math.max(0, ((x.c.gain ?? 1) * (track.gain ?? 1) * (x.c.duck && speaking ? 0.55 : 1) * fade) / Math.max(1, Q.seq.voice ?? 1));
+          let want = (x.c.from || 0) + (now - x.a); if (a.loop && a.duration) want %= a.duration;
+          sync(a, want, playing);
+        }
+      }
+      for (const [url, p] of sounds) if (!on.has(url) && !p.a.paused) p.a.pause();
+    },
+    close() { for (const p of sounds.values()) p.a.pause(); sounds.clear(); out?.close(); out = null; },
+  };
+}

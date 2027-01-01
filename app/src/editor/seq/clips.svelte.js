@@ -1,0 +1,61 @@
+// The timeline as it stands: its clips and tracks, where each lies, and which are in hand.
+import { app, saveSeq, toEdit, ui } from "../core.svelte.js";
+
+export const tlx = $state({
+  clip: null, // the clip in hand, by id
+  try: null, // { id, asset }: a replacement tried in a clip's place, not kept yet
+  sel: [], // every clip picked (Ctrl or Shift click adds), the one in hand among them
+  mode: "live", // the picture: drawn live, or the rendered preview
+  snap: localStorage.getItem("snap") !== "off", // what is dragged lines up with what is near
+});
+export const setMode = m => { tlx.mode = m; };
+export const setSnap = on => { tlx.snap = on; localStorage.setItem("snap", on ? "on" : "off"); };
+/* ---- levels, in decibels to the eye, as gains in the file ---- */
+export const dB = g => (g > 0.001 ? Math.round(20 * Math.log10(g) * 10) / 10 : -60);
+export const gainOf = d => (d <= -59.9 ? 0 : +Math.pow(10, d / 20).toFixed(4));
+export function setVoice(d, how = saveSeq) { const s = copy(); s.voice = gainOf(d); if (s.voice === 1) delete s.voice; how(s); }
+// A value on its way under a dragger: the page hears and shows it, nothing is kept yet. (The
+// rendered preview is of the old value, so the monitor goes live.)
+export function trySeq(seq) { app.Q = { ...app.Q, seq, preview: { ...app.Q.preview, stale: true } }; }
+export const live = set => ({ ontry: v => set(v, trySeq), onchange: v => set(v, saveSeq) }); // for a Num
+/* ---- the timeline as it stands ---- */
+export const seq = () => app.Q?.seq;
+export const clipsOn = id => (app.Q?.seq.clips ?? []).filter(c => c.track === id);
+export const clipById = id => app.Q?.seq.clips.find(c => c.id === id);
+export const trackOf = c => app.Q?.seq.tracks.find(t => t.id === c.track);
+export const media = c => app.Q?.media[c.id];
+// What a clip plays. The address says which, so a replaced clip (or one put back) is loaded anew.
+// A library file by its own address: a clip swapped a moment ago is not saved yet, and the
+// server would still give the old picture.
+export const clipUrl = c => c.asset != null ? `asset/file/${c.asset}` : `media/clip/${encodeURIComponent(c.id)}?v=${encodeURIComponent(c.file ?? "")}`;
+export const scenesTrack = () => [...(app.Q?.seq.tracks ?? [])].reverse().find(t => t.kind === "video" && !t.off)?.id;
+export const copy = () => JSON.parse(JSON.stringify(app.Q.seq));
+export const newId = p => p + Date.now().toString(36) + Math.floor(Math.random() * 36).toString(36);
+// A track's clips at the edit's seconds, each with its lane: one that overlaps others goes
+// in the first lane free of them, in the order they are listed, and a higher lane lies in
+// front. As the render has it (`lanes` in seq.rs).
+export function lanes(track, sec = toEdit) {
+  const taken = [];
+  return clipsOn(track).map(c => {
+    const a = sec(c.start), b = sec(c.end);
+    let lane = taken.findIndex(l => l.every(([x, y]) => b <= x + 0.01 || a >= y - 0.01));
+    if (lane < 0) lane = taken.push([]) - 1;
+    taken[lane].push([a, b]);
+    return { c, a, b, lane };
+  });
+}
+// The lowest lane in order: on the scenes track, the scenes one after another.
+export const laid = (track, sec = toEdit) => lanes(track, sec).filter(x => !x.lane && x.b - x.a > 0.02).sort((p, r) => p.a - r.a);
+/* ---- changing it ---- */
+// The clips picked: those added with Ctrl or Shift, else the one in hand.
+// (A selection holds while the clip in hand is in it: a clip made or split is in hand alone.)
+export const picked = () => (tlx.sel.includes(tlx.clip) ? tlx.sel : tlx.clip ? [tlx.clip] : []).filter(id => clipById(id));
+export function choose(id, more) {
+  ui.join = ""; if (!id) ui.moving = false;
+  const g = id && clipById(id)?.group, all = g ? app.Q.seq.clips.filter(c => c.group === g).map(c => c.id) : id ? [id] : [];
+  if (!more) { tlx.clip = id; tlx.sel = all; return; }
+  const have = picked();
+  tlx.sel = have.includes(id) ? have.filter(x => !all.includes(x)) : [...have, ...all.filter(x => !have.includes(x))];
+  tlx.clip = tlx.sel.at(-1) ?? null;
+}
+export const nameOf = c => (c.text ? c.text.split("\n")[0] : c.label || (media(c)?.name ?? c.id).split("/").pop());
