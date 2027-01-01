@@ -15,6 +15,7 @@
   import Tile from "./Tile.svelte";
   import Num from "./Num.svelte";
   import { wheelAlong, RULER } from "./wave.js";
+  import { everyFrame } from "./frames.js";
   import { add } from "./elements.svelte.js";
   import { saveSeq, openPanel, publish, loadPublish } from "./core.svelte.js";
 
@@ -28,14 +29,10 @@
   let W = $state(0), body = $state();
   // The axis as the waveform has it, followed every frame (it scrolls and zooms by itself).
   let axis = $state({ start: 0, span: 30, rev: 0, orig: false }), now = $state(0);
-  onMount(() => {
-    let id; const loop = () => {
-      id = requestAnimationFrame(loop);
-      now = audio.currentTime;
-      if (tl.start !== axis.start || tl.span !== axis.span || nr.rev !== axis.rev || ui.original !== axis.orig) axis = { start: tl.start, span: tl.span, rev: nr.rev, orig: ui.original };
-    }; loop();
-    return () => cancelAnimationFrame(id);
-  });
+  onMount(() => everyFrame(() => {
+    now = audio.currentTime;
+    if (tl.start !== axis.start || tl.span !== axis.span || nr.rev !== axis.rev || ui.original !== axis.orig) axis = { start: tl.start, span: tl.span, rev: nr.rev, orig: ui.original };
+  }));
   const X = s => ((ax(s) - axis.start) / axis.span) * W; // a second of the recording, in pixels from the left
   const s0c = id => app.Q.seq.clips.find(x => x.id === id);
 

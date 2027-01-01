@@ -2,6 +2,7 @@
   // A recording with no picture: its cover, in its series' colour, with the voice as it
   // plays and the words as they are said.
   import { app, audio, C, nr, lineAt } from "./core.svelte.js";
+  import { everyFrame } from "./frames.js";
   import { fit, loudest } from "./wave.js";
   import { cover, loadCover, withPicture } from "./cover.svelte.js";
   import { tint } from "../lib/projects.js";
@@ -10,10 +11,7 @@
 
   loadCover();
   let cv, said = $state([]), on = $state(-1);
-  $effect(() => {
-    let id; const loop = () => { id = requestAnimationFrame(loop); draw(); }; loop();
-    return () => cancelAnimationFrame(id);
-  });
+  $effect(() => everyFrame(draw));
   function draw() {
     if (!nr.peaks || !cv?.clientWidth) return;
     const t = audio.currentTime, g = fit(cv), d = devicePixelRatio || 1, one = 7 * d, n = Math.floor(cv.width / one), each = 0.12, k0 = Math.floor(t / each) - (n >> 1);

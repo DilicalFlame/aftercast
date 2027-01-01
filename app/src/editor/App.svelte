@@ -4,6 +4,7 @@
   import { menu } from "./pop.js";
   import { picked, putAsset, soundOnly } from "./seq.svelte.js";
   import { menuFor, editKey } from "./menus.js";
+  import { inSight } from "./frames.js";
   import Prepare from "./Prepare.svelte";
   import Edit from "./Edit.svelte";
   import Shorts from "./Shorts.svelte";
@@ -26,7 +27,7 @@
       if (q.t && app.P?.ready) seekTo(+q.t);
     }),
     put: a => loaded.then(() => putAsset(a)),
-    shown: on => { if (!on) { audio.pause(); if (document.fullscreenElement) document.exitFullscreen(); } },
+    shown: on => { inSight(on); if (!on) { audio.pause(); if (document.fullscreenElement) document.exitFullscreen(); } },
   }));
   $effect(() => { ui.video; ui.folder; ui.view; untrack(() => { if (app.P?.ready && (app.P.scope?.id ?? "full") !== scoped()) scope(); }); });
 

@@ -1,6 +1,7 @@
 <script>
   // What is in hand, at the right: a picture, a title, a shape, a sound, the way one picture
   // comes in after another, or with nothing chosen the whole video.
+  import { everyFrame } from "./frames.js";
   import { onMount } from "svelte";
   import { app, ui, toast, toEdit, audio } from "./core.svelte.js";
   import { tlx, clipById, trackOf, media, scenesTrack, change, removeClip, split, duplicate, MOVES, picked, keyed, into, setKeyed, toggleKey, align, spread, order, dB, gainOf, live, group, setCrop, trySeq, swap, hearClip, canHear, reverseClip, wayOf, trans, MOVED, LOOKS, lookOf, nameOf, clipUrl } from "./seq.svelte.js";
@@ -27,7 +28,7 @@
 
   // The playhead, followed: the values of an animated clip are those at it.
   let now = $state(0);
-  $effect(() => { let id; const f = () => { id = requestAnimationFrame(f); if (Math.abs(audio.currentTime - now) > 0.03) now = audio.currentTime; }; f(); return () => cancelAnimationFrame(id); });
+  $effect(() => everyFrame(() => { if (Math.abs(audio.currentTime - now) > 0.03) now = audio.currentTime; }));
   let k = $derived.by(() => { now; return c ? keyed(c, into(c)) : null; });
   let onKey = $derived.by(() => { now; return !!c?.keys?.some(y => Math.abs(y.at - into(c)) < 0.05); });
   let whole = $derived(c?.place ?? [0, 0, 1, scene ? 1 : 0]);

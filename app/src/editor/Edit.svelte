@@ -4,6 +4,7 @@
   import { onMount, untrack } from "svelte";
   import { app, ui, dock, audio, wantPicture, frame, clock, setMode, loadVideos, keepVideo, stepBack, panelShown } from "./core.svelte.js";
   import { wire } from "./wave.js";
+  import { everyFrame } from "./frames.js";
   import { tlx, preview, soundOnly, setMode as show } from "./seq.svelte.js";
   import { menu } from "./pop.js";
   import Icon from "../ui/Icon.svelte";
@@ -34,8 +35,7 @@
   let shape = $derived(((s = [1920, 1080]) => s[0] / s[1])(Q?.seq.size));
   onMount(() => {
     wire(detail, overview);
-    let id; const loop = () => { id = requestAnimationFrame(loop); frame(); follow(); }; loop();
-    return () => cancelAnimationFrame(id);
+    return everyFrame(() => { frame(); follow(); });
   });
 
   // The recording's picture follows the sound: one playhead for both.

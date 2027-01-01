@@ -1,12 +1,13 @@
 <script>
   // What shows at the playhead, the front one first: picked by a click, put over or under
   // by dragging a row onto another.
+  import { everyFrame } from "./frames.js";
   import Icon from "../ui/Icon.svelte";
   import { app, audio, ax, clock, saveSeq, keepVideo } from "./core.svelte.js";
   import { tlx, copy, choose, media, lanes, removeClip, picked, group, setTrack, scenesTrack, clipUrl, nameOf } from "./seq.svelte.js";
 
   let now = $state(0), held = $state(null), over = $state(null);
-  $effect(() => { let id; const tick = () => { if (Math.abs(audio.currentTime - now) > 0.03) now = audio.currentTime; id = requestAnimationFrame(tick); }; tick(); return () => cancelAnimationFrame(id); });
+  $effect(() => everyFrame(() => { if (Math.abs(audio.currentTime - now) > 0.03) now = audio.currentTime; }));
   let layers = $derived.by(() => (app.Q?.seq.tracks ?? []).filter(t => t.kind === "video").flatMap(t =>
     lanes(t.id).filter(x => now >= x.c.start && now < x.c.end).sort((a, b) => b.lane - a.lane).map(x => ({ c: x.c, track: t }))));
   let full = $derived(app.V?.items.find(x => x.item.kind === "full"));

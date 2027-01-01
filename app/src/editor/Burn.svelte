@@ -2,6 +2,7 @@
   // What is burned into a video: its captions, and the keys that were pressed. Drawn over
   // the picture as they will be, moved by dragging and sized with the wheel.
   import { untrack } from "svelte";
+  import { everyFrame } from "./frames.js";
   import { app, api, audio, toEdit } from "./core.svelte.js";
   // video: the video with its item. save: keeps a change of it. at: the second of the video,
   // else where the edit's player is. upright: over an upright frame.
@@ -13,7 +14,7 @@
     api("api/videos/burned?id=" + encodeURIComponent(id)).then(b => { if (live) burn = b; }, () => {});
     return () => { live = false; };
   });
-  $effect(() => { if (untrack(() => at) !== undefined) return; let id; const f = () => { id = requestAnimationFrame(f); const t = toEdit(audio.currentTime); if (Math.abs(t - now) > 0.03) now = t; }; f(); return () => cancelAnimationFrame(id); });
+  $effect(() => { if (untrack(() => at) !== undefined) return; return everyFrame(() => { const t = toEdit(audio.currentTime); if (Math.abs(t - now) > 0.03) now = t; }); });
   let pos = $derived(at ?? now);
   let cap = $derived(burn?.captions.find(c => pos >= c[0] && pos < c[1]));
   let words = $derived(cap ? burn.words.filter(w => w[0] >= cap[0] - 0.0005 && w[0] < cap[1]) : []); // the caption word by word

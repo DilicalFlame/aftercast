@@ -3,6 +3,7 @@
   // the recording in order; it plays here straight from the recording, as it will be
   // exported, and is exported on its own or with the rest.
   import { onMount, untrack } from "svelte";
+  import { everyFrame } from "./frames.js";
   import { app, ui, nr, C, audio, clock, api, fail, toast, start, change, sendAsk, askBusy, loadVideos, keepVideo, wantPicture, short, canAsk, typingIn, letGo, seekTo, saveSeq, stop, exporting, stepBack, show } from "./core.svelte.js";
   import { copy as seqCopy, preview, mixer } from "./seq.svelte.js";
   import { lim, r3, pts, withPts, view, moving, shaped, paintUp } from "./layers.js";
@@ -181,8 +182,8 @@
   // changed. A change to sounds alone waits for an export (they are played beside it here).
   onMount(() => { loadVideos().then(() => { if (app.V?.redraw && !app.job?.running) { toast("Updating the small preview. Export makes it full size."); preview(); } }); });
   onMount(() => { // on leaving, Edit is where this was looking
-    let id; const loop = () => { id = requestAnimationFrame(loop); frame(); }; loop();
-    return () => { cancelAnimationFrame(id); snd?.pause(); sounds.close(); if (source > 0 && app.P) seekTo(source); if (playing && ui.view !== "home") audio.play().catch(() => {}); };
+    const end = everyFrame(() => { frame(); return !!vid && !vid.paused; });
+    return () => { end(); snd?.pause(); sounds.close(); if (source > 0 && app.P) seekTo(source); if (playing && ui.view !== "home") audio.play().catch(() => {}); };
   });
   $effect(() => { if (!app.job?.running) wantPicture(); });
   // The picture by when it was made: the full size one replaces the small one when it is done.

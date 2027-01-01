@@ -4,6 +4,7 @@
   // preview played in step with the edit. With nothing on the timeline of a voice recording:
   // an empty storyboard to start from.
   import { onMount } from "svelte";
+  import { everyFrame } from "./frames.js";
   import { app, ui, audio, toEdit } from "./core.svelte.js";
   import { add, addFile, penDone, pathOf, reshape } from "./elements.svelte.js";
   import { tlx, laid, lanes, scenesTrack, trans, moved, media, showClip, keyed, clipUrl, mixer, sync, choose, transform, place as placeAll, picked, trackOf, saveNow, trySeq } from "./seq.svelte.js";
@@ -242,9 +243,8 @@
   let stage = $state(), pv = $state();
   const sounds = mixer();
   onMount(() => {
-    let id; const loop = () => { id = requestAnimationFrame(loop); step(); };
-    loop();
-    return () => { cancelAnimationFrame(id); sounds.close(); };
+    const end = everyFrame(step);
+    return () => { end(); sounds.close(); };
   });
   function step() {
     const now = toEdit(audio.currentTime), playing = !audio.paused && ui.view === view;

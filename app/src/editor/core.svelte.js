@@ -405,6 +405,7 @@ export function setMode(orig) { // the waveform shows what plays: keep the playh
   const t = audio.currentTime, f = (ax(t) - tl.start) / tl.span;
   ui.original = orig; nr.rev++; view(ax(t) - (f >= 0 && f <= 1 ? f : 0.3) * tl.span);
 }
+let drawn = "", looked = 0; // what the last frame was drawn from, and when
 export function frame() { // every frame while the edit shows
   const P = app.P; if (!P?.ready || (ui.view === "videos")) return;
   const t = audio.currentTime, sp = nr.span;
@@ -422,6 +423,10 @@ export function frame() { // every frame while the edit shows
     const a = ax(t);
     if (performance.now() > tl.hold && (a < tl.start || a > tl.start + tl.span * 0.97)) view(a - tl.span * 0.06);
   }
+  // Held still, nothing below changes: then a look four times a second is enough.
+  const box = q("#detail"), still = audio.paused && [t, nr.rev, tl.start, tl.span, ui.pick, ui.original, nr.wave?.top, nr.wave?.bottom, !!nr.peaks, C.text, box?.clientWidth, box?.clientHeight].join();
+  if (still && still === drawn && performance.now() - looked < 250) return;
+  drawn = still; looked = performance.now();
   const now = q("#now"), at = clock(ax(t), 0); if (now && now.textContent !== at) now.textContent = at;
   const n = lineAt(t), c = P.chunks[n - 1], here = c && t < c.e + 0.05 && !c.noise ? n : 0;
   if (here !== lastLine) {
