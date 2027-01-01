@@ -36,8 +36,8 @@ pub fn run(ctx: &mut Ctx) -> Result<()> {
         }
         patterns
             .iter()
-            .find(|p| p.0.is_match(text))
-            .map(|p| p.0.as_str().to_owned())
+            .find(|p| p.is_match(text))
+            .map(|p| p.as_str().to_owned())
     };
     let mut hits = Vec::new();
     let frames_path = ctx.derived("frames.json");

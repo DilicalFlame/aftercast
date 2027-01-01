@@ -235,11 +235,7 @@ fn default_file_parses() {
         Some("https://ko-fi.com/you")
     );
     assert_eq!(c.capture.secret_patterns.len(), 7);
-    assert!(
-        c.capture.secret_patterns[1]
-            .0
-            .is_match(&format!("ghp_{}", "a".repeat(36)))
-    );
+    assert!(c.capture.secret_patterns[1].is_match(&format!("ghp_{}", "a".repeat(36))));
     assert_eq!(c.post.transcriber, Transcriber::Groq);
     assert_eq!(c.post.groq_text_model, "openai/gpt-oss-120b");
     assert_eq!(c.render.encoder, Encoder::H264Nvenc);
@@ -348,4 +344,11 @@ qr_y = 7
         (plain["pfp_size"].as_i64(), plain["qr_y"].as_i64()),
         (Some(300), None)
     );
+}
+
+#[test]
+fn our_own_patterns_compile() {
+    for p in patterns(DENY_TITLES).iter().chain(&patterns(SECRETS)) {
+        assert!(!p.as_str().is_empty());
+    }
 }

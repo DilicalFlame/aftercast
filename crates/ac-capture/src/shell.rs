@@ -26,8 +26,8 @@ pub struct ShellLine {
 pub fn redact<'a>(text: &'a str, secrets: &[config::Pattern]) -> Cow<'a, str> {
     let mut out = Cow::Borrowed(text);
     for p in secrets {
-        if p.0.is_match(&out) {
-            out = Cow::Owned(p.0.replace_all(&out, "[REDACTED]").into_owned());
+        if p.is_match(&out) {
+            out = Cow::Owned(p.replace_all(&out, "[REDACTED]").into_owned());
         }
     }
     out

@@ -1536,7 +1536,7 @@ pub fn all() -> Vec<Setting> {
             when: When::Restart,
             get: |c| Value::List(
                 (c.capture.keys_deny_title_patterns.iter())
-                    .map(|p| p.0.to_string())
+                    .map(|p| p.to_string())
                     .collect(),
             ),
         },

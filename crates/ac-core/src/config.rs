@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use regex::Regex;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -709,46 +710,66 @@ impl Default for Capture {
             ]
             .map(String::from)
             .into(),
-            keys_deny_title_patterns: patterns(&[
-                "(?i)passw",
-                "(?i)passcode",
-                "(?i)bitwarden",
-                "(?i)1password",
-                "(?i)keepass",
-                r"(?i)\.env",
-                "(?i)secret",
-                "(?i)credential",
-                "(?i)log ?in",
-                "(?i)sign ?in",
-                "(?i)sign ?up",
-                "(?i)two-factor|2fa|verification code|one-time code",
-                "(?i)incognito|inprivate|private browsing",
-            ]),
+            keys_deny_title_patterns: patterns(DENY_TITLES),
             shell: true,
             shell_spool: "state/shell-spool.jsonl".into(),
-            secret_patterns: patterns(&[
-                "sk-[A-Za-z0-9_-]{20,}",
-                "ghp_[A-Za-z0-9]{30,}",
-                "github_pat_[A-Za-z0-9_]{30,}",
-                "AKIA[0-9A-Z]{16}",
-                "AIza[0-9A-Za-z_-]{35}",
-                "xox[baprs]-[A-Za-z0-9-]{10,}",
-                "-----BEGIN [A-Z ]*PRIVATE KEY-----",
-            ]),
+            secret_patterns: patterns(SECRETS),
             git_roots: Vec::new(),
             git_max_depth: 3,
         }
     }
 }
 
-/// A regex compiled (and thereby validated) when the config is loaded.
+const DENY_TITLES: &[&str] = &[
+    "(?i)passw",
+    "(?i)passcode",
+    "(?i)bitwarden",
+    "(?i)1password",
+    "(?i)keepass",
+    r"(?i)\.env",
+    "(?i)secret",
+    "(?i)credential",
+    "(?i)log ?in",
+    "(?i)sign ?in",
+    "(?i)sign ?up",
+    "(?i)two-factor|2fa|verification code|one-time code",
+    "(?i)incognito|inprivate|private browsing",
+];
+const SECRETS: &[&str] = &[
+    "sk-[A-Za-z0-9_-]{20,}",
+    "ghp_[A-Za-z0-9]{30,}",
+    "github_pat_[A-Za-z0-9_]{30,}",
+    "AKIA[0-9A-Z]{16}",
+    "AIza[0-9A-Za-z_-]{35}",
+    "xox[baprs]-[A-Za-z0-9-]{10,}",
+    "-----BEGIN [A-Z ]*PRIVATE KEY-----",
+];
+
+/// A regex of the config. Compiling takes far longer than reading the whole config, and most
+/// that read it look for nothing: one of ours is compiled when it is first asked, any other
+/// when the config is loaded, so that a mistake in it is told.
 #[derive(Debug, Clone)]
-pub struct Pattern(pub Regex);
+pub struct Pattern {
+    src: String,
+    regex: OnceLock<Regex>,
+}
+
+impl std::ops::Deref for Pattern {
+    type Target = Regex;
+
+    fn deref(&self) -> &Regex {
+        self.regex
+            .get_or_init(|| Regex::new(&self.src).expect("checked when it was read"))
+    }
+}
 
 impl<'de> Deserialize<'de> for Pattern {
     fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
         let src = String::deserialize(d)?;
-        Regex::new(&src).map(Pattern).map_err(|e| {
+        if DENY_TITLES.contains(&&*src) || SECRETS.contains(&&*src) {
+            return Ok(Self::ours(&src));
+        }
+        let compiled = Regex::new(&src).map_err(|e| {
             // regex errors span several lines; the last one names the problem.
             let msg = e.to_string();
             let reason = msg.lines().last().unwrap_or_default();
@@ -756,15 +777,25 @@ impl<'de> Deserialize<'de> for Pattern {
                 "invalid regex {src:?}: {}",
                 reason.trim_start_matches("error: ")
             ))
+        })?;
+        Ok(Self {
+            src,
+            regex: compiled.into(),
         })
     }
 }
 
+impl Pattern {
+    fn ours(src: &str) -> Self {
+        Self {
+            src: src.to_owned(),
+            regex: OnceLock::new(),
+        }
+    }
+}
+
 fn patterns(sources: &[&str]) -> Vec<Pattern> {
-    sources
-        .iter()
-        .map(|s| Pattern(Regex::new(s).expect("default pattern is valid")))
-        .collect()
+    sources.iter().map(|s| Pattern::ours(s)).collect()
 }
 
 #[derive(Debug, Deserialize)]

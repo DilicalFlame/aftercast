@@ -329,7 +329,7 @@ pub fn run(ctx: &mut Ctx) -> Result<()> {
         .capture
         .secret_patterns
         .iter()
-        .map(|p| p.0.clone())
+        .map(|p| regex::Regex::clone(p))
         .collect();
     let mut c = Counter::new(secrets, whisper_words(&ctx.home.models_dir()));
     if let Some(title) = &ctx.session.meta.title_at_start {

@@ -126,7 +126,7 @@ impl Filter {
             deny: cfg
                 .keys_deny_title_patterns
                 .iter()
-                .map(|p| p.0.clone())
+                .map(|p| Regex::clone(p))
                 .collect(),
             hotkeys: hotkeys.iter().filter_map(|h| parse_combo(h)).collect(),
         }
@@ -225,7 +225,7 @@ pub struct Guard {
 impl Guard {
     pub fn new(secrets: &[config::Pattern]) -> Self {
         Self {
-            secrets: secrets.iter().map(|p| p.0.clone()).collect(),
+            secrets: secrets.iter().map(|p| Regex::clone(p)).collect(),
             next: 0,
             pending: VecDeque::new(),
             typed: HashMap::new(),

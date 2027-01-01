@@ -214,7 +214,7 @@ impl Stage {
                     .capture
                     .secret_patterns
                     .iter()
-                    .map(|p| p.0.as_str())
+                    .map(|p| p.as_str())
                     .collect::<Vec<_>>()
                     .join("\n"),
             ),
@@ -257,7 +257,7 @@ impl Stage {
                     .capture
                     .secret_patterns
                     .iter()
-                    .map(|p| p.0.as_str())
+                    .map(|p| p.as_str())
                     .collect::<Vec<_>>()
                     .join("\n"),
             ),
