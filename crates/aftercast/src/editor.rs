@@ -21,7 +21,7 @@ use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use ac_core::config::{self, Config, SeriesPost, Transcriber};
 use ac_core::home::Home;
@@ -122,8 +122,7 @@ struct App {
     asked: Mutex<Job>,
     /// Asks the assistant to stop.
     asked_stop: Arc<AtomicBool>,
-    /// What `claude --version` says, when Claude Code is installed.
-    claude: Option<String>,
+    claude: Claude,
     /// The assistant's turn in progress.
     turn: Mutex<Option<Turn>>,
     history: Mutex<History>,
@@ -277,7 +276,7 @@ impl App {
         home: &Home,
         config_path: &Path,
         dir: Option<PathBuf>,
-        claude: Option<String>,
+        claude: Claude,
         open: Open,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -295,6 +294,10 @@ impl App {
             scope: Mutex::new(None),
             open,
         })
+    }
+
+    fn claude(&self) -> Option<&str> {
+        self.claude.get_or_init(claude_version).as_deref()
     }
 
     /// The states of the projects open in the desktop app.
@@ -566,6 +569,10 @@ impl App {
     }
 }
 
+/// What `claude --version` says, when Claude Code is installed. Asked beside the start of the
+/// app, which does not wait for it: who wants to know does.
+type Claude = Arc<OnceLock<Option<String>>>;
+
 /// What `claude --version` says; none without Claude Code.
 fn claude_version() -> Option<String> {
     std::process::Command::new("claude")
@@ -656,14 +663,16 @@ fn router(app: Arc<App>) -> Router {
 pub struct Desk {
     home: Home,
     config_path: PathBuf,
-    claude: Option<String>,
+    claude: Claude,
     open: Open,
     shelf: Router,
 }
 
 impl Desk {
     pub fn new(home: &Home, config_path: &Path) -> Self {
-        let (claude, open) = (claude_version(), Open::default());
+        let (claude, open) = (Claude::default(), Open::default());
+        let ask = Arc::clone(&claude);
+        std::thread::spawn(move || ask.get_or_init(claude_version).is_some());
         let shelf = App::new(home, config_path, None, claude.clone(), Arc::clone(&open));
         assets::watch(&shelf);
         Self {
@@ -3166,7 +3175,7 @@ async fn chat(State(app): State<Arc<App>>) -> Json<Value> {
         .ok()
         .and_then(|d| edit::load(&d).ok())
         .map_or(0, |c| c.ops.len());
-    Json(json!({ "claude": app.claude, "turns": turns, "running": running, "ops": ops }))
+    Json(json!({ "claude": app.claude(), "turns": turns, "running": running, "ops": ops }))
 }
 
 #[derive(Deserialize)]
@@ -3282,7 +3291,7 @@ async fn ask(State(app): State<Arc<App>>, Json(req): Json<AskReq>) -> Api {
             return Err(refuse("a Groq model cannot see pictures: choose Claude"));
         }
         Some(_) => {}
-        None if app.claude.is_none() => {
+        None if app.claude().is_none() => {
             return Err(refuse(
                 "Claude Code was not found on this computer: install it, or choose a Groq model",
             ));
@@ -4141,7 +4150,7 @@ mod tests {
             &home,
             &home.config_file(),
             Some(project.clone()),
-            None,
+            Claude::default(),
             Open::default(),
         );
         app.take("export").unwrap();

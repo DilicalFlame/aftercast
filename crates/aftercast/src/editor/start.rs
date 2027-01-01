@@ -255,7 +255,7 @@ mod tests {
             &home,
             &home.config_file(),
             None,
-            None,
+            Default::default(),
             super::super::Open::default(),
         );
         let give = |text: &str| {

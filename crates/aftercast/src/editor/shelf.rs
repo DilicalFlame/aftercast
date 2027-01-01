@@ -754,7 +754,7 @@ mod tests {
             &home,
             &home.config_file(),
             Some(made.dir.clone()),
-            None,
+            Default::default(),
             super::super::Open::default(),
         );
         tokio::runtime::Runtime::new().unwrap().block_on(async {

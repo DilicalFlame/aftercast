@@ -534,7 +534,13 @@ mod tests {
         let home = ac_core::Home::new(dir.path().join("home"));
         home.init().unwrap();
         let path = home.config_file();
-        let app = App::new(&home, &path, None, None, super::super::Open::default());
+        let app = App::new(
+            &home,
+            &path,
+            None,
+            Default::default(),
+            super::super::Open::default(),
+        );
         let put = |key: &str, value: Value| {
             let key = key.to_owned();
             set(State(Arc::clone(&app)), Json(SetReq { key, value }))
