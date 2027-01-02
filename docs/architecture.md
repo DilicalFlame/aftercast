@@ -130,6 +130,9 @@ Dependencies go one way: `ac-core` knows none of the others, and nothing but the
 | the takes of a voice: alone, without echo, studio | `ac-post/src/takes.rs` makes them, `ac-render/src/edit/takes.rs` mixes them in step; in the page `app/src/editor/audio/takes.js` and `Takes.svelte` |
 | hum, clicks, crackle, a sharp S, boxes in the sound's picture | `ac-render/src/seq/sound/chain.rs` and `repairs.rs`, what a sound needs in `needs.rs`; in the page `app/src/editor/audio/Repairs.svelte`, `Spectrum.svelte` |
 | captions: what they say, when, and how they look | `ac-render/src/subs/captions.rs`, as clips `ac-render/src/seq/ops/captions.rs`; on the page `app/src/editor/captions/` and `captions.svelte.js` |
+| who speaks, and the voices a series knows | `ac-post/src/who.rs` with `python/who.py`, `ac-render/src/edit/who.rs`, `aftercast/src/editor/who.rs`; on the page `app/src/editor/words/People.svelte` |
+| the words in other languages, and captions to YouTube | `ac-render/src/languages.rs`, `aftercast/src/claude.rs`, `aftercast/src/editor/languages.rs`; on the page `app/src/editor/languages.svelte.js` and `app/src/editor/words/Languages.svelte` |
+| sounds written down | `ac-post/src/sounds.rs` with `python/sounds.py`, `ac-render/src/edit/sounds.rs`; on the page `app/src/editor/captions/Sounds.svelte` |
 | how quick a caption is to read | `ac-render/src/reading.rs`, on the page `app/src/editor/captions/Fast.svelte` |
 | find and replace in a whole project | `ac-render/src/find.rs`, its routes `aftercast/src/editor/find.rs`, from the terminal `aftercast/src/edit_cmd/find.rs` |
 | how loud an export is, and what it measures | `ac-render/src/seq/sound/loud.rs`, routes in `aftercast/src/editor/sound.rs`; while it plays `app/src/editor/audio/loud.js` |
