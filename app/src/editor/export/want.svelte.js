@@ -3,9 +3,9 @@ import { api, app, audio, ax, fail, pickOn, ui } from "../core.svelte.js";
 import { clipById, tlx } from "../seq.svelte.js";
 import { askOf } from "./ask.js";
 
-const FRESH = { preset: "", size: null, fps: null, quality: null, rate: null, part: "all", tracks: false, chapters: true, about: {}, shorts: false };
+const FRESH = { preset: "", size: null, fps: null, quality: null, rate: null, part: "all", tracks: false, chapters: true, about: {}, shorts: false, also: [], mark: "" };
 export const want = $state({ ...FRESH });
-export const have = $state({ presets: [], about: {}, chapters: false, cq: 23, encoder: "auto", of: "" });
+export const have = $state({ presets: [], about: {}, chapters: false, cq: 23, encoder: "auto", of: "", places: [] });
 export const preset = () => have.presets.find(p => p.id === want.preset);
 // A change of preset begins with what it says.
 export const choose = id => Object.assign(want, { preset: id, size: null, fps: null, quality: null, rate: null });
@@ -16,8 +16,13 @@ export async function look(first) { // what there is; `first` is the preset a vi
     const got = await api("api/exports?id=" + encodeURIComponent(ui.film));
     if (have.of !== of) Object.assign(want, structuredClone(FRESH), { preset: first });
     Object.assign(have, got, { of });
+    await loadPlaces();
   } catch (e) { fail(e); }
 }
+// Where it can go, and what does not fit there. A project that is not heard yet has none.
+export const loadPlaces = async () => { have.places = await api("api/exports/places?id=" + encodeURIComponent(ui.film)).then(g => g.places, () => []); };
+// The places ticked ask for their own kind of file beside the one that is chosen.
+export const also = () => [...new Set(have.places.filter(p => want.also.includes(p.id)).map(p => p.preset))].filter(p => p !== want.preset).map(preset => ({ preset, about: askOf({ ...$state.snapshot(want), part: "all" }, null, {}, $state.snapshot(have.about)).about }));
 // Where the parts are, in seconds of the video as it plays when exported.
 export function places(now = audio.currentTime) {
   const c = clipById(tlx.clip);

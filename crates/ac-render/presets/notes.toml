@@ -1,0 +1,8 @@
+name = "For notes"
+for = "With the time, its name and its version over the picture, to talk about"
+file = "mp4"
+picture = "h264"
+quality = 28
+size = 720
+sound_rate = 128
+notes = true

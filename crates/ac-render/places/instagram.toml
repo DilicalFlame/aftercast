@@ -1,0 +1,8 @@
+# Longer reels can be put up, but are not shown to people who do not follow.
+name = "Instagram"
+preset = "short"
+max_s = 180
+upright = true
+text = 2200
+tags = 30
+site = "https://www.instagram.com"

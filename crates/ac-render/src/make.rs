@@ -286,23 +286,20 @@ fn once(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<Out
         .filter(|_| (recorded.width > 0 || plan.is_some()) && slices.is_none());
     // Words lie over the timeline's pictures: where those come after, so do they.
     let after = over && !audio_only && seq::pictured(ctx);
-    let burn = match after {
-        true => burning(
-            ctx,
-            &dir,
-            keys_mode == KeysOverlay::Burn && ass.is_some(),
-            captions_mode,
-        ),
-        false => Vec::new(),
-    };
-    let burnt = match after {
-        true => Vec::new(),
-        false => burning(
-            ctx,
-            &dir,
-            keys_mode == KeysOverlay::Burn && ass.is_some(),
-            captions_mode,
-        ),
+    let mut all = burning(
+        ctx,
+        &dir,
+        keys_mode == KeysOverlay::Burn && ass.is_some(),
+        captions_mode,
+    );
+    if let Some(p) = plan.filter(|p| p.preset.notes && !audio_only) {
+        let time = export::notes_over(&dir, p, &item.title, frame, m.fps)?;
+        all.push(ass_filter(ctx, &dir.join("notes.ass")));
+        all.extend(time);
+    }
+    let (burn, burnt) = match after {
+        true => (all, Vec::new()),
+        false => (Vec::new(), all),
     };
     // The last picture made is the one in the file, in its codec and its size.
     let last = plan.filter(|p| p.direct().is_some()).map(|p| p.codec(ctx));
@@ -718,15 +715,16 @@ fn burning(ctx: &Ctx, dir: &Path, keys: bool, captions: Captions) -> Vec<String>
     let has = |name: &str| dir.join(name).exists();
     let captions = captions == Captions::Burn && has("captions.ass");
     let all = [("keys.ass", keys), ("captions.ass", captions)];
-    let all = all.iter().filter(|x| x.1).map(|(name, _)| {
-        let file = dir.join(name);
-        let path = file
-            .to_string_lossy()
-            .replace('\\', "/")
-            .replace(':', "\\:");
-        format!("ass='{path}'{}", fontsdir(ctx.home.root(), &file))
-    });
-    all.collect()
+    let all = all.iter().filter(|x| x.1);
+    all.map(|(name, _)| ass_filter(ctx, &dir.join(name)))
+        .collect()
+}
+
+/// The filter that draws an `.ass` over a picture.
+fn ass_filter(ctx: &Ctx, file: &Path) -> String {
+    let path = file.to_string_lossy();
+    let path = path.replace('\\', "/").replace(':', "\\:");
+    format!("ass='{path}'{}", fontsdir(ctx.home.root(), file))
 }
 
 /// `:fontsdir=...` for the libass filter of `ass`: the aftercast folder's fonts when it

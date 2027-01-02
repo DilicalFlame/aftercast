@@ -9,8 +9,9 @@
   import Icon from "../ui/Icon.svelte";
   import { everyFrame } from "./frames.js";
   import { askOf } from "./export/ask.js";
-  import { have, look, places, preset, want } from "./export/want.svelte.js";
+  import { also, have, look, places, preset, want } from "./export/want.svelte.js";
   import Places from "./export/Places.svelte";
+  import Also from "./export/Also.svelte";
   import Guess from "./export/Guess.svelte";
   import Finer from "./export/Finer.svelte";
   import Made from "./export/Made.svelte";
@@ -43,7 +44,7 @@
   function go() {
     if (wrong.length && !known) { known = true; return; }
     known = false;
-    const body = { ids: [ui.film], ask, with: want.shorts ? shorts.map(x => x.item.id) : [] };
+    const body = { ids: [ui.film], ask, also: part === "all" ? also() : [], with: want.shorts ? shorts.map(x => x.item.id) : [] };
     ui.exported = ""; start("api/videos/export", body);
   }
   let size = $state.raw({}); // how large and how long, in words
@@ -61,9 +62,11 @@
       {#if !one}<Places {picture} />{/if}
       <div class="set"><span>What</span><Choose label="What" value={part} options={parts} pick={v => (want.part = v)} /></div>
       {#if p?.picture && !one && !up}<div class="set"><span>Size</span><Choose label="Size" value={want.size ?? p.size ?? 0} options={SIZES} pick={v => (want.size = v === (p.size ?? 0) ? null : v || null)} /></div>{/if}
+      {#if p?.notes && !one}<label class="set"><span>Across it</span><input class="txt" placeholder="Nothing" maxlength="40" bind:value={want.mark}></label>{/if}
       {#if p && !p.picture && !one}<div class="set"><span>As</span><Choose label="As" value={want.tracks} options={[[false, "One file"], [true, "Each track, as WAV"]]} pick={v => (want.tracks = v)} /></div>{/if}
       {#if have.chapters && !one && !ask.tracks && ["m4a", "mp3", "mp4", "mov", "mkv", "webm"].includes(p?.file)}<Switch label="With chapters" on={want.chapters} set={v => (want.chapters = v)} />{/if}
       {#if shorts.length && part === "all"}<Switch label="With {shorts.length} {shorts.length > 1 ? "shorts" : "short"}" on={want.shorts} set={v => (want.shorts = v)} />{/if}
+      {#if part === "all"}<Also />{/if}
       <div class="gap"></div>
       {#if !one}<Guess id={ui.film} {ask} tell={(line, by, old) => (size = { line, by, old })} />{:else}<p>A PNG of the frame under the playhead, as the export shows it</p>{/if}
       <button class="fold" aria-expanded={finer} onclick={() => (finer = !finer)}>Finer<span class={{ turned: finer }}><Icon name="down" size={16} /></span></button>
@@ -79,7 +82,7 @@
 
 <style>
   .wrong { display: flex; align-items: center; gap: 8px; color: var(--text); } .wrong span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wrong :global(svg) { color: var(--red); flex: none; }
-  .in { padding: 0 8px; } p { margin: 0 2px 10px; color: var(--dim); } .gap { height: 10px; }
+  .in { padding: 0 8px; } label .txt { width: 170px; height: 34px; } p { margin: 0 2px 10px; color: var(--dim); } .gap { height: 10px; }
   .huge { display: block; font: 800 64px/1 var(--head); font-variant-numeric: tabular-nums; } .bar { height: 10px; border-radius: 5px; background: var(--hover); overflow: hidden; margin: 14px 0; } .bar i { display: block; height: 100%; background: var(--marigold); border-radius: 5px; transition: width .4s; }
   .fold { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 38px; padding: 0 2px; font-weight: 700; }
   .fold span { display: grid; } .turned { transform: rotate(180deg); }

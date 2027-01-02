@@ -53,9 +53,19 @@ fn put(app: &Arc<App>, req: VideosExportReq) -> std::result::Result<(), (StatusC
         ids = load_videos(&ctx).items.into_iter().map(|i| i.id).collect();
     }
     let asks = [vec![req.ask], req.also].concat();
+    // Two that would be one file are made once.
+    let mut folders = std::collections::HashSet::new();
     let first = ids
         .iter()
-        .flat_map(|id| asks.iter().map(move |a| (id, a.clone())));
+        .flat_map(|id| asks.iter().map(move |a| (id, a.clone())))
+        .filter(|(id, ask)| {
+            let plan = Plan::new(&app.home, ask.clone(), Vec::new());
+            let item = ac_render::checked(&ctx, id).map(|c| c.item);
+            let (Ok(plan), Ok(item)) = (plan, item) else {
+                return true; // said further on
+            };
+            folders.insert(plan.folder(&ac_render::out_dir(&ctx.dir, &item)))
+        });
     let all = first.chain(req.with.iter().map(|id| (id, Ask::default())));
     let all = all.map(|(id, ask)| jobs::job(&app.home, &ctx.dir, id, ask));
     let all: Vec<jobs::Job> = all.collect::<std::result::Result<_, _>>().map_err(refuse)?;

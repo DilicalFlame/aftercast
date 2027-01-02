@@ -7,12 +7,16 @@ mod about;
 mod chapters;
 pub mod encoders;
 mod guess;
+mod notes;
+mod places;
 
 pub use about::About;
 pub use chapters::Chapter;
 pub use encoders::Codec;
 pub(crate) use guess::note;
-pub use guess::{Guess, guess, last_took};
+pub use guess::{Guess, frame_of, guess, last_took};
+pub(crate) use notes::over as notes_over;
+pub use places::{Place, places};
 
 /// How sound is packed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -66,6 +70,9 @@ pub struct Preset {
     /// Shown under More.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub more: bool,
+    /// The time, the name and the version lie over the picture.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub notes: bool,
     /// Whether the app itself can play it.
     #[serde(default = "yes")]
     pub plays: bool,
@@ -78,12 +85,13 @@ fn sound_rate() -> u32 {
     192
 }
 
-const OURS: [(&str, &str); 17] = [
+const OURS: [(&str, &str); 18] = [
     ("youtube", include_str!("../presets/youtube.toml")),
     ("short", include_str!("../presets/short.toml")),
     ("podcast", include_str!("../presets/podcast.toml")),
     ("send", include_str!("../presets/send.toml")),
     ("master", include_str!("../presets/master.toml")),
+    ("notes", include_str!("../presets/notes.toml")),
     ("h265", include_str!("../presets/h265.toml")),
     ("av1", include_str!("../presets/av1.toml")),
     ("webm", include_str!("../presets/webm.toml")),
@@ -112,18 +120,26 @@ fn read_preset(id: &str, text: &str) -> Result<Preset> {
     Ok(p)
 }
 
+/// The owner's own files of a kind, by name.
+fn owned(home: &ac_core::Home, folder: &str) -> Vec<PathBuf> {
+    let all = fs::read_dir(home.join(folder))
+        .into_iter()
+        .flatten()
+        .flatten();
+    let all = all.map(|e| e.path());
+    let mut own: Vec<PathBuf> = all
+        .filter(|p| p.extension().is_some_and(|e| e == "toml"))
+        .collect();
+    own.sort();
+    own
+}
+
 /// The presets there are: ours, then the owner's (`<home>/presets/*.toml`), which stand in for
 /// ours of the same name.
 pub fn presets(home: &ac_core::Home) -> Vec<Preset> {
     let ours = OURS.iter().map(|(id, text)| read_preset(id, text));
     let mut all: Vec<Preset> = ours.filter_map(Result::ok).collect();
-    let mut own: Vec<PathBuf> = (fs::read_dir(home.join("presets")).into_iter().flatten())
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "toml"))
-        .collect();
-    own.sort();
-    for path in own {
+    for path in owned(home, "presets") {
         let id = path.file_stem().unwrap_or_default().to_string_lossy();
         let text = fs::read_to_string(&path).unwrap_or_default();
         let Ok(mut p) = read_preset(&id, &text) else {
@@ -195,6 +211,12 @@ pub struct Ask {
     pub tracks: bool,
     /// The chapters stay out of the file.
     pub no_chapters: bool,
+    /// For notes: words across the picture, such as "Draft".
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub mark: String,
+    /// For notes: which version it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
     pub about: About,
 }
 
@@ -206,9 +228,6 @@ pub struct Plan {
     /// Seconds of the recording, each with its name and its picture.
     pub chapters: Vec<Chapter>,
 }
-
-/// The places an export goes to beside none: in the video's own folder.
-const MAIN: [&str; 2] = ["youtube", "short"];
 
 impl Plan {
     /// The preset `ask` names, as it asks for it.
@@ -302,9 +321,12 @@ impl Plan {
             let root = dir.ancestors().nth(3).unwrap_or(dir);
             return root.join("derived/check");
         }
-        let mut name = match MAIN.contains(&self.preset.id.as_str()) {
-            true => String::new(),
-            false => self.preset.id.clone(),
+        // A short is made as one either way; of a wide video it is another file.
+        let short = dir.parent().is_some_and(|p| p.ends_with("shorts"));
+        let mut name = match self.preset.id.as_str() {
+            "youtube" => String::new(),
+            "short" if short => String::new(),
+            id => id.to_owned(),
         };
         if self.ask.tracks {
             name = "tracks".into();

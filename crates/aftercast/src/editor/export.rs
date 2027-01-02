@@ -9,6 +9,7 @@ pub(super) fn routes() -> axum::Router<Arc<App>> {
         .route("/api/exports", get(presets))
         .route("/api/exports/guess", post(guess))
         .route("/api/exports/preset", post(preset))
+        .route("/api/exports/places", get(places).post(put_up))
         .route("/media/guess/{which}", get(look))
 }
 
@@ -31,6 +32,42 @@ async fn presets(State(app): State<Arc<App>>, Query(of): Query<Of>) -> Api {
             config::Encoder::Processor => "processor",
         },
     })))
+}
+
+/// Where video `id` can go, what does not fit there, and its words for each.
+async fn places(State(app): State<Arc<App>>, Query(of): Query<Of>) -> Api {
+    let ctx = app.ctx().map_err(refuse)?;
+    let all = crate::post_out::told(&app.home, &ctx, &of.id).map_err(refuse)?;
+    Ok(Json(json!({ "places": all })))
+}
+
+#[derive(Deserialize)]
+struct PutReq {
+    id: String,
+    place: String,
+    /// The owner saw what goes up and said yes, to this one.
+    #[serde(default)]
+    yes: bool,
+}
+
+/// What putting it on YouTube means, or with a yes the sending, as a job.
+async fn put_up(State(app): State<Arc<App>>, Json(req): Json<PutReq>) -> Api {
+    let (about, file, cost, left) = {
+        let ctx = app.ctx().map_err(refuse)?;
+        let (about, file) =
+            crate::post_out::what(&app.home, &ctx, &req.id, &req.place).map_err(refuse)?;
+        let clock = Arc::new(ac_core::time::Clock::new());
+        let yt = crate::live::client(&ctx.home, &ctx.config, None, clock).map_err(refuse)?;
+        (about, file, yt.video_cost(), yt.units_left())
+    };
+    if !req.yes || i64::from(cost) > left {
+        return Ok(Json(json!({
+            "title": about.title, "words": about.description, "cost": cost, "left": left,
+        })));
+    }
+    app.start("post", move |ctx| {
+        crate::post_out::to_youtube(ctx, &about, &file).map(drop)
+    })
 }
 
 #[derive(Deserialize)]

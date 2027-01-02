@@ -3,6 +3,7 @@
   import { api, fail } from "../core.svelte.js";
   import Icon from "../../ui/Icon.svelte";
   import { bytes } from "./ask.js";
+  import Out from "./Out.svelte";
   let { id, shorts, again } = $props();
   let file = $state.raw(null), cannot = $state(false), at = Date.now();
   api("api/out", { what: id }).then(f => (file = f), fail); // svelte-ignore state_referenced_locally
@@ -21,6 +22,7 @@
   <p title={file.path}>{many || kind === "png" ? "" : kind.toUpperCase() + ", "}{bytes(file.bytes)}</p>
   {#if gave}<p>The graphics card did not manage it, so it was made another way{processor ? ": by the processor" : ""}</p>{/if}
 {/if}
+<Out />
 <div class="after">
   <button onclick={() => open("play")}><Icon name="play" />Play it in your player</button>
   {#if shorts}<button onclick={shorts}><Icon name="phone" />Make shorts from it</button>{/if}

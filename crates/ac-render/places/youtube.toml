@@ -1,0 +1,8 @@
+# https://support.google.com/youtube/answer/71673
+name = "YouTube"
+preset = "youtube"
+max_s = 43200
+title = 100
+text = 5000
+site = "https://studio.youtube.com"
+login = true

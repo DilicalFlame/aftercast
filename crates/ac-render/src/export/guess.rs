@@ -62,6 +62,14 @@ pub fn last_took(ctx: &Ctx, plan: &Plan, frame: (u32, u32), fps: f64) -> Option<
     Some(last.took / last.seconds * pixels(frame, fps) / last.pixels)
 }
 
+/// The frame of a video before any preset.
+pub fn frame_of(ctx: &Ctx, c: &Checked) -> (u32, u32) {
+    match c.item.upright() {
+        Some(_) => UPRIGHT,
+        None => ctx.shown().map_or((0, 0), |m| (m.width, m.height)),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Guess {
     pub bytes: u64,
@@ -107,11 +115,7 @@ pub fn guess(ctx: &mut Ctx, c: &Checked, plan: &Plan) -> Result<Guess> {
         guess.took = last_took(ctx, plan, (1, 1), 1.0).map(|t| t * total);
         return Ok(guess);
     };
-    let whole = match c.item.upright() {
-        Some(_) => UPRIGHT,
-        None => (m.width, m.height),
-    };
-    let (w, h) = plan.frame(whole);
+    let (w, h) = plan.frame(frame_of(ctx, &c));
     guess.size = Some((w, h));
     guess.encoder = encoders::encoder(ctx, codec);
     guess.took = last_took(ctx, plan, (w, h), fps).map(|t| t * total);

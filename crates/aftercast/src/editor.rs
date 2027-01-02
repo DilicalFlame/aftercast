@@ -281,6 +281,7 @@ fn busy(kind: &str) -> &'static str {
         "translate" => "Lines are still being translated",
         "sounds" => "Sounds are still being looked for",
         "take" => "Your voice is still being worked on",
+        "post" => "A video is still going up to YouTube",
         "check" => "The video is still being looked through",
         "model" => "A model is still being fetched",
         _ => "Another task is still running",

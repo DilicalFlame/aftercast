@@ -1,0 +1,6 @@
+name = "TikTok"
+preset = "short"
+max_s = 3600
+upright = true
+text = 2200
+site = "https://www.tiktok.com/tiktokstudio/upload"

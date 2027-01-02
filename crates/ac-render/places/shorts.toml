@@ -1,0 +1,9 @@
+# https://support.google.com/youtube/answer/15424877
+name = "YouTube Shorts"
+preset = "short"
+max_s = 180
+upright = true
+title = 100
+text = 5000
+site = "https://studio.youtube.com"
+login = true

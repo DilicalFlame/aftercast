@@ -41,6 +41,7 @@ pub mod view;
 
 mod live_cmd;
 mod post_cmd;
+mod post_out;
 mod session_cmd;
 
 use live_cmd::*;

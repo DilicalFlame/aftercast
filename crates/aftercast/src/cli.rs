@@ -886,6 +886,9 @@ pub struct ExportArgs {
     /// Without the chapters in the file
     #[arg(long)]
     pub no_chapters: bool,
+    /// With the preset notes: words across the picture, such as Draft
+    #[arg(long)]
+    pub mark: Option<String>,
     /// Made again even where nothing changed
     #[arg(long)]
     pub again: bool,

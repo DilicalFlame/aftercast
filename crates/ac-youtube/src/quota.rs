@@ -35,6 +35,7 @@ pub enum Method {
     CaptionsList,
     CaptionsInsert,
     CaptionsUpdate,
+    VideosInsert,
 }
 
 impl Method {
@@ -55,6 +56,7 @@ impl Method {
             Self::CaptionsList => "captions.list",
             Self::CaptionsInsert => "captions.insert",
             Self::CaptionsUpdate => "captions.update",
+            Self::VideosInsert => "videos.insert",
         }
     }
 
@@ -68,6 +70,8 @@ impl Method {
             Self::ChatInsert => 20,
             Self::CaptionsInsert => 400,
             Self::CaptionsUpdate => 450,
+            // Some pages of Google say 100 by now: the dearer one never runs out by surprise.
+            Self::VideosInsert => 1600,
             Self::VideosUpdate
             | Self::CaptionsList
             | Self::ThumbnailsSet

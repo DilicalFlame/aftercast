@@ -66,7 +66,15 @@ pub fn plan(home: &Home, ctx: &Ctx, id: &str, ask: Ask) -> Res<Plan> {
     } else {
         Vec::new()
     };
-    Plan::new(home, ask, chapters)
+    let mut plan = Plan::new(home, ask, chapters)?;
+    if plan.preset.notes && plan.ask.version.is_none() {
+        // One after the last that was made.
+        let item = ac_render::checked(ctx, id)?.item;
+        let dir = plan.folder(&ac_render::out_dir(&ctx.dir, &item));
+        let last = ac_render::exported_in(&dir).and_then(|x| x.0.export?.version);
+        plan.ask.version = Some(last.unwrap_or(0) + 1);
+    }
+    Ok(plan)
 }
 
 /// Whether an export of it is asked for with chapters there.
@@ -136,6 +144,7 @@ impl crate::cli::ExportArgs {
             || self.tracks
             || self.again
             || self.guess
+            || self.mark.is_some()
     }
 }
 
@@ -154,6 +163,8 @@ pub fn from_args(home: &Home, ctx: &mut Ctx, a: crate::cli::ExportArgs) -> Res<(
         frame: a.frame,
         tracks: a.tracks,
         no_chapters: a.no_chapters,
+        mark: a.mark.unwrap_or_default(),
+        version: None,
         about: About {
             title: a.title.unwrap_or(was.title),
             maker: a.maker.unwrap_or(was.maker),

@@ -316,9 +316,10 @@ pub fn watch(ctx: &mut Ctx, film: &Path) -> Result<()> {
         let cut = matches!(kind, "black" | "still" | "silent") && f.rec[1] <= clock.recorded;
         Fault {
             serious,
-            fix: cut
-                .then(|| json!({ "label": "Cut it", "cut": f.rec }))
-                .unwrap_or_default(),
+            fix: match cut {
+                true => json!({ "label": "Cut it", "cut": f.rec }),
+                false => serde_json::Value::Null,
+            },
             ..f
         }
     });

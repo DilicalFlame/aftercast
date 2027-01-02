@@ -125,3 +125,21 @@ fn a_picture_says_who_made_it() {
     assert!(got.starts_with(&png[..33]) && got.ends_with(b"rest"));
     assert!(String::from_utf8_lossy(&got).contains("सागर &amp; sea"));
 }
+
+#[test]
+fn what_is_made_together_lies_apart() {
+    let home = ac_core::Home::new(std::env::temp_dir().join("ac-no-presets"));
+    let folder = |preset: &str, dir: &str| {
+        let ask = Ask {
+            preset: preset.into(),
+            ..Ask::default()
+        };
+        let plan = Plan::new(&home, ask, Vec::new()).unwrap();
+        plan.folder(Path::new(dir))
+            .to_string_lossy()
+            .replace('\\', "/")
+    };
+    assert_eq!(folder("youtube", "out/fulls/a"), "out/fulls/a");
+    assert_eq!(folder("short", "out/fulls/a"), "out/fulls/a/short");
+    assert_eq!(folder("short", "out/shorts/a"), "out/shorts/a");
+}

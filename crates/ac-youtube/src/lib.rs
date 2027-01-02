@@ -5,6 +5,7 @@ pub mod auth;
 pub mod chat;
 mod mock;
 pub mod quota;
+mod upload;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -142,6 +143,14 @@ impl Broadcast {
                 .and_then(|n| n.parse().ok()),
         })
     }
+}
+
+/// What is said about a video that is put up.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NewVideo {
+    pub title: String,
+    pub description: String,
+    pub tags: Vec<String>,
 }
 
 /// The authenticated channel.
@@ -524,6 +533,43 @@ impl Client {
     pub fn caption_cost(&self, languages: usize) -> u32 {
         let cost = |m| self.quota.cost(m);
         cost(Method::CaptionsList) + languages as u32 * cost(Method::CaptionsUpdate)
+    }
+
+    /// Quota units that a video costs.
+    pub fn video_cost(&self) -> u32 {
+        self.quota.cost(Method::VideosInsert)
+    }
+
+    /// Puts a video up, seen by nobody but its owner: YouTube keeps those of a program it did
+    /// not look at private anyway. `tell` hears how far it is, and says whether to go on. Its id.
+    pub async fn put_video(
+        &self,
+        file: &Path,
+        about: &NewVideo,
+        mut tell: impl FnMut(f64) -> bool,
+    ) -> Result<String> {
+        let method = Method::VideosInsert;
+        self.quota.check(method, false, self.clock.now_ts())?;
+        let about = json!({
+            "snippet": {
+                "title": about.title, "description": about.description, "tags": about.tags,
+            },
+            "status": { "privacyStatus": "private", "selfDeclaredMadeForKids": false },
+        });
+        let done = match &self.backend {
+            Backend::Rest { http, auth } => {
+                let token = auth.access_token(http).await?;
+                let url = format!("{UPLOAD}/videos?uploadType=resumable&part=snippet,status");
+                upload::send(http, &token, &url, &about, file, &mut tell).await
+            }
+            Backend::Mock(_) => {
+                tell(1.0);
+                Ok(json!({ "id": "mockvideo01" }))
+            }
+        };
+        self.record(method, done.is_ok());
+        let id = done?["id"].as_str().map(str::to_owned);
+        id.ok_or_else(|| Error::Broadcast("YouTube did not say which video it became".into()))
     }
 
     /// Quota units left today.

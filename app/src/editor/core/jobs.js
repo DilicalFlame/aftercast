@@ -62,7 +62,8 @@ async function ended(job) { // what comes after it: said, shown, or the next thi
     if (job.kind === "preview" && !job.stopped && !app.P?.picture) { ui.pic = ""; ui.scrub = false; wantPicture(); }
     if (job.stopped || job.error) {}
     else if (job.kind === "preview") toast("Preview ready.");
-    else if (!["picture", "calibrate", "videos", "motion", "loud", "check"].includes(job.kind)) toast("Done.");
+    else if (job.kind === "post") toast("It is on YouTube. Only you can see it.");
+    else if (!["picture", "calibrate", "videos", "motion", "loud", "check", "post"].includes(job.kind)) toast("Done.");
     if (job.kind === "calibrate") { await loadPublish(); if (!job.error && !job.stopped) toast(`Measured: the video runs ${(app.Pub.offset_ms / 1000).toFixed(1)} s behind. The chapters are moved.`); }
     if (job.kind === "picture") { ui.pic = job.error || job.stopped ? "" : "ok"; if (ui.pic) wantScrub(); }
     await load();
@@ -97,7 +98,7 @@ const STEPS = {
 };
 const KINDS = {
   prepare: "Preparing", videos: "Exporting", preview: "Making the preview", picture: "Getting the picture ready",
-  fill: "Finding pictures and sounds", hear: "Hearing again", split: "Splitting the line", calibrate: "Measuring the delay", motion: "Animating", loud: "Measuring the loudness", take: "Working on your voice", who: "Telling voices apart", translate: "Translating", check: "Looking through it", sounds: "Listening for sounds",
+  fill: "Finding pictures and sounds", hear: "Hearing again", split: "Splitting the line", calibrate: "Measuring the delay", motion: "Animating", loud: "Measuring the loudness", take: "Working on your voice", who: "Telling voices apart", translate: "Translating", check: "Looking through it", post: "Sending it to YouTube", sounds: "Listening for sounds",
   assets: "Updating the library", assistant: "Claude is working",
 };
 export function doing(job) {
@@ -106,6 +107,6 @@ export function doing(job) {
     return n > 1 ? `Exporting, ${over} of ${n} done` : "Exporting";
   }
   // The steps inside an export or a render are ffmpeg's business.
-  const own = ["preview", "picture", "split", "assistant", "loud", "check"].includes(job.kind);
+  const own = ["preview", "picture", "split", "assistant", "loud", "check", "post"].includes(job.kind);
   return (!own && STEPS[job.label]) || KINDS[job.kind] || "Working";
 }

@@ -13,6 +13,7 @@ export function askOf(want, preset, at, about) {
   const ask = { preset: want.preset, ...partOf(want.part, at), about: { ...about, ...want.about } };
   for (const k of ["size", "fps", "quality", "rate"]) if (preset?.picture && want[k] != null) ask[k] = want[k];
   if (want.tracks && !preset?.picture && !ask.frame) ask.tracks = true;
+  if (preset?.notes && want.mark?.trim()) ask.mark = want.mark.trim();
   if (!want.chapters) ask.no_chapters = true;
   return ask;
 }
