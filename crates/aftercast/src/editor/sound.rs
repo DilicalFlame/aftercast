@@ -11,6 +11,7 @@ pub(super) fn routes() -> axum::Router<Arc<App>> {
         .route("/api/sound", post(take_out))
         .route("/api/needs", get(needs))
         .route("/api/take", post(take))
+        .route("/api/heard", get(listened))
         .route("/media/place", get(place))
         .route("/media/room", get(room))
         .route("/media/mended", get(mended))
@@ -191,6 +192,29 @@ async fn hear(State(app): State<Arc<App>>) -> Api {
         let media = crate::board_cmd::media(&ctx.home, &ctx.dir, &s);
         ac_render::seq::hear(ctx, &|c| media.get(&c.id).cloned()).map(drop)
     })
+}
+
+#[derive(Deserialize)]
+struct HeardReq {
+    /// A clip's id.
+    id: String,
+}
+
+/// What kind of sound a clip plays, and where its beats are, in seconds of its source.
+async fn listened(State(app): State<Arc<App>>, Query(req): Query<HeardReq>) -> Api {
+    let mut ctx = app.ctx().map_err(refuse)?;
+    let found = tokio::task::spawn_blocking(move || -> std::result::Result<Value, String> {
+        let home = ctx.home.clone();
+        let (h, m) = crate::clip_cmd::heard(&home, &mut ctx, &req.id)?;
+        let at = |t: f64| (((t - m.from) / m.read.pace) * 1000.0).round() / 1000.0;
+        let beats: Vec<f64> = h.beats.iter().map(|t| at(*t)).collect();
+        Ok(json!({
+            "kind": h.kind, "sure": h.sure, "bpm": h.bpm, "length": at(h.length),
+            "beats": beats, "first": h.first, "meter": h.meter,
+        }))
+    });
+    let found = found.await.map_err(|e| refuse(e.to_string()))?;
+    found.map(Json).map_err(refuse)
 }
 
 #[derive(Deserialize)]

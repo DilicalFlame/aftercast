@@ -75,6 +75,9 @@ the speaker stays on screen most of the time; memes and reactions are short (1 t
    `"text":"Line one\nLine two"` with `"place":[0,0.72,1,0]` (white, centred). To move or
    fade one, give `keys`: `{"x":[[0,0],[1.5,0]],"y":[[0,0.72],[1.5,0.6]],"opacity":[[0,1],[1.5,0.4]]}`
    (each point is seconds into the clip and the value, with `"smooth"` as a third to ease in).
+   Music that ends with the video: `aftercast clip fit s2 --to 95` cuts it where it goes on alike (`--nth 2`: another way).
+   Pictures on its beats: `aftercast clip beats c1 c2 c3 --bar`. A sound somewhere else: `aftercast clip set s4 chain=...` or a
+   whole track with `aftercast clip track a2 --in hall:0.4 --echo 0.3`.
    A sound's level over time: `aftercast clip gain s4 --at 2=-3 --at 4=-18` (dB). Sound levels: a clip's `gain` (1 as it is, 0.5 about
    -6 dB) and `pan` (-1 to 1; for a track, a clip, `voice` or `whole` also
    `aftercast clip track a3 --level -12 --pan 0.2 --even 0.5 --tone "cut=80 three=3000:3"`), a track's `gain`, and the voice's own level as `voice` at the

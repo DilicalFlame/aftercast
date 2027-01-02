@@ -314,11 +314,15 @@ fn plain(name: &str) -> std::result::Result<String, (StatusCode, String)> {
 #[derive(Deserialize)]
 struct NameReq {
     name: String,
+    /// It was spoken into the editor: it goes to `clips/voice/`.
+    #[serde(default)]
+    voice: bool,
 }
 
-/// A file brought into the project (`imports/`): the body is the file.
+/// A file brought into the project (`imports/`), or a voice recorded for it: the body is the file.
 async fn import(State(app): State<Arc<App>>, Query(req): Query<NameReq>, body: Bytes) -> Api {
-    let dir = app.edit_dir()?.join("imports");
+    let place = if req.voice { "clips/voice" } else { "imports" };
+    let dir = app.edit_dir()?.join(place);
     fs::create_dir_all(&dir).map_err(refuse)?;
     let name = plain(&req.name)?;
     let (stem, ext) = name.rsplit_once('.').unwrap_or((&name, ""));
@@ -331,7 +335,9 @@ async fn import(State(app): State<Arc<App>>, Query(req): Query<NameReq>, body: B
     }
     fs::write(&to, &body).map_err(refuse)?;
     let kept = to.file_name().and_then(|n| n.to_str()).unwrap_or(&name);
-    Ok(Json(json!({ "name": kept })))
+    Ok(Json(
+        json!({ "name": kept, "file": format!("{place}/{kept}") }),
+    ))
 }
 
 /// What the project has brought in: each file with its length, size and whether it sounds.

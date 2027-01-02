@@ -1,0 +1,4 @@
+# A test runs on a thread of 2 MiB, and parsing this many commands unoptimised takes more: the
+# program itself has 16 (`cli_main`).
+[env]
+RUST_MIN_STACK = "16777216"

@@ -120,6 +120,10 @@ Dependencies go one way: `ac-core` knows none of the others, and nothing but the
 | how sounds are mixed, and a strip's tone, evenness and sides | the mix is `ac-render/src/seq/sound.rs`, a chain's steps `seq/sound/chain.rs`; the page plays the same in `app/src/editor/audio/`: `graph.js` joins, `nodes.js`, `tone.js`, `even.js` and `sides.js` are the steps, `cases.json` holds both to one result |
 | a value that changes over time (a place, a level) | `ac-render/src/seq/keys.rs`, which the layers of shorts use too; in the page `app/src/editor/seq/keys.js`, `keys.cases.json` beside it holds both to one result. On a clip it is drawn by `app/src/editor/timeline/Line.svelte` |
 | music that goes down when you speak | `ac-render/src/seq/sound/duck.rs`, in the page `app/src/editor/audio/duck.js` |
+| what a sound is, its beats, a song made to fit | `ac-render/src/listen.rs` and `listen/` hear it, `aftercast/src/clip_cmd/music.rs` asks, `ac-render/src/seq/ops/music.rs` changes the timeline; on the page `app/src/editor/seq/music.svelte.js`, `app/src/editor/timeline/Beats.svelte` and `Fit.svelte` |
+| a hall, a phone, an echo | `ac-render/src/seq/sound/places.rs` makes the places, which both play; on the page `app/src/editor/audio/places.js` and `Places.svelte` |
+| sound tracks in a group | a track of the kind `bus`, named by `to` of those in it: `ac-render/src/seq/ops/bus.rs` |
+| a voice recorded to the video | `app/src/editor/audio/Recorder.svelte`, its microphone `recorder.js`, its file and its delay `wav.js` |
 | moves of the mixer kept while it plays | `app/src/editor/audio/record.js` |
 | the room's sound in the holes | `ac-render/src/seq/sound/room.rs` |
 | the models this computer has or fetches | `python/models.json` is the list, `python/models.py` fetches and checks them for every helper, `ac-post/src/models.rs` for the rest; `aftercast models`, `app/src/settings/Models.svelte` |

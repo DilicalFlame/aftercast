@@ -60,6 +60,14 @@ pub(super) fn listened(
     Ok(())
 }
 
+/// What was heard of the file a clip plays, and how it is read.
+pub fn heard(home: &Home, ctx: &mut Ctx, id: &str) -> Words<(Heard, Media)> {
+    let seq = seq::load(&ctx.place)?;
+    let c = seq.clips.iter().find(|c| c.id == id);
+    let m = plays(home, ctx, &seq, c.ok_or("That clip is gone")?)?;
+    Ok((listen::listen(ctx, &m.path)?, m))
+}
+
 fn plays(home: &Home, ctx: &Ctx, seq: &Sequence, c: &Clip) -> Words<Media> {
     let mut one = seq.clone();
     one.clips = vec![c.clone()];
@@ -80,7 +88,7 @@ fn under(
         |id: &str| (seq.tracks.iter()).any(|t| t.id == id && t.kind == TrackKind::Audio && !t.off);
     let here = |c: &&Clip| bench.edit(c.start) <= at + 0.5 && bench.edit(c.end) > at;
     let mut on: Vec<&Clip> = seq.clips.iter().filter(|c| heard(&c.track)).collect();
-    on.retain(|c| here(&c) && c.sound.is_none_or(|k| k == Kind::Music));
+    on.retain(|c| here(c) && c.sound.is_none_or(|k| k == Kind::Music));
     // What is known to be music first, then the longest.
     on.sort_by(|a, b| {
         let of = |c: &Clip| (c.sound.is_some(), c.end - c.start);

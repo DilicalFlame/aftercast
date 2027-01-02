@@ -60,6 +60,8 @@ pub(super) fn refit(s: &mut Sequence, b: &Bench, id: &str, way: &Fitted) -> Resu
             speed: way.rate,
             group: group.clone(),
             repeat: false,
+            // A hair of pace is given by its pitch: nothing is heard of that, nor of a stretch.
+            tape: first.tape || (way.rate - 1.0).abs() < 0.006,
             fade_in: if i == 0 { first.fade_in } else { 0.0 },
             fade_out: if after == 0.0 { fade_out } else { 0.0 },
             ..first.clone()

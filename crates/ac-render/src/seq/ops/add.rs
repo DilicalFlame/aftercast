@@ -131,7 +131,7 @@ fn add_file(
     label: String,
 ) -> Result<()> {
     let total = b.length(s);
-    if track == Some(VOICEOVER) {
+    if track == Some(VOICEOVER) && !n.here {
         at = at.max(total); // over the recording, it is the voice
     }
     if at >= total - 0.2 {

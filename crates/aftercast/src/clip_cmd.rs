@@ -4,6 +4,7 @@
 mod files;
 mod music;
 mod sounds;
+pub use music::heard;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

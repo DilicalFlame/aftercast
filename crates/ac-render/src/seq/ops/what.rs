@@ -350,4 +350,7 @@ pub struct New {
     pub speed: Option<f64>,
     /// From the beginning of the video to its end.
     pub whole: bool,
+    /// Where it is put, though a sound on the track for your voice comes after the recording:
+    /// it was spoken to what plays there.
+    pub here: bool,
 }

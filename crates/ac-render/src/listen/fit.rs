@@ -40,8 +40,11 @@ pub fn fit(heard: &Heard, from: f64, length: f64) -> Result<Vec<Fitted>> {
     }
     let wanted = (wanted as usize).min(1500);
     // A bar more or less, where a hair faster or slower makes up for it.
-    let near = |n: &usize| ((fixed + bar * *n as f64) / length - 1.0).abs() <= PACE;
-    let counts: Vec<usize> = (wanted - 1..=wanted + 1).filter(near).collect();
+    let off = |n: usize| ((fixed + bar * n as f64) / length - 1.0).abs();
+    let counts: Vec<(usize, f32)> = (wanted - 1..=wanted + 1)
+        .map(|n| (n, 15.0 * off(n) as f32))
+        .filter(|n| off(n.0) <= PACE)
+        .collect();
     let mut costs = costs(heard, &bars);
     let mut out: Vec<Fitted> = Vec::new();
     for _ in 0..3 {
@@ -132,9 +135,13 @@ fn costs(heard: &Heard, bars: &[(usize, f64)]) -> Vec<Vec<Option<f32>>> {
 }
 
 /// The joins of the cheapest way through `n` bars that plays as many of them as one of `counts`
-/// says (the last is where the ending begins), or none.
-fn way(costs: &[Vec<Option<f32>>], n: usize, counts: &[usize]) -> Option<Vec<(usize, usize)>> {
-    let wanted = *counts.iter().max()?;
+/// says, each with what that costs by itself (the last is where the ending begins), or none.
+fn way(
+    costs: &[Vec<Option<f32>>],
+    n: usize,
+    counts: &[(usize, f32)],
+) -> Option<Vec<(usize, usize)>> {
+    let wanted = counts.iter().map(|c| c.0).max()?;
     /// What it cost to come here, from where, and the bar that was played in place of that one.
     #[derive(Clone, Copy)]
     struct Here(f32, usize, Option<usize>);
@@ -174,17 +181,12 @@ fn way(costs: &[Vec<Option<f32>>], n: usize, counts: &[usize]) -> Option<Vec<(us
             }
         }
     }
-    let end = |count: &usize| {
-        (0..=APART)
-            .map(|since| (*count, at(n - 1, since)))
-            .collect()
-    };
     let ends = counts
         .iter()
-        .flat_map(|c| -> Vec<(usize, usize)> { end(c) });
-    let cost = |e: &(usize, usize)| all[e.0][e.1].0;
-    let (played, mut here) = ends.min_by(|a, b| cost(a).total_cmp(&cost(b)))?;
-    if !cost(&(played, here)).is_finite() {
+        .flat_map(|(count, more)| (0..=APART).map(move |since| (*count, at(n - 1, since), *more)));
+    let cost = |e: &(usize, usize, f32)| all[e.0][e.1].0 + e.2;
+    let (played, mut here, _) = ends.min_by(|a, b| cost(a).total_cmp(&cost(b)))?;
+    if !all[played][here].0.is_finite() {
         return None;
     }
     let mut joins = Vec::new();
