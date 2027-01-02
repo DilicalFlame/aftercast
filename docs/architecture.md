@@ -140,6 +140,10 @@ Dependencies go one way: `ac-core` knows none of the others, and nothing but the
 | a sound higher or lower | `paced_sound` in `ac-render/src/seq/sound.rs`, in the page `app/src/editor/seq/pitch.js` |
 | a key, or what Ctrl K finds | `ac-core/defaults/actions.toml` (`ac-core/src/action.rs` reads it), then who does it: `can` of `app/src/ui/actions.svelte.js`, for the editor in `app/src/editor/does.js` |
 | what an export is: presets, parts, the file at its end | `ac-render/src/export.rs`, with the encoders, chapters, the guess and what the file says about itself in `export/`; what the app and `aftercast edit render` ask for in `aftercast/src/export.rs`; the panel in `app/src/editor/export/` |
+| the list of exports, and what makes them | `aftercast/src/jobs.rs` (`state/jobs.json`), made by `aftercast/src/editor/queue.rs`; `app/src/shell/Jobs.svelte` |
+| what may be wrong before an export | `ac-render/src/check.rs`, asked by `aftercast/src/check.rs`; `app/src/editor/check/` |
+| where a video can go, and sending it to YouTube | a file each in `ac-render/places/`, read by `ac-render/src/export/places.rs`; `aftercast/src/post_out.rs`, `ac-youtube/src/upload.rs` |
+| the timeline for other editors, and back | `ac-render/src/exchange.rs` and a file for each kind in `exchange/`; `aftercast/src/clip_cmd/exchange.rs` |
 | how a video is made | `ac-render/src/make.rs`, the timeline in `ac-render/src/seq/` |
 | a pane or a key in the terminal | `ac-tui/src/panes.rs`, `keys.rs`, `modals.rs` |
 | a page of the app | `app/src/<page>/` |

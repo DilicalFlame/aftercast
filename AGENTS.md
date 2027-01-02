@@ -38,6 +38,7 @@ for it and show it.
 | something the editor asks | a route in `crates/aftercast/src/editor/desk.rs`, its work in the part of `crates/aftercast/src/editor/` it is about |
 | a setting | a field with a default in `crates/ac-core/src/config/`, `crates/ac-core/defaults/aftercast.toml`, its row in `crates/aftercast/src/settings/`, its place in `app/src/settings/pages.js` |
 | a kind of export | a file in `crates/ac-render/presets/`, its name in `OURS` of `crates/ac-render/src/export.rs`, what packs it in `export/encoders.rs` |
+| a place a video can go | a file in `crates/ac-render/places/`, its name in `OURS` of `crates/ac-render/src/export/places.rs` |
 | something done to a timeline | a `Do` in `crates/ac-render/src/seq/ops/what.rs`, its work in `ops.rs` beside it, with its words in `named`, then `aftercast clip` and the page |
 | a key, or something to do in the page | its row in `crates/ac-core/defaults/actions.toml`, what it does with `can` of `app/src/ui/actions.svelte.js`. No key is written in a page **(tested)** |
 | a page or a panel of the app | a component in `app/src/<page>/`, made of what is in `app/src/ui/` |
