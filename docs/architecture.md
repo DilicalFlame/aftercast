@@ -122,6 +122,9 @@ Dependencies go one way: `ac-core` knows none of the others, and nothing but the
 | music that goes down when you speak | `ac-render/src/seq/sound/duck.rs`, in the page `app/src/editor/audio/duck.js` |
 | moves of the mixer kept while it plays | `app/src/editor/audio/record.js` |
 | the room's sound in the holes | `ac-render/src/seq/sound/room.rs` |
+| the models this computer has or fetches | `python/models.json` is the list, `python/models.py` fetches and checks them for every helper, `ac-post/src/models.rs` for the rest; `aftercast models`, `app/src/settings/Models.svelte` |
+| the takes of a voice: alone, without echo, studio | `ac-post/src/takes.rs` makes them, `ac-render/src/edit/takes.rs` mixes them in step; in the page `app/src/editor/audio/takes.js` and `Takes.svelte` |
+| hum, clicks, crackle, a sharp S, boxes in the sound's picture | `ac-render/src/seq/sound/chain.rs` and `repairs.rs`, what a sound needs in `needs.rs`; in the page `app/src/editor/audio/Repairs.svelte`, `Spectrum.svelte` |
 | how loud an export is, and what it measures | `ac-render/src/seq/sound/loud.rs`, routes in `aftercast/src/editor/sound.rs`; while it plays `app/src/editor/audio/loud.js` |
 | the mixer | `app/src/editor/audio/Mixer.svelte`, its values `strips.js` beside it, from the terminal `aftercast/src/clip_cmd/sounds.rs` |
 | a sound higher or lower | `paced_sound` in `ac-render/src/seq/sound.rs`, in the page `app/src/editor/seq/pitch.js` |

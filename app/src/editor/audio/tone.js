@@ -13,6 +13,7 @@ export const bands = values => Object.entries(BANDS).flatMap(([name, [type]]) =>
 export function coefs({ type, hz, db, q }, rate = RATE) {
   const w = (2 * Math.PI * hz) / rate, c = Math.cos(w), s = Math.sin(w), A = 10 ** (db / 40), all = (b, a) => [b[0] / a[0], b[1] / a[0], b[2] / a[0], a[1] / a[0], a[2] / a[0]];
   if (type === "highpass") { const al = s / (2 * Math.SQRT1_2); return all([(1 + c) / 2, -(1 + c), (1 + c) / 2], [1 + al, -2 * c, 1 - al]); }
+  if (type === "lowpass") { const al = s / (2 * Math.SQRT1_2); return all([(1 - c) / 2, 1 - c, (1 - c) / 2], [1 + al, -2 * c, 1 - al]); }
   if (type === "peaking") { const al = s / (2 * q); return all([1 + al * A, -2 * c, 1 - al * A], [1 + al / A, -2 * c, 1 - al / A]); }
   const r = s * Math.SQRT2 * Math.sqrt(A), k = type === "lowshelf" ? 1 : -1; // a shelf as steep as it gets without a hump
   return all([A * (A + 1 - k * (A - 1) * c + r), k * 2 * A * (A - 1 - k * (A + 1) * c), A * (A + 1 - k * (A - 1) * c - r)], [A + 1 + k * (A - 1) * c + r, -k * 2 * (A - 1 + k * (A + 1) * c), A + 1 + k * (A - 1) * c - r]);

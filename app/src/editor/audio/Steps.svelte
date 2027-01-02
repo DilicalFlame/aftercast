@@ -14,6 +14,8 @@
   import { heldOf } from "./mixer.js";
   import { held } from "./graph.js";
   import { onlySide } from "./sides.svelte.js";
+  import Repairs from "./Repairs.svelte";
+  import Takes from "./Takes.svelte";
   // `id`: the strip, or `clip`: the clip. `ask`: whose sides are looked at ("": the recording).
   let { id = null, clip = null, chain = [], set, ask = null } = $props();
 
@@ -27,6 +29,8 @@
 </script>
 
 {#if only && !sides.how}<button class="offer" onclick={() => side({ how: only })}><Icon name="swap" size={18} /><span><b>{only === "left" ? "Left" : "Right"} to both</b><small>Only the {only} side has sound</small></span></button>{/if}
+{#if id === "voice"}<Takes />{/if}
+{#if ask != null}<Repairs clip={ask} {chain} {set} />{/if}
 <h3>Tone</h3>
 <Tone {id} {clip} values={stepOf(chain, "tone")?.values ?? {}} set={(v, how) => put("tone", v, how)} />
 <Slide label="Even" title="Loud words come down and quiet ones come up" value={Math.round((even ? even.values?.amount ?? 0.5 : 0) * 100)} say={v => (v ? v + "%" : "As it is")} {...live(evenly)} />

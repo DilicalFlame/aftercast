@@ -4,6 +4,7 @@ import { bands } from "./tone.js";
 import { evener, numbers } from "./even.js";
 import { meter } from "./loud.js";
 import { matrix, placed } from "./sides.js";
+import { SHARP, bells, hums, softer } from "./takes.js";
 
 // The parts that no node of the browser does the way ffmpeg does it, each on the sound's thread.
 const CODE = `const evener = ${evener}, meter = ${meter};
@@ -47,7 +48,21 @@ export function evened(out) {
 function band(out) {
   const n = new BiquadFilterNode(out); return { from: n, to: n, set: b => { if (n.type !== b.type) n.type = b.type; near(n.frequency, b.hz, out); near(n.gain, b.db, out); near(n.Q, b.type === "highpass" ? -3.0103 : b.q, out); } }; // a cut's is in dB
 }
-const MAKE = { sides: sided, tone: band, even: evened };
+// Several in a row, as many as there are bells.
+function row(out, n) {
+  const all = Array.from({ length: n }, () => band(out)); for (let i = 1; i < n; i++) all[i - 1].to.connect(all[i].from);
+  return { from: all[0].from, to: all.at(-1).to, set: bs => bs.forEach((b, i) => all[i].set(b)) };
+}
+// What is above `SHARP` held down apart from the rest.
+function softened(out) {
+  const from = stereo(out), to = stereo(out), held = evened(out), two = (type, end) => { let at = from; for (let i = 0; i < 2; i++) { const b = new BiquadFilterNode(out, { type, frequency: SHARP, Q: -3.0103 }); at.connect(b); at = b; } at.connect(end); };
+  two("lowpass", to); two("highpass", held.from); held.to.connect(to); return { from, to, set: held.set };
+}
+// Boxes, each only in its own seconds of the file.
+function boxed(out, n) {
+  const all = row(out, n); let of = [], was = ""; return { ...all, set: v => { of = v; was = ""; }, when(t) { const bs = of.flatMap(b => { const on = t >= b[0] && t < b[1]; return bells(b).map(x => (on ? x : { ...x, db: 0 })); }), now = of.map(b => t >= b[0] && t < b[1]).join(); if (now !== was) { was = now; all.set(bs); } } };
+}
+const MAKE = { parts: boxed, hum: row, sides: sided, tone: band, ess: softened, even: evened };
 
 // The steps of a chain that are on, between `from` and `to`. `able`: the parts above are learnt.
 export function chain(out) {
@@ -56,15 +71,25 @@ export function chain(out) {
     from, to, get held() { return parts.find(p => "held" in p)?.held ?? 0; },
     set(steps = [], able = true) {
       const of = name => steps.find(s => s.name === name && s.on !== false), sides = of("sides"), even = able && of("even");
-      const want = [...(sides ? [["sides", matrix(sides.values)]] : []), ...bands(of("tone")?.values).map(b => ["tone", b]), ...(even ? [["even", numbers(even.values)]] : [])];
-      const now = want.map(w => w[0]).join();
+      const hum = hums(of("hum")?.values), ess = able && of("ess"), boxes = (of("parts")?.values?.boxes ?? []).filter(b => b[4] < 0), many = boxes.flatMap(bells).length;
+      const want = [...(many ? [["parts", boxes, many]] : []), ...(hum.length ? [["hum", hum, hum.length]] : []), ...(sides ? [["sides", matrix(sides.values)]] : []), ...bands(of("tone")?.values).map(b => ["tone", b]), ...(ess ? [["ess", softer(ess.values)]] : []), ...(even ? [["even", numbers(even.values)]] : [])];
+      const now = want.map(w => w[0] + (w[2] ?? "")).join();
       if (now !== shape) {
         shape = now; from.disconnect(); for (const p of parts) p.to.disconnect();
-        parts = want.map(w => MAKE[w[0]](out)); let at = from; for (const p of parts) { at.connect(p.from); at = p.to; } at.connect(to);
+        parts = want.map(w => MAKE[w[0]](out, w[2])); let at = from; for (const p of parts) { at.connect(p.from); at = p.to; } at.connect(to);
       }
       want.forEach((w, i) => parts[i].set(w[1]));
     },
+    when(t) { for (const p of parts) p.when?.(t); }, // the second of the file that plays
   };
+}
+// A voice that comes as several takes side by side, two channels each, as much of each as is
+// wanted; or as one sound like any other.
+export function taken(out) {
+  const from = new GainNode(out, { channelCountMode: "max", channelInterpretation: "discrete" }), to = stereo(out), plain = stereo(out), one = new GainNode(out), cut = new ChannelSplitterNode(out, { numberOfOutputs: 8 }), both = new ChannelMergerNode(out, { numberOfInputs: 2 });
+  from.connect(plain).connect(one).connect(to); from.connect(cut); both.connect(to);
+  const g = Array.from({ length: 8 }, (_, i) => { const n = new GainNode(out, { gain: 0 }); cut.connect(n, i).connect(both, 0, i % 2); return n; });
+  return { from, to, set(much) { near(one.gain, much ? 0 : 1, out); g.forEach((n, i) => near(n.gain, much?.[i >> 1] ?? 0, out)); } };
 }
 // A place between the speakers, and how loud: the last two things for every sound.
 export function level(out) {

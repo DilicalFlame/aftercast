@@ -8,6 +8,7 @@
   import Choose from "../ui/Choose.svelte";
   import Icon from "../ui/Icon.svelte";
   import Switch from "../ui/Switch.svelte";
+  import Models from "./Models.svelte";
   import { P, command, lookObs } from "./prefs.svelte.js";
   let { what, setting } = $props();
 
@@ -75,6 +76,7 @@
     {#each got.filter(c => c.how === "ok" || setup?.ok !== false || !WITH.includes(c.name)) as c}{@const [name, why] = TOOLS[c.name] ?? [c.name, ""]}<div class="pref" title={c.detail}>{@render line(name, why || c.detail)}<b class={{ ok: "done", warn: "next", bad: "red" }[c.how]}>{{ ok: "Works", warn: { obs: "Closed", clock: "Not sure" }[c.name] ?? "Not there", bad: "Does not work" }[c.how]}</b></div>{/each}
     <div class="pref"><button class="btn raised" onclick={() => { got = null; ask(ASK.Tools); }}><Icon name="redo" size={17} />Look again</button></div>
   {:else}<p class="wait">Looking at each of them</p>{/if}
+{:else if what === "Models"}<Models />
 {:else if what === "Starts"}
   <div class="pref">{@render line("Open when Windows starts")}<Switch hidden label="Open when Windows starts" on={!!got?.on} disabled={!got} set={on => api("/app/starts", { on }).then(g => (got = g), fail)} /></div>
 {:else if what === "Things"}

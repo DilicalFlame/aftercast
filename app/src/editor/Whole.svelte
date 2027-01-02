@@ -1,8 +1,9 @@
 <script>
   // With nothing in hand: the video that is open, its captions, voice, pauses and music.
-  import { app, esc, saveSeq, clock, doSeq, change, setting, keepVideo, openPanel, toast, audio, filmOf, ui } from "./core.svelte.js";
+  import { app, esc, saveSeq, clock, doSeq, change, keepVideo, openPanel, toast, audio, filmOf, ui } from "./core.svelte.js";
   import { copy, choose, pick, addClip, setTail, dB, nameOf, setStrip, stepOf, withStep } from "./seq.svelte.js";
   import { onlySide } from "./audio/sides.svelte.js";
+  import Takes from "./audio/Takes.svelte";
   import Icon from "../ui/Icon.svelte";
   import Slide from "../ui/Slide.svelte";
   import Switch from "../ui/Switch.svelte";
@@ -39,8 +40,7 @@
     <Switch label="Closer at each cut" on={!!punch} title="Your picture is a little larger from every other cut on, so a cut looks meant" set={v => doSeq({ do: "closer", size: v ? 1.12 : null })} />
     {#if punch}<Slide label="How close" value={Math.round(punch.sizes[1] * 100)} min={102} max={150} step={1} say={v => v + "%"} onchange={v => doSeq({ do: "closer", size: v / 100 })} />{/if}
   {/if}
-  <h3>Your voice</h3>
-  {#if app.S && !mine}<Switch label="Hum and echo taken out" on={!!app.S.clean} title="Done when the project is prepared" set={v => { setting({ clean: v }); if (v !== !!P.voice) toast("Done the next time you prepare it."); }} />{/if}
+  <Takes />
   <Switch label="One steady loudness" on={P.loudness != null} set={v => change("api/loudness", { lufs: v ? -16 : null })} />
   {#if P.loudness != null}<Slide label="Loudness" value={P.loudness} min={-30} max={-8} step={0.5} say={v => v + " LUFS"} title="YouTube plays at -14, podcasts at -16. Export measures it" onchange={v => change("api/loudness", { lufs: v })} />{/if}
   {#if only && !sides}<button class="card" title="Your voice is then in both ears" onclick={() => setStrip("voice", { chain: withStep(Q?.seq.voice_chain, "sides", { how: only }) })}><Icon name="swap" /><span><b>{only === "left" ? "Left" : "Right"} to both</b><small>Only the {only} side of it has sound</small></span></button>{/if}

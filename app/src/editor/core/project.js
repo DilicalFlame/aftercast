@@ -36,6 +36,7 @@ let opened = ""; // the project whose in and out were taken from its timeline
 // clips, and what is new on the voiceover track is listened to.
 let voiced = "";
 async function syncVoice() {
+  if (nr.sound && mended !== mends()) { mended = mends(); tend(nr.sound); }
   if (!app.P?.ready || !app.Q) return;
   const sig = app.P.name + JSON.stringify(app.Q.seq.clips.filter(c => c.track === "a1" || c.start >= app.P.duration - 0.05).map(c => [c.id, c.track, c.start, c.end, c.from]));
   if (sig === voiced) return;
@@ -113,7 +114,7 @@ export function apply(p) {
   if (!p.ready) { if (ui.view !== "library" && ui.view !== "motion") ui.view = "prepare"; return; }
   p.cum = []; let at = 0;
   for (const s of p.plan) { p.cum.push(at); at += (s.end - s.start) / s.speed; }
-  tellPlayer();
+  tellPlayer(); if (nr.sound) hear(nr.sound);
   p.pz = p.gaps.map(gapInfo);
   p.gapOf = new Map(p.pz.map(x => [x.g[0].toFixed(2), x]));
   p.tags = new Map();
@@ -145,11 +146,20 @@ export function show(v) {
   if (v !== "prepare") return;
   api("api/settings").then(got => (app.S = got), fail); // what the edit changed since shows
 }
-// The recording's own sound is there, in place of the speech that was transcribed: taken when
-// nothing plays.
-function whole(v) {
-  if (nr.sound !== v) return; if (!audio.paused) return setTimeout(whole, 500, v);
-  const t = audio.currentTime; audio.src = "media/audio?v=" + encodeURIComponent(v + "true"); audio.currentTime = t;
+// A better sound of the recording is there, in place of the one that plays: taken when nothing
+// does, and not in place of the takes side by side while they are made again. `nr.playing`: the
+// takes in what plays now.
+function hear(v) {
+  const s = app.P?.sound; if (nr.sound !== v || !s || nr.plays === s.v || (nr.playing && !s.whole)) return; if (!audio.paused && nr.plays) return setTimeout(hear, 500, v);
+  const t = audio.currentTime; audio.src = "media/audio?v=" + encodeURIComponent(v + s.v); if (nr.plays) audio.currentTime = t; nr.plays = s.v; nr.playing = s.takes;
+}
+let mended = ""; // what is put right in the file itself
+const mends = () => JSON.stringify((app.Q?.seq.voice_chain ?? []).filter(s => ["clicks", "crackle"].includes(s.name)));
+// Has made what the page is to play of the voice, when what is there is not all of it.
+async function tend(v) {
+  const got = await api("api/sound", {}).catch(() => null); if (nr.sound !== v || !got) return;
+  if (got.busy) return setTimeout(tend, 1000, v);
+  app.P.sound = got; hear(v);
 }
 export async function load() {
   const was = about, p = await api("api/project");
@@ -160,7 +170,8 @@ export async function load() {
   if (p.ready) await loadSeq();
   if (p.ready) {
     const v = p.name + " " + (p.recorded ?? p.duration); // another project, or more audio in this one: the player loads it
-    if (nr.sound !== v) { nr.sound = v; audio.src = "media/audio?v=" + encodeURIComponent(v + p.heard); if (!p.heard) api("api/sound", {}).then(got => got.ok && whole(v), () => {}); }
+    if (nr.sound !== v) { nr.sound = v; nr.plays = ""; nr.playing = null; }
+    mended = mends(); hear(v); if (!app.P.sound.whole) tend(v);
     const r = await fetch("api/peaks");
     if (r.ok) {
       const peaks = new Uint8Array(await r.arrayBuffer());

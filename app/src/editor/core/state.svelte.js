@@ -90,7 +90,7 @@ export const ui = $state({
 export const unfolded = new SvelteSet(); // cut runs shown line by line, by their first line
 export const skipped = new SvelteSet(); // finds of Review passed over
 // What nothing draws from: `rev` grows whenever what the waveforms show has changed.
-export const nr = { rev: 0, span: null, scrolled: 0, peaks: null, sound: "", pointer: { clientX: 0, clientY: 0 }, wave: null, picked: () => [] }; // picked: the clips in hand; wave: the voice's band on the timeline, {top, bottom} in pixels
+export const nr = { rev: 0, span: null, scrolled: 0, peaks: null, sound: "", plays: "", playing: null, pointer: { clientX: 0, clientY: 0 }, wave: null, picked: () => [] }; // picked: the clips in hand; wave: the voice's band on the timeline, {top, bottom} in pixels
 export const tl = { start: 0, span: 30, hold: 0, set: false }; // seconds of the waveform's axis; hold: no page turns before this
 audio.onchange = () => (ui.playing = !audio.paused);
 export const KIND = {
