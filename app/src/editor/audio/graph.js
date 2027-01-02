@@ -2,6 +2,7 @@
 // each track and the voice through its chain to its place and level, and together through the
 // whole's. Made at the first sound that plays: a browser lets none be made before a touch.
 import { chain, level, stereo, taken, teach } from "./nodes.js";
+import { rings } from "./places.js";
 
 let takes = null; // the voice before its chain
 let out = null, able = false, last = null, raw = false, resting = 0;
@@ -54,11 +55,12 @@ const voiced = new WeakSet();
 export function voice(el) { if (voiced.has(el)) return; voiced.add(el); source(el).connect(takes.from); }
 // A sound of its own on a track: its player, and what it goes through.
 export function play(el) {
-  const src = source(el), steps = chain(out), end = level(out); let way = null; src.connect(steps.from); steps.to.connect(end.from);
+  const src = source(el), fade = stereo(out), steps = chain(out), end = level(out); let way = null; src.connect(fade).connect(steps.from); steps.to.connect(end.from);
   return {
-    src, to: steps.from,
-    set(c, track, gain, pan, at = 0) {
-      steps.set(c.chain, able); steps.when(at); end.set(pan, gain);
+    src, to: fade,
+    // `into`: how far it has faded in or out, before its chain: an echo goes on after that.
+    set(c, track, gain, pan, at = 0, into = 1) {
+      steps.set(c.chain, able); steps.when(at); end.set(pan, rings(c.chain) ? gain : gain * into); fade.gain.setTargetAtTime(rings(c.chain) ? into : 1, out.currentTime, 0.008);
       const s = strip(track); if (s !== way) { if (way) end.to.disconnect(); end.to.connect(s.from); way = s; }
     },
     get held() { return steps.held; }, end() { src.disconnect(); end.to.disconnect(); },

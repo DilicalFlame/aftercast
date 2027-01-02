@@ -208,6 +208,7 @@ fn compose_mixes_ducked_music_under_the_voice() {
     let beside = Beside {
         spoken: vec![(2.0, 4.0)],
         room: Some(("room.wav".into(), vec![pt(1.0, 0.0), pt(2.0, 1.0)])),
+        places: PathBuf::new(),
     };
     sound(&mut g, (&seq, &plan, 10.0), &media, "1:a", false, &beside);
     assert!(g.contains("amovie='m.mp3':loop=0"), "{g}");

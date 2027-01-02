@@ -61,6 +61,20 @@ pub fn named(what: &Do, seq: &Sequence, after: &Sequence) -> String {
         Do::Lead { id, sound } if *sound >= 0.0 => format!("Voice first: {}", name(id)),
         Do::Lead { id, .. } => format!("Picture first: {}", name(id)),
         Do::Step { id, .. } => format!("Brought {} in step", name(id)),
+        Do::Song { id, length, .. } => {
+            let at = length.round() as u64;
+            format!("Made {} {}:{:02} long", name(id), at / 60, at % 60)
+        }
+        Do::Beats { ids, .. } => format!("Put {} on the beat", all(ids)),
+        Do::Bus { ids, off, .. } => {
+            let all: Vec<String> = ids.iter().map(|id| track(id)).collect();
+            let what = if *off {
+                "out of its group"
+            } else {
+                "in a group"
+            };
+            format!("Put {} {what}", all.join(", "))
+        }
         Do::Cross { .. } => "Changed how two sounds cross".into(),
         Do::Group { ids, on: true } => format!("Grouped {} clips", ids.len()),
         Do::Group { .. } => "Took a group apart".into(),

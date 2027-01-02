@@ -79,7 +79,7 @@ fn add_asset(
             let at = s.tracks.iter().filter(fits);
             let id = match want {
                 TrackKind::Audio => at.map(|t| t.id.clone()).next_back(),
-                TrackKind::Video => at
+                _ => at
                     .map(|t| t.id.clone())
                     .find(|t| Some(t) != scenes.as_ref()),
             };
@@ -88,7 +88,10 @@ fn add_asset(
     };
     let on = s.tracks.iter().find(|t| t.id == track).map(|t| t.kind);
     let sound = on == Some(TrackKind::Audio);
-    let music = track == "a3";
+    let music = match n.heard {
+        Some(k) => sound && k == crate::listen::Kind::Music,
+        None => track == "a3",
+    };
     let len = match kind {
         _ if music => n.len.unwrap_or(60.0).min(total - at),
         _ if sound => n.len.unwrap_or(4.0).min(6.0),
@@ -98,7 +101,7 @@ fn add_asset(
     };
     let mut c = Clip::new(fresh(s, if sound { "s" } else { "c" }), track, 0.0, 0.0);
     b.lay(&mut c, at, (at + len).min(total).max(at + 0.1));
-    (c.asset, c.label) = (n.asset, label);
+    (c.asset, c.label, c.sound) = (n.asset, label, n.heard.filter(|_| sound));
     if kind == "image" {
         c.motion = Move::In;
     }
@@ -182,7 +185,9 @@ fn add_file(
                 "a4".into()
             }
         };
-        made.push(lay(fresh(s, "s"), t));
+        let mut c = lay(fresh(s, "s"), t);
+        c.sound = n.heard;
+        made.push(c);
     }
     if made.is_empty() {
         return Err("It has no sound for a sound track".into());

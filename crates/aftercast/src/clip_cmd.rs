@@ -2,6 +2,7 @@
 //! (`ac_render::seq::ops`), and the one place where a change is made to a project.
 
 mod files;
+mod music;
 mod sounds;
 
 use std::collections::HashMap;
@@ -14,7 +15,7 @@ use ac_core::config::Config;
 use ac_core::home::Home;
 use ac_post::Ctx;
 use ac_render::edit::{self, Seg};
-use ac_render::seq::ops::{self, Bench, Do, How, New, Side, Source};
+use ac_render::seq::ops::{self, Bench, Do, Every, How, New, Side, Source};
 use ac_render::seq::{self, Clip, MediaKind};
 use serde_json::{Map, Value};
 
@@ -50,6 +51,12 @@ pub fn change(home: &Home, ctx: &mut Ctx, what: &Do, original: bool) -> Words<Do
         *voice &= before.voice_aim;
     }
     from_files(home, ctx, &before, &plan, recorded, &mut what)?;
+    let bench = Bench {
+        plan: &plan,
+        recorded,
+        source: &|_| None,
+    };
+    music::listened(home, ctx, &before, &bench, &mut what)?;
     let cuts = edit::load(&ctx.place)?; // put back when it does not come to a change
     if !original && let Some((at, len)) = waits(home, ctx, &before, &plan, recorded, &what)? {
         // The voice first: what the change is worked out with is the edit that waits.
@@ -344,6 +351,26 @@ pub fn run(
                 into: way.split(',').map(|w| w.trim().to_owned()).collect(),
             }
         }
+        A::Bus { tracks, to, out } => Do::Bus {
+            ids: tracks,
+            to,
+            off: out,
+        },
+        A::Fit { id, to, nth } => Do::Song {
+            id,
+            length: time(&to)?,
+            nth: nth.saturating_sub(1),
+            way: None,
+        },
+        A::Beats { ids, second, bar } => Do::Beats {
+            ids,
+            every: match (second, bar) {
+                (_, true) => Every::Bar,
+                (true, _) => Every::Second,
+                _ => Every::Beat,
+            },
+            beats: Vec::new(),
+        },
         A::Move { id, before } => Do::Move { id, before },
         A::Closer { size, off } => Do::Closer {
             size: size.filter(|_| !off),
@@ -753,7 +780,10 @@ fn list(ctx: &mut Ctx) -> Result<u8> {
     };
     for t in &s.tracks {
         let note = [(t.off, " off"), (t.lock, " locked")];
-        let note: String = note.iter().filter(|n| n.0).map(|n| n.1).collect();
+        let mut note: String = note.iter().filter(|n| n.0).map(|n| n.1).collect();
+        if let Some(g) = s.group_of(t) {
+            note.push_str(&format!(" in {}", g.id));
+        }
         println!("{} {}{note}", t.id, t.name);
         let mut clips: Vec<&Clip> = s.clips.iter().filter(|c| c.track == t.id).collect();
         clips.sort_by(|a, b| a.start.total_cmp(&b.start));

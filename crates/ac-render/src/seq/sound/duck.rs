@@ -60,14 +60,26 @@ pub(super) fn line(spoken: &[(f64, f64)], how: &Ducking) -> Vec<Pt> {
     whole.into_iter().flat_map(of).collect()
 }
 
-/// Where words are heard, in seconds of the edit: what is cut out or silenced is not.
-pub(super) fn spoken(place: &Path, dir: &Path, plan: &[Seg]) -> Vec<(f64, f64)> {
-    let Ok(all) = ac_post::read_json::<edit::Chunks>(&dir.join("derived/chunks.json")) else {
-        return Vec::new(); // no words are known: nothing goes down
-    };
+impl Sequence {
+    /// Whether a clip is somebody speaking: it was said of it, or it is on the track for that.
+    pub fn speaks(&self, c: &Clip) -> bool {
+        let on = self.tracks.iter().find(|t| t.id == c.track);
+        let voice = c
+            .sound
+            .map_or(c.track == VOICEOVER, |k| k == crate::listen::Kind::Voice);
+        voice && on.is_some_and(|t| t.kind == TrackKind::Audio && !t.off)
+    }
+}
+
+/// Where words are heard, in seconds of the edit: what is cut out or silenced is not. A voice
+/// put in beside the recording counts as one long word.
+pub(super) fn spoken(place: &Path, dir: &Path, plan: &[Seg], seq: &Sequence) -> Vec<(f64, f64)> {
+    // No words known: only a voice put in counts.
+    let all = ac_post::read_json::<edit::Chunks>(&dir.join("derived/chunks.json"));
+    let all = all.map_or(Vec::new(), |c| c.chunks);
     let muted = edit::load(place).map_or(Vec::new(), |c| edit::muted(&c));
     let mut said: Vec<(f64, f64)> = Vec::new();
-    for c in all.chunks.iter().filter(|c| !c.is_noise()) {
+    for c in all.iter().filter(|c| !c.is_noise()) {
         match c.words.is_empty() {
             true => said.push((c.start, c.end)),
             false => said.extend(c.words.iter().map(|w| (w.s, w.e))),
@@ -88,6 +100,8 @@ pub(super) fn spoken(place: &Path, dir: &Path, plan: &[Seg]) -> Vec<(f64, f64)> 
         }
         at += (s.end - s.start) / s.speed;
     }
+    let voices = seq.clips.iter().filter(|c| seq.speaks(c));
+    out.extend(voices.map(|c| (edit_at(plan, c.start), edit_at(plan, c.end))));
     out.sort_by(|p, q| p.0.total_cmp(&q.0));
     out
 }

@@ -6,9 +6,11 @@ use serde_json::{Map, Value};
 use std::collections::HashMap;
 
 mod add;
+mod bus;
 mod carry;
 mod fit;
 mod marks;
+mod music;
 mod pace;
 mod pair;
 mod range;
@@ -19,12 +21,13 @@ mod words;
 use add::add;
 pub use fit::fit;
 pub use marks::Note;
+pub use music::song;
 pub use pace::through;
 pub use pair::adrift;
 pub use range::make_way;
 pub use some::SOME;
 pub use trim::{How, Side};
-pub use what::{Do, Laid, New};
+pub use what::{Do, Every, Laid, New};
 pub use words::named;
 use words::short;
 
@@ -286,6 +289,7 @@ pub fn apply(seq: &Sequence, b: &Bench, what: &Do) -> Result<Sequence> {
         }
         Do::Whole { set } => s = with(&s, set, &["clips", "tracks"])?,
         Do::AddTrack { kind } => add_track(&mut s, *kind),
+        Do::Bus { ids, to, off } => bus::bus(&mut s, ids, to.as_deref(), *off)?,
         Do::Lay { clips } => lay(&mut s, b, clips)?,
         Do::Edge {
             id,
@@ -320,6 +324,11 @@ pub fn apply(seq: &Sequence, b: &Bench, what: &Do) -> Result<Sequence> {
                 find_mut(&mut s, id)?.into = way.cloned();
             }
         }
+        Do::Song { id, way, .. } => {
+            let way = way.as_ref().ok_or("It was not listened to yet")?;
+            music::refit(&mut s, b, id, way)?;
+        }
+        Do::Beats { ids, beats, .. } => music::on_beats(&mut s, b, ids, beats)?,
         Do::Closer { size, about } => {
             if size.is_some_and(|k| !(1.0..=2.0).contains(&k)) {
                 return Err("It is 1 to 2 times as large".into());
@@ -537,7 +546,7 @@ fn lit(s: &Sequence, kind: TrackKind) -> Result<String> {
     let on = |t: &&Track| t.kind == kind && t.aimed() && t.id != VOICEOVER;
     let what = match kind {
         TrackKind::Video => "a picture track",
-        TrackKind::Audio => "a sound track",
+        TrackKind::Audio | TrackKind::Bus => "a sound track",
     };
     let found = s.tracks.iter().find(on).map(|t| t.id.clone());
     found.ok_or_else(|| format!("Put the light of {what} on first: it says where this goes"))
@@ -574,6 +583,9 @@ fn add_track(s: &mut Sequence, kind: TrackKind) {
             }
             let t = Track::new(&format!("a{n}"), kind, &format!("Sounds {n}"));
             s.tracks.push(t);
+        }
+        TrackKind::Bus => {
+            bus::new(s);
         }
     }
 }

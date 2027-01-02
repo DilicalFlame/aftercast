@@ -217,6 +217,9 @@ pub struct Track {
     /// What all of it goes through before it is mixed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chain: Vec<Step>,
+    /// The group it goes through on its way out, a track of the kind `bus`. None: to the whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
     /// Its `gain` (dB) and `pan` where they change, at seconds of the recording.
     #[serde(default, skip_serializing_if = "Points::is_empty")]
     pub keys: Points,
@@ -238,6 +241,7 @@ impl Track {
             gain: 1.0,
             pan: 0.0,
             chain: Vec::new(),
+            to: None,
             keys: Points::default(),
             extra: Default::default(),
         }
@@ -284,6 +288,8 @@ impl Cross {
 pub enum TrackKind {
     Video,
     Audio,
+    /// Nothing lies on it: the sound tracks that name it with [`Track::to`] go through it.
+    Bus,
 }
 
 /// The track whose sound is voice: it goes into the transcript.
@@ -450,6 +456,10 @@ pub struct Clip {
     /// A title: words drawn on the frame, in place of an asset or a file.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
+    /// What kind of sound it is, where somebody said so or it was heard clearly. A voice has the
+    /// music go down as the recording's own does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<crate::listen::Kind>,
     /// What changes while it is there, at seconds into it (of the edit): `x`, `y` and
     /// `opacity` of an overlay, `gain` (in dB, in place of the clip's own) and `pan` of a sound.
     #[serde(default, skip_serializing_if = "Points::is_empty")]
@@ -748,6 +758,7 @@ impl Clip {
             text: String::new(),
             keys: Points::default(),
             ducking: Ducking::default(),
+            sound: None,
             style: None,
             scene: None,
             label: String::new(),

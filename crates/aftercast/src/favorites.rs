@@ -240,7 +240,7 @@ pub fn put(
         if !same {
             clip.track = match k.kind {
                 TrackKind::Video => over(&mut s),
-                TrackKind::Audio => s
+                _ => s
                     .tracks
                     .iter()
                     .find(|t| t.kind == TrackKind::Audio)

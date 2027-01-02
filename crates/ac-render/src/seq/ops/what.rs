@@ -121,6 +121,15 @@ pub enum Do {
     AddTrack {
         kind: TrackKind,
     },
+    /// Sound tracks put in a group, which has a level and a chain of its own over theirs: in the
+    /// group `to`, or the one the track `to` is in; else in a new one. `off`: out of theirs.
+    Bus {
+        ids: Vec<String>,
+        #[serde(default)]
+        to: Option<String>,
+        #[serde(default)]
+        off: bool,
+    },
     /// Put where they are said to lie, each on its track: what a drag sends.
     Lay {
         clips: Vec<Laid>,
@@ -206,6 +215,25 @@ pub enum Do {
         ids: Vec<String>,
         into: Vec<String>,
     },
+    /// A song made `length` seconds long, cut where it goes on alike. Found in several ways:
+    /// `nth` is which, and `way` is filled in by who has listened to it.
+    Song {
+        id: String,
+        length: f64,
+        #[serde(default)]
+        nth: usize,
+        #[serde(default)]
+        way: Option<crate::listen::Fitted>,
+    },
+    /// Pictures one after the other on the beats of the music: on every one, every second, or
+    /// every bar. `beats` is filled in by who has listened to it.
+    Beats {
+        ids: Vec<String>,
+        #[serde(default)]
+        every: Every,
+        #[serde(default)]
+        beats: Vec<f64>,
+    },
     /// The recording's picture so large at every other cut; none: as it was recorded.
     Closer {
         #[serde(default)]
@@ -278,6 +306,15 @@ fn yes() -> bool {
     true
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Every {
+    #[default]
+    Beat,
+    Second,
+    Bar,
+}
+
 /// Where a clip lies after it was dragged.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Laid {
@@ -305,6 +342,8 @@ pub struct New {
     pub h: Option<f64>,
     /// A video that has sound: it gets a clip of its own on a sound track.
     pub sound: bool,
+    /// What a sound is, when that is known.
+    pub heard: Option<crate::listen::Kind>,
     /// Only the part of it between these seconds, and how fast it plays.
     pub from: Option<f64>,
     pub to: Option<f64>,

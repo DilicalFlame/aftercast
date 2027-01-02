@@ -45,7 +45,7 @@ export function mixer() {
           const into = over.find(o => o.c === x.c && o.c.cross !== "none"), out_ = over.find(o => o.c !== x.c && o.c.cross !== "none" && Math.abs(o.b - x.b) < 1e-6);
           const up = into ? curve(into.c.cross, Math.min(1, k / (into.b - into.a))) : k / ease(x.c.fade_in, 0.01), down = out_ ? curve(out_.c.cross, Math.min(1, (len - k) / (out_.b - out_.a))) : (len - k) / ease(x.c.fade_out, 0.02);
           let want = fileAt(x.c, sourceAt(x.c, now - x.a)); if (a.loop && a.duration) want %= a.duration;
-          a.loop = !!x.c.loop; p.way.set(x.c, track.id, valueAt(x.c, "gain", k) * duckAt(x.c, now) * Math.max(0, Math.min(1, up) * Math.min(1, down)), valueAt(x.c, "pan", k), want);
+          a.loop = !!x.c.loop; p.way.set(x.c, track.id, valueAt(x.c, "gain", k) * duckAt(x.c, now), valueAt(x.c, "pan", k), want, Math.max(0, Math.min(1, up) * Math.min(1, down)));
           a.preservesPitch = !x.c.tape; if (out) pitched(p, x.c.pitch ?? 0, out);
           sync(a, want, playing, fileRate(x.c));
         }

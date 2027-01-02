@@ -9,6 +9,7 @@ import { BANDS, bands, coefs, response, RATE, STARTS } from "./tone.js";
 import { evener, numbers } from "./even.js";
 import { meter } from "./loud.js";
 import { matrix } from "./sides.js";
+import { CHOIR, crushOf, crusher, echoOf } from "./places.js";
 import { SHARP, hums, shares, softer } from "./takes.js";
 
 const cases = JSON.parse(readFileSync(new URL("./cases.json", import.meta.url)));
@@ -28,12 +29,14 @@ function through(chain, x) { // as the page's nodes do it
   for (const b of bands(by("tone"))) filter(out, b);
   const ess = by("ess"); if (ess) { const high = Float32Array.from(out); for (const [x, type] of [[out, "lowpass"], [high, "highpass"]]) for (let i = 0; i < 2; i++) filter(x, { type, hz: SHARP }); held(high, softer(ess)); high.forEach((v, i) => (out[i] += v)); }
   const even = by("even"); if (even) held(out, numbers(even));
+  const crush = by("crush"); if (crush) for (const k of [0, 1]) { const c = crusher(); c.set(crushOf(crush)); for (let i = k; i < out.length; i += 2) out[i] = c.one(out[i]); }
+  const echo = by("echo"); if (echo) { const { time, falls } = echoOf(echo), late = 2 * Math.round(time * RATE), loop = new Float32Array(out.length); for (let i = late; i < out.length; i++) { loop[i] = falls * (out[i - late] + loop[i - late]); } loop.forEach((v, i) => (out[i] += v)); }
   return out;
 }
 test("each step is ffmpeg's", { skip: no }, () => {
   const plain = heard(NOISE, "");
   for (const { chain, filter } of cases) {
-    const is = heard(NOISE, filter), ours = through(chain, plain), off = is.map((v, i) => v - ours[i]);
+    const is = heard(NOISE, filter).slice(0, plain.length), ours = through(chain, plain), off = is.map((v, i) => v - ours[i]);
     assert.ok(power(off) < power(is) - 40, `${filter}: ${power(off)} beside ${power(is)}`);
   }
 });

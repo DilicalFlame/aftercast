@@ -5,6 +5,7 @@
 pub mod draw;
 pub mod edit;
 pub mod font;
+pub mod listen;
 pub mod media;
 pub mod seq;
 pub mod spell;

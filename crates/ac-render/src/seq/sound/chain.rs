@@ -1,5 +1,5 @@
 //! What a sound goes through before it is mixed, in one order: its two sides, its tone, how
-//! even it is. The page plays the same (`app/src/editor/audio/`), with the same numbers.
+//! even it is, what is done to it for effect, and where it is heard. The page plays the same (`app/src/editor/audio/`), with the same numbers.
 
 use super::*;
 
@@ -15,7 +15,18 @@ pub struct Step {
 
 /// The steps there are, in the order a sound goes through them; before all of them, the
 /// [`Repairs`] of its file.
-pub const STEPS: [&str; 5] = ["hum", "sides", "tone", "ess", "even"];
+pub const STEPS: [&str; 9] = [
+    "hum", "sides", "tone", "ess", "even", "crush", "chorus", "echo", "place",
+];
+/// What an echo has fallen to when no more of it is made.
+const GONE: f64 = 0.01;
+/// The voices of a chorus: milliseconds late, how loud, how often a second it goes back and
+/// forth, and by how many milliseconds.
+const CHOIR: [[f64; 4]; 3] = [
+    [22.0, 0.5, 0.35, 2.0],
+    [31.0, 0.42, 0.5, 2.4],
+    [38.0, 0.35, 0.27, 1.8],
+];
 /// Hum: the tone of the mains and those above it that are heard.
 const HUMS: u32 = 8;
 /// Where the sharpness of an S begins, in hertz.
@@ -71,8 +82,24 @@ impl Step {
         self.number("amount").unwrap_or(plain).clamp(0.0, 1.0)
     }
 
-    /// `n` keeps the names in the graph apart.
-    fn filters(&self, f: &mut String, n: &str) {
+    /// Which place, and how much of it.
+    pub(super) fn place(&self) -> Option<(&str, f64)> {
+        let name = self.values.get("in").and_then(|v| v.as_str())?;
+        let on = self.on && self.name == "place" && places::names().any(|n| n == name);
+        let plain = if places::beside(name) { 0.4 } else { 1.0 };
+        Some((name, self.amount(plain))).filter(|p| on && p.1 > 0.0)
+    }
+
+    /// An echo's times, in seconds, and how loud each is.
+    fn echoes(&self) -> Vec<(f64, f64)> {
+        let time = self.number("time").unwrap_or(0.3).clamp(0.05, 2.0);
+        let falls = 0.8 * self.amount(0.4);
+        let all = (1..=24).map(|k| (time * f64::from(k), falls.powi(k)));
+        all.take_while(|e| e.1 >= GONE).collect()
+    }
+
+    /// `n` keeps the names in the graph apart, `at` is the folder of the places.
+    fn filters(&self, f: &mut String, n: &str, at: &Path) {
         match self.name.as_str() {
             "hum" => {
                 let (hz, db) = (self.number("hz").unwrap_or(50.0), -40.0 * self.amount(0.8));
@@ -108,6 +135,47 @@ impl Step {
             }
             "even" => {
                 let _ = write!(f, ",{}", compressor(self.even()));
+            }
+            "crush" => {
+                let a = self.amount(0.5);
+                let (bits, each) = (14.0 - 10.0 * a, 1.0 + (11.0 * a).round());
+                // At one end of its `mix` are fewer bits, at the other fewer samples.
+                let _ = write!(
+                    f,
+                    ",acrusher=bits={bits:.2}:mix=0:aa=0,acrusher=samples={each}:mix=1:aa=0"
+                );
+            }
+            "chorus" => {
+                let a = self.amount(0.5);
+                let of = |k: usize, by: f64| CHOIR.map(|v| format!("{:.3}", v[k] * by)).join("|");
+                let _ = write!(
+                    f,
+                    ",chorus=1:1:{}:{}:{}:{}",
+                    of(0, 1.0),
+                    of(1, a),
+                    of(2, 1.0),
+                    of(3, 1.0)
+                );
+            }
+            "echo" => {
+                let all = self.echoes();
+                let of = |v: Vec<String>| v.join("|");
+                if !all.is_empty() {
+                    let times = all.iter().map(|e| format!("{:.1}", e.0 * 1000.0)).collect();
+                    let falls = all.iter().map(|e| format!("{:.4}", e.1)).collect();
+                    let _ = write!(f, ",aecho=1:1:{}:{}", of(times), of(falls));
+                }
+            }
+            "place" => {
+                let Some((name, a)) = self.place() else {
+                    return;
+                };
+                let own = if places::beside(name) { 1.0 } else { 1.0 - a };
+                let file = quoted(&at.join(format!("{name}.wav")));
+                let _ = write!(
+                    f,
+                    ",asplit[{n}own][{n}in];\namovie={file}[{n}clap];\n[{n}in][{n}clap]afir=irnorm=-1,volume={a:.3}[{n}there];\n[{n}own]volume={own:.3}[{n}here];\n[{n}here][{n}there]amix=inputs=2:normalize=0"
+                );
             }
             _ => {}
         }
@@ -181,15 +249,25 @@ pub(super) fn placed(pan: f64) -> String {
 }
 
 /// The steps of a chain that are on, as ffmpeg has them, each led by a comma.
-/// `n` keeps the names in the graph apart.
-pub(super) fn filters(chain: &[Step], n: &str) -> String {
+/// `n` keeps the names in the graph apart, `at` is the folder of the places.
+pub(super) fn filters(chain: &[Step], n: &str, at: &Path) -> String {
     let mut f = String::new();
     for name in STEPS {
         for step in chain.iter().filter(|s| s.on && s.name == name) {
-            step.filters(&mut f, n);
+            step.filters(&mut f, n, at);
         }
     }
     f
+}
+
+/// How long a chain goes on sounding after the sound has ended, in seconds.
+pub(super) fn tail(chain: &[Step]) -> f64 {
+    let of = |s: &Step| match s.name.as_str() {
+        "echo" => s.echoes().last().map_or(0.0, |e| e.0),
+        "place" => s.place().map_or(0.0, |p| places::rings(p.0)),
+        _ => 0.0,
+    };
+    chain.iter().filter(|s| s.on).map(of).sum()
 }
 
 /// A tone in words: `cut=80 low=200:-3 two=3000:2:1.5`.
@@ -228,11 +306,11 @@ fn a_chain_is_written_as_the_page_plays_it() {
     let cases = include_str!("../../../../../app/src/editor/audio/cases.json");
     let cases: Vec<Case> = serde_json::from_str(cases).unwrap();
     for c in cases {
-        assert_eq!(filters(&c.chain, "x"), c.filter);
+        assert_eq!(filters(&c.chain, "x", Path::new("places")), c.filter);
     }
     let t = tone("cut=80 two=3000:2:1.5").unwrap();
     assert_eq!(
-        filters(&[t], "x"),
+        filters(&[t], "x", Path::new("")),
         ",highpass=f=80.0:t=q:w=0.70711,equalizer=f=3000.0:t=q:w=1.500:g=2.00"
     );
     assert!(tone("middle=3").is_err() && tone("cut").is_err());

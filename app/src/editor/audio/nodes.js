@@ -5,9 +5,14 @@ import { evener, numbers } from "./even.js";
 import { meter } from "./loud.js";
 import { matrix, placed } from "./sides.js";
 import { SHARP, bells, hums, softer } from "./takes.js";
+import { CHOIR, crushOf, crusher, echoOf, placeOf } from "./places.js";
 
 // The parts that no node of the browser does the way ffmpeg does it, each on the sound's thread.
-const CODE = `const evener = ${evener}, meter = ${meter};
+const CODE = `const evener = ${evener}, meter = ${meter}, crusher = ${crusher};
+registerProcessor("crush", class extends AudioWorkletProcessor {
+  constructor() { super(); this.c = [crusher(), crusher()]; this.port.onmessage = m => this.c.forEach(c => c.set(m.data)); }
+  process([from], [to]) { to.forEach((out, k) => { const x = from[k] ?? from[0]; for (let i = 0; i < out.length; i++) out[i] = this.c[k].one(x?.[i] ?? 0); }); return true; }
+});
 registerProcessor("even", class extends AudioWorkletProcessor {
   constructor() { super(); this.e = evener(sampleRate); this.on = false; this.least = 1; this.n = 0; this.port.onmessage = m => { this.e.set(m.data); this.makeup = 10 ** (m.data.makeup / 20); this.on = true; }; }
   process([from], [to]) {
@@ -62,7 +67,27 @@ function softened(out) {
 function boxed(out, n) {
   const all = row(out, n); let of = [], was = ""; return { ...all, set: v => { of = v; was = ""; }, when(t) { const bs = of.flatMap(b => { const on = t >= b[0] && t < b[1]; return bells(b).map(x => (on ? x : { ...x, db: 0 })); }), now = of.map(b => t >= b[0] && t < b[1]).join(); if (now !== was) { was = now; all.set(bs); } } };
 }
-const MAKE = { parts: boxed, hum: row, sides: sided, tone: band, ess: softened, even: evened };
+// Made coarse, as by an old machine.
+function crushed(out) { const n = new AudioWorkletNode(out, "crush", { outputChannelCount: [2], channelCount: 2, channelCountMode: "explicit" }); return { from: n, to: n, set: v => n.port.postMessage(v) }; }
+// The sound with some late ones beside it, each going to and fro.
+function choir(out) {
+  const from = stereo(out), to = stereo(out); from.connect(to);
+  const all = CHOIR.map(([late, , often, by]) => { const d = new DelayNode(out, { delayTime: (late + by / 2) / 1000, maxDelayTime: 0.1 }), g = new GainNode(out, { gain: 0 }), swing = new OscillatorNode(out, { frequency: often }), far = new GainNode(out, { gain: by / 2000 }); from.connect(d).connect(g).connect(to); swing.connect(far).connect(d.delayTime); swing.start(); return g; });
+  return { from, to, set: a => all.forEach((g, i) => near(g.gain, CHOIR[i][1] * a, out)) };
+}
+// Each echo is what the one before it was, quieter.
+function echoed(out) {
+  const from = stereo(out), to = stereo(out), late = new DelayNode(out, { maxDelayTime: 2.1 }), falls = new GainNode(out, { gain: 0 }); from.connect(to); from.connect(late).connect(falls).connect(to); falls.connect(late);
+  return { from, to, set: v => { near(late.delayTime, v.time, out); near(falls.gain, v.falls, out); } };
+}
+// Somewhere else: what the place makes of a clap, a file, made of every moment of the sound.
+const claps = new Map();
+const clap = (out, name) => { let c = claps.get(name); if (!c) claps.set(name, (c = fetch("media/place?name=" + name).then(r => (r.ok ? r.arrayBuffer() : Promise.reject(r.status))).then(b => out.decodeAudioData(b)).catch(e => { claps.delete(name); console.warn("place:", e); }))); return c; };
+function somewhere(out) {
+  const from = stereo(out), to = stereo(out), own = new GainNode(out), there = new GainNode(out, { gain: 0 }), made = new ConvolverNode(out, { disableNormalization: true }); let name = ""; from.connect(own).connect(to); from.connect(made).connect(there).connect(to);
+  return { from, to, set(v) { near(own.gain, v.own, out); near(there.gain, v.there, out); if (v.name !== name) { name = v.name; clap(out, name).then(b => { if (b && name === v.name) made.buffer = b; }); } } };
+}
+const MAKE = { crush: crushed, chorus: choir, echo: echoed, place: somewhere, parts: boxed, hum: row, sides: sided, tone: band, ess: softened, even: evened };
 
 // The steps of a chain that are on, between `from` and `to`. `able`: the parts above are learnt.
 export function chain(out) {
@@ -71,8 +96,10 @@ export function chain(out) {
     from, to, get held() { return parts.find(p => "held" in p)?.held ?? 0; },
     set(steps = [], able = true) {
       const of = name => steps.find(s => s.name === name && s.on !== false), sides = of("sides"), even = able && of("even");
+      const crush = able && of("crush"), chorus = of("chorus"), echo = of("echo"), place = placeOf(of("place")?.values);
       const hum = hums(of("hum")?.values), ess = able && of("ess"), boxes = (of("parts")?.values?.boxes ?? []).filter(b => b[4] < 0), many = boxes.flatMap(bells).length;
-      const want = [...(many ? [["parts", boxes, many]] : []), ...(hum.length ? [["hum", hum, hum.length]] : []), ...(sides ? [["sides", matrix(sides.values)]] : []), ...bands(of("tone")?.values).map(b => ["tone", b]), ...(ess ? [["ess", softer(ess.values)]] : []), ...(even ? [["even", numbers(even.values)]] : [])];
+      const want = [...(many ? [["parts", boxes, many]] : []), ...(hum.length ? [["hum", hum, hum.length]] : []), ...(sides ? [["sides", matrix(sides.values)]] : []), ...bands(of("tone")?.values).map(b => ["tone", b]), ...(ess ? [["ess", softer(ess.values)]] : []), ...(even ? [["even", numbers(even.values)]] : []),
+        ...(crush ? [["crush", crushOf(crush.values)]] : []), ...(chorus ? [["chorus", chorus.values?.amount ?? 0.5]] : []), ...(echo ? [["echo", echoOf(echo.values)]] : []), ...(place ? [["place", place]] : [])];
       const now = want.map(w => w[0] + (w[2] ?? "")).join();
       if (now !== shape) {
         shape = now; from.disconnect(); for (const p of parts) p.to.disconnect();

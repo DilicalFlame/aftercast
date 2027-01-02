@@ -1,11 +1,13 @@
 //! The sounds of the timeline mixed under the voice.
 
 use super::*;
+use std::collections::HashMap;
 
 mod chain;
 mod duck;
 mod loud;
 mod needs;
+mod places;
 mod repairs;
 mod room;
 pub(crate) use chain::STEREO;
@@ -14,6 +16,7 @@ pub use duck::Ducking;
 pub(crate) use loud::bring;
 pub use loud::{Loud, hear, measured, one_side};
 pub use needs::{Needs, needs};
+pub use places::{names as places, place};
 pub use repairs::{Repairs, mend};
 pub use room::room;
 pub(crate) use room::samples;
@@ -73,19 +76,32 @@ pub(super) fn crossings(clips: &[Clip], i: usize, plan: &[Seg]) -> (Crossing, Cr
 pub(super) struct Beside {
     pub(super) spoken: Vec<(f64, f64)>,
     pub(super) room: Option<(PathBuf, Vec<Pt>)>,
+    /// The folder of the places a sound can be put in.
+    pub(super) places: PathBuf,
 }
 
 impl Beside {
     fn of(ctx: &mut Ctx, seq: &Sequence, plan: &[Seg]) -> Result<Self> {
         let spoken = match seq.clips.iter().any(|c| c.duck) {
-            true => duck::spoken(&ctx.place, &ctx.dir, plan),
+            true => duck::spoken(&ctx.place, &ctx.dir, plan, seq),
             false => Vec::new(),
         };
         let room = match seq.room {
             true => room::room(ctx)?.map(|file| (file, room::holes(&ctx.place, plan))),
             false => None,
         };
-        Ok(Self { spoken, room })
+        let chains = seq.clips.iter().map(|c| &c.chain);
+        let chains = chains.chain(seq.tracks.iter().map(|t| &t.chain));
+        for step in chains.chain([&seq.voice_chain, &seq.whole.chain]).flatten() {
+            if let Some((name, _)) = step.place() {
+                places::place(&ctx.home, name)?;
+            }
+        }
+        Ok(Self {
+            spoken,
+            room,
+            places: places::folder(&ctx.home),
+        })
     }
 }
 
@@ -149,9 +165,16 @@ pub(super) fn sound(
         let line = |name: &str| on_edit(plan, keys, name);
         placed(n, level, [&line("gain"), &line("pan")], &[])
     };
+    // A chain that rings on must go on being fed after the last of its sounds.
+    let rings_on = |chain: &[Step]| match chain::tail(chain) > 0.0 {
+        true => format!(",apad=whole_dur={length:.3}"),
+        false => String::new(),
+    };
     // Each sound is delayed to its place; those of a track together go through its chain.
     let mut n = 0;
     let mut mix = vec!["[voice]".to_owned()];
+    // What goes through which group; none: straight to the whole.
+    let mut to: HashMap<Option<&str>, Vec<String>> = HashMap::new();
     let audio = |t: &&Track| t.kind == TrackKind::Audio && !t.off;
     for (k, t) in seq.tracks.iter().filter(audio).enumerate() {
         let (mut ins, mut count) = (String::new(), 0);
@@ -172,14 +195,24 @@ pub(super) fn sound(
             let (fo, co) = side(c.fade_out, 0.02, out);
             let ms = (a * 1000.0).round();
             let rate = c.rate() * m.read.pace;
-            let under = match c.duck {
+            let under = match c.duck && !seq.speaks(c) {
                 true => keys::within(&duck::line(&beside.spoken, &c.ducking), a, b),
                 false => Vec::new(),
             };
             let line = [c.keys.of("gain"), c.keys.of("pan")];
+            let fades = format!(
+                ",afade=t=in:d={fi:.3}{ci},afade=t=out:st={:.3}:d={fo:.3}{co}",
+                dur - fo
+            );
+            // What rings on does so after the sound has faded.
+            let tail = chain::tail(&c.chain);
+            let (first, last) = match tail > 0.0 {
+                true => (format!("{fades},apad=pad_dur={tail:.3}"), String::new()),
+                false => (String::new(), fades),
+            };
             let _ = writeln!(
                 g,
-                "amovie={}{}{}{},atrim=start={:.3}:duration={:.3},asetpts=PTS-STARTPTS,aresample=48000,{STEREO}{}{}{}{},afade=t=in:d={fi:.3}{ci},afade=t=out:st={:.3}:d={fo:.3}{co},adelay={ms}:all=1[s{n}];",
+                "amovie={}{}{}{},atrim=start={:.3}:duration={:.3},asetpts=PTS-STARTPTS,aresample=48000,{STEREO}{}{}{first}{}{}{last},adelay={ms}:all=1[s{n}];",
                 quoted(&m.path),
                 if c.repeat { ":loop=0" } else { "" },
                 (m.read.sound).map_or(String::new(), |n| format!(":s=a\\\\:{n}")),
@@ -188,9 +221,8 @@ pub(super) fn sound(
                 dur * rate,
                 Repairs::of(&c.chain).within(m.from),
                 paced_sound(c, rate, dur),
-                chain::filters(&c.chain, &format!("c{n}")),
+                chain::filters(&c.chain, &format!("c{n}"), &beside.places),
                 placed(&format!("c{n}"), (c.gain, c.pan), line, &under),
-                dur - fo,
             );
             let _ = write!(ins, "[s{n}]");
             n += 1;
@@ -199,13 +231,43 @@ pub(super) fn sound(
         if count > 0 {
             let _ = writeln!(
                 g,
-                "{ins}amix=inputs={count}:normalize=0{}{}[t{k}];",
-                chain::filters(&t.chain, &format!("p{k}")),
+                "{ins}amix=inputs={count}:normalize=0{}{}{}[t{k}];",
+                rings_on(&t.chain),
+                chain::filters(&t.chain, &format!("p{k}"), &beside.places),
                 strip(&format!("p{k}"), (t.gain, t.pan), &t.keys),
             );
-            mix.push(format!("[t{k}]"));
+            to.entry(seq.group_of(t).map(|g| g.id.as_str()))
+                .or_default()
+                .push(format!("[t{k}]"));
         }
     }
+    // The groups, each after those that go through it.
+    let depth = |t: &Track| std::iter::successors(Some(t), |t| seq.group_of(t)).count();
+    let mut buses: Vec<&Track> = (seq.tracks.iter())
+        .filter(|t| t.kind == TrackKind::Bus)
+        .collect();
+    buses.sort_by_key(|t| std::cmp::Reverse(depth(t)));
+    for (k, t) in buses.into_iter().enumerate() {
+        let Some(ins) = to.remove(&Some(t.id.as_str())) else {
+            continue;
+        };
+        let level = match t.off {
+            true => ",volume=0".to_owned(),
+            false => strip(&format!("g{k}"), (t.gain, t.pan), &t.keys),
+        };
+        let _ = writeln!(
+            g,
+            "{}amix=inputs={}:normalize=0{}{}{level}[b{k}];",
+            ins.concat(),
+            ins.len(),
+            rings_on(&t.chain),
+            chain::filters(&t.chain, &format!("g{k}"), &beside.places),
+        );
+        to.entry(seq.group_of(t).map(|g| g.id.as_str()))
+            .or_default()
+            .push(format!("[b{k}]"));
+    }
+    mix.extend(to.remove(&None).unwrap_or_default());
     // The voice at its level, with the room where it has no sound. Silent after it ends, to
     // the video's end.
     let _ = write!(g, "[{from}]aresample=48000,{STEREO}");
@@ -223,8 +285,9 @@ pub(super) fn sound(
     };
     let _ = writeln!(
         g,
-        "{}{level},apad=whole_dur={length:.3}[voice];",
-        chain::filters(&seq.voice_chain, "pv"),
+        "{}{}{level},apad=whole_dur={length:.3}[voice];",
+        rings_on(&seq.voice_chain),
+        chain::filters(&seq.voice_chain, "pv", &beside.places),
     );
     let end = match measured {
         true => format!("volume={:.5}", chain::factor(-loud::ROOM)),
@@ -235,7 +298,7 @@ pub(super) fn sound(
         "{}amix=inputs={}:normalize=0:duration=first{}{},{end}[aout]",
         mix.concat(),
         mix.len(),
-        chain::filters(&seq.whole.chain, "pw"),
+        chain::filters(&seq.whole.chain, "pw", &beside.places),
         strip("pw", (seq.whole.gain, 0.0), &seq.whole.keys),
     );
 }

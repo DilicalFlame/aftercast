@@ -263,7 +263,7 @@ pub(crate) fn stamp(p: &Path) -> String {
         .unwrap_or_default()
 }
 
-pub(super) fn hash(text: &str) -> String {
+pub(crate) fn hash(text: &str) -> String {
     Sha256::digest(text)
         .iter()
         .take(12)

@@ -1125,6 +1125,19 @@ pub struct MixArgs {
     /// How wide: 0 one point in the middle, 1 as it is, 2 the widest
     #[arg(long)]
     pub width: Option<f64>,
+    /// Where it is heard, and how much: hall, church, room, phone, radio, next-door; "hall:0.5";
+    /// empty for none
+    #[arg(long = "in", value_name = "PLACE")]
+    pub place: Option<String>,
+    /// Echoes, and seconds between them: "0.4" or "0.4:0.25"; 0 for none
+    #[arg(long)]
+    pub echo: Option<String>,
+    /// Several voices for one: 0 none, 1 the most
+    #[arg(long)]
+    pub chorus: Option<f64>,
+    /// Coarse, as from an old machine: 0 not, 1 the most
+    #[arg(long)]
+    pub crush: Option<f64>,
     /// Silence it
     #[arg(long)]
     pub off: bool,
@@ -1497,6 +1510,39 @@ pub enum ClipAction {
     Timelines {
         #[command(subcommand)]
         action: Option<TimelineAction>,
+    },
+    /// Put sound tracks in a group, with a level and a chain of its own over theirs
+    Bus {
+        /// Tracks, by the ids `list` shows
+        #[arg(required = true)]
+        tracks: Vec<String>,
+        /// The group, or a track of it (default: a new one)
+        #[arg(long)]
+        to: Option<String>,
+        /// Take them out of theirs
+        #[arg(long, conflicts_with = "to")]
+        out: bool,
+    },
+    /// Make a song as long as it is wanted: cut where it goes on alike, with its real ending
+    Fit {
+        id: String,
+        /// How long it is to be, in seconds or as 1:35
+        #[arg(long)]
+        to: String,
+        /// Another way to do it: 1 to 3
+        #[arg(long, default_value_t = 1)]
+        nth: usize,
+    },
+    /// Put pictures one after the other on the beats of the music under them
+    Beats {
+        #[arg(required = true)]
+        ids: Vec<String>,
+        /// On every second beat
+        #[arg(long)]
+        second: bool,
+        /// On every bar
+        #[arg(long)]
+        bar: bool,
     },
     /// How every clip of a track comes in after the one before it
     Ways {

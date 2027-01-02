@@ -11,6 +11,7 @@ pub(super) fn routes() -> axum::Router<Arc<App>> {
         .route("/api/sound", post(take_out))
         .route("/api/needs", get(needs))
         .route("/api/take", post(take))
+        .route("/media/place", get(place))
         .route("/media/room", get(room))
         .route("/media/mended", get(mended))
         .route("/media/spectrum", get(spectrum))
@@ -190,6 +191,27 @@ async fn hear(State(app): State<Arc<App>>) -> Api {
         let media = crate::board_cmd::media(&ctx.home, &ctx.dir, &s);
         ac_render::seq::hear(ctx, &|c| media.get(&c.id).cloned()).map(drop)
     })
+}
+
+#[derive(Deserialize)]
+struct PlaceReq {
+    name: String,
+}
+
+/// What a place makes of a clap, for the page to put its sounds there.
+async fn place(
+    State(app): State<Arc<App>>,
+    Query(req): Query<PlaceReq>,
+    headers: HeaderMap,
+) -> Response {
+    let made = tokio::task::spawn_blocking(move || {
+        let ctx = app.ctx()?;
+        ac_render::seq::place(&ctx.home, &req.name)
+    });
+    match made.await.map_err(|e| e.to_string()).and_then(|r| r) {
+        Ok(path) => file(&path, &headers),
+        Err(e) => refuse(e).into_response(),
+    }
 }
 
 /// The room's sound, looked for when it is asked for the first time.

@@ -4,7 +4,7 @@
 use super::*;
 use crate::cli::MixArgs;
 use ac_render::seq::keys::pt;
-use ac_render::seq::{Sequence, Step, factor, step, tone};
+use ac_render::seq::{Sequence, Step, factor, places, step, tone};
 
 /// The change `args` ask for, of `id`: a track's, a clip's, `voice` or `whole`.
 pub(super) fn change_of(
@@ -116,8 +116,39 @@ fn changed(chain: &[Step], args: &MixArgs) -> Words<Option<Vec<Step>>> {
         }
         put(step("sides", v));
     }
+    if let Some(words) = &args.place {
+        let (name, much) = match words.split_once(':') {
+            Some((n, a)) => (n, Some(a.parse::<f64>().map_err(|_| "Like --in hall:0.5")?)),
+            None => (words.as_str(), None),
+        };
+        if !name.is_empty() && !places().any(|p| p == name) {
+            let all: Vec<_> = places().collect();
+            return Err(format!("{name}: the places are {}", all.join(", ")));
+        }
+        let mut v = Map::new();
+        if !name.is_empty() {
+            v.insert("in".into(), name.into());
+        }
+        if let Some(a) = much {
+            v.insert("amount".into(), a.into());
+        }
+        put(step("place", v));
+    }
+    if let Some(words) = &args.echo {
+        let (much, time) = words.split_once(':').unwrap_or((words, "0.3"));
+        let number = |w: &str| w.parse::<f64>().map_err(|_| "Like --echo 0.4:0.25");
+        let v = serde_json::json!({ "amount": number(much)?, "time": number(time)? });
+        put(step("echo", of(v)));
+    }
+    for (name, a) in [("chorus", args.chorus), ("crush", args.crush)] {
+        if let Some(a) = a {
+            put(step(name, of(serde_json::json!({ "amount": a }))));
+        }
+    }
     let empty = |s: &Step| match s.name.as_str() {
-        "even" => s.values.get("amount").and_then(Value::as_f64) == Some(0.0),
+        "even" | "echo" | "chorus" | "crush" => {
+            s.values.get("amount").and_then(Value::as_f64) == Some(0.0)
+        }
         _ => s.values.is_empty(),
     };
     out.retain(|s| !empty(s));
