@@ -1,6 +1,7 @@
 //! `aftercast clip`: changes to the timeline, the same ones the editor makes
 //! (`ac_render::seq::ops`), and the one place where a change is made to a project.
 
+pub mod exchange;
 mod files;
 mod music;
 mod sounds;
@@ -16,11 +17,12 @@ use ac_core::config::Config;
 use ac_core::home::Home;
 use ac_post::Ctx;
 use ac_render::edit::{self, Seg};
+use ac_render::exchange::To;
 use ac_render::seq::ops::{self, Bench, Do, Every, How, New, Side, Source};
 use ac_render::seq::{self, Clip, MediaKind};
 use serde_json::{Map, Value};
 
-use crate::cli::ClipAction as A;
+use crate::cli::{ClipAction as A, ToEditor};
 use crate::error::{AppError, Result};
 use crate::{assets_cmd, board_cmd, media_cmd};
 
@@ -335,7 +337,10 @@ pub fn run(
     let mut ctx = Ctx::open(home.clone(), config, &dir).map_err(usage)?;
     if let Some(id) = timeline.filter(|id| *id != ac_render::FULL) {
         // Only looked at, a video needs none of its own.
-        let looks = matches!(action, A::List | A::Files { .. } | A::Timelines { .. });
+        let looks = matches!(
+            action,
+            A::List | A::Files { .. } | A::Timelines { .. } | A::Exchange { from: None, .. }
+        );
         ctx.place = match looks {
             true => ac_render::place_of(&ctx, id),
             false => seq::films::start(&ctx, id).map_err(usage)?,
@@ -351,6 +356,24 @@ pub fn run(
         }
         A::Files { unused } => {
             media_cmd::list(home, &ctx, unused).map_err(usage)?;
+            return Ok(ac_core::exit::OK);
+        }
+        A::Exchange { to, from } => {
+            if let Some(file) = from {
+                let lost = exchange::read(&mut ctx, &file).map_err(usage)?;
+                lost.iter().for_each(|l| println!("not read: {l}"));
+                return list(&mut ctx);
+            }
+            let to = match to.unwrap_or(ToEditor::Otio) {
+                ToEditor::Otio => To::Otio,
+                ToEditor::Fcpxml => To::Fcpxml,
+                ToEditor::Edl => To::Edl,
+            };
+            let out = exchange::write(home, &mut ctx, to).map_err(usage)?;
+            for l in &out.lost {
+                println!("left out: {l}");
+            }
+            println!("{}", out.file.display());
             return Ok(ac_core::exit::OK);
         }
         A::Ways { way, track } => {

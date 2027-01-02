@@ -5,6 +5,7 @@
 pub mod check;
 pub mod draw;
 pub mod edit;
+pub mod exchange;
 pub mod find;
 pub mod font;
 pub mod languages;

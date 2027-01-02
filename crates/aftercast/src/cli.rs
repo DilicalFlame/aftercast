@@ -1500,9 +1500,29 @@ pub enum SkillsAction {
     List,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ToEditor {
+    /// Premiere Pro from 25.6, DaVinci Resolve, and Aftercast itself
+    Otio,
+    /// Final Cut Pro and DaVinci Resolve: with levels, places and fades
+    Fcpxml,
+    /// Nearly everything: cuts and dissolves, a list for each track
+    Edl,
+}
+
 /// Times are of the edit, as it is watched: seconds, or 1:02:03.
 #[derive(Debug, Subcommand)]
 pub enum ClipAction {
+    /// The timeline for another editor: a folder with its file, its media and a list of what
+    /// does not go along. Or one of theirs taken in
+    Exchange {
+        /// What the other editor reads
+        #[arg(long, value_enum, conflicts_with = "from")]
+        to: Option<ToEditor>,
+        /// An .otio file, in place of the timeline there is
+        #[arg(long, value_name = "FILE")]
+        from: Option<PathBuf>,
+    },
     /// The tracks and their clips, with the ids the others take
     List,
     /// Take clips off

@@ -112,6 +112,11 @@ fn colour(v: &str) -> Option<[u8; 3]> {
 }
 
 impl Way {
+    /// What kind it is, without the side it goes to.
+    pub fn name(&self) -> &str {
+        &self.kind
+    }
+
     /// The xfade between two pictures, `d` seconds of it, and what comes after it.
     pub(super) fn filter(&self, d: f64) -> String {
         let (x, blur) = whip_blur(self.x, d).unwrap_or((self.x.to_owned(), String::new()));

@@ -1267,3 +1267,153 @@ fn a_film_with_each_fault_once_gives_each_once() {
     );
     assert!(!dir.join("derived/check").exists() && !dir.join("out").exists());
 }
+
+#[test]
+fn what_goes_to_another_editor_comes_back_with_the_same_cuts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let film = tmp.path().join("film.mp4");
+    let film = film.to_str().unwrap();
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=640x360:r=30:d=30",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=d=30",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-shortest",
+        film,
+    ]);
+    let (root, dir) = project_of(tmp.path(), Path::new(film));
+    for (name, len) in [("b", "20"), ("c", "9")] {
+        let to = dir.join(format!("imports/{name}.mp4"));
+        ffmpeg(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=s=640x360:r=25",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=f=300",
+            "-t",
+            len,
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            to.to_str().unwrap(),
+        ]);
+    }
+    let sequence = serde_json::json!({
+        "tracks": [
+            { "id": "v2", "kind": "video", "name": "Overlays" },
+            { "id": "v1", "kind": "video", "name": "Scenes" },
+            { "id": "a1", "kind": "audio", "name": "Voice +" },
+            { "id": "a2", "kind": "audio", "name": "Effects" },
+        ],
+        "clips": [
+            { "id": "p1", "track": "v1", "start": 1.0, "end": 4.0, "file": "imports/b.mp4", "from": 2.0 },
+            { "id": "p2", "track": "v1", "start": 4.0, "end": 8.5, "file": "imports/c.mp4", "from": 1.5,
+              "into": "dissolve 0.6 at=middle", "speed": 1.5 },
+            { "id": "o1", "track": "v2", "start": 9.0, "end": 12.0, "file": "imports/b.mp4",
+              "place": [0.6, 0.1, 0.3, 0.0], "opacity": 0.8 },
+            { "id": "t1", "track": "v2", "start": 13.0, "end": 15.0, "text": "By the sea" },
+            { "id": "s1", "track": "a2", "start": 2.0, "end": 9.0, "file": "imports/b.mp4", "gain": 0.5 },
+            { "id": "s2", "track": "a2", "start": 8.0, "end": 16.0, "file": "imports/c.mp4", "speed": 0.5 },
+        ],
+        "markers": [{ "id": "m1", "at": 10.0, "words": "look" }],
+    });
+    fs::create_dir_all(dir.join("ai")).unwrap();
+    fs::write(dir.join("ai/timeline.json"), sequence.to_string()).unwrap();
+    let run = |args: &[&str]| aftercast(&root, args);
+    run(&["edit", "cut", "5.5-6.5", "--why", "slip"]);
+    run(&["edit", "cut", "17-19", "--why", "slip"]);
+    let json =
+        |p: &Path| -> serde_json::Value { serde_json::from_slice(&fs::read(p).unwrap()).unwrap() };
+    let place = dir.join("ai/timeline.json");
+    let cuts = dir.join(".trash/cuts.json");
+    let (was, was_cuts) = (json(&place), json(&cuts));
+    let said = run(&["clip", "exchange", "--to", "otio"]);
+    assert!(
+        said.contains("By the sea"),
+        "the title is on the list: {said}"
+    );
+    let out = dir.join("out/other-editors/otio");
+    let file = fs::read_dir(&out).unwrap().map(|e| e.unwrap().path());
+    let file = file
+        .filter(|p| p.extension().is_some_and(|e| e == "otio"))
+        .find(|p| !p.to_string_lossy().contains("plain paths"))
+        .unwrap();
+
+    // Out and in again: the same, to the last field.
+    fs::write(&place, r#"{"clips":[]}"#).unwrap();
+    run(&["clip", "exchange", "--from", file.to_str().unwrap()]);
+    let clips = |v: &serde_json::Value| {
+        let mut all = v["clips"].as_array().unwrap().clone();
+        all.sort_by_key(|c| c["id"].to_string());
+        all
+    };
+    let back = json(&place);
+    assert_eq!(clips(&back), clips(&was));
+    assert_eq!(back["markers"], was["markers"]);
+    assert_eq!(json(&cuts), was_cuts);
+
+    // As another editor gives it back, with nothing in it that only Aftercast knows, and in a
+    // project where nothing was cut yet.
+    fn plain(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::Object(m) => {
+                m.remove("aftercast");
+                m.values_mut().for_each(plain);
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(plain),
+            _ => {}
+        }
+    }
+    let mut theirs = json(&file);
+    plain(&mut theirs);
+    fs::write(&file, theirs.to_string()).unwrap();
+    fs::remove_file(&place).unwrap();
+    fs::remove_file(&cuts).unwrap();
+    run(&["clip", "exchange", "--from", file.to_str().unwrap()]);
+    let plan = |c: &serde_json::Value| {
+        let c: ac_render::edit::Cuts = serde_json::from_value(c.clone()).unwrap();
+        ac_render::edit::plan(&c, &[], 30.0)
+    };
+    let (a, b) = (plan(&was_cuts), plan(&json(&cuts)));
+    assert_eq!(a.len(), b.len());
+    let near = |x: f64, y: f64| (x - y).abs() <= 1.0 / 30.0;
+    for (x, y) in a.iter().zip(&b) {
+        assert!(near(x.start, y.start) && near(x.end, y.end), "{x:?} {y:?}");
+    }
+    let back = json(&place);
+    assert_eq!(back["clips"].as_array().unwrap().len(), 5, "{back}");
+    for c in was["clips"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["id"] != "t1")
+    {
+        let num = |c: &serde_json::Value, k: &str, or: f64| c[k].as_f64().unwrap_or(or);
+        let same = back["clips"].as_array().unwrap().iter().any(|o| {
+            ["start", "end", "from"]
+                .iter()
+                .all(|k| near(num(c, k, 0.0), num(o, k, 0.0)))
+                && (num(c, "speed", 1.0) - num(o, "speed", 1.0)).abs() < 1e-6
+        });
+        assert!(same, "{c}\n{back}");
+    }
+    assert!(
+        back.to_string().contains("dissolve 0.600 at=middle"),
+        "{back}"
+    );
+    for to in ["fcpxml", "edl"] {
+        run(&["clip", "exchange", "--to", to]);
+    }
+}

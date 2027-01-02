@@ -93,6 +93,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .merge(seq::routes())
         .merge(find::routes())
         .merge(export::routes())
+        .merge(exchange::routes())
         .merge(check::routes())
         .merge(who::routes())
         .merge(languages::routes())

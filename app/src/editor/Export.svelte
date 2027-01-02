@@ -14,12 +14,13 @@
   import Also from "./export/Also.svelte";
   import Guess from "./export/Guess.svelte";
   import Finer from "./export/Finer.svelte";
+  import Others from "./export/Others.svelte";
   import Made from "./export/Made.svelte";
   import { lookFaults, serious } from "./check/faults.svelte.js";
 
   let P = $derived(app.P), job = $derived(app.job), picture = $derived(!soundOnly()), p = $derived(preset());
   let mine = $derived(ui.film === "full" ? null : filmOf(ui.film)), up = $derived(!!mine?.item.vertical && !mine.item.vertical.off); // a video of its own, not the whole
-  let shorts = $derived(mine ? [] : app.V?.items.filter(x => x.item.kind !== "full" && !x.errors.length) ?? []), finer = $state(false);
+  let shorts = $derived(mine ? [] : app.V?.items.filter(x => x.item.kind !== "full" && !x.errors.length) ?? []), finer = $state(false), others = $state(false);
   let wrong = $derived(serious()), known = $state(false); // known: it is exported with what is wrong
   onMount(lookFaults);
   onMount(() => look(!picture ? "podcast" : up ? "short" : "youtube"));
@@ -71,6 +72,8 @@
       {#if !one}<Guess id={ui.film} {ask} tell={(line, by, old) => (size = { line, by, old })} />{:else}<p>A PNG of the frame under the playhead, as the export shows it</p>{/if}
       <button class="fold" aria-expanded={finer} onclick={() => (finer = !finer)}>Finer<span class={{ turned: finer }}><Icon name="down" size={16} /></span></button>
       {#if finer}<Finer {one} />{/if}
+      {#if !mine}<button class="fold" aria-expanded={others} onclick={() => (others = !others)}>For other editors<span class={{ turned: others }}><Icon name="down" size={16} /></span></button>
+      {#if others}<Others />{/if}{/if}
     {/if}
   </div>
 </div>

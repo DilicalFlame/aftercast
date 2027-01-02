@@ -53,6 +53,7 @@ use tower::ServiceExt;
 mod chat;
 mod check;
 mod cuts;
+mod exchange;
 mod export;
 mod files;
 mod find;
