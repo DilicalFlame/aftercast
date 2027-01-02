@@ -10,6 +10,7 @@ export const tlx = $state({
   mode: "live", // the picture: drawn live, or the rendered preview
   moves: "", // whether moves of the mixer are kept as points while it plays: see WAYS in audio/record.js
   point: null, // a point of a line that is in hand: { id, at }
+  fit: null, // the song that was pulled to another length, or fitted to one: { id, to, nth }, see timeline/Fit.svelte
   raw: false, // the voice is heard as it was recorded, while that is held
   solo: [], // the strips of the mixer that alone are heard; never saved
   waits: localStorage.getItem("waits") === "on", // the voice waits for what is put in

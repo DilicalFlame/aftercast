@@ -9,8 +9,9 @@ export function duckLine(spoken, set) {
   return all.flatMap(([a, b]) => [[a - before - DOWN, 0], [a - before, -by, "smooth"], [b, -by], [b + back, 0, "smooth"]]);
 }
 // Where words are heard, in seconds of the video, from the project's lines and its edit.
-export function spoken(P) {
-  const silent = t => P.muted.some(r => t >= r[0] && t < r[1]), said = P.chunks.filter(c => !c.noise).flatMap(c => (c.w.length ? c.w.map(w => [w[1], w[2]]) : [[c.s, c.e]])).filter(([a, b]) => !silent((a + b) / 2)), out = [];
+// `voices`: [from, to] of each voice put in beside the recording, as one long word.
+export function spoken(P, voices = []) {
+  const silent = t => P.muted.some(r => t >= r[0] && t < r[1]), said = P.chunks.filter(c => !c.noise).flatMap(c => (c.w.length ? c.w.map(w => [w[1], w[2]]) : [[c.s, c.e]])).filter(([a, b]) => !silent((a + b) / 2)), out = [...voices];
   let at = 0;
   for (const s of P.plan) { if (s.speed >= 0.25) for (const w of said) { const a = Math.max(w[0], s.start), b = Math.min(w[1], s.end); if (b - a > 0.01) out.push([at + (a - s.start) / s.speed, at + (b - s.start) / s.speed]); } at += (s.end - s.start) / s.speed; }
   return out.sort((p, q) => p[0] - q[0]);

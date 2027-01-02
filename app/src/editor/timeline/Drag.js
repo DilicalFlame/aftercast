@@ -2,6 +2,7 @@
 // under it. What comes of it is asked of the core on the way (`tryDo`), and kept when it is
 // let go. Which one it is, is said by the key held when it begins.
 import { app, audio, ax, doSeq, tryDo, ui } from "../core.svelte.js";
+import { beatsOf, songLong } from "../seq/music.svelte.js";
 import { beside, choose, clipById, copy, picked, rate, runs, sourceAt, tlx, trackOf } from "../seq.svelte.js";
 
 const EDGE = 7; // pixels at each end of a clip that take hold of its edge
@@ -34,7 +35,7 @@ export function grabber(place) {
     const s0 = copy(), c0 = s0.clips.find(x => x.id === c.id), a0 = ax(c0.start), b0 = ax(c0.end), kind = trackOf(c0).kind;
     const len = place.per; // seconds a pixel
     // What a clip's edges snap to: the playhead, the other clips, the lines' starts.
-    const marks = [ax(audio.currentTime), ...s0.clips.filter(x => x.id !== c.id).flatMap(x => [ax(x.start), ax(x.end)]), ...app.P.chunks.filter(x => !x.cut && !x.noise).map(x => ax(x.s))];
+    const marks = [ax(audio.currentTime), ...s0.clips.filter(x => x.id !== c.id).flatMap(x => [ax(x.start), ax(x.end)]), ...app.P.chunks.filter(x => !x.cut && !x.noise).map(x => ax(x.s)), ...s0.clips.filter(x => x.id !== c.id).flatMap(x => beatsOf(x).map(b => b.at))];
     const snap = (t, ev) => { if (ev.altKey || !tlx.snap) return t; let best = t, d = 7 * len; for (const m of marks) if (Math.abs(m - t) < d) { d = Math.abs(m - t); best = m; } return best; };
     let to = null; // what the drag would do, asked of the core on the way
     const say = what => tryDo((to = what));
@@ -59,7 +60,7 @@ export function grabber(place) {
       say({ do: "lay", clips: [{ id: c.id, on: a, off: a + (b0 - a0), track }, ...group.map(id => { const g = s0.clips.find(y => y.id === id); return { id, on: Math.max(top, ax(g.start) + a - a0), off: ax(g.end) + a - a0 }; })] });
     };
     // Moved or drawn out past the end, a clip takes the video with it.
-    const up = () => { removeEventListener("pointermove", move); place.hold(null); if (to) doSeq(to); else if (more) choose(c.id, true); };
+    const up = () => { removeEventListener("pointermove", move); place.hold(null); if (to) doSeq(to).then(() => { if (side === "end" && ["ripple", "trim"].includes(how) && songLong(c.id)) tlx.fit = { id: c.id, to: songLong(c.id) }; }); else if (more) choose(c.id, true); };
     addEventListener("pointermove", move); addEventListener("pointerup", up, { once: true });
   };
 }

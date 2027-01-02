@@ -9,6 +9,7 @@
   import Num from "../Num.svelte";
   import { choose, dB, live, tlx } from "../seq/clips.svelte.js";
   import { levelAt, setStrip, slide, solo, stepOf, strips, withStep } from "./strips.js";
+  import { bus } from "../seq/music.svelte.js";
   import { WAYS } from "./record.js";
   import Choose from "../../ui/Choose.svelte";
   import { again, held, loud, peaks } from "./graph.js";
@@ -18,6 +19,8 @@
   const LOW = -48, tall = db => Math.max(0, Math.min(1, (db - LOW) / (0 - LOW))), level = x => 20 * Math.log10(x || 1e-6);
   const open = id => { choose(null); ui.strip = ui.strip === id ? "" : id; };
   const curve = v => Array.from({ length: 30 }, (_, i) => `${i ? "L" : "M"}${((i / 29) * 84).toFixed(1)} ${(11 - Math.max(-10, Math.min(10, response(v, 20 * 1000 ** (i / 29)) * 0.6))).toFixed(1)}`).join("");
+
+  let carry = $state(""), onto = $state(""); // a strip dragged by its name onto another: the two go through one group
 
   // The meters move with the sound, past the page's own state: what they show is gone at once.
   let moved = $state({}); // where a strip that moves is now
@@ -55,8 +58,10 @@
   <div class="strips" bind:this={box}>
     {#each list as s (s.id)}
       {@const even = stepOf(s.chain, "even")}{@const tone = stepOf(s.chain, "tone")?.values ?? {}}
-      <section class:on={ui.strip === s.id} class:whole={s.whole} class:off={s.off || (tlx.solo.length && !tlx.solo.includes(s.id) && !s.whole)} aria-label={s.name}>
-        <button class="name" title="{s.name}: its sound" onclick={() => open(s.id)}><Icon name={s.icon} size={16} /><span>{s.name}</span></button>
+      <section class:on={ui.strip === s.id} class:whole={s.whole} class:onto={onto === s.id} class:bused={!!s.to}
+        ondragover={e => { if (carry && carry !== s.id && s.id !== "voice" && !s.whole) { e.preventDefault(); onto = s.id; } }} ondragleave={() => (onto = "")} ondrop={e => { e.preventDefault(); if (carry) bus(carry, s.id); carry = onto = ""; }}
+        class:off={s.off || (tlx.solo.length && !tlx.solo.includes(s.id) && !s.whole)} aria-label={s.name}>
+        <button class="name" title={s.to ? `${s.name}: its sound. It goes through ${s.to}` : `${s.name}: its sound. Drag it onto another to make a group`} draggable={s.id !== "voice" && !s.whole} ondragstart={e => { carry = s.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", s.id); }} ondragend={() => (carry = onto = "")} onclick={() => open(s.id)}><Icon name={s.icon} size={16} /><span>{s.name}</span></button>
         <button class="tone" title="Its tone" aria-label="The tone of {s.name}" onclick={() => open(s.id)}><svg viewBox="0 0 84 22" preserveAspectRatio="none" aria-hidden="true"><path d={curve(tone)} /></svg></button>
         <div class="row" title="Even: loud words come down, quiet ones come up"><Num label="Even" value={Math.round((even ? even.values?.amount ?? 0.5 : 0) * 100)} min={0} max={100} unit="%" base={0} plain {...live((v, how) => setStrip(s.id, { chain: withStep(s.chain, "even", v ? { amount: v / 100 } : null) }, how))} /><i class="held"><i data-held={s.id}></i></i></div>
         {#if s.whole}<div class="row"></div>{:else}<input class="pan" type="range" min="-100" max="100" step="5" value={(moved[s.id + "pan"] ?? s.pan) * 100} aria-label="Left or right" title="{s.pan ? Math.round(Math.abs(s.pan) * 100) + (s.pan < 0 ? " left" : " right") : "Middle"}. Double click: the middle"
@@ -87,6 +92,7 @@
   .moves { margin-top: auto; padding: 6px 8px 0; display: grid; color: var(--dim); font-size: 13.5px; } .moves :global(.choose) { margin-left: -8px; height: 30px; font-size: 14px; color: var(--text); justify-self: start; }
   .strips { display: flex; gap: 6px; padding: 2px 8px 10px 0; overflow: auto hidden; min-height: 0; }
   section { flex: none; width: 104px; border-radius: 14px; background: var(--panel); padding: 6px 10px 8px; display: flex; flex-direction: column; gap: 4px; min-height: 0; height: auto; border: 2px solid transparent; } section.on { border-color: var(--faint); } section.whole { position: sticky; right: 0; background: var(--raised); margin-left: auto; }
+  section.onto { border-color: var(--marigold); } .bused { box-shadow: inset 0 3px 0 -1px var(--marigold); }
   .off > :not(.foot) { opacity: .45; }
   .name { display: flex; align-items: center; gap: 6px; height: 24px; font-weight: 600; font-size: 14px; flex: none; min-width: 0; } .name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .name :global(svg) { color: var(--dim); } .name:hover { color: var(--marigold-text); }
   .tone { height: 24px; flex: none; border-radius: 6px; background: var(--page); overflow: hidden; } .tone svg { width: 100%; height: 100%; } .tone path { fill: none; stroke: var(--marigold); stroke-width: 1.6; vector-effect: non-scaling-stroke; } .tone:hover { background: var(--hover); }

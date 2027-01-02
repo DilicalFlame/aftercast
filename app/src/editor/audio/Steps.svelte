@@ -15,6 +15,7 @@
   import { held } from "./graph.js";
   import { onlySide } from "./sides.svelte.js";
   import Repairs from "./Repairs.svelte";
+  import Places from "./Places.svelte";
   import Takes from "./Takes.svelte";
   // `id`: the strip, or `clip`: the clip. `ask`: whose sides are looked at ("": the recording).
   let { id = null, clip = null, chain = [], set, ask = null } = $props();
@@ -45,6 +46,7 @@
     <Num label="Lifted" title="All of it is louder by this after" value={+five.makeup.toFixed(1)} min={0} max={30} step={0.5} unit=" dB" {...live((v, how) => one("makeup", v, how))} />
   </div>
 {/if}
+<Places {chain} {set} />
 <h3>Sides</h3>
 <div class="set"><span>Heard</span><Choose label="Which side is heard" value={sides.how ?? ""} options={[["", "As recorded"], ["left", "Left in both"], ["right", "Right in both"], ["swap", "Swapped"]]} pick={v => side({ how: v })} /></div>
 <Slide label="Width" value={Math.round((sides.width ?? 1) * 100)} min={0} max={200} step={5} say={v => (v ? (v === 100 ? "As it is" : v + "%") : "One point")} {...live((v, how) => side({ width: v / 100 }, how))} />

@@ -2,8 +2,9 @@
 import { keyOf } from "../../ui/actions.svelte.js";
 import { app, audio, ax, doSeq, mark, seekTo, ui } from "../core.svelte.js";
 import { menu } from "../pop.js";
-import { addClip, addTitle, addTrack, canHear, canPaste, change, closeGaps, copyClips, duplicate, freeze, hearClip, inStep, lead, pasteClip, pickAhead, rejoin, removeClip, replaceFile, setTrack, split, toggleLink } from "./change.js";
+import { addClip, addTitle, addTrack, canHear, canPaste, change, closeGaps, copyClips, duplicate, freeze, hearClip, inStep, lead, pasteClip, pickAhead, rejoin, removeClip, showClip, replaceFile, setTrack, split, toggleLink } from "./change.js";
 import { adrift, beside, choose, clipById, halves, laid, media, picked, rate, runs, soundOf, through, scenesTrack, trackOf } from "./clips.svelte.js";
+import { beatsMenu, bus, busOf, kindOf, overMusic, song } from "./music.svelte.js";
 import { pick, swap } from "./library.js";
 import { MOVED, MOVES, WAYS, wayOf } from "./looks.js";
 import { toggleKey } from "./overlay.js";
@@ -18,6 +19,8 @@ export function clipMenu(e, c) {
     ["Play from its start", () => { audio.currentTime = c.start; audio.play(); }],
     !c.text && !c.style && ["Swap it", () => swap(c)], "-",
     scene && [`Comes in: ${wayOf(c.into)}`, () => { choose(c.id); ui.join = c.id; }],
+    k === "video" && overMusic() && ["On the beat", () => beatsMenu(e), keyOf("on-beats")],
+    k === "audio" && song(c.id) && ["Fit it to a length", () => showClip(c.id)],
     scene && cutsOf().length > 1 && ["At every cut here", () => waysMenu(e), keyOf("ways")],
     k === "video" && [`Moves: ${MOVED[c.move ?? "none"]}`, () => menu(e, MOVES.map(m => [MOVED[m], set(x => { x.move = m === "none" ? undefined : m; }), null, (c.move ?? "none") === m]))],
     k === "video" && [c.fit === "contain" ? "Fill the frame" : "Show it whole", set(x => { x.fit = x.fit === "contain" ? undefined : "contain"; })],
@@ -61,6 +64,7 @@ export const cutMenu = id => [ // of a cut: the clip that comes after it
   ["Voice first", () => lead(id, 0.5), keyOf("voice-first")], ["Picture first", () => lead(id, -0.5), keyOf("picture-first")], ["Both at once", () => lead(id, 0)], "-",
   through().has(id) && ["Join them again", () => rejoin([id])], through().size > 1 && ["Join all of these", () => rejoin()],
 ];
+const groupsFor = t => app.Q.seq.tracks.filter(b => b.kind === "bus" || (b.kind === "audio" && b.id !== t.id && !b.to)).map(b => [b.kind === "bus" ? b.name : `With ${b.name}`, () => bus(t.id, b.id)]);
 export function laneMenu(e, track, at) {
   const t = app.Q.seq.tracks.find(x => x.id === track), l = laid(track), here = ax(at);
   const gap = l.some(x => x.a > here) && !l.some(x => x.a <= here && x.b > here) ? here : null, spaced = !t.lock && l.some((x, i) => x.a - (l[i - 1]?.b ?? 0) > 0.01);
@@ -71,6 +75,8 @@ export function laneMenu(e, track, at) {
     canPaste() && ["Paste here", () => pasteClip(ax(at)), keyOf("paste")],
     "-", gap != null && ["Close this gap", () => closeGaps(track, gap)], spaced && ["Close all gaps on this track", () => closeGaps(track)],
     "-", [t.off ? (t.kind === "audio" ? "Sound back on" : "Show it") : t.kind === "audio" ? "Silence it" : "Hide it", () => setTrack(track, { off: !t.off })],
+    t.kind === "audio" && !busOf(t) && ["In a group", () => menu({ type: "contextmenu", clientX: e.clientX, clientY: e.clientY }, [["A new group", () => bus(track)], ...groupsFor(t)])],
+    busOf(t) && [`Out of ${busOf(t).name}`, () => bus(track, undefined, true)],
     [t.lock ? "Unlock it" : "Lock it", () => setTrack(track, { lock: !t.lock })],
     ["One more row of pictures", () => addTrack("video")], ["One more row of sound", () => addTrack("audio")],
   ];

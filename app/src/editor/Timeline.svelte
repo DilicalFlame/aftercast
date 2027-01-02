@@ -20,6 +20,9 @@
   import { add } from "./elements.svelte.js";
   import Notes from "./timeline/Notes.svelte";
   import Cross from "./timeline/Cross.svelte";
+  import Beats from "./timeline/Beats.svelte";
+  import Fit from "./timeline/Fit.svelte";
+  import { bus, busOf } from "./seq/music.svelte.js";
   import Band from "./timeline/Band.svelte";
   import Mixer from "./audio/Mixer.svelte";
   import Signs from "./timeline/Signs.svelte";
@@ -113,12 +116,15 @@
     const { side } = aimed(e, c), by = side && beside(c, side), next = side === "start" ? c : by, own = clipMenu(e, c);
     menu(e, by && (soundOf(next) || same.has(next.id)) ? [...cutMenu(next.id), "-", ...own] : own);
   }
+  let carry = $state(""), ontoHead = $state(""); // a sound track dragged by its name onto another: the two make a group
   function headCtx(e, t) { e.preventDefault(); e.stopPropagation(); menu(e, laneMenu(e, t.id, audio.currentTime)); }
 
   /* ---- the video's end, dragged: longer than the recording, or back to it ---- */
   let pull = $state(null); // seconds added or taken while it is dragged
   function stretch(e) {
     if (e.button) return; e.preventDefault(); e.stopPropagation();
+    const own = document.elementsFromPoint(e.clientX, e.clientY).find(x => x.classList.contains("clip")); // one that ends there too is what is taken hold of
+    if (own) return own.dispatchEvent(new PointerEvent("pointerdown", e));
     const x0 = e.clientX, was = app.Q.seq.tail ?? 0, per = axis.span / W;
     const move = ev => (pull = Math.max(-was, Math.round((ev.clientX - x0) * per * 2) / 2));
     const up = async () => {
@@ -174,11 +180,13 @@
           <Num value={dB(app.Q?.seq.voice ?? 1)} min={-30} max={12} step={0.5} unit=" dB" title="How loud your voice is. Drag or type" {...live(setVoice)} plain /><span class="spare"></span>
         </div>
       {:else}
-        <div class="head" class:off={r.t.off} class:quiet_={!r.clips.length} style:height="{r.h}px" oncontextmenu={e => headCtx(e, r.t)}>
+        <div class="head" class:off={r.t.off} class:quiet_={!r.clips.length} class:onto={carry && carry !== r.t.id && ontoHead === r.t.id} class:bused={!!busOf(r.t)} title={busOf(r.t) ? `In ${busOf(r.t).name}` : null} style:height="{r.h}px" oncontextmenu={e => headCtx(e, r.t)}
+          ondragover={e => { if (carry && r.t.kind === "audio") { e.preventDefault(); ontoHead = r.t.id; } }} ondrop={e => { e.preventDefault(); if (carry && carry !== r.t.id) bus(carry, r.t.id); carry = ""; }}>
           {@render light(r.t.id, lit(r.t), name(r.t))}
-          <button class="kind" title={r.t.kind === "audio" ? "Add a sound here" : r.t.id === pictures ? "Add a picture here" : "Add words here"} aria-label="Add to {name(r.t)}"
-            onclick={() => (r.t.kind === "video" && r.t.id !== pictures ? addTitle(audio.currentTime, r.t.id) : pick(r.t.kind === "audio", a => addClip(r.t.id, audio.currentTime, a)))}><i class="own"><Icon name={icon(r.t)} size={17} /></i><i class="plus"><Icon name="plus" size={17} /></i></button>
-          <span title={r.t.id === "a1" ? "Sound here goes on as your voice after the recording: its words join the lines" : name(r.t)}>{name(r.t)}</span>
+          <button class="kind" title={r.t.id === "a1" ? "Record your voice here" : r.t.kind === "audio" ? "Add a sound here" : r.t.id === pictures ? "Add a picture here" : "Add words here"} aria-label="Add to {name(r.t)}"
+            onclick={() => r.t.id === "a1" ? (ui.recording = true) : (r.t.kind === "video" && r.t.id !== pictures ? addTitle(audio.currentTime, r.t.id) : pick(r.t.kind === "audio", a => addClip(r.t.id, audio.currentTime, a)))}><i class="own"><Icon name={icon(r.t)} size={17} /></i><i class="plus"><Icon name="plus" size={17} /></i></button>
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <span draggable={r.t.kind === "audio"} ondragstart={e => { carry = r.t.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", r.t.id); }} ondragend={() => (carry = ontoHead = "")} title={r.t.id === "a1" ? "Sound here goes on as your voice after the recording: its words join the lines" : name(r.t)}>{name(r.t)}</span>
           <button class="ic" class:held={r.t.off} title={r.t.kind === "audio" ? (r.t.off ? "Sound back on" : "Silence it") : r.t.off ? "Show it" : "Hide it"} aria-label={r.t.off ? "Back on" : "Off"} onclick={() => setTrack(r.t.id, { off: !r.t.off })}><Icon name={r.t.kind === "audio" ? (r.t.off ? "mute" : "vol") : r.t.off ? "eyeoff" : "eye"} size={16} /></button>
           <button class="ic" class:held={r.t.free} title={r.t.free ? "It stays when others are pushed. Press to let it go along" : "It goes along when others are pushed. Press to keep it where it is"} aria-label={r.t.free ? "Go along with the others" : "Stay where it is"} onclick={() => setTrack(r.t.id, { free: r.t.free ? undefined : true })}><Icon name="link" size={16} /></button>
           {#if r.t.lock}<button class="ic lock held" title="Unlock it" aria-label="Unlock" onclick={() => setTrack(r.t.id, { lock: false })}><Icon name="lock" size={16} /></button>{/if}
@@ -212,6 +220,7 @@
               style="{spot(r, at_)}" style:left="{x + 1}px" style:width="{Math.max(3, w - 3)}px" title={tip(c)}
               onpointerdown={e => grab(e, c)} onpointermove={e => point(e, c)} oncontextmenu={e => clipCtx(e, c)} ondblclick={e => twice(e, c)}>
               <Tile clip={c} {m} {x} {w} full={W} per={axis.span / W} sound={t.kind === "audio"} />
+              {#if t.kind === "audio"}<Beats clip={c} {x} {W} start={axis.start} per={axis.span / W} />{/if}
               <Signs clip={c} {X} {W} per={axis.span / W} {x} {w} goes={same.has(c.id)} />
             </div>
           {/if}
@@ -233,6 +242,7 @@
     {#if head >= 0 && head <= W}<i class="playhead" style:left="{head}px"></i>{/if}
     {#if !tracks.length && app.Q}<button class="hole" style:left="8px" style:top="{RULER}px" style:height="40px" onclick={() => addTrack("video")}><Icon name="plus" size={18} />Pictures</button>{/if}
     {#if ghost}<i class="ghost {ghost.how}" style:left="{ghost.x}px" style:width="{ghost.w}px" style:top="{ghost.top}px" style:height="{ghost.h}px"></i>{/if}
+    {#if tlx.fit}<Fit {X} {W} top={rows.find(r => r.t?.id === clipById(tlx.fit.id)?.track)?.top ?? 60} />{/if}
     <Notes {X} {W} per={axis.span / W} voice={rows.find(r => r.voice)} />
     {#if held && said(held)}<b class="said" style:left="{held.x + 14}px" style:top="{held.y - 34}px">{said(held)}</b>{/if}
     <Pick {X} {W} top={rows.find(r => r.voice).top} />
@@ -251,6 +261,7 @@
   .head > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .head { position: relative; } .light { position: absolute; left: -12px; top: 0; bottom: 8px; width: 12px; display: grid; place-items: center; } .light::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--line); } .light.lit::before { background: var(--marigold); } .light:hover::before { outline: 2px solid var(--faint); }
   .head > :global(.num) { flex: none; } .head > .spare { flex: none; width: 16px; }
+  .head.onto { border-radius: 9px; outline: 2px solid var(--marigold); } .bused::after { content: ""; position: absolute; right: -6px; top: 0; bottom: 4px; width: 3px; border-radius: 2px; background: var(--marigold); opacity: .7; }
   .quiet_, .head.off { color: var(--faint); font-weight: 500; }
   .kind { display: grid; width: 17px; color: var(--dim); } .kind i { grid-area: 1/1; } .plus { opacity: 0; } .kind:hover { color: var(--marigold-text); } .kind:hover .own { opacity: 0; } .kind:hover .plus { opacity: 1; }
   .ic { color: var(--dim); display: grid; opacity: 0; order: 1; flex: none; } .ic:hover { color: var(--text); } .head:hover .ic, .ic:focus-visible, .ic.held { opacity: 1; } .lock { order: 0; } .ic.held { color: var(--marigold-text); }

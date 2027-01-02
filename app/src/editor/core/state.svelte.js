@@ -76,6 +76,7 @@ export const ui = $state({
   moving: false, // the picture in hand is moved about on the canvas
   cut: "", // the clip after the cut that is opened, large
   finding: false, // the words are to be searched
+  recording: false, // your voice is to be recorded to the video
   strip: "", // the strip of the mixer whose sound is shown at the right
   mixer: false, // the mixer, in the timeline's place
   join: "", // the clip whose way in is being chosen
@@ -98,9 +99,10 @@ export const KIND = {
   cue: ["Cue words", "teal", "cue"], mumble: ["Mumbled", "teal", "mumble"], slow: ["Said slowly", "dim", "slow"], filler: ["Fillers", "amber", "filler"],
 };
 setLetters({}); paintLook();
+// `body`: what is asked, or a file as it is.
 export async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : {
-    method: "POST", headers: { "content-type": "application/json", "x-aftercast": "1" }, body: JSON.stringify(body),
+    method: "POST", headers: { "content-type": "application/json", "x-aftercast": "1" }, body: body instanceof Blob ? body : JSON.stringify(body),
   });
   if (!r.ok) throw new Error((await r.text()) || r.statusText);
   return r.json();

@@ -1059,3 +1059,17 @@ in = ["clip"]
 keys = ["d"]
 premiere = ["shift+d"]
 find = "transition dissolve every cut mixed"
+
+[[action]]
+id = "on-beats"
+words = "The clips in hand on the beat"
+group = "Clips"
+in = ["clip"]
+find = "music cut every beat bar second rhythm"
+
+[[action]]
+id = "record-voice"
+words = "Record your voice here"
+group = "Clips"
+in = ["video"]
+find = "microphone voice over narrate speak"

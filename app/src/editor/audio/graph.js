@@ -5,6 +5,8 @@ import { chain, level, stereo, taken, teach } from "./nodes.js";
 import { rings } from "./places.js";
 
 let takes = null; // the voice before its chain
+let under = 1; // how much of it all is heard while you speak to it
+export const dim = v => { under = v; };
 let out = null, able = false, last = null, raw = false, resting = 0;
 const strips = new Map(), fed = new WeakMap(), ends = [];
 export const loud = { now: -Infinity, short: -Infinity, whole: -Infinity, peak: -Infinity }; // as the players will measure it
@@ -20,7 +22,7 @@ function begin() {
 function add(id) {
   const s = { id, from: stereo(out), chain: chain(out), level: level(out), ears: [0, 1].map(() => new AnalyserNode(out, { fftSize: 4096, smoothingTimeConstant: 0.75 })) }, cut = new ChannelSplitterNode(out, { numberOfOutputs: 2 });
   s.from.connect(s.chain.from); s.chain.to.connect(s.level.from); s.level.to.connect(cut); s.ears.forEach((e, i) => cut.connect(e, i));
-  if (id !== "whole") s.level.to.connect(strips.get("whole").from);
+  if (id !== "whole") s.level.to.connect((s.into = strips.get("whole")).from);
   strips.set(id, s); return s;
 }
 const strip = id => strips.get(id) ?? add(id);
@@ -29,13 +31,18 @@ const strip = id => strips.get(id) ?? add(id);
 // take there is, and whether it is heard as it was recorded.
 export function settle(seq, solo, now, voice = {}) {
   if (!out || !seq) return;
-  const fresh = last !== seq || raw !== !!voice.raw; last = seq; raw = !!voice.raw; const heard = id => id === "whole" || !solo.length || solo.includes(id);
+  const fresh = last !== seq || raw !== !!voice.raw; last = seq; raw = !!voice.raw;
+  // One alone is heard through its group, and a group with all that goes through it.
+  const ways = new Map(seq.tracks.map(t => [t.id, routes(seq, t)])), heard = id => id === "whole" || !solo.length || solo.some(x => x === id || ways.get(id)?.includes(x) || ways.get(x)?.includes(id));
   const put = (id, steps, pan, gain, off) => { const s = strip(id); if (fresh) s.chain.set(steps, able); s.level.set(now(id, "pan") ?? pan ?? 0, off || !heard(id) ? 0 : Math.max(0, now(id, "gain") ?? gain ?? 1)); };
-  put("whole", seq.whole?.chain, 0, seq.whole?.gain); put("voice", raw ? [] : seq.voice_chain, seq.voice_pan, seq.voice, seq.voice_off);
+  put("whole", seq.whole?.chain, 0, seq.whole?.gain); if (under !== 1) strip("whole").level.set(0, (now("whole", "gain") ?? seq.whole?.gain ?? 1) * under); put("voice", raw ? [] : seq.voice_chain, seq.voice_pan, seq.voice, seq.voice_off);
   takes.set(voice.much); strips.get("voice").chain.when(voice.at ?? 0);
-  const tracks = seq.tracks.filter(t => t.kind === "audio"); for (const t of tracks) put(t.id, t.chain, t.pan, t.gain, t.off);
-  if (fresh) for (const [id, s] of strips) if (id !== "whole" && id !== "voice" && !tracks.some(t => t.id === id)) { s.level.to.disconnect(); strips.delete(id); }
+  const tracks = seq.tracks.filter(t => t.kind !== "video"); for (const t of tracks) put(t.id, t.chain, t.pan, t.gain, t.off);
+  if (fresh) for (const t of tracks) { const s = strip(t.id), to = strip(ways.get(t.id)[0] ?? "whole"); if (s.into !== to) { s.level.to.disconnect(s.into.from); s.level.to.connect(to.from); s.into = to; } }
+  if (fresh) for (const [id, s] of strips) if (id !== "whole" && id !== "voice" && !tracks.some(t => t.id === id)) { s.level.to.disconnect(); strips.delete(id); for (const o of strips.values()) if (o.into === s) { o.into = strips.get("whole"); o.level.to.connect(o.into.from); } }
 }
+// The groups a track goes through, the first first; one that leads back to itself leads nowhere.
+function routes(seq, t) { const out = []; let at = t; while ((at = seq.tracks.find(b => b.kind === "bus" && b.id === at.to)) && !out.includes(at.id)) { if (at.id === t.id) return []; out.push(at.id); } return out; }
 // The room's sound where the voice has none: made once, heard as `on` says.
 let room = null;
 export function fill(url, on) {

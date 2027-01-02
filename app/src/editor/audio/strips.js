@@ -12,7 +12,8 @@ export function strips(seq = app.Q?.seq) {
   const icon = t => (/music/i.test(t.name) ? "music" : "vol");
   return [
     { id: "voice", name: "Voice", icon: "mic", gain: seq.voice ?? 1, pan: seq.voice_pan ?? 0, off: !!seq.voice_off, chain: seq.voice_chain ?? [], keys: seq.voice_keys },
-    ...seq.tracks.filter(t => t.kind === "audio").map(t => ({ id: t.id, name: called(t), icon: icon(t), gain: t.gain ?? 1, pan: t.pan ?? 0, off: !!t.off, chain: t.chain ?? [], keys: t.keys })),
+    ...seq.tracks.filter(t => t.kind === "audio").map(t => ({ id: t.id, name: called(t), icon: icon(t), gain: t.gain ?? 1, pan: t.pan ?? 0, off: !!t.off, chain: t.chain ?? [], keys: t.keys, to: seq.tracks.find(b => b.id === t.to && b.kind === "bus")?.name })),
+    ...seq.tracks.filter(t => t.kind === "bus").map(t => ({ id: t.id, name: t.name, icon: "folder", gain: t.gain ?? 1, pan: t.pan ?? 0, off: !!t.off, chain: t.chain ?? [], keys: t.keys, bus: true })),
     { id: "whole", name: "All of it", icon: "out", gain: seq.whole?.gain ?? 1, pan: 0, off: false, chain: seq.whole?.chain ?? [], keys: seq.whole?.keys, whole: true },
   ];
 }

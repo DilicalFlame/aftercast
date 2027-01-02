@@ -16,6 +16,7 @@
   import Sound from "./clip/Sound.svelte";
   import Way from "./Way.svelte";
   import Whole from "./Whole.svelte";
+  import Recorder from "./audio/Recorder.svelte";
   import Strip from "./audio/Strip.svelte";
   onMount(() => { loadFonts().catch(() => {}); });
 
@@ -69,7 +70,8 @@
 {/snippet}
 
 <aside id="clippanel" class="panel" aria-label="What is in hand">
-{#if ui.strip && !c}<Strip />
+{#if ui.recording}<Recorder />
+{:else if ui.strip && !c}<Strip />
 {:else if c && ui.join === c.id}<Way {c} />
 {:else if !c}<Whole />
 {:else}
