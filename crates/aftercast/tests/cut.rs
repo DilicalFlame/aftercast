@@ -1103,6 +1103,28 @@ fn every_preset_makes_the_file_it_says_and_no_other() {
             "{preset}: {clips:?}"
         );
     }
+    // Two chapters, by their names, in sound and in a video.
+    let home = ac_core::Home::new(root.clone());
+    let desk = Desk::new(&home, &root.join("aftercast.toml"));
+    let uri = format!(
+        "/p/{}/api/publish/chapter",
+        dir.file_name().unwrap().to_str().unwrap()
+    );
+    let chapter = r#"{"title":"दूसरा भाग","vod_t":1.5}"#;
+    let ask = Request::post(uri)
+        .header("content-type", "application/json")
+        .header("x-aftercast", "1");
+    let got = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(desk.call(ask.body(Body::from(chapter)).unwrap()));
+    assert!(got.status().is_success());
+    for preset in ["podcast", "mp3", "youtube"] {
+        let names = probed(&export(&["--preset", preset]), "chapter_tags=title");
+        assert!(
+            names.ends_with("दूसरा भाग") && names.len() > 27,
+            "{preset}: {names}"
+        );
+    }
     // A part begins with the frame it begins at, and one picture is that frame.
     let whole = video(&dir);
     let part = export(&["--from", "1.5", "--to", "2.5"]);

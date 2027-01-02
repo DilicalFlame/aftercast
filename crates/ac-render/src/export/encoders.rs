@@ -228,8 +228,16 @@ pub(crate) fn args(
         }
         "amf" => {
             let way = speed("quality", "speed");
-            let q = q(1);
-            add(&format!("-quality {way} -rc cqp -qp_i {q} -qp_p {q}"));
+            // Its AV1 counts to 255.
+            let q = match codec {
+                Codec::Av1 => (quality.clamp(1, 50) + 1) * 9 / 2,
+                _ => quality.clamp(1, 50) + 1,
+            };
+            // It knows no quality with a limit: with one it comes near the limit always.
+            add(&match rate {
+                Some(r) => format!("-quality {way} -rc vbr_peak -b:v {r}k"),
+                None => format!("-quality {way} -rc cqp -qp_i {q} -qp_p {q}"),
+            });
         }
         "libx264" => add(&format!(
             "-preset {} -crf {}",

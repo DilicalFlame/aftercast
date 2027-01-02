@@ -405,7 +405,7 @@ pub(crate) fn finish(
     let mut args: Vec<String> = vec!["-i".into(), from.into()];
     if chaptered {
         write(&dir.join("chapters.txt"), &chapters::listed(&marks, total))?;
-        args.extend(["-i", "chapters.txt", "-map_chapters", "1"].map(String::from));
+        args.extend(["-i", "chapters.txt"].map(String::from));
     }
     // Sound alone shows the picture of its first chapter.
     let pictures = match plan.sound_only() && chaptered {
@@ -416,7 +416,11 @@ pub(crate) fn finish(
     if let Some(c) = &cover {
         args.extend(["-i".into(), c.to_string_lossy().into_owned()]);
     }
-    args.extend(["-map_metadata", "-1"].map(String::from));
+    // Nothing of what was made on the way; for all at once, the chapters would lose their names.
+    args.extend(["-map_metadata:g", "-1", "-map_metadata:s", "-1"].map(String::from));
+    if chaptered {
+        args.extend(["-map_chapters", "1"].map(String::from));
+    }
     match p.picture {
         None => {
             args.extend(["-map", "0:a:0"].map(String::from));
