@@ -43,7 +43,7 @@
     // With no video made yet, the small one is made first: full size waits for an export.
     if (v === "videos" && !P.videos && !app.job?.running) {
       ui.toVideos = true; toast("Making a small preview. Shorts opens on it");
-      return start("api/seq/render", { draft: true });
+      return start("api/seq/render");
     }
     if (v === "videos" && !P.videos) return toast("Wait for what is running to finish");
     if (v === "videos" && ui.view === "edit" && ui.film !== "full") { ui.video = ui.film; ui.board = false; }

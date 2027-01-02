@@ -1,33 +1,36 @@
 <script>
-  // Exporting the video that is open: what is made, how far it is, and what to do with it after. A
-  // panel, so that the player keeps its place while the settings are looked at.
-  import { app, ui, start, stop, clock, saveSeq, show, api, fail, loadVideos, filmOf } from "./core.svelte.js";
-  import { copy, scenesTrack, laid, media, clipUrl, exportVideo } from "./seq.svelte.js";
+  // Exporting the video that is open: where it goes and which part of it, how far it is, and what
+  // was made. A panel, so that the player keeps its place while the settings are looked at.
+  import { onMount } from "svelte";
+  import { api, app, audio, fail, ui, start, stop, clock, show, loadVideos, filmOf } from "./core.svelte.js";
+  import { soundOnly } from "./seq.svelte.js";
   import Choose from "../ui/Choose.svelte";
   import Switch from "../ui/Switch.svelte";
   import Icon from "../ui/Icon.svelte";
-  import Loudness from "./audio/Loudness.svelte";
-  import { exportThese } from "./shorts/exports.js";
+  import { everyFrame } from "./frames.js";
+  import { remaking } from "./shorts/exports.js";
+  import { askOf } from "./export/ask.js";
+  import { have, look, places, preset, want } from "./export/want.svelte.js";
+  import Places from "./export/Places.svelte";
+  import Guess from "./export/Guess.svelte";
+  import Finer from "./export/Finer.svelte";
+  import Made from "./export/Made.svelte";
 
-  let P = $derived(app.P), Q = $derived(app.Q), q = $derived(Q.seq), job = $derived(app.job);
-  let clips = $derived(q.clips.some(c => q.tracks.find(t => t.id === c.track)?.kind === "video")), picture = $derived(!!P.picture || clips);
+  let P = $derived(app.P), job = $derived(app.job), picture = $derived(!soundOnly()), p = $derived(preset());
   let mine = $derived(ui.film === "full" ? null : filmOf(ui.film)), up = $derived(!!mine?.item.vertical && !mine.item.vertical.off); // a video of its own, not the whole
-  let what = $state("video"), withShorts = $state(false);
-  $effect(() => { if (!picture) what = "sound"; });
-  let shorts = $derived(app.V?.items.filter(x => x.item.kind !== "full" && !x.errors.length) ?? []);
-  const setSeq = patch => saveSeq({ ...copy(), ...patch });
-  const tall = $derived(q.size[1] > q.size[0]), wide = n => (tall ? [Math.round((n * 9) / 16), n] : [Math.round((n * 16) / 9), n]);
-  const SIZES = $derived(tall ? [["4K", [2160, 3840]], ["1080p", [1080, 1920]], ["720p", [720, 1280]]] : [["4K", wide(2160)], ["1080p", wide(1080)], ["720p", wide(720)]]);
-  let own = $derived(!SIZES.some(([, s]) => s.join() === q.size.join()));
-  let face = $derived.by(() => { const c = laid(scenesTrack())[0]?.c; return !c ? "" : c.asset && media(c)?.thumb ? `asset/thumb/${c.asset}` : media(c)?.kind === "image" ? clipUrl(c) : ""; });
+  let shorts = $derived(mine ? [] : app.V?.items.filter(x => x.item.kind !== "full" && !x.errors.length) ?? []), finer = $state(false);
+  onMount(() => look(!picture ? "podcast" : up ? "short" : "youtube"));
 
-  let running = $derived(!!job?.running && ["export", "videos", "video"].includes(job.kind) || (!!ui.next && job?.kind === "video")), other = $derived(!!job?.running && !running);
+  let now = $state(audio.currentTime); everyFrame(() => { if (want.part === "frame" && !running && audio.paused) now = audio.currentTime; });
+  const PARTS = [["all", "All of it"], ["marks", "Between the marks"], ["clip", "This clip"], ["frame", "This frame"]];
+  let at = $derived(places(now));
+  let parts = $derived(PARTS.filter(([v]) => v === "all" || (v === "frame" ? picture : at[v]))), part = $derived(parts.some(x => x[0] === want.part) ? want.part : "all");
+  let ask = $derived(askOf({ ...$state.snapshot(want), part }, p, at, $state.snapshot(have.about)));
+  let long = $derived(ask.frame ? null : ask.from != null ? ask.to - ask.from : P.length), one = $derived(!!ask.frame);
+  const SIZES = [[0, "As it is"], [2160, "4K"], [1440, "1440p"], [1080, "1080p"], [720, "720p"], [480, "480p"], [360, "360p"]];
+
+  let running = $derived(!!job?.running && job.kind === "videos"), other = $derived(!!job?.running && !running && !remaking()), waits = $derived(!!ui.next);
   let done = $derived(ui.exported && !running);
-  let file = $state.raw(null); // { path, bytes }
-  const kindOf = () => (mine ? mine.item.id : ui.exported === "export" ? "sound" : "video");
-  $effect(() => { if (done) api("api/out", { what: kindOf() }).then(f => (file = f), fail); });
-  const openFile = how => api("api/out", { what: kindOf(), open: how }).catch(fail);
-
   let began = $state(0), first = 0, left = $state("");
   $effect(() => { // how long is left, from how fast it has gone
     const f = job?.fraction ?? 0; if (!running) { began = 0; left = ""; return; }
@@ -36,56 +39,44 @@
     const more = ((1 - f) * s) / (f - first); left = more < 50 ? "Less than a minute left" : `About ${Math.round(more / 60) || 1} ${Math.round(more / 60) > 1 ? "minutes" : "minute"} left`;
   });
   function go() {
-    ui.exported = ""; if (mine) return exportThese([mine.item.id]); const ids = withShorts ? shorts.map(x => x.item.id) : [];
-    if (what === "sound") return start("api/export");
-    if (clips || !P.picture) { if (ids.length) ui.next = ids; return exportVideo(); }
-    start("api/videos/export", { ids: ["full", ...ids] });
+    const body = { ids: [ui.film], ask, with: want.shorts ? shorts.map(x => x.item.id) : [] };
+    ui.exported = ""; if (remaking()) ui.next = body; else start("api/videos/export", body);
   }
-  const size = b => (b > 1e9 ? (b / 1e9).toFixed(1) + " GB" : b > 1e6 ? Math.round(b / 1e6) + " MB" : Math.max(1, Math.round(b / 1e3)) + " KB");
-  let name = $derived(mine?.item.title || P.title || P.name);
+  let size = $state.raw({}); // how large and how long, in words
 </script>
 
-{#snippet picked()}
-  <div class="top"><div class="face">{#if face && what !== "sound"}<img src={face} alt="">{:else}<Icon name={picture ? "film" : "mic"} size={24} />{/if}</div>
-    <h3 class="say">{name}</h3></div>
-{/snippet}
-
-<div class="phead"><h2>{running ? "Exporting" : done ? "It is ready" : "Export"}</h2><small>{clock(P.length, 0)}{done && file ? ", " + size(file.bytes) : ""}</small></div>
+<div class="phead"><h2>{running ? "Exporting" : done ? "It is ready" : "Export"}</h2><small>{done || long == null ? "" : clock(long, 0)}</small></div>
 <div class="pbox">
   <div class="in">
-    {@render picked()}
-    {#if running}
-      <b class="huge">{Math.round((job.fraction || 0) * 100)}%</b><div class="bar"><i style:width="{(job.fraction || 0) * 100}%"></i></div>
-      <p>{left || "Starting"}{#if job.batch?.length > 1}. {job.batch.filter(e => e.state === "done").length} of {job.batch.length} done{/if}</p>
+    {#if running || waits}
+      <b class="huge">{running ? Math.round((job.fraction || 0) * 100) : 0}%</b><div class="bar"><i style:width="{running ? (job.fraction || 0) * 100 : 0}%"></i></div>
+      <p>{waits ? "It starts when the preview is ready" : left || "Starting"}{#if job.batch?.length > 1}. {job.batch.filter(e => e.state === "done").length} of {job.batch.length} done{/if}</p>
     {:else if done}
-      <div class="after">
-        <button onclick={() => openFile("folder")} title={file?.path.split(/[\\/]/).pop()}><Icon name="folder" />Show the file</button>
-        {#if picture && !mine}<button onclick={() => { ui.exported = ""; show("videos"); loadVideos(); }}><Icon name="phone" />Make shorts from it</button>{/if}
-        <button onclick={() => (ui.exported = "")}><Icon name="redo" />Export again</button>
-      </div>
-    {:else}
-      {#if clips && !P.picture && !mine}<span>What</span><div class="chips">{#each [["video", "Video"], ["sound", "Sound alone"]] as [v, t]}<button aria-pressed={what === v} onclick={() => (what = v)}>{t}</button>{/each}</div>{/if}
-      {#if what === "video"}
-        <span>Size</span><div class="chips">{#if up}<button aria-pressed="true">1080 x 1920</button>{:else}{#each SIZES as [t, s]}<button aria-pressed={q.size.join() === s.join()} title={s.join(" x ")} onclick={() => setSeq({ size: s })}>{t}</button>{/each}{#if own}<button aria-pressed="true">{q.size.join(" x ")}</button>{/if}{/if}</div>
-        <span>Frames a second</span><div class="chips">{#each [...new Set([24, 30, 60, q.fps])].sort((a, b) => a - b) as f}<button aria-pressed={q.fps === f} onclick={() => setSeq({ fps: f })}>{f}</button>{/each}</div>
-        <span>Kind</span><div class="chips">{#each [["mp4", "MP4"], ["webm", "WebM"], ["mov", "MOV"], ["mkv", "MKV"], ["gif", "GIF"]] as [v, t]}<button aria-pressed={(q.format ?? "mp4") === v} title={v === "mp4" ? null : "Beside an MP4"} onclick={() => setSeq({ format: v === "mp4" ? undefined : v })}>{t}</button>{/each}</div>
-        {#if shorts.length && !mine}<Switch label="With {shorts.length} {shorts.length > 1 ? "shorts" : "short"}" on={withShorts} set={v => (withShorts = v)} />{/if}
-      {:else}<div class="set"><span>Kind</span><b>M4A</b></div>{/if}
-      <Loudness />
+      <Made id={ui.film} again={() => (ui.exported = "")} shorts={picture && !mine ? () => { ui.exported = ""; show("videos"); loadVideos(); } : null} />
+    {:else if have.presets.length}
+      {#if !one}<Places {picture} />{/if}
+      <div class="set"><span>What</span><Choose label="What" value={part} options={parts} pick={v => (want.part = v)} /></div>
+      {#if p?.picture && !one && !up}<div class="set"><span>Size</span><Choose label="Size" value={want.size ?? p.size ?? 0} options={SIZES} pick={v => (want.size = v === (p.size ?? 0) ? null : v || null)} /></div>{/if}
+      {#if p && !p.picture && !one}<div class="set"><span>As</span><Choose label="As" value={want.tracks} options={[[false, "One file"], [true, "Each track, as WAV"]]} pick={v => (want.tracks = v)} /></div>{/if}
+      {#if have.chapters && !one && !ask.tracks && ["m4a", "mp3", "mp4", "mov", "mkv", "webm"].includes(p?.file)}<Switch label="With chapters" on={want.chapters} set={v => (want.chapters = v)} />{/if}
+      {#if shorts.length && part === "all"}<Switch label="With {shorts.length} {shorts.length > 1 ? "shorts" : "short"}" on={want.shorts} set={v => (want.shorts = v)} />{/if}
+      <div class="gap"></div>
+      {#if !one}<Guess id={ui.film} {ask} tell={(line, by, old) => (size = { line, by, old })} />{:else}<p>A PNG of the frame under the playhead, as the export shows it</p>{/if}
+      <button class="fold" aria-expanded={finer} onclick={() => (finer = !finer)}>Finer<span class={{ turned: finer }}><Icon name="down" size={16} /></span></button>
+      {#if finer}<Finer {one} />{/if}
     {/if}
   </div>
 </div>
 <footer>
   {#if running}<button class="btn raised big" onclick={stop}>Stop</button>
-  {:else if done}<button class="btn next big" onclick={() => openFile("play")}><Icon name="play" />Play it</button>
-  {:else}{#if other}<p>Something else is running. It can start after that.</p>{:else if mine?.errors.length}<p>{mine.errors[0]}</p>{/if}<button class="btn next big" title="Saved in the project's out folder" disabled={other || !!mine?.errors.length} onclick={go}><Icon name="up" />Export</button>{/if}
+  {:else if done}<button class="btn next big" onclick={() => api("api/out", { what: ui.film, open: "folder" }).catch(fail)}><Icon name="folder" />Show the file</button>
+  {:else}{#if size.line && !one}<p class={["size", { old: size.old }]} title={size.by}>{size.line}</p>{/if}{#if other}<p>Something else is running. It can start after that.</p>{:else if mine?.errors.length}<p>{mine.errors[0]}</p>{/if}<button class="btn next big" title="Saved in the project's out folder" disabled={other || waits || !p || !!mine?.errors.length} onclick={go}><Icon name="up" />Export</button>{/if}
 </footer>
 
 <style>
-  .in { padding: 0 8px; } .top { display: flex; align-items: center; gap: 14px; margin: 2px 0 16px; } h3 { font: 700 18px/1.2 var(--head); margin: 0; min-width: 0; } p { margin: 0 2px; color: var(--dim); }
-  .face { width: 104px; flex: none; aspect-ratio: 16/9; border-radius: 12px; overflow: hidden; background: var(--rose); color: var(--on-rose); display: grid; place-items: center; } img { width: 100%; height: 100%; object-fit: cover; }
-  .in > span { display: block; margin: 0 2px 4px; color: var(--dim); font-weight: 500; } .chips { margin: 0 -4px 14px; }
+  .in { padding: 0 8px; } p { margin: 0 2px 10px; color: var(--dim); } .gap { height: 10px; }
   .huge { display: block; font: 800 64px/1 var(--head); font-variant-numeric: tabular-nums; } .bar { height: 10px; border-radius: 5px; background: var(--hover); overflow: hidden; margin: 14px 0; } .bar i { display: block; height: 100%; background: var(--marigold); border-radius: 5px; transition: width .4s; }
-  .after button { display: flex; align-items: center; gap: 12px; width: 100%; height: 44px; padding: 0 12px; margin-bottom: 4px; border-radius: 13px; font-weight: 600; } .after button:hover { background: var(--raised); }
-  footer { flex: none; padding: 10px 14px 14px; } footer p { margin-bottom: 8px; } footer .btn { width: 100%; justify-content: center; }
+  .fold { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 38px; padding: 0 2px; font-weight: 700; }
+  .fold span { display: grid; } .turned { transform: rotate(180deg); }
+  footer { flex: none; padding: 10px 14px 14px; } footer p { margin-bottom: 8px; } .size { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .old { opacity: .6; } footer .btn { width: 100%; justify-content: center; }
 </style>

@@ -308,6 +308,9 @@ pub(super) struct VideosExportReq {
     /// As what; else what YouTube takes.
     #[serde(default)]
     pub(super) ask: ac_render::export::Ask,
+    /// These after them, each whole and as YouTube takes it.
+    #[serde(default)]
+    pub(super) with: Vec<String>,
 }
 
 /// How many videos are encoded at once.
@@ -328,9 +331,11 @@ pub(super) async fn export_videos(
             .map(|i| i.id)
             .collect();
     }
-    let ask = req.ask;
+    let (ask, with) = (req.ask, req.with);
     let add = move |job: &mut Job, ids: &[String]| {
-        for id in ids {
+        let plain = Default::default();
+        let first = ids.iter().map(|id| (id, &ask));
+        for (id, ask) in first.chain(with.iter().map(|id| (id, &plain))) {
             if !job.batch.iter().any(|e| &e.id == id && e.open()) {
                 job.batch.retain(|e| &e.id != id);
                 job.batch.push(Entry::new(id, ask.clone()));
@@ -785,6 +790,23 @@ pub(super) async fn scrub(State(app): State<Arc<App>>, headers: HeaderMap) -> Re
         });
     }
     StatusCode::CONFLICT.into_response()
+}
+
+/// What was exported of video `id` last, whatever it is.
+pub(super) async fn last_out(
+    State(app): State<Arc<App>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let found = app.ctx().ok().and_then(|ctx| {
+        let list = load_videos(&ctx);
+        let item = list.items.iter().find(|i| i.id == id)?;
+        ac_render::exported(&ac_render::out_dir(&ctx.dir, item), false)
+    });
+    match found {
+        Some((_, path)) => file(&path, &headers),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
 }
 
 /// A file of the exported video `id`: the video, or its thumbnail.

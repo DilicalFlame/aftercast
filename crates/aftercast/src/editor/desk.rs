@@ -74,6 +74,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/media/scrub", get(scrub))
         .route("/api/picture", post(make_picture))
         .route("/media/video/{id}", get(video_out))
+        .route("/media/last/{id}", get(last_out))
         .route("/media/thumb/{id}", get(video_thumb))
         .route("/font/{name}", get(font))
         .route("/media/audio", get(audio))

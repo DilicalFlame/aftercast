@@ -13,8 +13,7 @@ export function planBoard() {
   openPanel("assistant");
 }
 export const fill = again => start("api/board/fill", { again: !!again });
-export const preview = () => start("api/seq/render", { draft: true });
-export const exportVideo = () => start("api/seq/render", { draft: false });
+export const preview = () => start("api/seq/render");
 /* ---- choosing from the library: a page of its own (Swap.svelte) ---- */
 let all = null; // the library, by id, once asked for
 export const forgetLibrary = () => (all = null); // something was put in it
