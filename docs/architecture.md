@@ -129,6 +129,9 @@ Dependencies go one way: `ac-core` knows none of the others, and nothing but the
 | the models this computer has or fetches | `python/models.json` is the list, `python/models.py` fetches and checks them for every helper, `ac-post/src/models.rs` for the rest; `aftercast models`, `app/src/settings/Models.svelte` |
 | the takes of a voice: alone, without echo, studio | `ac-post/src/takes.rs` makes them, `ac-render/src/edit/takes.rs` mixes them in step; in the page `app/src/editor/audio/takes.js` and `Takes.svelte` |
 | hum, clicks, crackle, a sharp S, boxes in the sound's picture | `ac-render/src/seq/sound/chain.rs` and `repairs.rs`, what a sound needs in `needs.rs`; in the page `app/src/editor/audio/Repairs.svelte`, `Spectrum.svelte` |
+| captions: what they say, when, and how they look | `ac-render/src/subs/captions.rs`, as clips `ac-render/src/seq/ops/captions.rs`; on the page `app/src/editor/captions/` and `captions.svelte.js` |
+| how quick a caption is to read | `ac-render/src/reading.rs`, on the page `app/src/editor/captions/Fast.svelte` |
+| find and replace in a whole project | `ac-render/src/find.rs`, its routes `aftercast/src/editor/find.rs`, from the terminal `aftercast/src/edit_cmd/find.rs` |
 | how loud an export is, and what it measures | `ac-render/src/seq/sound/loud.rs`, routes in `aftercast/src/editor/sound.rs`; while it plays `app/src/editor/audio/loud.js` |
 | the mixer | `app/src/editor/audio/Mixer.svelte`, its values `strips.js` beside it, from the terminal `aftercast/src/clip_cmd/sounds.rs` |
 | a sound higher or lower | `paced_sound` in `ac-render/src/seq/sound.rs`, in the page `app/src/editor/seq/pitch.js` |
