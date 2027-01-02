@@ -79,7 +79,7 @@ pub(super) fn spoken(place: &Path, dir: &Path, plan: &[Seg], seq: &Sequence) -> 
     let all = all.map_or(Vec::new(), |c| c.chunks);
     let muted = edit::load(place).map_or(Vec::new(), |c| edit::muted(&c));
     let mut said: Vec<(f64, f64)> = Vec::new();
-    for c in all.iter().filter(|c| !c.is_noise()) {
+    for c in all.iter().filter(|c| c.is_said()) {
         match c.words.is_empty() {
             true => said.push((c.start, c.end)),
             false => said.extend(c.words.iter().map(|w| (w.s, w.e))),

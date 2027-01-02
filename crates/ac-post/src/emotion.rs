@@ -99,11 +99,13 @@ mod tests {
             words: Vec::new(),
             emotion: Some("stale".into()),
             voice: None,
+            ..Default::default()
         };
         let mut w = Words {
             language: "en".into(),
             model: "test".into(),
             segments: vec![seg("it works!"), seg("why is this broken"), seg("ok")],
+            ..Default::default()
         };
         let a = |s: usize, e: &str| Answer {
             s,

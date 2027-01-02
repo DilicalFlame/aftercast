@@ -24,6 +24,7 @@ fn a_rewritten_line_keeps_the_times_of_the_words_that_stay() {
             w("today", 13.0, 13.5),
         ],
         heard: None,
+        ..Default::default()
     };
     // Two words written over others; "parser in Rust" shares the time of the one it replaces.
     let got = retime(
@@ -86,6 +87,7 @@ fn chunks(texts: &[&str]) -> Vec<Chunk> {
             db: if t.starts_with('~') { -20.0 } else { 0.0 },
             words: Vec::new(),
             heard: None,
+            ..Default::default()
         })
         .collect()
 }
@@ -355,6 +357,7 @@ fn the_lines_are_the_transcript() {
         model: "m".into(),
         terms: String::new(),
         chunks: chunks(&["जीवन की", "अनित्यता", "~hm", "और"]),
+        ..Default::default()
     };
     lines.chunks[1].words = vec![ChunkWord {
         w: "अनित्यता".into(),
@@ -369,11 +372,13 @@ fn the_lines_are_the_transcript() {
         words: Vec::new(),
         emotion: Some(emotion.into()),
         voice: None,
+        ..Default::default()
     };
     let old = Words {
         language: "hi".into(),
         model: "whisper".into(),
         segments: vec![sentence(0.5, 3.8, "calm"), sentence(3.8, 6.0, "joy")],
+        ..Default::default()
     };
     let w = sentences(&lines, Some(&old));
     let read: Vec<_> = w
@@ -413,6 +418,7 @@ fn lines_follow_the_clip_they_were_heard_from() {
         db: 0.0,
         words: Vec::new(),
         heard,
+        ..Default::default()
     };
     let tag = Heard {
         clip: "v".into(),
@@ -543,6 +549,7 @@ fn nine_of_ten_fillers_are_found_and_no_wrong_one_is_sure() {
             db: 0.0,
             words: Vec::new(),
             heard: None,
+            ..Default::default()
         };
         let mut marked: Vec<(f64, bool)> = Vec::new();
         let mut inside = false;

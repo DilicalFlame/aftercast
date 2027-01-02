@@ -21,7 +21,8 @@ const TYPED: usize = 24;
 mod captions;
 pub use ac_post::subtitles::{Cue, srt};
 use captions::out_words;
-pub use captions::{Caption, Own, captions, captions_ass, captions_srt, letters, pace};
+pub(crate) use captions::shared;
+pub use captions::{Caption, Own, captions, captions_ass, captions_srt, letters, named, pace};
 
 /// Thumbnail time: the most confidently heard word in the first 3 s, else 1 s in.
 // ponytail: word confidence stands in for loudness; measure audio energy if thumbs pick
@@ -396,6 +397,7 @@ mod tests {
             start,
             end: start + 0.3,
             p: Some(0.5),
+            ..Word::default()
         }
     }
 

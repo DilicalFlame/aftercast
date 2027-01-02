@@ -15,6 +15,7 @@ fn scenes_run_from_their_line_to_the_next_scene() {
         model: "m".into(),
         terms: String::new(),
         chunks: vec![chunk(1.0), chunk(4.0), chunk(9.0)],
+        ..Default::default()
     };
     let board: Board = serde_json::from_str(
             r#"{"scenes":[{"line":1,"find":"a"},{"line":3,"find":"b","move":"left","into":"whip-left"}]}"#,

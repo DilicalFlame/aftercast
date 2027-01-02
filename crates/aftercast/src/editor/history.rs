@@ -3,11 +3,12 @@
 use std::collections::BTreeMap;
 
 use super::*;
+use ac_render::languages;
 use ac_render::seq::films;
 
 /// The files the edit lives in: cuts and pause rules, marks, the lines, the spelling
 /// findings. The transcript files are written from the lines, so they follow.
-pub(super) const EDIT_FILES: [&str; 9] = [
+pub(super) const EDIT_FILES: [&str; 10] = [
     ".trash/cuts.json",
     MARKS,
     "derived/chunks.json",
@@ -17,6 +18,7 @@ pub(super) const EDIT_FILES: [&str; 9] = [
     crate::board_cmd::BOARD,
     TIMELINES,
     README,
+    LANGUAGES,
 ];
 
 /// The description, as it is written for YouTube.
@@ -26,11 +28,30 @@ const README: &str = "README.md";
 /// them all by name.
 const TIMELINES: &str = "ai/timelines";
 
+/// The same of the words in other languages.
+const LANGUAGES: &str = "derived/lang";
+
+/// The names of what a folder of [`EDIT_FILES`] holds.
+fn held(dir: &Path, folder: &str) -> Vec<String> {
+    match folder {
+        LANGUAGES => languages::codes(dir),
+        _ => films::ids(dir),
+    }
+}
+
+/// The file one of them is.
+fn held_at(dir: &Path, folder: &str, id: &str) -> PathBuf {
+    match folder {
+        LANGUAGES => languages::place(dir, id),
+        _ => films::place(dir, id),
+    }
+}
+
 /// Steps kept to go back through.
 pub(super) const HISTORY_STEPS: usize = 100;
 
 /// [`EDIT_FILES`] as they stand; none: no such file.
-pub(super) type Snap = [Option<Arc<Vec<u8>>>; 9];
+pub(super) type Snap = [Option<Arc<Vec<u8>>>; 10];
 
 /// Who made a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -144,6 +165,7 @@ pub(super) fn told(from: &Snap, to: &Snap) -> String {
                         "Changed the storyboard",
                         "",
                         "Wrote the description",
+                        "Changed the other languages",
                     ][i]
                         .into(),
                 );
@@ -175,9 +197,9 @@ pub(super) fn told(from: &Snap, to: &Snap) -> String {
 
 pub(super) fn snap(dir: &Path) -> Snap {
     EDIT_FILES.map(|f| match f {
-        TIMELINES => {
-            let text = |id: &String| fs::read_to_string(films::place(dir, id)).ok();
-            let all = films::ids(dir).into_iter();
+        TIMELINES | LANGUAGES => {
+            let text = |id: &String| fs::read_to_string(held_at(dir, f, id)).ok();
+            let all = held(dir, f).into_iter();
             let all: BTreeMap<String, String> = all
                 .filter_map(|id| Some((id.clone(), text(&id)?)))
                 .collect();
@@ -190,16 +212,16 @@ pub(super) fn snap(dir: &Path) -> Snap {
 
 pub(super) fn restore(dir: &Path, snap: &Snap) -> std::io::Result<()> {
     for (file, bytes) in EDIT_FILES.iter().zip(snap) {
-        if *file == TIMELINES {
+        if [TIMELINES, LANGUAGES].contains(file) {
             let all: BTreeMap<String, String> = match bytes {
                 Some(b) => serde_json::from_slice(b)?,
                 None => BTreeMap::new(),
             };
-            for id in films::ids(dir).iter().filter(|id| !all.contains_key(*id)) {
-                fs::remove_file(films::place(dir, id))?;
+            for id in held(dir, file).iter().filter(|id| !all.contains_key(*id)) {
+                fs::remove_file(held_at(dir, file, id))?;
             }
             for (id, text) in &all {
-                let to = films::place(dir, id);
+                let to = held_at(dir, file, id);
                 if fs::read_to_string(&to).ok().as_ref() != Some(text) {
                     fs::create_dir_all(to.parent().expect("has a parent"))?;
                     fs::write(to, text)?;

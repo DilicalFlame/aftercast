@@ -92,6 +92,19 @@ pub fn said(ctx: &Ctx) -> Result<Vec<Said>> {
     Ok(lines(&tl.words, &c.cuts, tl.duration))
 }
 
+/// The words of a language, each where it would be said.
+pub fn said_in(ctx: &Ctx, code: &str) -> Result<Vec<Said>> {
+    let words = crate::languages::words(ctx).remove(code);
+    let words = words.ok_or_else(|| format!("The words are not in {code} yet"))?;
+    let said = |w: ac_post::Word| Said {
+        start: w.start,
+        end: w.end,
+        line: [w.start, w.end],
+        text: w.w,
+    };
+    Ok(words.into_iter().map(said).collect())
+}
+
 fn lines(words: &[ac_post::Word], cuts: &[Cut], duration: f64) -> Vec<Said> {
     let kept: Vec<[f64; 2]> = cuts.iter().map(|c| [c.start, c.end]).collect();
     let gone = crate::edit::less(&[[0.0, duration]], &crate::edit::merge(kept));
@@ -146,6 +159,7 @@ mod tests {
             start,
             end: start + 0.3,
             p: None,
+            ..Default::default()
         };
         let words: Vec<_> = (0..24)
             .map(|i| word(["so", "that", "is", "it."][i % 4], 1.0 + i as f64 * 0.9))
@@ -206,6 +220,7 @@ mod tests {
     #[test]
     fn one_that_is_too_quick_can_stay_when_there_is_room() {
         let c = |start: f64, end: f64, n: usize| subs::Caption {
+            who: None,
             id: None,
             start,
             end,

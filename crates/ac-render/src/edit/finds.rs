@@ -15,8 +15,13 @@ pub fn text(chunks: &[Chunk], removed: &[[f64; 2]], from: usize, to: usize) -> S
         } else {
             String::new()
         };
+        // Whose it is, where there are more than one.
+        let who = match c.who {
+            Some(n) if chunks.iter().any(|o| o.who.is_some_and(|w| w != n)) => format!(" @{n}"),
+            _ => String::new(),
+        };
         out.push_str(&format!(
-            "C{n} {}{unsure} {}\n",
+            "C{n} {}{unsure}{who} {}\n",
             clock(c.start),
             c.text.trim()
         ));
@@ -108,6 +113,8 @@ pub fn retakes(chunks: &[Chunk], removed: &[[f64; 2]]) -> Vec<Retake> {
     while i < kept.len() {
         let later = (i + 1..kept.len())
             .take_while(|&j| kept[j].1.start - kept[i].1.start <= RETAKE_WINDOW_S)
+            // What somebody else says is no retake of it.
+            .filter(|&j| kept[i].1.who == kept[j].1.who)
             .filter(|&j| {
                 starts_like(&words[i], &words[j])
                     || (j == i + 1 && false_start(&words[i], &words[j]))

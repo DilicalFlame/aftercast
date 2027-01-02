@@ -750,8 +750,71 @@ pub enum EditAction {
         #[arg(long)]
         dry: bool,
     },
+    /// Find out who says each line, by their voices, on this computer. Once that is known:
+    /// who there is, and what is said about them
+    Who(WhoArgs),
+    /// Put the lines into other languages, for captions: only those not done yet or changed
+    Translate {
+        /// en, hi, ta and so on; with none, the languages there are
+        codes: Vec<String>,
+        /// Who does it
+        #[arg(long, value_enum, default_value_t = By::Claude)]
+        by: By,
+        /// Write this line (C12) by hand, with --text
+        #[arg(long, requires = "text")]
+        line: Option<String>,
+        #[arg(long, requires = "line")]
+        text: Option<String>,
+        /// Take these languages out of the project
+        #[arg(long)]
+        rm: bool,
+    },
+    /// Find laughter, applause, music, a door, rain, to write them down as [laughter]
+    Sounds {
+        /// Write these down: their numbers in the list, or `all`
+        #[arg(long, value_delimiter = ',')]
+        take: Vec<String>,
+        /// Do not offer these again
+        #[arg(long, value_delimiter = ',')]
+        leave: Vec<String>,
+        /// Listen again
+        #[arg(long)]
+        again: bool,
+    },
     /// Render out/ again from the source and the edits
     Render,
+}
+
+/// Who puts lines into another language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum By {
+    /// Claude Code on this computer
+    Claude,
+    /// The model that reads the transcript: the local one, or the one at Groq
+    Model,
+}
+
+#[derive(Debug, Default, clap::Args)]
+pub struct WhoArgs {
+    /// How many people there are (found out without)
+    #[arg(long)]
+    pub people: Option<usize>,
+    /// Find out again
+    #[arg(long)]
+    pub again: bool,
+    /// Say who a voice is: 2=Asha. The name somebody else has makes the two one
+    #[arg(long, value_name = "N=NAME")]
+    pub name: Vec<String>,
+    /// Give a line to a voice: C12=2, or C12-C15=2; one past the last is somebody new
+    #[arg(long, value_name = "LINES=N")]
+    pub line: Vec<String>,
+    /// Keep what voice N is like with the series, so that its next recordings know the name.
+    /// Ask whoever it is first
+    #[arg(long, value_name = "N")]
+    pub remember: Option<u32>,
+    /// Forget a voice the series knows
+    #[arg(long, value_name = "NAME")]
+    pub forget: Option<String>,
 }
 
 #[derive(Debug, Default, clap::Args)]
@@ -1682,6 +1745,9 @@ pub enum ClipAction {
         /// Make clips of them
         #[arg(long)]
         from_words: bool,
+        /// One more track of them in a language `edit translate` made, e.g. hi. They are clips already
+        #[arg(long, value_name = "CODE")]
+        lang: Option<String>,
         /// One more track of them, with the words written out, for another language
         #[arg(long, conflicts_with = "from_words")]
         another: bool,

@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{Ctx, Result};
 
-const HELPERS: [(&str, &str); 11] = [
+const HELPERS: [(&str, &str); 13] = [
     ("models.json", crate::models::LIST),
     ("models.py", include_str!("../../../python/models.py")),
     (
@@ -25,6 +25,8 @@ const HELPERS: [(&str, &str); 11] = [
     ("correct.py", include_str!("../../../python/correct.py")),
     ("captions.py", include_str!("../../../python/captions.py")),
     ("voice.py", include_str!("../../../python/voice.py")),
+    ("who.py", include_str!("../../../python/who.py")),
+    ("sounds.py", include_str!("../../../python/sounds.py")),
     ("clean.py", include_str!("../../../python/clean.py")),
     ("assets.py", include_str!("../../../python/assets.py")),
     ("motion.py", include_str!("../../../python/motion.py")),

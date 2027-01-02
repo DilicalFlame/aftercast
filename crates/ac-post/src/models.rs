@@ -1,6 +1,7 @@
 //! The models this computer has or can fetch: the list of python/models.json, what of it is
 //! here, and how one comes and goes.
 
+use std::ffi::OsString;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -10,8 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use ac_core::Home;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 
-use crate::{Result, tool};
+use crate::{Ctx, Result, read_json, tool, write_json};
 
 pub(crate) const LIST: &str = include_str!("../../../python/models.json");
 
@@ -153,6 +155,46 @@ impl Model {
         }
         Ok(())
     }
+}
+
+/// Asks a helper that hears or sees with model `id`, fetched first when it is not here: the
+/// question goes to it in a file, and the answer comes back in one.
+pub(crate) fn ask<T: DeserializeOwned, const N: usize>(
+    ctx: &mut Ctx,
+    (id, label, script): (&str, &str, &str),
+    args: [OsString; N],
+    tasks: &serde_json::Value,
+) -> Result<T> {
+    let model = named(id)?;
+    if model.path(&ctx.home).is_none() {
+        ctx.begin_task("fetching", ctx.derived("logs/models.log"));
+        let (home, stop) = (ctx.home.clone(), ctx.stop.clone());
+        let got = ctx.part(0.0, 0.3, |ctx| {
+            model.get(&home, stop, |f| ctx.set_progress(f))
+        });
+        ctx.end();
+        got?;
+    }
+    let asked = ctx.derived(&format!("{id}.tasks.json"));
+    let out = ctx.derived(&format!("{id}.out.json"));
+    write_json(&asked, tasks)?;
+    let mut all: Vec<OsString> = vec![tool::write_helpers(&ctx.home)?.join(script).into()];
+    all.extend(args);
+    all.extend(["--tasks".into(), asked.clone().into()]);
+    all.extend(["--out".into(), out.clone().into()]);
+    let python = ctx.home.python(&ctx.config.paths.python);
+    ctx.begin_task(label, ctx.derived(&format!("logs/{id}.log")));
+    let done = tool::run_lines(ctx, &python.to_string_lossy(), all, |line| {
+        let f = line.strip_prefix("progress ").map(|f| f.trim().parse());
+        if let Some(Ok(f)) = f {
+            ctx.set_progress(f);
+        }
+    });
+    ctx.end();
+    let answer = done.and_then(|()| read_json(&out));
+    let _ = fs::remove_file(&asked);
+    let _ = fs::remove_file(&out);
+    answer
 }
 
 #[test]

@@ -85,21 +85,8 @@ async fn shorter(State(app): State<Arc<App>>, Json(req): Json<ShorterReq>) -> Ap
          quotes, nothing else.\n\nThe caption:\n{}",
         most, req.text
     );
-    let done = tokio::task::spawn_blocking(move || {
-        let args = ["--model", "haiku", "--safe-mode", "--tools", ""];
-        std::process::Command::new("claude")
-            .arg("-p")
-            .arg(ask)
-            .args(args)
-            .stdin(std::process::Stdio::null())
-            .output()
-    });
-    let out = done.await.map_err(refuse)?.map_err(refuse)?;
-    if !out.status.success() {
-        let why = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-        return Err(refuse(format!("Claude did not answer: {why}")));
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
+    let text = tokio::task::spawn_blocking(move || crate::claude::ask("haiku", &ask));
+    let text = text.await.map_err(refuse)?.map_err(refuse)?;
     let ways: Vec<_> = (text.lines().map(str::trim))
         .filter(|l| !l.is_empty() && l.chars().count() < req.text.chars().count())
         .take(3)

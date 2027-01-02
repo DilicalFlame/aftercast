@@ -85,6 +85,7 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
             // editor calls a video changed when these differ from the ones it was exported
             // with, and what it calls changed must export again.
             "said": (captions_mode != Captions::None).then(|| captions_srt(tl, c)),
+            "languages": (captions_mode != Captions::None).then(|| in_languages(tl, c)),
             "timeline": timeline,
             "keys_file": format!("{:?}", stamp(&ctx.dir.join("keys.jsonl.zst"))),
         });
@@ -128,6 +129,9 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
     for name in OUTPUTS {
         let _ = fs::remove_file(dir.join(name));
     }
+    for (code, _, _) in languages::LANGUAGES {
+        let _ = fs::remove_file(dir.join(format!("captions.{code}.srt")));
+    }
 
     let total = c.out_len();
     let frame = match item.upright() {
@@ -144,6 +148,13 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
     if let Some(srt) = &srt {
         write(&dir.join("captions.srt"), srt)?;
         outputs.push("captions.srt".into());
+    }
+    if captions_mode != Captions::None {
+        for (code, srt) in in_languages(tl, c) {
+            let name = format!("captions.{code}.srt");
+            write(&dir.join(&name), &srt)?;
+            outputs.push(name);
+        }
     }
     // What is burned in: an .ass with the look the video names.
     if captions_mode == Captions::Burn

@@ -15,6 +15,7 @@ pub mod models;
 mod passages;
 mod secrets;
 mod segments;
+pub mod sounds;
 mod sources;
 pub mod subtitles;
 pub mod takes;
@@ -22,6 +23,7 @@ pub mod tool;
 mod transcribe;
 mod vocab;
 mod voice;
+pub mod who;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -38,7 +40,8 @@ pub use segments::{Kind as SegmentKind, Segment, Segments};
 pub use sources::keys;
 pub use tool::write_helpers;
 pub use transcribe::{
-    Segment as Sentence, Word, Words, bare, context, mute, other_reading, without, write_outputs,
+    Person, Segment as Sentence, Word, Words, bare, context, mute, other_reading, without,
+    write_outputs,
 };
 
 pub type Result<T> = std::result::Result<T, String>;

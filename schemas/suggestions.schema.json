@@ -194,6 +194,14 @@
             "minimum": 1,
             "maximum": 20
           },
+          "caption_who": {
+            "description": "How captions say who speaks, where several people do (`aftercast edit who`); not at all when absent. names: the name before what each says. colours: each but the first in a colour of their own.",
+            "enum": ["names", "colours"]
+          },
+          "caption_lang": {
+            "description": "The language of the captions, one `aftercast edit translate` made, by its code such as hi; as it is said when absent.",
+            "type": "string"
+          },
           "caption_strong": {
             "description": "Words of the captions that are larger than the rest, wherever they are said.",
             "type": "array",

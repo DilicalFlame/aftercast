@@ -326,6 +326,7 @@ mod tests {
                 start: i as f64,
                 end: i as f64 + 0.5,
                 p: Some(*p),
+                ..Word::default()
             })
             .collect();
         Words {
@@ -338,7 +339,9 @@ mod tests {
                 words: ws,
                 emotion: None,
                 voice: None,
+                ..Segment::default()
             }],
+            ..Default::default()
         }
     }
 

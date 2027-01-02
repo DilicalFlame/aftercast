@@ -11,6 +11,7 @@ use ac_render::edit;
 
 mod find;
 mod repair;
+mod who;
 
 use crate::cli::EditAction;
 use crate::error::{AppError, Result};
@@ -307,6 +308,20 @@ pub fn run(
             only,
             dry,
         } => find::replace(&mut ctx, (&what, &to), !part, &only, dry).map_err(usage),
+        EditAction::Who(args) => who::who(&mut ctx, &args).map_err(usage),
+        EditAction::Translate {
+            codes,
+            by,
+            line,
+            text,
+            rm,
+        } => {
+            let own = line.as_deref().zip(text.as_deref());
+            who::translate(&mut ctx, &codes, by, own, rm).map_err(usage)
+        }
+        EditAction::Sounds { take, leave, again } => {
+            who::sounds(&mut ctx, &take, &leave, again).map_err(usage)
+        }
         EditAction::Render => {
             let out = crate::board_cmd::sound(home, &mut ctx).map_err(usage)?;
             println!("rendered {}", out.display());

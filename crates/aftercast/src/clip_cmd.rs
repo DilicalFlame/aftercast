@@ -59,10 +59,16 @@ pub fn change(home: &Home, ctx: &mut Ctx, what: &Do, original: bool) -> Words<Do
     };
     music::listened(home, ctx, &before, &bench, &mut what)?;
     if let Do::Captions {
-        lines, off: false, ..
+        lines,
+        off: false,
+        lang,
+        ..
     } = &mut what
     {
-        *lines = ac_render::reading::said(ctx)?;
+        *lines = match lang {
+            Some(code) => ac_render::reading::said_in(ctx, code)?,
+            None => ac_render::reading::said(ctx)?,
+        };
     }
     let cuts = edit::load(&ctx.place)?; // put back when it does not come to a change
     if !original && let Some((at, len)) = waits(home, ctx, &before, &plan, recorded, &what)? {
@@ -536,8 +542,9 @@ pub fn run(
             from_words,
             another,
             off,
+            lang,
         } => {
-            if !(from_words || another || off) {
+            if !(from_words || another || off || lang.is_some()) {
                 for c in ac_render::reading::captions(&ctx).map_err(usage)? {
                     let quick = ["", " quick", " too quick"][usize::from(c.level)];
                     println!(
@@ -555,6 +562,7 @@ pub fn run(
                 lines: Vec::new(),
                 off,
                 another,
+                lang,
             }
         }
         A::Join { ids } => Do::Join { ids },

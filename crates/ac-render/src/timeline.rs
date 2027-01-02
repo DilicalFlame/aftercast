@@ -71,6 +71,10 @@ pub struct Timeline {
     /// The captions that are clips, by the video whose timeline they are on, `full` for the
     /// project's own. A video is not in it where they are made from the words.
     pub own: std::collections::HashMap<String, Vec<subs::Own>>,
+    /// Who speaks, by the number a word has.
+    pub people: Vec<ac_post::Person>,
+    /// The words in the other languages there are, by their codes.
+    pub langs: std::collections::BTreeMap<String, Vec<Word>>,
 }
 
 /// What the tracks for words hold, of every timeline that has one: of several the first that is
@@ -96,9 +100,18 @@ impl Timeline {
                 .map(|s| (s.start, s.end))
                 .collect()
         };
-        let mut words: Vec<Word> = read_json::<Words>(&ctx.derived("words.json"))
-            .map(|w| w.segments.into_iter().flat_map(|s| s.words).collect())
-            .unwrap_or_default();
+        let said = read_json::<Words>(&ctx.derived("words.json")).ok();
+        let people = said.as_ref().map_or(Vec::new(), |w| w.people.clone());
+        let mut words: Vec<Word> = (said.into_iter().flat_map(|w| w.segments))
+            .flat_map(|s| {
+                let of = move |w| Word {
+                    who: s.who,
+                    sound: s.sound,
+                    ..w
+                };
+                s.words.into_iter().map(of)
+            })
+            .collect();
         words.sort_by(|a, b| a.start.total_cmp(&b.start));
         Ok(Self {
             duration: master.duration_s + added_end(ctx),
@@ -108,6 +121,8 @@ impl Timeline {
             dead: of(SegmentKind::Dead),
             ends: ends(ctx, master.duration_s),
             own: own_captions(ctx),
+            people,
+            langs: languages::words(ctx),
         })
     }
 
@@ -115,7 +130,19 @@ impl Timeline {
     /// whole video, else made from the words.
     pub fn captions(&self, c: &Checked, at_once: Option<u8>) -> Vec<subs::Caption> {
         let own = self.own.get(&c.item.id).or_else(|| self.own.get(FULL));
-        subs::captions(&self.words, &c.cuts, at_once, own.map(Vec::as_slice))
+        // In another language they are its words, whatever clips there are.
+        let other = (c.item.caption_lang.as_ref()).and_then(|code| self.langs.get(code));
+        let mut all = match other {
+            Some(words) => subs::captions(words, &c.cuts, at_once, None),
+            None => subs::captions(&self.words, &c.cuts, at_once, own.map(Vec::as_slice)),
+        };
+        if c.item.caption_who == Some(CaptionWho::Names) {
+            subs::named(&mut all, &self.people);
+        }
+        if c.item.caption_who != Some(CaptionWho::Colours) {
+            all.iter_mut().for_each(|c| c.who = None);
+        }
+        all
     }
 
     /// Snaps `r` to the nearest word edges within [`SNAP_S`], then pads it. Padding stops

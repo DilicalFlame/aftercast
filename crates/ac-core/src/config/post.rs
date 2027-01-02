@@ -30,6 +30,8 @@ pub struct SeriesPost {
     pub words: Option<Vec<String>>,
     /// See [`Post::reading`].
     pub reading: Option<f64>,
+    /// See [`Post::sound_words`].
+    pub sound_words: Option<String>,
     /// The colour it has in the desktop app: `sky`, `rose`, `moss` or `marigold`.
     pub colour: Option<String>,
 }
@@ -81,6 +83,7 @@ impl SeriesPost {
         for (own, value) in [
             (&self.language, &mut post.language),
             (&self.whisper_model, &mut post.whisper_model),
+            (&self.sound_words, &mut post.sound_words),
         ] {
             if let Some(own) = own {
                 value.clone_from(own);
@@ -129,6 +132,8 @@ pub struct Post {
     /// Letters a second of a caption (syllables, in Hindi) from which on it is quick to read;
     /// at a third more it is too quick.
     pub reading: f64,
+    /// The language sounds are written down in, `en` or `hi`; empty: the recording's.
+    pub sound_words: String,
     /// Let a local model replace misheard words with the stream's terms (stage `correct`).
     pub correct: bool,
     /// The correction model, `owner/repo/file.gguf` on Hugging Face.
@@ -183,6 +188,7 @@ impl Default for Post {
             vocabulary: Vec::new(),
             series_words: Vec::new(),
             reading: 15.0,
+            sound_words: String::new(),
             correct: false,
             correct_model: "unsloth/Qwen3.5-4B-GGUF/Qwen3.5-4B-Q4_K_M.gguf".into(),
             correct_below: 0.95,

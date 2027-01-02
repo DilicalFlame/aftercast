@@ -106,6 +106,9 @@ pub enum Do {
         off: bool,
         #[serde(default)]
         another: bool,
+        /// The language of one more track: `lines` are then its words.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lang: Option<String>,
     },
     /// Captions beside each other become one.
     Join {

@@ -16,14 +16,34 @@ use crate::{Ctx, Result, tool};
 /// Test hook: a ready `words.json` to use instead of running a transcriber.
 pub const FIXTURE_ENV: &str = "AFTERCAST_TRANSCRIBE_FIXTURE";
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Words {
     pub language: String,
     pub model: String,
     pub segments: Vec<Segment>,
+    /// The people who speak, by the number a segment says whose it is with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<Person>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Somebody heard in a recording.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Person {
+    pub n: u32,
+    /// Empty until somebody says who it is.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+}
+
+impl Words {
+    /// The name of whoever says a segment; empty where nobody gave one.
+    pub fn name(&self, s: &Segment) -> &str {
+        let of = self.people.iter().find(|p| Some(p.n) == s.who);
+        of.map_or("", |p| &p.name)
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Segment {
     pub start: f64,
     pub end: f64,
@@ -36,15 +56,27 @@ pub struct Segment {
     /// How it sounds (stage `voice`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub voice: Option<crate::voice::Voice>,
+    /// Who says it, from 1, in the order they first speak.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub who: Option<u32>,
+    /// A sound written down, `[applause]`, in place of words.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sound: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Word {
     pub w: String,
     pub start: f64,
     pub end: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub p: Option<f64>,
+    /// Who says it: its segment knows, so it is not written here.
+    #[serde(skip)]
+    pub who: Option<u32>,
+    /// The same of a sound: it is a caption of its own.
+    #[serde(skip)]
+    pub sound: bool,
 }
 
 pub fn run(ctx: &mut Ctx) -> Result<()> {
@@ -160,39 +192,46 @@ fn squeezed_repeats(words: &mut Vec<Word>) -> usize {
 pub fn write_outputs(ctx: &Ctx, words: &Words) -> Result<()> {
     write_json(&ctx.derived("words.json"), words)?;
     // Short cues from the word timings; a segment without words is one cue.
-    let timed: Vec<crate::subtitles::Timed> = words
-        .segments
-        .iter()
-        .flat_map(|s| {
-            let words: Vec<crate::subtitles::Timed> = s
-                .words
-                .iter()
-                .map(|w| crate::subtitles::Timed {
-                    group: 0,
-                    start: w.start,
-                    end: w.end,
-                    text: &w.w,
-                })
-                .collect();
-            if words.is_empty() {
-                vec![crate::subtitles::Timed {
-                    group: 0,
-                    start: s.start,
-                    end: s.end,
-                    text: &s.text,
-                }]
-            } else {
-                words
-            }
-        })
-        .collect();
-    // The same cues in both files: the .txt is the .srt as one line per cue.
+    let mut timed: Vec<crate::subtitles::Timed> = Vec::new();
+    // One for each run of what one person says, with its name; a sound is alone.
+    let mut runs: Vec<(&Segment, &str)> = Vec::new();
+    for s in &words.segments {
+        let same = |l: &(&Segment, &str)| l.0.who == s.who && !l.0.sound && !s.sound;
+        if !runs.last().is_some_and(same) {
+            runs.push((s, words.name(s)));
+        }
+        let of = |start, end, text| crate::subtitles::Timed {
+            group: runs.len(),
+            start,
+            end,
+            text,
+        };
+        match s.words.is_empty() {
+            true => timed.push(of(s.start, s.end, &s.text)),
+            false => timed.extend(s.words.iter().map(|w| of(w.start, w.end, &w.w))),
+        }
+    }
+    // The same cues in both files: the .txt is the .srt as one line per cue, with the name of
+    // who speaks where that changes.
     let cues = crate::subtitles::cues(&timed);
     let srt = crate::subtitles::srt(&cues);
-    let txt: String = cues
-        .iter()
-        .map(|c| format!("[{}] {}\n", hms(c.start), c.text))
-        .collect();
+    let mut said = "";
+    let mut runs = runs.into_iter().peekable();
+    let mut txt = String::new();
+    for c in &cues {
+        let mut name = said;
+        while let Some(r) = runs.next_if(|r| r.0.start <= c.start + 0.001) {
+            name = if r.0.sound { name } else { r.1 };
+        }
+        let new = name != said && !name.is_empty();
+        said = name;
+        let who = if new {
+            format!("{name}: ")
+        } else {
+            String::new()
+        };
+        txt.push_str(&format!("[{}] {who}{}\n", hms(c.start), c.text));
+    }
     for (name, text) in [("transcript.srt", srt), ("transcript.txt", txt)] {
         let path = ctx.derived(name);
         fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -440,6 +479,7 @@ fn whisper_cpp(ctx: &mut Ctx) -> Result<Words> {
             start: ms("from"),
             end: ms("to"),
             p,
+            ..Word::default()
         });
     }
     let language = v["result"]["language"]
@@ -450,6 +490,7 @@ fn whisper_cpp(ctx: &mut Ctx) -> Result<Words> {
         language,
         model,
         segments: sentences(words),
+        ..Default::default()
     })
 }
 
@@ -489,6 +530,7 @@ fn sentences(words: Vec<Word>) -> Vec<Segment> {
                 words: std::mem::take(current),
                 emotion: None,
                 voice: None,
+                ..Segment::default()
             });
         }
     };
@@ -526,10 +568,12 @@ mod tests {
                     start,
                     end,
                     p: Some(p),
+                    ..Default::default()
                 })
                 .collect(),
             emotion: None,
             voice: None,
+            ..Segment::default()
         };
         let words = Words {
             language: "en".into(),
@@ -542,6 +586,7 @@ mod tests {
                 seg(488.7, 499.8, "WezTerm world mock git Rehearse", 0.02),
                 seg(500.0, 502.0, "okay bye", 0.9),
             ],
+            ..Default::default()
         };
         let (kept, dropped) = clean(words);
         let texts: Vec<&str> = kept.segments.iter().map(|s| s.text.as_str()).collect();
@@ -566,6 +611,7 @@ mod tests {
                     start,
                     end,
                     p: Some(0.9),
+                    ..Word::default()
                 })
                 .collect()
         };
@@ -622,6 +668,7 @@ mod tests {
             start,
             end,
             p: None,
+            ..Word::default()
         }
     }
 
@@ -642,6 +689,7 @@ mod tests {
                     ],
                     emotion: None,
                     voice: None,
+                    ..Segment::default()
                 },
                 Segment {
                     start: 10.0,
@@ -650,8 +698,10 @@ mod tests {
                     words: vec![word("gone", 10.0, 11.0)],
                     emotion: None,
                     voice: None,
+                    ..Segment::default()
                 },
             ],
+            ..Default::default()
         };
         let out = without(words, &[(2.5, 20.0)]);
         assert_eq!(out.segments.len(), 1);
@@ -680,6 +730,7 @@ mod tests {
             words,
             emotion: None,
             voice: None,
+            ..Segment::default()
         };
         let w = Words {
             language: "hi".into(),
@@ -695,6 +746,7 @@ mod tests {
                     word("w", 56.5, 60.0),
                 ]),
             ],
+            ..Default::default()
         };
         let texts: Vec<String> = split_long(w)
             .segments
@@ -721,6 +773,7 @@ mod reading_tests {
             start,
             end: start + 0.4,
             p: None,
+            ..Word::default()
         };
         let words = Words {
             language: "hi".into(),
@@ -738,7 +791,9 @@ mod reading_tests {
                 ],
                 emotion: None,
                 voice: None,
+                ..Segment::default()
             }],
+            ..Default::default()
         };
         // Read another way here, without its comma.
         assert_eq!(

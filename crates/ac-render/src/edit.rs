@@ -22,23 +22,29 @@ mod fillers;
 mod finds;
 mod hear;
 mod lines;
+mod sounds;
 mod takes;
 mod voice;
 mod waits;
+mod who;
 
 pub use fillers::*;
 pub use finds::*;
 pub use hear::*;
 pub use lines::*;
+pub use sounds::*;
 pub use takes::*;
 pub use voice::*;
 pub use waits::*;
+pub use who::*;
 
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ac_post::{Ctx, SegmentKind, Segments, Sentence, Word, Words, read_json, tool, write_json};
+use ac_post::{
+    Ctx, Person, SegmentKind, Segments, Sentence, Word, Words, read_json, tool, write_json,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{Result, seq};
@@ -173,7 +179,7 @@ impl Op {
 }
 
 /// `derived/chunks.json`.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Chunks {
     pub language: String,
     pub model: String,
@@ -181,10 +187,21 @@ pub struct Chunks {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub terms: String,
     pub chunks: Vec<Chunk>,
+    /// The people who speak (see [`who`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<Person>,
+}
+
+/// What a line is, where it is not something said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LineKind {
+    /// A sound written down for those who cannot hear it: `[applause]`.
+    Sound,
 }
 
 /// Speech between two pauses, transcribed on its own.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Chunk {
     pub start: f64,
     pub end: f64,
@@ -203,6 +220,14 @@ pub struct Chunk {
     /// Heard from a clip past the recording's end: the line goes where the clip goes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heard: Option<Heard>,
+    /// Who says it (see [`who`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub who: Option<u32>,
+    /// Its language, where it is another than the recording's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<LineKind>,
 }
 
 /// The clip a line was heard from.
@@ -280,6 +305,16 @@ fn quiet() -> f64 {
 }
 
 impl Chunk {
+    /// A sound that was written down, not speech.
+    pub fn is_sound(&self) -> bool {
+        self.kind == Some(LineKind::Sound)
+    }
+
+    /// Something was said: neither breath nor a sound that was written down.
+    pub fn is_said(&self) -> bool {
+        !self.is_noise() && !self.is_sound()
+    }
+
     /// Breath or room noise that Whisper wrote words for, or a line whose words were all
     /// taken away by hand (nothing was said there).
     pub fn is_noise(&self) -> bool {

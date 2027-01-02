@@ -6,6 +6,7 @@ fn word(w: &str, start: f64, end: f64) -> Word {
         start,
         end,
         p: Some(0.9),
+        ..Word::default()
     }
 }
 
@@ -145,6 +146,8 @@ fn an_upright_frame_is_a_window_or_layers() {
 
 fn timeline() -> Timeline {
     Timeline {
+        people: Vec::new(),
+        langs: Default::default(),
         own: Default::default(),
         duration: 600.0,
         fps: 30.0,
@@ -249,6 +252,8 @@ fn names(item: &Item, i: usize) -> Vec<String> {
 
 fn item(id: &str, kind: Kind, ranges: &[(f64, f64, f64)]) -> Item {
     Item {
+        caption_who: None,
+        caption_lang: None,
         caption_strong: Vec::new(),
         id: id.into(),
         kind,

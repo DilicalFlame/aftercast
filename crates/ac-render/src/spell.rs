@@ -144,7 +144,7 @@ pub fn check(ctx: &mut Ctx) -> Result<()> {
         .chunks
         .iter()
         .enumerate()
-        .filter(|(_, c)| !c.is_noise() && !c.words.is_empty())
+        .filter(|(_, c)| c.is_said() && !c.words.is_empty())
         .map(|(n, c)| {
             let text: Vec<&str> = c.words.iter().map(|w| w.w.trim()).collect();
             json!({ "s": n + 1, "text": text.join(" ") })
@@ -430,6 +430,7 @@ mod tests {
                     p: 0.9,
                 })
                 .collect(),
+            ..Default::default()
         }
     }
 
@@ -501,6 +502,7 @@ mod tests {
             model: "test".into(),
             terms: String::new(),
             chunks,
+            ..Default::default()
         };
         write_json(&dir.join(LINES), &lines).unwrap();
         let sp = Spelling {

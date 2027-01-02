@@ -54,6 +54,7 @@ mod chat;
 mod cuts;
 mod files;
 mod find;
+mod languages;
 mod options;
 mod prepare;
 mod projects;
@@ -88,6 +89,7 @@ mod sound;
 mod start;
 mod stills;
 mod versions;
+mod who;
 
 /// The Hindi typefaces the page offers, each under the SIL Open Font License (`fonts/*-OFL.txt`).
 const FONTS: [(&str, &[u8]); 7] = [
@@ -173,7 +175,12 @@ type Open = Arc<Mutex<HashMap<String, Arc<App>>>>;
 /// The videos cut from the recording (shorts, clips, topics): what `aftercast render` reads.
 pub(crate) const VIDEOS: &str = "ai/suggestions.json";
 /// Requests that change the edit at once: what stood before is a step to go back to.
-const EDITS: [&str; 14] = [
+const EDITS: [&str; 19] = [
+    "/api/who/name",
+    "/api/who/lines",
+    "/api/sounds/take",
+    "/api/languages/line",
+    "/api/languages/remove",
     "/api/favorite",
     "/api/clip/reverse",
     "/api/line",
@@ -190,10 +197,10 @@ const EDITS: [&str; 14] = [
     "/api/versions",
 ];
 /// Jobs that change it when they end.
-const EDIT_JOBS: [&str; 2] = ["split", "hear"];
+const EDIT_JOBS: [&str; 4] = ["split", "hear", "who", "translate"];
 /// Jobs that write the lines or the timeline as they go: neither the assistant nor a step
 /// back goes on beside them. Any other only reads the edit, as it was when it began.
-const LINE_JOBS: [&str; 4] = ["prepare", "split", "hear", "fill"];
+const LINE_JOBS: [&str; 5] = ["prepare", "split", "hear", "fill", "who"];
 
 /// The running job, or the last one.
 #[derive(Debug, Clone, Default, Serialize)]
@@ -253,6 +260,9 @@ fn busy(kind: &str) -> &'static str {
         "assets" => "The library is still being updated",
         "assistant" => "Claude is still working",
         "setup" => "The listening tools are still being downloaded",
+        "who" => "Voices are still being told apart",
+        "translate" => "Lines are still being translated",
+        "sounds" => "Sounds are still being looked for",
         "take" => "Your voice is still being worked on",
         "model" => "A model is still being fetched",
         _ => "Another task is still running",
@@ -703,6 +713,8 @@ fn state(app: &App, whole: bool) -> std::result::Result<Value, String> {
         .map(|(i, k)| {
             json!({
                 "n": i + 1,
+                "who": k.who,
+                "sound": k.is_sound(),
                 "s": k.start,
                 "e": k.end,
                 "t": k.text.trim(),
@@ -791,6 +803,9 @@ fn state(app: &App, whole: bool) -> std::result::Result<Value, String> {
         .expect("an object")
         .clone(),
     );
+    let people = who::told(&ctx, &lines);
+    let people = people.as_object().expect("an object").clone();
+    out.as_object_mut().expect("an object").extend(people);
     Ok(out)
 }
 

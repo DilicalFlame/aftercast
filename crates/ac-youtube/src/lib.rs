@@ -6,6 +6,7 @@ pub mod chat;
 mod mock;
 pub mod quota;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -18,6 +19,8 @@ use mock::Mock;
 use quota::{Method, QuotaGuard, Spent};
 
 const API: &str = "https://www.googleapis.com/youtube/v3";
+/// Where a file goes.
+const UPLOAD: &str = "https://www.googleapis.com/upload/youtube/v3";
 /// Appended to auth errors that signing in again fixes.
 pub(crate) const LOGIN_HINT: &str = "run `aftercast auth login`";
 
@@ -461,6 +464,73 @@ impl Client {
         Ok(())
     }
 
+    /// The caption tracks somebody gave a video, by language. YouTube's own are not among them.
+    pub async fn caption_tracks(&self, video: &str) -> Result<BTreeMap<String, String>> {
+        let got = self
+            .call(
+                Request {
+                    method: Method::CaptionsList,
+                    http: Http::Get,
+                    path: "captions",
+                    query: vec![("part", "snippet".into()), ("videoId", video.into())],
+                    body: None,
+                },
+                false,
+            )
+            .await?;
+        let all = got["items"].as_array().cloned().unwrap_or_default();
+        let own = |i: &Value| {
+            let s = &i["snippet"];
+            let kind = s["trackKind"].as_str().unwrap_or("");
+            (!kind.eq_ignore_ascii_case("asr")).then(|| {
+                Some((
+                    s["language"].as_str()?.to_owned(),
+                    i["id"].as_str()?.to_owned(),
+                ))
+            })?
+        };
+        Ok(all.iter().filter_map(own).collect())
+    }
+
+    /// Gives a video captions in a language, `srt` being the file; in place of `track` when it
+    /// had some. What YouTube takes for it is [`caption_cost`].
+    pub async fn put_captions(
+        &self,
+        video: &str,
+        language: &str,
+        srt: &str,
+        track: Option<&str>,
+    ) -> Result<()> {
+        let (method, http, part, about) = match track {
+            Some(id) => (Method::CaptionsUpdate, Http::Put, "id", json!({ "id": id })),
+            None => {
+                let snippet = json!({ "videoId": video, "language": language, "name": "" });
+                let about = json!({ "snippet": snippet });
+                (Method::CaptionsInsert, Http::Post, "snippet", about)
+            }
+        };
+        let request = Request {
+            method,
+            http,
+            path: "captions",
+            query: vec![("part", part.into()), ("uploadType", "multipart".into())],
+            body: Some(json!({ "about": about, "file": srt })),
+        };
+        self.call(request, false).await.map(drop)
+    }
+
+    /// Quota units that captions in so many languages cost at most, with the look at which
+    /// there are.
+    pub fn caption_cost(&self, languages: usize) -> u32 {
+        let cost = |m| self.quota.cost(m);
+        cost(Method::CaptionsList) + languages as u32 * cost(Method::CaptionsUpdate)
+    }
+
+    /// Quota units left today.
+    pub fn units_left(&self) -> i64 {
+        self.quota.remaining(self.clock.now_ts())
+    }
+
     /// `liveChatMessages.insert`: posts `text` (at most 200 characters, cut with "…").
     pub async fn send_chat(&self, chat_id: &str, text: &str) -> Result<()> {
         let text: String = if text.chars().count() > 200 {
@@ -559,7 +629,11 @@ impl Client {
 
 async fn send(http: &reqwest::Client, auth: &Auth, request: &Request) -> Result<Value> {
     let token = auth.access_token(http).await?;
-    let url = format!("{API}/{}", request.path);
+    let sends = matches!(
+        request.method,
+        Method::CaptionsInsert | Method::CaptionsUpdate
+    );
+    let url = format!("{}/{}", if sends { UPLOAD } else { API }, request.path);
     let builder = match request.http {
         Http::Get => http.get(url),
         Http::Put => http.put(url),
@@ -567,9 +641,13 @@ async fn send(http: &reqwest::Client, auth: &Auth, request: &Request) -> Result<
         Http::Delete => http.delete(url),
     };
     let mut builder = builder.bearer_auth(token).query(&request.query);
-    if let Some(body) = &request.body {
-        builder = builder.json(body);
-    }
+    builder = match &request.body {
+        Some(body) if sends => builder
+            .header("content-type", "multipart/related; boundary=aftercast")
+            .body(related(&body["about"], body["file"].as_str().unwrap_or(""))),
+        Some(body) => builder.json(body),
+        None => builder,
+    };
     let response = builder.send().await?;
     let status = response.status().as_u16();
     let body: Value = response.json().await.unwrap_or(Value::Null);
@@ -580,6 +658,23 @@ async fn send(http: &reqwest::Client, auth: &Auth, request: &Request) -> Result<
         ))),
         _ => Err(api_error(status, &body)),
     }
+}
+
+/// A file and what is said about it in one body, as Google takes them.
+fn related(about: &Value, file: &str) -> String {
+    // Nothing in the file may look like the line between the two.
+    let file = file.replace("--aftercast", "-aftercast");
+    format!(
+        "--aftercast\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{about}\r\n\
+         --aftercast\r\nContent-Type: application/octet-stream\r\n\r\n{file}\r\n--aftercast--\r\n"
+    )
+}
+
+#[test]
+fn a_file_goes_in_one_body_with_what_is_said_about_it() {
+    let body = related(&json!({ "id": "x" }), "1\n--aftercast--\n");
+    assert_eq!(body.matches("--aftercast").count(), 3);
+    assert!(body.contains("\r\n\r\n{\"id\":\"x\"}\r\n"), "{body}");
 }
 
 /// The id of the item with the earliest `scheduledStartTime` (RFC 3339 UTC sorts as text).

@@ -33,6 +33,27 @@ pub struct Caption {
     pub text: String,
     /// From, to, the word.
     pub words: Vec<(f64, f64, String)>,
+    /// Who says it, where that is shown by a colour.
+    pub who: Option<u32>,
+}
+
+/// Writes the name of whoever speaks before the first caption of a turn.
+pub fn named(all: &mut [Caption], people: &[ac_post::Person]) {
+    let mut last = None;
+    for c in all {
+        if c.who.is_none() || c.who == last {
+            continue;
+        }
+        last = c.who;
+        let name = people.iter().find(|p| Some(p.n) == c.who);
+        let Some(name) = name.map(|p| &p.name).filter(|n| !n.is_empty()) else {
+            continue;
+        };
+        c.text = format!("{name}: {}", c.text);
+        if let Some(w) = c.words.first_mut() {
+            w.2 = format!("{name}: {}", w.2);
+        }
+    }
 }
 
 /// Captions as an `.srt` file has them.
@@ -70,13 +91,19 @@ pub fn captions(
     if let Some(own) = own {
         return of_clips(words, cuts, most, own);
     }
-    let (mut cut_was, mut said, mut group) = (usize::MAX, 0, 0);
+    let (mut cut_was, mut who_was, mut said, mut group) = (usize::MAX, (None, false), 0, 0);
+    let mut before = false;
     let all = out_words(words, cuts);
     let timed: Vec<ac_post::subtitles::Timed> = (all.iter())
         .map(|(cut, start, end, w)| {
-            if *cut != cut_was || (most > 0 && said == most) {
+            // A sound is a caption of its own, or stands before what is said over it.
+            let alone = w.sound && w.end - w.start > 0.1;
+            let who = (w.who, alone);
+            let other = (who != who_was && !before) || w.sound;
+            if *cut != cut_was || other || (most > 0 && said == most) {
                 (cut_was, said, group) = (*cut, 0, group + 1);
             }
+            (who_was, before) = (who, w.sound && !alone);
             said += 1;
             ac_post::subtitles::Timed {
                 group,
@@ -96,6 +123,10 @@ pub fn captions(
         .map(|c| Caption {
             id: None,
             words: in_it(&c),
+            who: (all
+                .iter()
+                .filter(|w| w.1 >= c.start - 0.0005 && w.1 < c.end))
+            .find_map(|w| w.3.who),
             start: c.start,
             end: c.end,
             text: c.text,
@@ -146,6 +177,7 @@ fn of_clips(words: &[Word], cuts: &[Cut], most: usize, own: &[Own]) -> Vec<Capti
                     _ => text.join(" "),
                 },
                 words: part.to_vec(),
+                who: inside.first().and_then(|w| w.who),
             });
         }
     }
@@ -173,7 +205,7 @@ fn seen(cuts: &[Cut], from: f64, to: f64) -> Option<(f64, f64)> {
 }
 
 /// Words nobody has said, over a stretch: a longer one takes longer.
-fn shared(text: &str, start: f64, end: f64) -> Vec<(f64, f64, String)> {
+pub(crate) fn shared(text: &str, start: f64, end: f64) -> Vec<(f64, f64, String)> {
     let words: Vec<&str> = text.split_whitespace().collect();
     let long = |w: &str| letters(w).max(1) as f64 + 1.0;
     let all: f64 = words.iter().map(|w| long(w)).sum();
@@ -212,6 +244,9 @@ pub fn letters(text: &str) -> usize {
 pub fn pace(text: &str, seconds: f64) -> f64 {
     letters(text.trim()) as f64 / seconds.max(0.1)
 }
+
+/// The colours of who speaks after the first, who has the look's own. As the page has them.
+const PEOPLE: [&str; 5] = ["BBB0FF", "AAE09C", "FFA6C3", "5EB1FF", "CFD86F"];
 
 /// `captions.ass`: the captions as they are burned in, in the look `(skin, highlight, place)`,
 /// the `strong` words larger than the rest. Sizes are of a frame 288 high, as ffmpeg has them for an .srt. The editor's
@@ -252,7 +287,6 @@ pub fn captions_ass(
         Place::Top => 8,
     };
     // Yellow on yellow would not show.
-    let base = colour.replace("&H00", "&H") + "&";
     let lit = if skin == Skin::Yellow {
         "&HFFFFFF&"
     } else {
@@ -276,22 +310,38 @@ pub fn captions_ass(
         // One box goes as the next comes, so that it moves on with the voice.
         Some(Highlight::Slide) => (
             format!("{{\\t(0,120,\\c&H000000&\\3c{lit}\\bord3)}}"),
-            format!("{{\\c&H000000&\\3c{lit}\\bord3\\t(0,120,\\c{base}\\3c&H000000&\\bord1)}}"),
+            format!("{{\\c&H000000&\\3c{lit}\\bord3\\t(0,120,\\c{{base}}\\3c&H000000&\\bord1)}}"),
         ),
         // Filled from left to right as it is said: one line for all of it, below.
         Some(Highlight::Sweep) => (String::new(), String::new()),
     };
+    // A style for each person, so that a word that stood out falls back to the right colour.
+    let others = PEOPLE.iter().map(|c| format!("&H00{c}"));
+    let colours: Vec<String> = std::iter::once(colour.to_owned()).chain(others).collect();
+    let spoken = |c: &Caption| c.who.map_or(0, |n| (n.max(1) as usize - 1) % colours.len());
+    let styles: String = (colours.iter().enumerate())
+        .filter(|(i, _)| *i == 0 || captions.iter().any(|c| spoken(c) == *i))
+        .map(|(i, c)| {
+            let n = if i == 0 { String::new() } else { (i + 1).to_string() };
+            format!("Style: Cap{n},{font},{size},{c},{c},{edge},{edge},{bold},0,0,0,100,100,0,0,{border},{outline:.2},{shadow},{align},16,16,{margin},1\n")
+        })
+        .collect();
     let mut out = format!(
         "[Script Info]\nScriptType: v4.00+\nPlayResX: 384\nPlayResY: 288\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n\
          [V4+ Styles]\n\
          Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
-         Style: Cap,{font},{size},{colour},{colour},{edge},{edge},{bold},0,0,0,100,100,0,0,{border},{outline:.2},{shadow},{align},16,16,{margin},1\n\n\
+         {styles}\n\
          [Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     );
-    let mut line = |start: f64, end: f64, text: &str| {
+    let mut line = |who: usize, start: f64, end: f64, text: &str| {
+        let n = if who == 0 {
+            String::new()
+        } else {
+            (who + 1).to_string()
+        };
         let _ = writeln!(
             out,
-            "Dialogue: 0,{},{},Cap,,0,0,0,,{text}",
+            "Dialogue: 0,{},{},Cap{n},,0,0,0,,{text}",
             ass_time(start),
             ass_time(end)
         );
@@ -313,10 +363,17 @@ pub fn captions_ass(
         }
     };
     for cue in captions {
+        let who = spoken(cue);
+        let base = colours[who].replace("&H00", "&H") + "&";
         let strong = cue.words.iter().any(|w| big(&w.2));
         let plain = lights.is_none() && !strong;
         if plain || cue.words.is_empty() {
-            line(cue.start, cue.end, &escape(&cue.text).replace('\n', "\\N"));
+            line(
+                who,
+                cue.start,
+                cue.end,
+                &escape(&cue.text).replace('\n', "\\N"),
+            );
             continue;
         }
         if lights == Some(Highlight::Sweep) {
@@ -334,6 +391,7 @@ pub fn captions_ass(
             };
             let text: Vec<String> = cue.words.iter().map(fill).collect();
             line(
+                who,
                 cue.start,
                 cue.end,
                 &format!("{{\\1c{lit}\\2c{base}}}{}", text.join(" ")),
@@ -342,10 +400,11 @@ pub fn captions_ass(
         }
         if lights.is_none() {
             let text: Vec<String> = cue.words.iter().map(|w| word(&w.2, "")).collect();
-            line(cue.start, cue.end, &text.join(" "));
+            line(who, cue.start, cue.end, &text.join(" "));
             continue;
         }
         // A line for each word of the caption, that word standing out.
+        let off = off.replace("{base}", &base);
         for (i, w) in cue.words.iter().enumerate() {
             let tag = |j: usize| match j {
                 _ if j == i => on.as_str(),
@@ -355,6 +414,7 @@ pub fn captions_ass(
             let all = cue.words.iter().enumerate();
             let text: Vec<String> = all.map(|(j, x)| word(&x.2, tag(j))).collect();
             line(
+                who,
                 if i == 0 { cue.start } else { w.0 },
                 cue.words.get(i + 1).map_or(cue.end, |n| n.0),
                 &text.join(" "),

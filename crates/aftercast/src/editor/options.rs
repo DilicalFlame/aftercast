@@ -91,6 +91,8 @@ pub(super) struct SettingsReq {
     pub(super) language: Option<String>,
     /// From how many letters a second on a caption is quick to read.
     pub(super) reading: Option<f64>,
+    /// The language sounds are written down in.
+    pub(super) sound_words: Option<String>,
     /// The Groq model that reads the transcript; empty: the local one.
     pub(super) text_model: Option<String>,
 }
@@ -117,6 +119,9 @@ pub(super) async fn set_settings(State(app): State<Arc<App>>, Json(req): Json<Se
     }
     if let Some(n) = req.reading {
         values.push(("reading", Some(config::Value::Float(n))));
+    }
+    if let Some(code) = req.sound_words {
+        values.push(("sound_words", Some(Text(language_code(&code)?))));
     }
     if let Some(model) = req.text_model {
         if !model.is_empty() && !TEXT_MODELS.contains(&model.as_str()) {

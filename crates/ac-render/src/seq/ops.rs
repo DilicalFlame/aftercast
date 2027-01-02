@@ -281,7 +281,11 @@ pub fn apply(seq: &Sequence, b: &Bench, what: &Do) -> Result<Sequence> {
             lines,
             off,
             another,
-        } => captions::make(&mut s, lines, *off, *another)?,
+            lang,
+        } => match lang {
+            Some(code) => captions::other(&mut s, lines, crate::languages::name(code))?,
+            None => captions::make(&mut s, lines, *off, *another)?,
+        },
         Do::Join { ids } => captions::join(&mut s, b, ids)?,
         Do::ToLine { ids } => captions::to_line(&mut s, ids)?,
         Do::Hold { ids, len } => captions::hold(&mut s, b, ids, *len)?,

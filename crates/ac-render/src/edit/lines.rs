@@ -47,10 +47,7 @@ pub fn gaps(chunks: &[Chunk], removed: &[[f64; 2]], duration: f64) -> Vec<[f64; 
     let mut gaps = Vec::new();
     let mut at = 0.0;
     // Lines heard past the recording's end (see [`hear_file`]) lie in no pause of it.
-    for c in chunks
-        .iter()
-        .filter(|c| !c.is_noise() && c.start < duration)
-    {
+    for c in chunks.iter().filter(|c| c.is_said() && c.start < duration) {
         // The parts of the chunk no cut took: a cut by times can take half a chunk.
         let mut from = c.start;
         for r in removed.iter().filter(|r| r[1] > c.start && r[0] < c.end) {
@@ -143,9 +140,31 @@ pub fn chunks(ctx: &mut Ctx, redo: bool) -> Result<Chunks> {
     let spans = voiced(&pauses, 0.0, duration(ctx)?);
     let mut all = transcribe(ctx, &spans, true)?;
     fix_terms(ctx, &mut all.chunks)?;
+    if let Ok(old) = read_json::<Chunks>(&path) {
+        carried(&old.chunks, &mut all.chunks);
+        all.people = old.people;
+    }
     all.terms = terms_key(ctx);
+    for c in &mut all.chunks {
+        c.lang = other_language(&c.text, &all.language);
+    }
     save_lines(ctx, &all)?;
     Ok(all)
+}
+
+/// The language a line is in where its letters say it is not the recording's: English in a
+/// Hindi one, Hindi in an English one.
+pub(super) fn other_language(text: &str, main: &str) -> Option<String> {
+    let of = |c: char| match c {
+        'a'..='z' | 'A'..='Z' => Some("en"),
+        '\u{900}'..='\u{97f}' => Some("hi"),
+        _ => None,
+    };
+    let all: Vec<&str> = text.chars().filter_map(of).collect();
+    let code = if main == "hi" { "en" } else { "hi" };
+    let own = all.iter().filter(|c| **c == code).count();
+    let told = matches!(main, "hi" | "en") && all.len() > 3;
+    (told && own * 10 >= all.len() * 9).then(|| code.to_owned())
 }
 
 /// What Fix terms reads the lines with, as a short mark; empty when it is off.
@@ -183,6 +202,7 @@ pub(super) fn fix_terms(ctx: &mut Ctx, lines: &mut [Chunk]) -> Result<()> {
         language: String::new(),
         model: String::new(),
         segments: lines.iter().map(|c| sentence(c, None)).collect(),
+        ..Default::default()
     };
     let fixed = take_terms(lines, &ac_post::fix_terms(ctx, &mut words)?);
     crate::spell::term_fixes(&ctx.dir, &fixed)
@@ -232,6 +252,10 @@ pub fn rewrite_lines(ctx: &mut Ctx, all: &[(usize, String)]) -> Result<()> {
             .and_then(|i| lines.chunks.get_mut(i))
             .ok_or("no such line")?;
         let tokens: Vec<&str> = text.split_whitespace().collect();
+        if chunk.is_sound() {
+            chunk.text = tokens.join(" ");
+            continue;
+        }
         // No words left: nothing was said there. The line stays in its place, as noise.
         chunk.words = if tokens.is_empty() {
             Vec::new()
@@ -240,6 +264,8 @@ pub fn rewrite_lines(ctx: &mut Ctx, all: &[(usize, String)]) -> Result<()> {
         };
         chunk.text = tokens.join(" ");
     }
+    // A sound without words is no line any more.
+    lines.chunks.retain(|c| !c.is_sound() || !c.text.is_empty());
     write_json(&path, &lines)?;
     transcript(ctx).map(drop)
 }
@@ -385,6 +411,7 @@ pub(super) fn sentences(lines: &Chunks, old: Option<&Words>) -> Words {
         language: lines.language.clone(),
         model: lines.model.clone(),
         segments,
+        people: lines.people.clone(),
     }
 }
 
@@ -394,18 +421,29 @@ pub(super) fn sentence(c: &Chunk, then: Option<&Sentence>) -> Sentence {
         start: c.start,
         end: c.end,
         text: c.text.trim().to_owned(),
-        words: c
-            .words
-            .iter()
-            .map(|w| Word {
-                w: w.w.clone(),
-                start: w.s,
-                end: w.e,
-                p: Some(w.p),
-            })
-            .collect(),
+        words: match c.is_sound() {
+            true => vec![Word {
+                w: c.text.clone(),
+                start: c.start,
+                end: c.end,
+                ..Word::default()
+            }],
+            false => c
+                .words
+                .iter()
+                .map(|w| Word {
+                    w: w.w.clone(),
+                    start: w.s,
+                    end: w.e,
+                    p: Some(w.p),
+                    ..Word::default()
+                })
+                .collect(),
+        },
         emotion: then.and_then(|s| s.emotion.clone()),
         voice: then.and_then(|s| s.voice.clone()),
+        who: c.who,
+        sound: c.is_sound(),
     }
 }
 
@@ -429,6 +467,7 @@ pub fn split(ctx: &mut Ctx, n: usize) -> Result<std::ops::RangeInclusive<usize>>
     }
     let mut parts = transcribe(ctx, &spans, false)?.chunks;
     fix_terms(ctx, &mut parts)?;
+    carried(&all.chunks[n - 1..n], &mut parts);
     let count = parts.len();
     all.chunks.splice(n - 1..n, parts);
     save_lines(ctx, &all)?;

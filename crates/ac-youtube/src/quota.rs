@@ -32,6 +32,9 @@ pub enum Method {
     ChatInsert,
     ChatDelete,
     BansInsert,
+    CaptionsList,
+    CaptionsInsert,
+    CaptionsUpdate,
 }
 
 impl Method {
@@ -49,6 +52,9 @@ impl Method {
             Self::ChatInsert => "liveChatMessages.insert",
             Self::ChatDelete => "liveChatMessages.delete",
             Self::BansInsert => "liveChatBans.insert",
+            Self::CaptionsList => "captions.list",
+            Self::CaptionsInsert => "captions.insert",
+            Self::CaptionsUpdate => "captions.update",
         }
     }
 
@@ -60,7 +66,10 @@ impl Method {
             | Self::LiveStreamsList => 1,
             Self::ChatStreamList | Self::ChatList => 5,
             Self::ChatInsert => 20,
+            Self::CaptionsInsert => 400,
+            Self::CaptionsUpdate => 450,
             Self::VideosUpdate
+            | Self::CaptionsList
             | Self::ThumbnailsSet
             | Self::ChatDelete
             | Self::LiveBroadcastsTransition => 50,
@@ -78,6 +87,7 @@ impl Method {
                 | Self::LiveStreamsList
                 | Self::ChatStreamList
                 | Self::ChatList
+                | Self::CaptionsList
         )
     }
 }

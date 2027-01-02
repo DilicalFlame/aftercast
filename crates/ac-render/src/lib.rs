@@ -6,6 +6,7 @@ pub mod draw;
 pub mod edit;
 pub mod find;
 pub mod font;
+pub mod languages;
 pub mod listen;
 pub mod media;
 pub mod reading;
@@ -132,6 +133,12 @@ pub struct Item {
     /// Words of them that are larger than the rest, wherever they are said.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub caption_strong: Vec<String>,
+    /// How captions say who speaks; not at all when none is named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_who: Option<CaptionWho>,
+    /// The language captions are in, of those the words were put into; none: as it is said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_lang: Option<String>,
     /// Where burned-in captions were put by hand, their size and typeface.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caption_tune: Option<subs::Tune>,
@@ -236,6 +243,16 @@ pub enum Highlight {
     Slide,
 }
 
+/// How captions say who speaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CaptionWho {
+    /// The name, where somebody else begins.
+    Names,
+    /// Each in a colour of their own.
+    Colours,
+}
+
 /// Where captions sit in the frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -278,8 +295,8 @@ pub enum Corner {
 /// What is burned over a video, in its own time, for the editor to show on its preview.
 #[derive(Debug, Serialize)]
 pub struct Burned {
-    /// `[start, end, text]` of every caption.
-    pub captions: Vec<(f64, f64, String)>,
+    /// `[start, end, text, who]` of every caption: who speaks where each has a colour.
+    pub captions: Vec<(f64, f64, String, Option<u32>)>,
     /// `[start, text, end]` of every word, for the looks that light up the word being said.
     pub words: Vec<(f64, String, f64)>,
     pub keys: Vec<subs::Line>,
@@ -293,7 +310,7 @@ pub fn burned(ctx: &Ctx, c: &Checked, tl: &Timeline) -> Burned {
     let words = all.iter().flat_map(|q| &q.words);
     let words = words.map(|w| (w.0, w.2.clone(), w.1)).collect();
     let captions = (all.iter())
-        .map(|q| (q.start, q.end, q.text.clone()))
+        .map(|q| (q.start, q.end, q.text.clone(), q.who))
         .collect();
     let mut keys: Vec<(f64, ac_capture::keys::KeyRecord)> = ac_post::keys(ctx)
         .into_iter()
@@ -311,6 +328,15 @@ pub fn burned(ctx: &Ctx, c: &Checked, tl: &Timeline) -> Burned {
 /// The captions file an export of this video would write.
 pub fn captions_srt(tl: &Timeline, c: &Checked) -> String {
     subs::captions_srt(&tl.captions(c, None))
+}
+
+/// The captions of a video in every language there is, as files have them.
+pub fn in_languages(tl: &Timeline, c: &Checked) -> std::collections::BTreeMap<String, String> {
+    let of = |(code, words): (&String, &Vec<Word>)| {
+        let all = subs::captions(words, &c.cuts, None, None);
+        (!all.is_empty()).then(|| (code.clone(), subs::captions_srt(&all)))
+    };
+    tl.langs.iter().filter_map(of).collect()
 }
 
 impl Item {

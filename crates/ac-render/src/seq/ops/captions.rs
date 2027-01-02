@@ -86,6 +86,39 @@ pub(super) fn make(s: &mut Sequence, lines: &[Said], off: bool, another: bool) -
     Ok(())
 }
 
+/// One more track, whose captions say the words of a language where the first says its own.
+/// The captions are clips already.
+pub(super) fn other(s: &mut Sequence, words: &[Said], name: &str) -> Result<()> {
+    let first = s.tracks.iter().find(|t| t.kind == TrackKind::Words);
+    let first = first.map(|t| t.id.clone());
+    let first = first.ok_or("Make the captions clips first")?;
+    let of = s.clips.iter().filter(|c| c.track == first);
+    let of: Vec<Clip> = of.cloned().collect();
+    let to = track(s);
+    if let Some(t) = s.tracks.iter_mut().find(|t| t.id == to) {
+        t.name = name.into();
+    }
+    for c in of {
+        let [a, b] = c.line.unwrap_or([c.start, c.end]);
+        let here = words.iter().filter(|w| {
+            let middle = f64::midpoint(w.line[0], w.line[1]);
+            (a..b).contains(&middle)
+        });
+        let text: Vec<&str> = here.map(|w| w.text.trim()).collect();
+        if !text.is_empty() {
+            let (id, text) = (fresh(s, "c"), text.join(" "));
+            let track = to.clone();
+            s.clips.push(Clip {
+                id,
+                track,
+                text,
+                ..c
+            });
+        }
+    }
+    Ok(())
+}
+
 fn all(s: &Sequence, ids: &[String]) -> Result<Vec<Clip>> {
     let mut all: Vec<Clip> = ids
         .iter()
@@ -223,11 +256,33 @@ mod tests {
             lines: lines.clone(),
             off: false,
             another,
+            lang: None,
         };
         let s = apply(&Sequence::default(), &b, &make(false)).unwrap();
         let ids: Vec<String> = s.clips.iter().map(|c| c.id.clone()).collect();
         assert_eq!(s.captions().map(|c| c.len()), Some(3));
         assert!(apply(&s, &b, &make(false)).is_err(), "they are there");
+
+        // In another language each says what the words of its line are there.
+        let hindi = Do::Captions {
+            lines: vec![
+                said(1.0, 1.9, "ek"),
+                said(2.0, 2.9, "do"),
+                said(9.0, 9.9, "char"),
+            ],
+            off: false,
+            another: true,
+            lang: Some("hi".into()),
+        };
+        let more = apply(&s, &b, &hindi).unwrap();
+        let mut on = more.tracks.iter().filter(|t| t.kind == TrackKind::Words);
+        let on = on.next_back().unwrap();
+        let texts = more.clips.iter().filter(|c| c.track == on.id);
+        assert_eq!(
+            texts.map(|c| &*c.text).collect::<Vec<_>>(),
+            ["ek do", "char"]
+        );
+        assert_eq!(on.name, "हिन्दी");
 
         // Each half says its own words, and the two are one again.
         let split = Do::Split {
@@ -267,6 +322,7 @@ mod tests {
             lines: Vec::new(),
             off: true,
             another: false,
+            lang: None,
         };
         assert_eq!(apply(&more, &b, &off).unwrap(), Sequence::default());
     }

@@ -99,6 +99,7 @@ pub fn rehear(ctx: &mut Ctx, span: [f64; 2]) -> Result<usize> {
     let mut parts = transcribe(ctx, &spans, false)?.chunks;
     fix_terms(ctx, &mut parts)?;
     let count = parts.len();
+    carried(&all.chunks[first..last], &mut parts);
     all.chunks.splice(first..last, parts);
     save_lines(ctx, &all)?;
     Ok(count)
@@ -217,7 +218,7 @@ pub(super) fn kept_chunks<'a>(
     chunks
         .iter()
         .enumerate()
-        .filter(|(_, c)| !c.is_noise() && !inside((c.start + c.end) / 2.0, removed))
+        .filter(|(_, c)| c.is_said() && !inside((c.start + c.end) / 2.0, removed))
         .map(|(i, c)| (i + 1, c))
         .collect()
 }

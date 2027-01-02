@@ -14,6 +14,9 @@ model cannot invent words. Prints "progress <0..1>".
 Stage `emotion` uses the same model: T is {"context", "emotions", "sentences": [{"s", "text"}]}
 and O is {"answers": [{"s", "emotion"}]}, each emotion one of T's list.
 
+Lines put into another language: T is {"context", "to", "words", "lines": [{"s", "text",
+"most"}]}, `most` the letters there is time to read, and O is {"answers": [{"s", "text"}]}.
+
 The spelling check of the editor does too: T is {"context", "language", "lines": [{"s", "text"}]}
 and O is {"answers": [{"s", "word", "kind", "fixes"}]}: the words written wrong, each with
 up to three corrections.
@@ -274,6 +277,48 @@ def spelling(llm, tasks):
     return in_batches(llm, tasks["lines"], SPELL_BATCH, once)
 
 
+TRANSLATE_SYSTEM = (
+    "You translate the lines of a video into {to}, for its captions. Each numbered line is "
+    "said on its own and is read while it is said, so each keeps its number, says what its "
+    "line says and nothing of another one, and has at most about the letters given in "
+    "brackets: shorten as good subtitles do. Write as people speak {to}, in its own script. "
+    "Names and these terms stay as they are: {words}. A line in square brackets is a sound: "
+    "translate what is in the brackets and keep them. A line that is already in {to} stays."
+)
+TRANSLATE_BATCH = 16
+
+
+def translation(llm, tasks):
+    schema = {
+        "type": "object",
+        "properties": {
+            "answers": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"s": {"type": "integer"}, "text": {"type": "string"}},
+                    "required": ["s", "text"],
+                },
+            }
+        },
+        "required": ["answers"],
+    }
+    system = TRANSLATE_SYSTEM.format(to=tasks["to"], words=", ".join(tasks["words"]) or "none")
+
+    def once(batch, before):
+        user = (
+            f"Video: {tasks['context']}\n\n"
+            + "".join(f"(earlier) {s['text']}\n" for s in before)
+            + "".join(f"S{s['s']} [{s['most']}]: {s['text']}\n" for s in batch)
+            + f"\nTranslate each of the {len(batch)} numbered lines into {tasks['to']}."
+        )
+        got = read(llm, system, user, schema, 160 * len(batch) + 64)
+        # All of them, each once, or it is asked again in halves.
+        return got if got and {a["s"] for a in got} == {s["s"] for s in batch} else None
+
+    return in_batches(llm, tasks["lines"], TRANSLATE_BATCH, once)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--backend", choices=["local", "groq"], default="local")
@@ -305,7 +350,9 @@ def main():
         llm = llama_cpp.Llama(model_path=path, n_gpu_layers=-1, n_ctx=8192, verbose=False)
     with open(args.tasks, encoding="utf-8") as f:
         tasks = json.load(f)
-    if "lines" in tasks:
+    if "to" in tasks:
+        answers = translation(llm, tasks) if tasks["lines"] else []
+    elif "lines" in tasks:
         answers = spelling(llm, tasks) if tasks["lines"] else []
     elif "sentences" in tasks:
         answers = emotions(llm, tasks) if tasks["sentences"] else []

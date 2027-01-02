@@ -238,11 +238,13 @@ mod tests {
             words: Vec::new(),
             emotion: None,
             voice: None,
+            ..Default::default()
         };
         let mut w = Words {
             language: "hi".into(),
             model: "test".into(),
             segments: vec![seg; 10],
+            ..Default::default()
         };
         // A calm speaker the model hears as "sad" all along; sentence 9 is happy and loud,
         // sentence 10 quiet and low.

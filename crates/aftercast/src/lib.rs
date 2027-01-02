@@ -2,6 +2,7 @@ mod agent;
 mod assets_cmd;
 mod board_cmd;
 pub mod browse;
+mod claude;
 mod cli;
 mod clip_cmd;
 mod doctor;

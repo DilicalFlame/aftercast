@@ -191,10 +191,17 @@ pub fn run(ctx: &mut Ctx) -> Result<()> {
 
     // Timeline items by minute.
     let mut items: Vec<Item> = Vec::new();
-    for s in words.iter().flat_map(|w| &w.segments) {
+    for (w, s) in words
+        .iter()
+        .flat_map(|w| w.segments.iter().map(move |s| (w, s)))
+    {
+        let who = match w.name(s) {
+            "" => String::new(),
+            name => format!("{name}: "),
+        };
         items.push(Item {
             t: s.start,
-            line: format!("[{}] {}", hms(s.start), s.text),
+            line: format!("[{}] {who}{}", hms(s.start), s.text),
         });
     }
     for l in &shell {
