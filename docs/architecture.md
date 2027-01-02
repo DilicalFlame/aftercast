@@ -101,7 +101,7 @@ Dependencies go one way: `ac-core` knows none of the others, and nothing but the
 | OBS closed with aftercast, and put back after a crash | `aftercast/src/live/obs/keeper.rs`, what was changed in `ac-obs/src/left.rs` |
 | chat, questions, the delay | `aftercast/src/live/chat.rs` and `chat/` |
 | what the editor asks | `aftercast/src/editor/`: `cuts`, `videos`, `projects`, `chat`, `publish`, `seq` ... |
-| a change to a timeline | a `Do` in `ac-render/src/seq/ops.rs`, which the page (`POST /api/seq/do`) and `aftercast clip` (`aftercast/src/clip_cmd.rs`) both send |
+| a change to a timeline | a `Do` in `ac-render/src/seq/ops/what.rs`, done in `seq/ops.rs`, which the page (`POST /api/seq/do`) and `aftercast clip` (`aftercast/src/clip_cmd.rs`) both send |
 | in, out, markers, lift, extract, insert | `ac-render/src/seq/ops/range.rs` and `marks.rs`, drawn by `app/src/editor/timeline/Notes.svelte` |
 | the voice waiting for a clip | `ac-render/src/edit/waits.rs`: a moment of the recording that lasts. The page's clock for it is in `app/src/editor/player.js` |
 | a trim, or what a drag on the timeline does | `ac-render/src/seq/ops/trim.rs`, and which keys make which: `app/src/editor/timeline/Drag.js` |
