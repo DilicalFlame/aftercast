@@ -18,6 +18,8 @@ import wave
 
 import numpy as np
 
+import models
+
 RATE = 16000
 # The model hears at least this much: shorter sentences get the audio around them.
 MIN_S = 1.0
@@ -27,10 +29,8 @@ GATE_DB = -55.0  # frames quieter than this are pauses
 F0_MIN, F0_MAX = 70.0, 400.0
 
 
-def model_dir(spec, models, download):
-    from huggingface_hub import snapshot_download
-
-    return snapshot_download(spec, cache_dir=models, local_files_only=not download)
+def model_dir(spec, folder, download):
+    return models.folder(spec, folder, download)
 
 
 def frames(x):

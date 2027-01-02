@@ -9,6 +9,7 @@ what any one model took for noise is gone. Runs on the GPU when there is one
 clean.py --models DIR --model A --model B ... --download     fetch the models (once)
 clean.py --models DIR --model ... --check                   print versions if it can run
 clean.py --models DIR --model ... --algorithm uvr_min_spec --in AUDIO --out VOCALS.flac
+    with --stem "No Reverb" and the DeEcho DeReverb model: the same sound without its echo
 """
 
 import argparse
@@ -19,6 +20,8 @@ import shutil
 import sys
 import tempfile
 
+import models
+
 
 def separator(args, output_dir=None):
     from audio_separator.separator import Separator
@@ -28,7 +31,7 @@ def separator(args, output_dir=None):
         model_file_dir=args.models,
         output_dir=output_dir,
         output_format="FLAC",
-        output_single_stem="Vocals",
+        output_single_stem=args.stem,
         ensemble_algorithm=args.algorithm if len(args.model) > 1 else None,
     )
 
@@ -40,11 +43,15 @@ def main():
     p.add_argument("--algorithm", default="uvr_min_spec")
     p.add_argument("--download", action="store_true")
     p.add_argument("--check", action="store_true")
+    p.add_argument("--stem", default="Vocals", help="what is kept, as the model calls it")
     p.add_argument("--in", dest="input")
     p.add_argument("--out")
     args = p.parse_args()
     os.makedirs(args.models, exist_ok=True)
     if args.download:
+        for m in models.listed():
+            if m.get("dir") == "uvr" and any(f[0] in args.model for f in m["files"]):
+                models.get(m["id"], os.path.dirname(os.path.abspath(args.models)))
         s = separator(args)
         for m in args.model:
             s.download_model_and_data(m)
@@ -68,9 +75,9 @@ def main():
         s.load_model(model_filename=args.model if len(args.model) > 1 else args.model[0])
         print("progress 0.05", flush=True)
         s.separate(args.input)
-        found = glob.glob(os.path.join(tmp, "*(Vocals)*.flac"))
+        found = glob.glob(os.path.join(tmp, f"*({args.stem})*.flac"))
         if len(found) != 1:
-            sys.exit(f"expected one vocals file, got {found}")
+            sys.exit(f"expected one file of {args.stem}, got {found}")
         shutil.move(found[0], args.out)
     print("progress 1.0", flush=True)
 

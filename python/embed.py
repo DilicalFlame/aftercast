@@ -18,6 +18,7 @@ import time
 import urllib.error
 import urllib.request
 
+import models
 import ocr  # shares the llama.cpp download and the helpers with the OCR step
 
 REPO = "ggml-org/bge-m3-Q8_0-GGUF"
@@ -25,15 +26,13 @@ FILE = "bge-m3-q8_0.gguf"
 BATCH = 16
 
 
-def model_file(models, download):
-    from huggingface_hub import hf_hub_download
-
-    return hf_hub_download(REPO, FILE, cache_dir=models, local_files_only=not download)
+def model_file(folder, download):
+    return models.file(REPO, FILE, folder, download)
 
 
-def setup(llama, models):
+def setup(llama, folder):
     ocr.ensure_llama(llama)
-    print(os.path.basename(model_file(models, True)), flush=True)
+    print(os.path.basename(model_file(folder, True)), flush=True)
 
 
 def embed(args, texts):

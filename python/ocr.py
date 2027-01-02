@@ -30,6 +30,8 @@ import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
+import models
+
 DATA_URL = "https://github.com/tesseract-ocr/tessdata_fast/raw/main/{}.traineddata"
 
 # Pinned and tested (2026-11-20): llama.cpp build, GLM-OCR weights and vision projector.
@@ -72,19 +74,17 @@ def server_exe(llama):
     return os.path.join(llama, "llama-server.exe" if sys.platform == "win32" else "llama-server")
 
 
-def glm_files(models, download):
-    from huggingface_hub import hf_hub_download
-
+def glm_files(folder, download):
     return [
-        hf_hub_download(GLM_REPO, f, cache_dir=models, local_files_only=not download)
+        models.file(GLM_REPO, f, folder, download)
         for f in (GLM_MODEL, GLM_MMPROJ)
     ]
 
 
-def setup_glm(llama, models):
+def setup_glm(llama, folder):
     """llama.cpp from its GitHub release (unless already there) and the model files."""
     ensure_llama(llama)
-    model, mmproj = glm_files(models, True)
+    model, mmproj = glm_files(folder, True)
     print(f"llama.cpp {LLAMA_RELEASE}, {os.path.basename(model)}", flush=True)
 
 

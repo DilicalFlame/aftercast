@@ -55,9 +55,21 @@ def batches(items, n):
         yield batch
 
 
+def ready(name, folder):
+    """The model whole in the folder: fetched the first time."""
+    import models
+
+    try:
+        return models.folder(name, folder)
+    except Exception:  # not there, or not all of it
+        return models.folder(name, folder, download=True)
+
+
 def siglip(models):
     import torch
     from transformers import AutoModel, AutoProcessor
+
+    ready(VECTOR_MODEL, models)
 
     proc = AutoProcessor.from_pretrained(VECTOR_MODEL, cache_dir=models)
     model = AutoModel.from_pretrained(VECTOR_MODEL, cache_dir=models, dtype=torch.float16)
@@ -103,6 +115,7 @@ def captions(models, jobs):
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor
 
+    ready(CAPTION_MODEL, models)
     proc = AutoProcessor.from_pretrained(CAPTION_MODEL, cache_dir=models)
     model = AutoModelForImageTextToText.from_pretrained(
         CAPTION_MODEL, cache_dir=models, dtype=torch.float16).to("cuda").eval()

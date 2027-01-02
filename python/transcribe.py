@@ -20,6 +20,8 @@ import threading
 import time
 from types import SimpleNamespace
 
+import models
+
 
 class GroqError(Exception):
     """An answer Groq refused, for a caller that asked to be told (see GroqKeys.send)."""
@@ -530,7 +532,11 @@ def main():
     if args.download:
         from faster_whisper import download_model
 
-        print(download_model(args.model, cache_dir=args.models), flush=True)
+        path = download_model(args.model, cache_dir=args.models)
+        for m in models.listed():
+            if args.models and args.model in m.get("for", []):
+                models.file(m["repo"], "model.bin", args.models, download=True)
+        print(path, flush=True)
         return
     if not (args.input and args.out):
         p.error("--in and --out are required")

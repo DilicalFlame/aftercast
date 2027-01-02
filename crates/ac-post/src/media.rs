@@ -198,51 +198,15 @@ pub fn clean_args(home: &ac_core::Home, post: &ac_core::config::Post) -> Vec<OsS
 /// Stage `clean`: the voice alone, `vocals.flac` (separation models in an ensemble, as
 /// Ultimate Vocal Remover does; python/clean.py) and `vocals16k.wav` to listen to.
 pub fn clean(ctx: &mut Ctx) -> Result<()> {
-    let python = ctx.home.voice_python();
-    if !python.exists() {
-        return Err(format!(
-            "{} is missing: run aftercast setup (or set post.clean = false)",
-            python.display()
-        ));
-    }
-    let master = ctx.master()?;
-    let video = ctx.master_video()?;
-    // The models work at 44.1 kHz stereo.
-    let wav = ctx.media("clean.in.wav");
-    let args: Vec<OsString> = vec![
-        "-i".into(),
-        video.into(),
-        "-vn".into(),
-        "-ac".into(),
-        "2".into(),
-        "-ar".into(),
-        "44100".into(),
-        wav.clone().into(),
-    ];
-    tool::ffmpeg(ctx, args, master.duration_s)?;
-    let mut args: Vec<OsString> = vec![tool::write_helpers(&ctx.home)?.join("clean.py").into()];
-    args.extend(clean_args(&ctx.home, &ctx.config.post));
-    args.extend([
-        "--in".into(),
-        wav.clone().into(),
-        "--out".into(),
-        ctx.media("vocals.flac").into(),
-    ]);
     let models = ctx.config.post.clean_models.join(" + ");
     ctx.note_tool("clean", models);
-    let ran = tool::run_lines(ctx, &python.to_string_lossy(), args, |line| {
-        if let Some(f) = line
-            .strip_prefix("progress ")
-            .and_then(|f| f.trim().parse().ok())
-        {
-            ctx.set_progress(f);
-        }
-    });
-    let _ = fs::remove_file(&wav);
-    ran?;
+    let args = clean_args(&ctx.home, &ctx.config.post);
+    let (video, out) = (ctx.master_video()?, ctx.media("vocals.flac"));
+    separate(ctx, &video, args, &out)?;
+    let master = ctx.master()?;
     let args: Vec<OsString> = vec![
         "-i".into(),
-        ctx.media("vocals.flac").into(),
+        out.into(),
         "-ac".into(),
         "1".into(),
         "-ar".into(),
@@ -253,6 +217,54 @@ pub fn clean(ctx: &mut Ctx) -> Result<()> {
     ];
     tool::ffmpeg(ctx, args, master.duration_s)?;
     Ok(())
+}
+
+/// What clean.py keeps of `from` with the models in `args`, written to `out`.
+pub(crate) fn separate(
+    ctx: &mut Ctx,
+    from: &Path,
+    models: Vec<OsString>,
+    out: &Path,
+) -> Result<()> {
+    let python = ctx.home.voice_python();
+    if !python.exists() {
+        return Err(format!(
+            "{} is missing: run aftercast setup (or set post.clean = false)",
+            python.display()
+        ));
+    }
+    let master = ctx.master()?;
+    // The models work at 44.1 kHz stereo.
+    let wav = ctx.media("clean.in.wav");
+    let args: Vec<OsString> = vec![
+        "-i".into(),
+        from.into(),
+        "-vn".into(),
+        "-ac".into(),
+        "2".into(),
+        "-ar".into(),
+        "44100".into(),
+        wav.clone().into(),
+    ];
+    tool::ffmpeg(ctx, args, master.duration_s)?;
+    let mut args: Vec<OsString> = vec![tool::write_helpers(&ctx.home)?.join("clean.py").into()];
+    args.extend(models);
+    args.extend([
+        "--in".into(),
+        wav.clone().into(),
+        "--out".into(),
+        out.into(),
+    ]);
+    let ran = tool::run_lines(ctx, &python.to_string_lossy(), args, |line| {
+        if let Some(f) = line
+            .strip_prefix("progress ")
+            .and_then(|f| f.trim().parse().ok())
+        {
+            ctx.set_progress(f);
+        }
+    });
+    let _ = fs::remove_file(&wav);
+    ran
 }
 
 /// Stage 6: silent ranges from ffmpeg's `silencedetect`.

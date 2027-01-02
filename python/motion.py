@@ -314,17 +314,19 @@ def track(src, out, points, name):
     print(json.dumps({"out": out, "frames": len(frames), "lost_at": lost_at, "fps": fps}))
 
 
-def matte(src, out, models, ffmpeg):
+def matte(src, out, folder, ffmpeg):
     """MODNet (Apache 2.0) through ONNX Runtime on the GPU: a person cut out of a picture
     (PNG) or a video (ProRes 4444 .mov with alpha, the sound kept)."""
     import cv2
     import onnxruntime as ort
-    from huggingface_hub import hf_hub_download
 
+    import models
+
+    net = ("Xenova/modnet", "onnx/model.onnx", folder)
     try:
-        model = hf_hub_download("Xenova/modnet", "onnx/model.onnx", cache_dir=models, local_files_only=True)
+        model = models.file(*net)
     except Exception:  # not fetched yet: once, about 25 MB
-        model = hf_hub_download("Xenova/modnet", "onnx/model.onnx", cache_dir=models)
+        model = models.file(*net, download=True)
     if hasattr(ort, "preload_dlls"):
         ort.preload_dlls()  # CUDA and cuDNN from the venv's torch wheels
     sess = ort.InferenceSession(model, providers=["CUDAExecutionProvider", "CPUExecutionProvider"])

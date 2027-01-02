@@ -26,6 +26,8 @@ import math
 import os
 import sys
 
+import models
+
 BATCH = 12
 
 
@@ -54,11 +56,9 @@ def cuda_dlls():
         os.environ["PATH"] = d + os.pathsep + os.environ["PATH"]
 
 
-def model_path(spec, models, download):
-    from huggingface_hub import hf_hub_download
-
+def model_path(spec, folder, download):
     owner, repo, file = spec.split("/", 2)
-    return hf_hub_download(f"{owner}/{repo}", file, cache_dir=models, local_files_only=not download)
+    return models.file(f"{owner}/{repo}", file, folder, download)
 
 
 class GroqChat:

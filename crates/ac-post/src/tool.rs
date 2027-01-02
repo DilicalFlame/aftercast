@@ -13,7 +13,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::{Ctx, Result};
 
-const HELPERS: [(&str, &str); 9] = [
+const HELPERS: [(&str, &str); 11] = [
+    ("models.json", crate::models::LIST),
+    ("models.py", include_str!("../../../python/models.py")),
     (
         "transcribe.py",
         include_str!("../../../python/transcribe.py"),
@@ -32,7 +34,7 @@ const HELPERS: [(&str, &str); 9] = [
 pub const STOPPED: &str = "stopped";
 
 /// Ends the tool when the run is asked to stop ([`Ctx::stop`]), until dropped.
-struct Watch(Arc<AtomicBool>);
+pub(crate) struct Watch(Arc<AtomicBool>);
 
 impl Drop for Watch {
     fn drop(&mut self) {
@@ -40,8 +42,8 @@ impl Drop for Watch {
     }
 }
 
-fn watch(ctx: &Ctx, child: &Child) -> Option<Watch> {
-    let stop = ctx.stop.clone()?;
+pub(crate) fn watch(stop: Option<Arc<AtomicBool>>, child: &Child) -> Option<Watch> {
+    let stop = stop?;
     let over = Arc::new(AtomicBool::new(false));
     let (done, pid) = (Arc::clone(&over), child.id());
     std::thread::spawn(move || {
@@ -86,7 +88,7 @@ where
     let mut cmd = Command::new(program);
     cmd.args(args);
     let child = spawn_logged(ctx, &mut cmd)?;
-    let _watch = watch(ctx, &child);
+    let _watch = watch(ctx.stop.clone(), &child);
     let output = child
         .wait_with_output()
         .map_err(|e| format!("{program}: {e}"))?;
@@ -126,7 +128,7 @@ where
     }
     cmd.args(args);
     let mut child = spawn_logged(ctx, &mut cmd)?;
-    let _watch = watch(ctx, &child);
+    let _watch = watch(ctx.stop.clone(), &child);
     let stdout = child.stdout.take().expect("piped stdout");
     for line in BufReader::new(stdout)
         .lines()
@@ -177,7 +179,7 @@ where
     cmd.args(["-hide_banner", "-nostats", "-y", "-progress", "pipe:1"]);
     cmd.args(args);
     let mut child = spawn_logged(ctx, &mut cmd)?;
-    let _watch = watch(ctx, &child);
+    let _watch = watch(ctx.stop.clone(), &child);
     let stdout = child.stdout.take().expect("piped stdout");
     for line in BufReader::new(stdout)
         .lines()
@@ -239,7 +241,7 @@ pub fn ffmpeg_many(
                 .arg(&part);
             match spawn_logged(ctx, &mut cmd) {
                 Ok(child) => {
-                    let watched = watch(ctx, &child);
+                    let watched = watch(ctx.stop.clone(), &child);
                     running.push((child, watched, part, out));
                 }
                 Err(e) => failed = Some(e),
@@ -290,11 +292,11 @@ fn spawn_logged(ctx: &Ctx, cmd: &mut Command) -> Result<std::process::Child> {
 /// early (a download wanted only in part): `from` is ended then, and that is no failure.
 pub fn pipe(ctx: &Ctx, from: &mut Command, to: &mut Command) -> Result<()> {
     let mut a = spawn_logged(ctx, from)?;
-    let _stop_a = watch(ctx, &a);
+    let _stop_a = watch(ctx.stop.clone(), &a);
     let fed = a.stdout.take().expect("piped stdout");
     let name = to.get_program().to_string_lossy().into_owned();
     let mut b = spawn_fed(ctx, to, Stdio::from(fed))?;
-    let _stop_b = watch(ctx, &b);
+    let _stop_b = watch(ctx.stop.clone(), &b);
     let status = b.wait().map_err(|e| format!("{name}: {e}"));
     let _ = a.kill();
     let _ = a.wait();
