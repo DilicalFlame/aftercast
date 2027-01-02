@@ -56,8 +56,7 @@ async fn put_up(State(app): State<Arc<App>>, Json(req): Json<PutReq>) -> Api {
         let ctx = app.ctx().map_err(refuse)?;
         let (about, file) =
             crate::post_out::what(&app.home, &ctx, &req.id, &req.place).map_err(refuse)?;
-        let clock = Arc::new(ac_core::time::Clock::new());
-        let yt = crate::live::client(&ctx.home, &ctx.config, None, clock).map_err(refuse)?;
+        let yt = crate::post_out::youtube(&ctx).map_err(refuse)?;
         (about, file, yt.video_cost(), yt.units_left())
     };
     if !req.yes || i64::from(cost) > left {

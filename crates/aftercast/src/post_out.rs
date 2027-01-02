@@ -74,10 +74,19 @@ pub fn what(home: &Home, ctx: &Ctx, id: &str, place: &str) -> Res<(NewVideo, Pat
     ))
 }
 
+/// The owner's YouTube, or in plain words that it is not connected yet.
+pub fn youtube(ctx: &Ctx) -> Res<ac_youtube::Client> {
+    let secret = ctx.home.path(&ctx.config.youtube.client_secret_file);
+    if !secret.is_file() {
+        return Err("Connect YouTube first, in Settings, YouTube".into());
+    }
+    let clock = Arc::new(ac_core::time::Clock::new());
+    crate::live::client(&ctx.home, &ctx.config, None, clock).map_err(|e| e.to_string())
+}
+
 /// Puts video `id` on YouTube as private. Only after the owner said yes to this one.
 pub fn to_youtube(ctx: &mut Ctx, about: &NewVideo, file: &Path) -> Res<String> {
-    let clock = Arc::new(ac_core::time::Clock::new());
-    let yt = crate::live::client(&ctx.home, &ctx.config, None, clock).map_err(|e| e.to_string())?;
+    let yt = youtube(ctx)?;
     let run = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

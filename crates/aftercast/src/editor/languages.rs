@@ -88,8 +88,7 @@ async fn youtube(State(app): State<Arc<App>>, Json(req): Json<YoutubeReq>) -> Ap
             return Err(refuse("YouTube has not said yet when this video began"));
         }
         let files = files(&ctx, &req.codes).map_err(refuse)?;
-        let clock = Arc::new(ac_core::time::Clock::new());
-        let yt = crate::live::client(&ctx.home, &ctx.config, None, clock).map_err(refuse)?;
+        let yt = crate::post_out::youtube(&ctx).map_err(refuse)?;
         (
             files,
             meta.video_id.clone(),
