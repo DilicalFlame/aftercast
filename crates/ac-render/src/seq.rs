@@ -16,7 +16,7 @@ pub mod ops;
 mod picture;
 mod punch;
 mod shots;
-mod slices;
+pub(crate) mod slices;
 mod sound;
 mod ways;
 

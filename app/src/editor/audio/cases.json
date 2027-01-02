@@ -8,5 +8,7 @@
   { "chain": [{ "name": "even", "on": false }, { "name": "sides", "values": { "how": "left", "width": 1 } }],
     "filter": ",pan=stereo|c0=1.0000*c0+0.0000*c1|c1=1.0000*c0+0.0000*c1" },
   { "chain": [{ "name": "sides", "values": { "how": "swap", "width": 0.5 } }, { "name": "newer", "values": { "x": 1 } }],
-    "filter": ",pan=stereo|c0=0.2500*c0+0.7500*c1|c1=0.7500*c0+0.2500*c1" }
+    "filter": ",pan=stereo|c0=0.2500*c0+0.7500*c1|c1=0.7500*c0+0.2500*c1" },
+  { "chain": [{ "name": "hum", "values": { "hz": 50, "amount": 0.5 } }], "filter": ",equalizer=f=50.00:t=q:w=26.35:g=-20.00:r=f64,equalizer=f=100.00:t=q:w=52.70:g=-20.00:r=f64,equalizer=f=150.00:t=q:w=79.06:g=-20.00:r=f64,equalizer=f=200.00:t=q:w=105.41:g=-20.00:r=f64,equalizer=f=250.00:t=q:w=131.76:g=-20.00:r=f64,equalizer=f=300.00:t=q:w=158.11:g=-20.00:r=f64,equalizer=f=350.00:t=q:w=184.47:g=-20.00:r=f64,equalizer=f=400.00:t=q:w=210.82:g=-20.00:r=f64" },
+  { "chain": [{ "name": "ess", "values": { "amount": 0.5 } }], "filter": ",acrossover=split=5500:order=4th[xlow][xhigh];\n[xhigh]acompressor=threshold=0.019953:ratio=4.500:attack=1.00:release=60.00:makeup=1.0000[xsoft];\n[xlow][xsoft]amix=inputs=2:normalize=0" }
 ]

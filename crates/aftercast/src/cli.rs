@@ -80,6 +80,12 @@ pub enum Command {
     Record,
     /// Install the transcriber (Python, faster-whisper, CUDA libraries, model) under <home>/tools with uv
     Setup,
+    /// What each part of Aftercast has learnt from: which models are on this computer, how big
+    /// they are, and what uses them
+    Models {
+        #[command(subcommand)]
+        action: Option<ModelsAction>,
+    },
     /// List sessions: series, status, length and how far the after-stream steps got
     Sessions {
         #[arg(long)]
@@ -708,6 +714,9 @@ pub enum EditAction {
         #[arg(allow_negative_numbers = true)]
         target: Option<String>,
     },
+    /// Put right what is wrong with the voice. Each takes how much, 0 to 1 (0: not at all);
+    /// with none of them, what the recording seems to need is said
+    Repair(RepairArgs),
     /// Cut ranges: chunks (C12, C12-C14) or times (7:18.0-7:30.9, 438.0-450.9)
     Cut {
         #[arg(required = true)]
@@ -722,6 +731,34 @@ pub enum EditAction {
     Log,
     /// Render out/ again from the source and the edits
     Render,
+}
+
+#[derive(Debug, Default, clap::Args)]
+pub struct RepairArgs {
+    /// The hum of the mains, and what rings above it
+    #[arg(long, num_args = 0..=1, default_missing_value = "0.8", value_name = "AMOUNT")]
+    pub hum: Option<f64>,
+    /// Clicks and pops
+    #[arg(long, num_args = 0..=1, default_missing_value = "0.5", value_name = "AMOUNT")]
+    pub clicks: Option<f64>,
+    /// The crackle of a microphone that was too loud: done, or not with 0
+    #[arg(long, num_args = 0..=1, default_missing_value = "0.5", value_name = "AMOUNT")]
+    pub crackle: Option<f64>,
+    /// A sharp S
+    #[arg(long, num_args = 0..=1, default_missing_value = "0.5", value_name = "AMOUNT")]
+    pub ess: Option<f64>,
+    /// How much of the voice alone is heard, in place of the recording
+    #[arg(long, num_args = 0..=1, default_missing_value = "1", value_name = "AMOUNT")]
+    pub clean: Option<f64>,
+    /// How much of its echo goes (made once, by a model on this computer)
+    #[arg(long, num_args = 0..=1, default_missing_value = "1", value_name = "AMOUNT")]
+    pub echo: Option<f64>,
+    /// As from a studio: noise and room gone (made once, by a program on this computer)
+    #[arg(long, num_args = 0..=1, default_missing_value = "0.85", value_name = "AMOUNT")]
+    pub studio: Option<f64>,
+    /// Fetch the model that --echo or --studio needs
+    #[arg(long)]
+    pub fetch: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1622,4 +1659,14 @@ pub enum ClipAction {
     },
     /// Any change, as JSON: {"do":"split","ids":["c1"],"at":12.5}
     Do { json: String },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ModelsAction {
+    /// The list: what is here, and what would be fetched
+    List,
+    /// Fetch one
+    Get { id: String },
+    /// Take one off this computer; it is fetched again when something needs it
+    Remove { id: String },
 }

@@ -87,6 +87,7 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .merge(prefs::routes())
         .merge(media::routes())
         .merge(seq::routes())
+        .merge(models::routes())
         .merge(sound::routes())
         .merge(shelf::routes())
         .merge(start::routes())

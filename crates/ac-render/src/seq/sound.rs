@@ -5,13 +5,18 @@ use super::*;
 mod chain;
 mod duck;
 mod loud;
+mod needs;
+mod repairs;
 mod room;
 pub(crate) use chain::STEREO;
 pub use chain::{BANDS, Even, STEPS, Step, factor, step, tone};
 pub use duck::Ducking;
 pub(crate) use loud::bring;
 pub use loud::{Loud, hear, measured, one_side};
+pub use needs::{Needs, needs};
+pub use repairs::{Repairs, mend};
 pub use room::room;
+pub(crate) use room::samples;
 
 /// Its speed and its pitch, `dur` seconds of it. What stretches it keeps some back at the
 /// end, so it is given more than it is asked for.
@@ -174,15 +179,16 @@ pub(super) fn sound(
             let line = [c.keys.of("gain"), c.keys.of("pan")];
             let _ = writeln!(
                 g,
-                "amovie={}{}{}{},atrim=start={:.3}:duration={:.3},asetpts=PTS-STARTPTS,aresample=48000,{STEREO}{}{}{},afade=t=in:d={fi:.3}{ci},afade=t=out:st={:.3}:d={fo:.3}{co},adelay={ms}:all=1[s{n}];",
+                "amovie={}{}{}{},atrim=start={:.3}:duration={:.3},asetpts=PTS-STARTPTS,aresample=48000,{STEREO}{}{}{}{},afade=t=in:d={fi:.3}{ci},afade=t=out:st={:.3}:d={fo:.3}{co},adelay={ms}:all=1[s{n}];",
                 quoted(&m.path),
                 if c.repeat { ":loop=0" } else { "" },
                 (m.read.sound).map_or(String::new(), |n| format!(":s=a\\\\:{n}")),
                 if c.repeat { ROUND } else { "" },
                 m.from,
                 dur * rate,
+                Repairs::of(&c.chain).within(m.from),
                 paced_sound(c, rate, dur),
-                chain::filters(&c.chain),
+                chain::filters(&c.chain, &format!("c{n}")),
                 placed(&format!("c{n}"), (c.gain, c.pan), line, &under),
                 dur - fo,
             );
@@ -194,7 +200,7 @@ pub(super) fn sound(
             let _ = writeln!(
                 g,
                 "{ins}amix=inputs={count}:normalize=0{}{}[t{k}];",
-                chain::filters(&t.chain),
+                chain::filters(&t.chain, &format!("p{k}")),
                 strip(&format!("p{k}"), (t.gain, t.pan), &t.keys),
             );
             mix.push(format!("[t{k}]"));
@@ -218,7 +224,7 @@ pub(super) fn sound(
     let _ = writeln!(
         g,
         "{}{level},apad=whole_dur={length:.3}[voice];",
-        chain::filters(&seq.voice_chain),
+        chain::filters(&seq.voice_chain, "pv"),
     );
     let end = match measured {
         true => format!("volume={:.5}", chain::factor(-loud::ROOM)),
@@ -229,7 +235,7 @@ pub(super) fn sound(
         "{}amix=inputs={}:normalize=0:duration=first{}{},{end}[aout]",
         mix.concat(),
         mix.len(),
-        chain::filters(&seq.whole.chain),
+        chain::filters(&seq.whole.chain, "pw"),
         strip("pw", (seq.whole.gain, 0.0), &seq.whole.keys),
     );
 }

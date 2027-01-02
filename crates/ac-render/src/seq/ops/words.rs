@@ -101,7 +101,9 @@ pub fn named(what: &Do, seq: &Sequence, after: &Sequence) -> String {
             Some("voice_off") => "Switched your voice off or on".into(),
             Some("voice_keys") => "Moved how loud your voice is".into(),
             Some("room") => "Changed the room's sound".into(),
-            Some("voice_chain" | "voice_pan") => "Changed how your voice sounds".into(),
+            Some("voice_chain" | "voice_pan" | "voice_mix") => {
+                "Changed how your voice sounds".into()
+            }
             Some("whole") => "Changed how all of it sounds".into(),
             Some("tail") => "Moved the end of the video".into(),
             Some("size") => "Changed the size of the video".into(),

@@ -13,6 +13,7 @@ mod fetch;
 pub mod links;
 mod live;
 mod media_cmd;
+mod models_cmd;
 mod motion_cmd;
 mod move_home;
 mod plugin_cmd;
@@ -109,6 +110,7 @@ fn run(cli: Cli) -> Result<u8> {
         Some(Command::Init) => init(&home),
         Some(Command::MoveHome { to }) => move_home::run(&home, &to),
         Some(Command::Doctor) => Ok(doctor::run(&home, cli.config)),
+        Some(Command::Models { action }) => models_cmd::run(&home, action),
         Some(Command::Setup) => setup::run(&home, &config_path),
         Some(Command::Auth { action }) => runtime()?.block_on(auth(&home, &config_path, action)),
         Some(Command::ShellHook { shell }) => shell_hook(&home, &config_path, shell),

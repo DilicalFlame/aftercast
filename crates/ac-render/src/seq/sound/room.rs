@@ -41,7 +41,7 @@ pub fn room(ctx: &mut Ctx) -> Result<Option<PathBuf>> {
 }
 
 /// The samples of a 16 kHz wav of one side.
-fn samples(wav: &[u8]) -> Vec<f32> {
+pub(crate) fn samples(wav: &[u8]) -> Vec<f32> {
     let data = wav.windows(4).take(4096).position(|w| w == b"data");
     let body = data.map_or(&[][..], |i| wav.get(i + 8..).unwrap_or_default());
     let one = |b: &[u8]| f32::from(i16::from_le_bytes([b[0], b[1]]));

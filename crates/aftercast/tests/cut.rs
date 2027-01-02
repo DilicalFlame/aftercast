@@ -894,3 +894,115 @@ fn the_room_is_heard_where_the_voice_waits() {
     );
     assert_eq!(silent(), 0);
 }
+
+/// How loud one height is in `file` from `at` for half a second.
+fn tone_at(file: &Path, hertz: u32, at: f64) -> f64 {
+    let wide = (hertz / 50).max(2);
+    let cut = format!(
+        "atrim={at}:{},bandpass=f={hertz}:t=h:w={wide}:r=f64,bandpass=f={hertz}:t=h:w={wide}:r=f64,atrim=start={},volumedetect",
+        at + 2.0,
+        at + 1.0
+    );
+    let said = ffmpeg(&["-i", file.to_str().unwrap(), "-af", &cut, "-f", "null", "-"]);
+    let (_, db) = said.split_once("mean_volume: ").unwrap();
+    db.split(' ').next().unwrap().parse().unwrap()
+}
+
+fn sound_of(dir: &Path) -> PathBuf {
+    let out = fs::read_dir(dir.join("out")).unwrap();
+    let mut files = out.map(|e| e.unwrap().path());
+    let found = files.find(|p| p.extension().is_some_and(|x| x == "m4a"));
+    found.unwrap()
+}
+
+/// Hum goes, and the voice beside it stays; a whistle under it goes only where it was boxed.
+#[test]
+fn hum_goes_and_the_voice_stays() {
+    let tmp = tempfile::tempdir().unwrap();
+    // A voice of 130 Hz and what rings above it, a 50 Hz hum, and a whistle from 4 to 8 s.
+    let ring: Vec<String> = (1..12)
+        .map(|k| format!("0.08/{k}*sin(2*PI*{}*t)", 130 * k))
+        .collect();
+    let said = format!(
+        "aevalsrc='{}+0.03*sin(2*PI*50*t)+0.01*sin(2*PI*150*t)+0.02*sin(2*PI*3000*t)*between(t,4,8)':d=12:s=48000",
+        ring.join("+")
+    );
+    let (root, dir) = project(tmp.path(), &said);
+    let made = || {
+        aftercast(&root, &["edit", "render"]);
+        sound_of(&dir)
+    };
+    assert!(aftercast(&root, &["edit", "repair"]).contains("hums at 50 Hz"));
+    let heights = [50, 130, 260, 390, 1170, 3000];
+    let levels = |f: &Path| heights.map(|h| tone_at(f, h, 5.0));
+    let before = levels(&made());
+    aftercast(&root, &["edit", "repair", "--hum"]);
+    let after = levels(&made());
+    let less: Vec<f64> = before.iter().zip(after).map(|(b, a)| b - a).collect();
+    assert!(less[0] > 25.0, "{less:?}");
+    assert!(less[1..].iter().all(|l| l.abs() < 1.0), "{less:?}");
+    let boxed = r#"{"do":"whole","set":{"voice_chain":[{"name":"parts","values":{"boxes":[[4,8,2850,3150,-40]]}}]}}"#;
+    aftercast(&root, &["clip", "do", boxed]);
+    let out = made();
+    let less: Vec<f64> = before
+        .iter()
+        .zip(levels(&out))
+        .map(|(b, a)| b - a)
+        .collect();
+    assert!(less[5] > 25.0, "{less:?}");
+    assert!(less[..5].iter().all(|l| l.abs() < 1.0), "{less:?}");
+}
+
+/// The takes of the voice are in step to the sample before they are mixed: what is alike in two
+/// of them is as loud together as alone, up to the highest sounds.
+#[test]
+fn the_takes_of_a_voice_are_in_step() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hiss = "anoisesrc=r=48000:a=0.3:seed=4:d=12";
+    let (root, dir) = project(tmp.path(), hiss);
+    let plain = level(&sound_rendered(&root, &dir), 5.0);
+    // What a model gives back, late by some samples of its own,.
+    let (voice, vocals) = (tmp.path().join("voice.wav"), dir.join("media/vocals.flac"));
+    for (rate, late) in [
+        (48000, "adelay=37S:all=1"),
+        (48000, "atrim=start_sample=211"),
+    ] {
+        let f = format!("{late},aresample={rate}");
+        let (voice, vocals) = (voice.to_str().unwrap(), vocals.to_str().unwrap());
+        ffmpeg(&["-i", voice, "-af", &f, vocals]);
+        aftercast(&root, &["edit", "repair", "--clean", "0.5"]);
+        let both = level(&sound_rendered(&root, &dir), 5.0);
+        assert!((both - plain).abs() < 0.3, "{late}: {both}, not {plain}");
+        aftercast(&root, &["edit", "repair", "--clean", "0"]);
+    }
+}
+
+fn sound_rendered(root: &Path, dir: &Path) -> PathBuf {
+    aftercast(root, &["edit", "render"]);
+    sound_of(dir)
+}
+
+/// Clicks go, in a pause as in a word, and nothing else does.
+#[test]
+fn clicks_go() {
+    let tmp = tempfile::tempdir().unwrap();
+    let click = "0.35*exp(-mod(n,24000)/4)*cos(1.3*mod(n,24000))*lt(mod(n,24000),14)";
+    let said = |more: &str| {
+        format!(
+            "aevalsrc='0.1*sin(2*PI*220*t)*between(mod(t,2),0.3,1.3)+0.001*(random(0)-0.5){more}':d=12:s=48000"
+        )
+    };
+    let (root, dir) = project(tmp.path(), &said(&format!("+{click}")));
+    assert!(aftercast(&root, &["edit", "repair"]).contains("It clicks"));
+    aftercast(&root, &["edit", "repair", "--clicks"]);
+    let out = sound_rendered(&root, &dir);
+    // What is left of it above the voice.
+    let high = |f: &Path| {
+        let look = "highpass=f=6000,highpass=f=6000,atrim=0.6:11,volumedetect";
+        let said = ffmpeg(&["-i", f.to_str().unwrap(), "-af", look, "-f", "null", "-"]);
+        let (_, db) = said.split_once("max_volume: ").unwrap();
+        db.split(' ').next().unwrap().parse::<f64>().unwrap()
+    };
+    let (out, before) = (high(&out), high(&tmp.path().join("voice.wav")));
+    assert!(before > -20.0 && out < before - 15.0, "{before}, {out}");
+}

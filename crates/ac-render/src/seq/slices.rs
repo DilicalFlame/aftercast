@@ -257,7 +257,7 @@ pub(super) fn paced(rate: f64) -> String {
 }
 
 /// A file's size and time, so the cache sees a file that changed.
-pub(super) fn stamp(p: &Path) -> String {
+pub(crate) fn stamp(p: &Path) -> String {
     fs::metadata(p)
         .map(|m| format!("{} {:?}", m.len(), m.modified().ok()))
         .unwrap_or_default()

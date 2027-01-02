@@ -22,6 +22,7 @@ mod fillers;
 mod finds;
 mod hear;
 mod lines;
+mod takes;
 mod voice;
 mod waits;
 
@@ -29,6 +30,7 @@ pub use fillers::*;
 pub use finds::*;
 pub use hear::*;
 pub use lines::*;
+pub use takes::*;
 pub use voice::*;
 pub use waits::*;
 

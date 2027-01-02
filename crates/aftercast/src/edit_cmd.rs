@@ -9,6 +9,8 @@ use ac_post::fillers::Fillers;
 use ac_post::{Ctx, Words, read_json};
 use ac_render::edit;
 
+mod repair;
+
 use crate::cli::EditAction;
 use crate::error::{AppError, Result};
 
@@ -295,6 +297,7 @@ pub fn run(
             println!("{:.1} LUFS, highest peak {:.1} dB", l.whole, l.peak);
             Ok(0)
         }
+        EditAction::Repair(args) => repair::run(home, &mut ctx, &args).map_err(usage),
         EditAction::Render => {
             let out = crate::board_cmd::sound(home, &mut ctx).map_err(usage)?;
             println!("rendered {}", out.display());

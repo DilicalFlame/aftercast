@@ -78,6 +78,7 @@ mod assets;
 mod elements;
 mod films;
 mod media;
+mod models;
 mod motion;
 mod prefs;
 mod seq;
@@ -251,6 +252,8 @@ fn busy(kind: &str) -> &'static str {
         "assets" => "The library is still being updated",
         "assistant" => "Claude is still working",
         "setup" => "The listening tools are still being downloaded",
+        "take" => "Your voice is still being worked on",
+        "model" => "A model is still being fetched",
         _ => "Another task is still running",
     }
 }
@@ -740,7 +743,7 @@ fn state(app: &App, whole: bool) -> std::result::Result<Value, String> {
             "recorded": duration,
             "tail": tail,
             "length": edit::length(&plan),
-            "voice": ctx.config.post.clean && ctx.media("vocals.flac").exists(),
+            "voice": ctx.media("vocals.flac").exists(),
             "picture": ctx.master().is_ok_and(|m| m.width > 0),
             // A picture to cut videos from (recorded, or made from the timeline), by when it
             // was made, so the page loads it again when it changes; and whether it is small.
@@ -755,7 +758,7 @@ fn state(app: &App, whole: bool) -> std::result::Result<Value, String> {
             "scope": scope.as_ref().map(|i| json!({ "id": i.id, "title": i.title, "span": span, "own": ctx.film().is_some() })),
             "marks": marks(&ctx.place),
             "loudness": cuts.loudness,
-            "heard": sound::heard(&ctx).is_ok_and(|h| h.1),
+            "sound": sound::told(&ctx),
             "loud": ac_render::seq::measured(&ctx),
             "plan": plan,
             "gaps": edit::gaps(c, &removed, duration),

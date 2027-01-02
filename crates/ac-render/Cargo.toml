@@ -13,6 +13,7 @@ ac-core.workspace = true
 ac-library.workspace = true
 ac-post.workspace = true
 serde.workspace = true
+rustfft.workspace = true
 serde_json.workspace = true
 sha2 = "0.11"
 flate2 = "1"

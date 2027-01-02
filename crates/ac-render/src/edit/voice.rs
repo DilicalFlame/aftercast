@@ -2,16 +2,6 @@
 
 use super::*;
 
-/// The sound the edit is cut from: the voice alone (stage `clean`) when it is on, else the
-/// recording.
-pub fn source(ctx: &Ctx) -> Result<PathBuf> {
-    let vocals = ctx.media("vocals.flac");
-    if ctx.config.post.clean && vocals.exists() {
-        return Ok(vocals);
-    }
-    ctx.master_video()
-}
-
 pub fn duration(ctx: &Ctx) -> Result<f64> {
     Ok(ctx.master()?.duration_s)
 }
@@ -143,11 +133,25 @@ pub fn voice(ctx: &mut Ctx) -> Result<PathBuf> {
         "m4a"
     };
     let out = ctx.made(&format!("voice.{ext}"));
-    let time = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
-    if time(&out).is_none_or(|made| time(&file(&ctx.place)).is_some_and(|c| made < c)) {
+    if stale(ctx, &out)? {
         render_to(ctx, &out)?;
+        fs::write(out.with_extension("key"), made_of(ctx)?).map_err(|e| e.to_string())?;
     }
     Ok(out)
+}
+
+/// What sound a voice file was made of.
+fn made_of(ctx: &mut Ctx) -> Result<String> {
+    let source = source(ctx)?;
+    Ok(crate::seq::slices::stamp(&source))
+}
+
+/// Whether the cuts or the sound they are made in changed since `out` was made.
+fn stale(ctx: &mut Ctx, out: &Path) -> Result<bool> {
+    let time = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+    let (made, cuts) = (time(out), time(&file(&ctx.place)));
+    let of = fs::read_to_string(out.with_extension("key"));
+    Ok(made.is_none() || cuts > made || of.is_err() || of.ok() != Some(made_of(ctx)?))
 }
 
 /// The edit's sound as recorded, before the loudness is set: what the timeline's sounds
@@ -159,13 +163,13 @@ pub fn voice_raw(ctx: &mut Ctx) -> Result<(PathBuf, Option<f64>)> {
         return Ok((voice(ctx)?, None));
     };
     let out = ctx.made("voice-raw.m4a");
-    let time = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
-    if time(&out).is_none_or(|made| time(&file(&ctx.place)).is_some_and(|c| made < c)) {
+    if stale(ctx, &out)? {
         let src = source(ctx)?;
         let keep = plan_for(ctx)?;
         let part = out.with_extension("part.m4a");
         concat(ctx, &src, None, &keep, &part, &muted(&cuts), false)?;
         fs::rename(&part, &out).map_err(|e| format!("{}: {e}", out.display()))?;
+        fs::write(out.with_extension("key"), made_of(ctx)?).map_err(|e| e.to_string())?;
     }
     Ok((out, Some(loudness)))
 }

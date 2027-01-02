@@ -26,6 +26,9 @@ pub struct Sequence {
     /// What the voice goes through before it is mixed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub voice_chain: Vec<Step>,
+    /// How much of each take of the voice is heard.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub voice_mix: edit::VoiceMix,
     /// The voice's `gain` (dB) and `pan` where they change, at seconds of the recording.
     #[serde(default, skip_serializing_if = "Points::is_empty")]
     pub voice_keys: Points,
@@ -75,6 +78,7 @@ impl Default for Sequence {
             voice_off: false,
             voice_pan: 0.0,
             voice_chain: Vec::new(),
+            voice_mix: edit::VoiceMix::default(),
             voice_keys: Points::default(),
             room: false,
             whole: Whole::default(),
@@ -341,7 +345,7 @@ pub(super) fn is_yes(v: &bool) -> bool {
     *v
 }
 
-pub(super) fn is_zero(v: &f64) -> bool {
+pub(crate) fn is_zero(v: &f64) -> bool {
     *v == 0.0
 }
 

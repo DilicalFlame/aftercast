@@ -13,8 +13,13 @@ pub struct Step {
     pub values: serde_json::Map<String, serde_json::Value>,
 }
 
-/// The steps there are, in the order a sound goes through them.
-pub const STEPS: [&str; 3] = ["sides", "tone", "even"];
+/// The steps there are, in the order a sound goes through them; before all of them, the
+/// [`Repairs`] of its file.
+pub const STEPS: [&str; 5] = ["hum", "sides", "tone", "ess", "even"];
+/// Hum: the tone of the mains and those above it that are heard.
+const HUMS: u32 = 8;
+/// Where the sharpness of an S begins, in hertz.
+const SHARP: f64 = 5500.0;
 /// The bands of the tone: a low cut, a low shelf, three bells, a high shelf.
 pub const BANDS: [&str; 6] = ["cut", "low", "one", "two", "three", "high"];
 
@@ -61,8 +66,31 @@ impl Step {
         ]
     }
 
-    fn filters(&self, f: &mut String) {
+    /// The one slider of a step, 0 to 1.
+    pub(super) fn amount(&self, plain: f64) -> f64 {
+        self.number("amount").unwrap_or(plain).clamp(0.0, 1.0)
+    }
+
+    /// `n` keeps the names in the graph apart.
+    fn filters(&self, f: &mut String, n: &str) {
         match self.name.as_str() {
+            "hum" => {
+                let (hz, db) = (self.number("hz").unwrap_or(50.0), -40.0 * self.amount(0.8));
+                for k in (1..=HUMS).filter(|_| db != 0.0) {
+                    let hz = hz.clamp(40.0, 70.0) * f64::from(k);
+                    // Three hertz to each side, however deep.
+                    let q = hz / 6.0 / 10_f64.powf(db / 40.0);
+                    let _ = write!(f, ",equalizer=f={hz:.2}:t=q:w={q:.2}:g={db:.2}:r=f64");
+                }
+            }
+            "ess" => {
+                let e = self.ess();
+                let _ = write!(
+                    f,
+                    ",acrossover=split={SHARP}:order=4th[{n}low][{n}high];\n[{n}high]{}[{n}soft];\n[{n}low][{n}soft]amix=inputs=2:normalize=0",
+                    compressor(e)
+                );
+            }
             "sides" => f.push_str(&matrix(self.sides())),
             "tone" => {
                 for name in BANDS {
@@ -79,18 +107,21 @@ impl Step {
                 }
             }
             "even" => {
-                let e = self.even();
-                let _ = write!(
-                    f,
-                    ",acompressor=threshold={:.6}:ratio={:.3}:attack={:.2}:release={:.2}:makeup={:.4}",
-                    factor(e.threshold),
-                    e.ratio,
-                    e.attack,
-                    e.release,
-                    factor(e.makeup),
-                );
+                let _ = write!(f, ",{}", compressor(self.even()));
             }
             _ => {}
+        }
+    }
+
+    /// What holds the sharpness of an S down.
+    fn ess(&self) -> Even {
+        let a = self.amount(0.5);
+        Even {
+            threshold: -24.0 - 20.0 * a,
+            ratio: 1.0 + 7.0 * a,
+            attack: 1.0,
+            release: 60.0,
+            makeup: 0.0,
         }
     }
 
@@ -122,6 +153,17 @@ pub struct Even {
     pub makeup: f64,
 }
 
+fn compressor(e: Even) -> String {
+    format!(
+        "acompressor=threshold={:.6}:ratio={:.3}:attack={:.2}:release={:.2}:makeup={:.4}",
+        factor(e.threshold),
+        e.ratio,
+        e.attack,
+        e.release,
+        factor(e.makeup),
+    )
+}
+
 fn matrix([ll, lr, rl, rr]: Sides) -> String {
     if [ll, lr, rl, rr] == [1.0, 0.0, 0.0, 1.0] {
         return String::new();
@@ -139,11 +181,12 @@ pub(super) fn placed(pan: f64) -> String {
 }
 
 /// The steps of a chain that are on, as ffmpeg has them, each led by a comma.
-pub(super) fn filters(chain: &[Step]) -> String {
+/// `n` keeps the names in the graph apart.
+pub(super) fn filters(chain: &[Step], n: &str) -> String {
     let mut f = String::new();
     for name in STEPS {
         for step in chain.iter().filter(|s| s.on && s.name == name) {
-            step.filters(&mut f);
+            step.filters(&mut f, n);
         }
     }
     f
@@ -185,11 +228,11 @@ fn a_chain_is_written_as_the_page_plays_it() {
     let cases = include_str!("../../../../../app/src/editor/audio/cases.json");
     let cases: Vec<Case> = serde_json::from_str(cases).unwrap();
     for c in cases {
-        assert_eq!(filters(&c.chain), c.filter);
+        assert_eq!(filters(&c.chain, "x"), c.filter);
     }
     let t = tone("cut=80 two=3000:2:1.5").unwrap();
     assert_eq!(
-        filters(&[t]),
+        filters(&[t], "x"),
         ",highpass=f=80.0:t=q:w=0.70711,equalizer=f=3000.0:t=q:w=1.500:g=2.00"
     );
     assert!(tone("middle=3").is_err() && tone("cut").is_err());
