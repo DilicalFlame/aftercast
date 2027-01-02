@@ -60,6 +60,7 @@ mod options;
 mod prepare;
 mod projects;
 mod publish;
+mod queue;
 mod videos;
 
 use chat::*;
@@ -71,6 +72,7 @@ use options::*;
 use prepare::*;
 use projects::*;
 pub use publish::*;
+use queue::*;
 pub(crate) use videos::*;
 
 use crate::error::{AppError, Result};
