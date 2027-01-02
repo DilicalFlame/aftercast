@@ -322,7 +322,16 @@ pub fn run(
         EditAction::Sounds { take, leave, again } => {
             who::sounds(&mut ctx, &take, &leave, again).map_err(usage)
         }
-        EditAction::Render => {
+        EditAction::Presets => {
+            let all = ac_render::export::presets(home);
+            print!("{}", crate::export::list(&all));
+            Ok(0)
+        }
+        EditAction::Render(args) if args.asks() => {
+            crate::export::from_args(home, &mut ctx, args).map_err(usage)?;
+            Ok(0)
+        }
+        EditAction::Render(_) => {
             let out = crate::board_cmd::sound(home, &mut ctx).map_err(usage)?;
             println!("rendered {}", out.display());
             Ok(0)

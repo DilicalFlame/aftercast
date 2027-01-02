@@ -1,0 +1,7 @@
+name = "DNxHR"
+for = "To go on in Avid or Resolve. Very large"
+file = "mov"
+picture = "dnxhr"
+sound = "pcm"
+more = true
+plays = false

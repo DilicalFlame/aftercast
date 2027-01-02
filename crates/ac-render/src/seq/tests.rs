@@ -199,7 +199,7 @@ fn compose_mixes_ducked_music_under_the_voice() {
             Move::None,
         )),
     ];
-    let look = Look::of(&seq, true);
+    let look = Look::of(&Default::default(), &seq, true);
     assert_eq!((look.w, look.h), (640, 360));
     let plan = [seg(0.0, 10.0)];
     let mut g = String::new();

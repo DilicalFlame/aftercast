@@ -48,7 +48,6 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/media/clip/{id}", get(clip_file))
         .route("/api/clip/reverse", axum::routing::post(reverse))
         .route("/media/preview", get(preview))
-        .route("/media/final", get(final_file))
 }
 
 fn modified(p: &Path) -> Option<u64> {
@@ -105,7 +104,6 @@ fn state(app: &App) -> Result<Value, String> {
     // None before there is a recording.
     let ctx = ctx.ok();
     let preview = ctx.as_ref().map(seq::preview_path);
-    let fin = ctx.as_ref().map(seq::out_path);
     Ok(json!({
         "seq": s,
         "board": board,
@@ -117,7 +115,6 @@ fn state(app: &App) -> Result<Value, String> {
             "at": preview.as_deref().and_then(modified),
             "stale": ctx.as_ref().is_none_or(seq::preview_stale),
         },
-        "final": { "at": fin.as_deref().and_then(modified) },
     }))
 }
 
@@ -457,17 +454,10 @@ async fn copied(State(app): State<Arc<App>>, Json(req): Json<CopyReq>) -> Api {
     Ok(Json(json!({})))
 }
 
-#[derive(Deserialize)]
-struct RenderReq {
-    #[serde(default)]
-    draft: bool,
-}
-
-async fn render(State(app): State<Arc<App>>, Json(req): Json<RenderReq>) -> Api {
-    let kind = if req.draft { "preview" } else { "video" };
+async fn render(State(app): State<Arc<App>>) -> Api {
     let home = app.home.clone();
-    app.start(kind, move |ctx| {
-        let (_, missing) = board_cmd::render(&home, ctx, req.draft)?;
+    app.start("preview", move |ctx| {
+        let (_, missing) = board_cmd::preview(&home, ctx)?;
         if missing.is_empty() {
             Ok(())
         } else {
@@ -545,13 +535,6 @@ async fn reverse(State(app): State<Arc<App>>, axum::Json(req): axum::Json<Revers
 async fn preview(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
     match app.ctx() {
         Ok(ctx) => file(&seq::preview_path(&ctx), &headers),
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
-    }
-}
-
-async fn final_file(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
-    match app.ctx() {
-        Ok(ctx) => file(&seq::out_path(&ctx), &headers),
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }

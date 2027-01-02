@@ -19,9 +19,7 @@ pub(crate) fn load_videos(ctx: &Ctx) -> ac_render::Suggestions {
 
 /// The first file of a rendered video (the video itself), when it was rendered.
 pub(super) fn rendered(dir: &Path) -> Option<(ac_render::Meta, PathBuf)> {
-    let meta: ac_render::Meta = ac_post::read_json(&dir.join("meta.json")).ok()?;
-    let file = dir.join(meta.outputs.first()?);
-    file.exists().then_some((meta, file))
+    ac_render::exported(dir, true)
 }
 
 /// The videos cut from the recording, each checked as the renderer checks it (its ranges
@@ -307,6 +305,9 @@ pub(super) struct VideosExportReq {
     /// Only these; none: every video that is new or changed.
     #[serde(default)]
     pub(super) ids: Vec<String>,
+    /// As what; else what YouTube takes.
+    #[serde(default)]
+    pub(super) ask: ac_render::export::Ask,
 }
 
 /// How many videos are encoded at once.
@@ -327,11 +328,12 @@ pub(super) async fn export_videos(
             .map(|i| i.id)
             .collect();
     }
-    let add = |job: &mut Job, ids: &[String]| {
+    let ask = req.ask;
+    let add = move |job: &mut Job, ids: &[String]| {
         for id in ids {
             if !job.batch.iter().any(|e| &e.id == id && e.open()) {
                 job.batch.retain(|e| &e.id != id);
-                job.batch.push(Entry::new(id));
+                job.batch.push(Entry::new(id, ask.clone()));
             }
         }
     };
@@ -365,6 +367,11 @@ pub(super) type Made = Arc<HashMap<String, ac_render::Made>>;
 /// of any asked for since are made.
 pub(super) fn export_batch(app: &Arc<App>) -> std::result::Result<(), String> {
     let ready: Mutex<VecDeque<(String, Made)>> = Mutex::default();
+    let asked = |id: &str| {
+        let job = app.job();
+        let e = job.batch.iter().find(|e| e.id == id);
+        e.map(|e| e.ask.clone()).unwrap_or_default()
+    };
     let stopped = || app.stop.load(Ordering::Relaxed);
     std::thread::scope(|scope| {
         let mut preparing: Option<std::thread::ScopedJoinHandle<'_, ()>> = None;
@@ -384,10 +391,13 @@ pub(super) fn export_batch(app: &Arc<App>) -> std::result::Result<(), String> {
                     e.state = "stopped";
                 }
             }
+            // Those asked for alike go together.
+            let first = job.batch.iter().find(|e| e.state == "waiting");
+            let ask = first.map(|e| e.ask.clone()).unwrap_or_default();
             let waiting: Vec<String> = job
                 .batch
                 .iter()
-                .filter(|e| e.state == "waiting")
+                .filter(|e| e.state == "waiting" && e.ask == ask)
                 .map(|e| e.id.clone())
                 .collect();
             if preparing.is_none() && !waiting.is_empty() {
@@ -396,7 +406,7 @@ pub(super) fn export_batch(app: &Arc<App>) -> std::result::Result<(), String> {
                 }
                 let ready = &ready;
                 preparing = Some(scope.spawn(move || {
-                    let run = std::panic::AssertUnwindSafe(|| prepare_videos(app, &waiting));
+                    let run = std::panic::AssertUnwindSafe(|| prepare_videos(app, &waiting, ask));
                     let made = std::panic::catch_unwind(run).unwrap_or_else(|_| {
                         Err("it crashed: see the log in the project's derived/logs".into())
                     });
@@ -421,7 +431,8 @@ pub(super) fn export_batch(app: &Arc<App>) -> std::result::Result<(), String> {
                     e.state = "making";
                 }
                 scope.spawn(move || {
-                    let run = std::panic::AssertUnwindSafe(|| export_one(app, &id, &made));
+                    let run =
+                        std::panic::AssertUnwindSafe(|| export_one(app, &id, asked(&id), &made));
                     let done = std::panic::catch_unwind(run).unwrap_or_else(|_| {
                         Err("it crashed: see the log in the video's folder".into())
                     });
@@ -547,7 +558,11 @@ pub(super) const PICTURES: f64 = 0.5;
 
 /// A made video that is small, or from before the timeline changed, is made again where
 /// the videos `ids` cut from it, and nowhere else.
-pub(super) fn prepare_videos(app: &Arc<App>, ids: &[String]) -> std::result::Result<Made, String> {
+pub(super) fn prepare_videos(
+    app: &Arc<App>,
+    ids: &[String],
+    ask: ac_render::export::Ask,
+) -> std::result::Result<Made, String> {
     let mut ctx = app.ctx()?;
     ctx.stop = Some(Arc::clone(&app.stop));
     let (tell, mine) = (Arc::clone(app), ids.to_vec());
@@ -558,10 +573,17 @@ pub(super) fn prepare_videos(app: &Arc<App>, ids: &[String]) -> std::result::Res
             });
         }
     }));
-    crate::board_cmd::made_for(&app.home, &mut ctx, ids).map(Arc::new)
+    let plan = crate::export::plan(&app.home, &ctx, &ids[0], ask)?;
+    plan.asked(&mut ctx);
+    crate::board_cmd::made_for(&app.home, &mut ctx, ids, Some(&plan)).map(Arc::new)
 }
 
-pub(super) fn export_one(app: &Arc<App>, id: &str, made: &Made) -> std::result::Result<(), String> {
+pub(super) fn export_one(
+    app: &Arc<App>,
+    id: &str,
+    ask: ac_render::export::Ask,
+    made: &Made,
+) -> std::result::Result<(), String> {
     let mut ctx = app.ctx()?;
     ctx.stop = Some(Arc::clone(&app.stop));
     let (tell, mine) = (Arc::clone(app), id.to_owned());
@@ -571,6 +593,8 @@ pub(super) fn export_one(app: &Arc<App>, id: &str, made: &Made) -> std::result::
         let at = from + (1.0 - from) * fraction;
         entry(&tell, &mine, |e| e.fraction = e.fraction.max(at));
     }));
+    let plan = crate::export::plan(&app.home, &ctx, id, ask)?;
+    plan.asked(&mut ctx);
     let opts = ac_render::Options {
         ids: vec![id.to_owned()],
         dry_run: false,
@@ -580,6 +604,7 @@ pub(super) fn export_one(app: &Arc<App>, id: &str, made: &Made) -> std::result::
         keys: config::KeysOverlay::Burn,
         captions: config::Captions::Burn,
         made: made.as_ref().clone(),
+        export: Some(plan),
     };
     for (c, outcome) in ac_render::run(&mut ctx, &opts)? {
         if let ac_render::Outcome::Failed(why) = outcome {
@@ -781,7 +806,7 @@ pub(super) fn video_file(app: &App, id: &str, thumb: bool, headers: &HeaderMap) 
 
 #[derive(Deserialize)]
 pub(super) struct OutReq {
-    /// "sound", "video" (the whole one), "motion/<name>/<file>", or the id of a short.
+    /// "motion/<name>/<file>", or the id of a video: what was exported of it last.
     pub(super) what: String,
     /// "play" opens it in the computer's own player, "folder" shows where it is.
     pub(super) open: Option<String>,
@@ -793,24 +818,17 @@ pub(super) async fn exported(State(app): State<Arc<App>>, Json(req): Json<OutReq
     let made = |id: &str| {
         let list = load_videos(&ctx);
         let item = list.items.iter().find(|i| i.id == id)?;
-        rendered(&ac_render::out_dir(&ctx.dir, item)).map(|(_, file)| file)
+        ac_render::exported(&ac_render::out_dir(&ctx.dir, item), false)
     };
-    let when = |p: &PathBuf| p.metadata().and_then(|m| m.modified()).ok();
-    let path = match req.what.as_str() {
-        "sound" => Some(edit::out_path(&ctx)),
-        // Made from the timeline, or cut from the recording: the later of the two.
-        "video" => [Some(ac_render::seq::out_path(&ctx)), made("full")]
-            .into_iter()
-            .flatten()
-            .filter(|p| p.is_file())
-            .max_by_key(when),
-        id => match id.strip_prefix("motion/") {
-            Some(at) => motion::made(&app, at),
-            None => made(id),
+    let (meta, path) = match req.what.strip_prefix("motion/") {
+        Some(at) => (None, motion::made(&app, at)),
+        None => match made(&req.what) {
+            Some((meta, path)) => (Some(meta), Some(path)),
+            None => (None, None),
         },
-    }
-    .filter(|p| p.is_file())
-    .ok_or_else(|| refuse("It is not exported yet"))?;
+    };
+    let path = path.filter(|p| p.is_file());
+    let path = path.ok_or_else(|| refuse("It is not exported yet"))?;
     match req.open.as_deref() {
         Some("play") => open::that_detached(&path).map_err(refuse)?,
         Some("folder") => {
@@ -818,8 +836,22 @@ pub(super) async fn exported(State(app): State<Arc<App>>, Json(req): Json<OutReq
         }
         _ => {}
     }
-    let bytes = path.metadata().map_or(0, |m| m.len());
-    Ok(Json(json!({ "path": path, "bytes": bytes })))
+    // Of several files all of them.
+    let size = |p: &Path| p.metadata().map_or(0, |m| m.len());
+    let bytes = match path.parent().filter(|p| {
+        p.starts_with(ctx.dir.join("out"))
+            && p.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("tracks"))
+            || p.ends_with("pictures")
+    }) {
+        Some(dir) => fs::read_dir(dir).map_or(0, |d| d.flatten().map(|e| size(&e.path())).sum()),
+        None => size(&path),
+    };
+    let encoder = meta.as_ref().map(|m| m.encoder.clone());
+    let warnings = meta.map(|m| m.warnings);
+    Ok(Json(
+        json!({ "path": path, "bytes": bytes, "encoder": encoder, "warnings": warnings }),
+    ))
 }
 
 pub(super) async fn video_out(

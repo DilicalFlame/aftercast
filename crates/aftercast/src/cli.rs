@@ -781,8 +781,64 @@ pub enum EditAction {
         #[arg(long)]
         again: bool,
     },
-    /// Render out/ again from the source and the edits
-    Render,
+    /// Render out/ again from the source and the edits; with a preset or a part, export the video
+    /// as the app does
+    Render(ExportArgs),
+    /// What an export can be: the presets, and your own (<home>/presets/*.toml)
+    Presets,
+}
+
+/// An export: what is not said is as the preset has it.
+#[derive(Debug, Args, Default)]
+pub struct ExportArgs {
+    /// One of `aftercast edit presets`, e.g. youtube, send, podcast, prores, wav
+    #[arg(long)]
+    pub preset: Option<String>,
+    /// The video to export, by its number (default: the whole one)
+    #[arg(long, value_name = "ID")]
+    pub video: Option<String>,
+    /// Only from here, in seconds of the video
+    #[arg(long, value_name = "SECONDS")]
+    pub from: Option<f64>,
+    /// Only up to here
+    #[arg(long, value_name = "SECONDS")]
+    pub to: Option<f64>,
+    /// One picture: the frame at --from
+    #[arg(long, requires = "from", conflicts_with = "to")]
+    pub frame: bool,
+    /// The voice and each track as a WAV of its own
+    #[arg(long)]
+    pub tracks: bool,
+    /// The short side in pixels, e.g. 720
+    #[arg(long, value_name = "PIXELS")]
+    pub size: Option<u32>,
+    #[arg(long)]
+    pub fps: Option<f64>,
+    /// 1 to 51, lower is finer and larger
+    #[arg(long)]
+    pub quality: Option<u32>,
+    /// At most so many kilobits a second
+    #[arg(long, value_name = "KBITS")]
+    pub rate: Option<u32>,
+    #[arg(long)]
+    pub title: Option<String>,
+    /// Who made it
+    #[arg(long)]
+    pub maker: Option<String>,
+    /// Where: not written unless you say it
+    #[arg(long)]
+    pub place: Option<String>,
+    #[arg(long)]
+    pub licence: Option<String>,
+    /// Without the chapters in the file
+    #[arg(long)]
+    pub no_chapters: bool,
+    /// Made again even where nothing changed
+    #[arg(long)]
+    pub again: bool,
+    /// Only say how large it will be and how long it takes
+    #[arg(long)]
+    pub guess: bool,
 }
 
 /// Who puts lines into another language.

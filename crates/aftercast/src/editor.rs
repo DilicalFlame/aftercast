@@ -52,6 +52,7 @@ use tower::ServiceExt;
 
 mod chat;
 mod cuts;
+mod export;
 mod files;
 mod find;
 mod languages;
@@ -230,12 +231,16 @@ struct Entry {
     state: &'static str,
     fraction: f64,
     error: Option<String>,
+    /// As what it is exported.
+    #[serde(skip)]
+    ask: ac_render::export::Ask,
 }
 
 impl Entry {
-    fn new(id: &str) -> Self {
+    fn new(id: &str, ask: ac_render::export::Ask) -> Self {
         Self {
             id: id.to_owned(),
+            ask,
             state: "waiting",
             fraction: 0.0,
             error: None,

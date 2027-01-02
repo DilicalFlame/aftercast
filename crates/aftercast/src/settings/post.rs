@@ -293,13 +293,14 @@ pub(super) fn rows() -> Vec<Setting> {
             "Clips",
             "render.encoder",
             "Video encoder",
-            "h264_nvenc (NVIDIA) or libx264.",
-            Choice(&["h264_nvenc", "libx264"]),
+            "auto: the graphics card where it can, else the processor, which is slower and a little finer.",
+            Choice(&["auto", "card", "processor"]),
             NextPost,
             |c| {
                 text(match c.render.encoder {
-                    Encoder::H264Nvenc => "h264_nvenc",
-                    Encoder::Libx264 => "libx264",
+                    Encoder::Auto => "auto",
+                    Encoder::Card => "card",
+                    Encoder::Processor => "processor",
                 })
             },
         ),

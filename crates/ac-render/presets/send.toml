@@ -1,0 +1,8 @@
+name = "Small to send"
+for = "720p, for a chat or a mail"
+file = "mp4"
+picture = "h264"
+quality = 27
+rate = 2500
+size = 720
+sound_rate = 128

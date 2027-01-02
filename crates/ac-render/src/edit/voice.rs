@@ -65,6 +65,11 @@ pub fn set_loudness(dir: &Path, lufs: Option<f64>) -> Result<()> {
     save(dir, &cuts)
 }
 
+/// How loud the project is wanted: as it says itself, else as the export at hand does.
+pub(crate) fn wanted(ctx: &Ctx, cuts: &Cuts) -> Option<f64> {
+    (cuts.loudness).or(ctx.config.render.asked.loudness)
+}
+
 /// [`set_pauses`], then renders `out/` again.
 pub fn set_pause(ctx: &mut Ctx, max_s: Option<f64>, speed: Option<f64>) -> Result<PathBuf> {
     set_pauses(&ctx.place, max_s, speed)?;
@@ -159,7 +164,7 @@ fn stale(ctx: &mut Ctx, out: &Path) -> Result<bool> {
 /// loudness is set on the mix.
 pub fn voice_raw(ctx: &mut Ctx) -> Result<(PathBuf, Option<f64>)> {
     let cuts = load(&ctx.place)?;
-    let Some(loudness) = cuts.loudness else {
+    let Some(loudness) = wanted(ctx, &cuts) else {
         return Ok((voice(ctx)?, None));
     };
     let out = ctx.made("voice-raw.m4a");
@@ -194,14 +199,14 @@ pub(super) fn render_to(ctx: &mut Ctx, out: &Path) -> Result<()> {
     let muted = muted(&cuts);
     // As loud as it is wanted: whole first, so that it is packed once.
     let raw = part.with_extension("raw.mp4"); // an m4a may not hold flac
-    let done = match cuts.loudness {
+    let done = match wanted(ctx, &cuts) {
         None => concat(ctx, &src, picture, &keep, &part, &muted, false),
         Some(l) => (ctx.part(0.0, 0.6, |ctx| {
             concat(ctx, &src, picture, &keep, &raw, &muted, true)
         }))
         .and_then(|()| {
             ctx.begin_task("edit", ctx.derived("logs/edit.log"));
-            let of = (length(&keep), "192k");
+            let of = (length(&keep), &["aac", "-b:a", "192k"][..]);
             let r = ctx.part(0.6, 1.0, |ctx| {
                 crate::seq::bring(ctx, (&raw, 0.0), l, &part, of)
             });

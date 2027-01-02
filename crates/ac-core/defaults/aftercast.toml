@@ -279,8 +279,10 @@ groq_keys = "keyring:groq"
 groq_text_model = "openai/gpt-oss-120b"
 
 [render]
-encoder = "h264_nvenc"          # h264_nvenc | libx264
+encoder = "auto"                # auto | card (the graphics card) | processor (slower, a little finer)
 cq = 21
+maker = ""                      # who made it, written into every export
+licence = ""                    # e.g. "CC BY 4.0", written into every export
 pad_start_ms = 250
 pad_end_ms = 400
 short_max_s = 60

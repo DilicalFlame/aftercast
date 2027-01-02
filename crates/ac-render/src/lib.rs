@@ -20,11 +20,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use ac_core::config::{self, Captions, Encoder, KeysOverlay};
+use ac_core::config::{self, Captions, KeysOverlay};
 use ac_post::{Ctx, SegmentKind, Segments, Word, Words, overlap, read_json, tool, write_json};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+pub mod export;
 mod make;
 mod timeline;
 mod upright;
@@ -47,6 +48,8 @@ pub const MUTE_ABOVE: f64 = 4.0;
 const VIDEO: &str = "clip.mp4";
 /// What an item of an audio-only master (a podcast, a voice-over) renders to.
 const AUDIO: &str = "clip.m4a";
+/// What an export makes on the way to its file.
+const FILM: &str = "film.mkv";
 /// The words to paste when the video is uploaded: title, description, tags.
 const UPLOAD: &str = "upload.txt";
 const OUTPUTS: [&str; 10] = [
@@ -510,6 +513,8 @@ pub struct Options {
     /// What the videos are made with, by the video that has its own timeline; "" is the
     /// project's, for all the others.
     pub made: std::collections::HashMap<String, Made>,
+    /// The file wanted, and the part of the video; none: an MP4 of all of it by the settings.
+    pub export: Option<export::Plan>,
 }
 
 #[derive(Clone, Default)]
@@ -585,6 +590,12 @@ pub struct Meta {
     /// The timeline that was laid over it (see [`seq::added`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline: Option<String>,
+    /// What was asked of it; none: made by the settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub export: Option<export::Ask>,
+    /// What packed the picture, as ffmpeg calls it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub encoder: String,
 }
 
 /// Validates the suggestions and renders the selected items. A failing item does not stop
@@ -685,7 +696,8 @@ pub fn plan_at(ctx: &Ctx, place: &Path) -> Option<Vec<edit::Seg>> {
     // A video's own says what plays without the lines too: they only tell its pauses.
     let lines = read_json::<edit::Chunks>(&ctx.derived("chunks.json")).map(|c| c.chunks);
     let lines = match lines {
-        Err(_) if !seq::films::own(place) => return None,
+        // Not listened to yet. Where it was, and nothing is said, it plays as it is.
+        Err(_) if !seq::films::own(place) && !ctx.derived("words.json").exists() => return None,
         lines => lines.unwrap_or_default(),
     };
     let hundredth = |t: f64| (t * 100.0).round() / 100.0;
@@ -762,7 +774,17 @@ fn ranges(plan: &[edit::Seg], old: &[Range]) -> Vec<Range> {
 /// The videos as `ai/suggestions.json` has them, the full one and those with a timeline of their
 /// own brought up to date, each checked.
 fn listed(ctx: &Ctx) -> Result<(Vec<Checked>, Timeline)> {
-    let list: Suggestions = read_json(&ctx.dir.join(LIST))?;
+    // Where no video was ever listed there is the full one all the same.
+    let list = match ctx.dir.join(LIST) {
+        path if path.exists() => read_json(&path)?,
+        _ => Suggestions {
+            schema_version: 1,
+            session: ctx.session.name(),
+            generated_by: None,
+            generated_at: None,
+            items: Vec::new(),
+        },
+    };
     these(ctx, list)
 }
 
@@ -787,23 +809,12 @@ fn these(ctx: &Ctx, mut list: Suggestions) -> Result<(Vec<Checked>, Timeline)> {
 
 /// Video `id`, checked; refused with what is wrong with it.
 pub fn checked(ctx: &Ctx, id: &str) -> Result<Checked> {
-    // Where no video was ever listed there is the full one all the same.
-    let all = match ctx.dir.join(LIST).exists() {
-        true => listed(ctx)?,
-        false => these(
-            ctx,
-            Suggestions {
-                schema_version: 1,
-                session: ctx.session.name(),
-                generated_by: None,
-                generated_at: None,
-                items: Vec::new(),
-            },
-        )?,
-    };
-    let all = all.0;
+    let all = listed(ctx)?.0;
     let c = all.into_iter().find(|c| c.item.id == id);
-    let c = c.ok_or_else(|| format!("There is no video {id}"))?;
+    let c = c.ok_or_else(|| match id {
+        FULL => "The recording is not listened to yet: `aftercast post` does that".to_owned(),
+        _ => format!("There is no video {id}"),
+    })?;
     match c.errors.is_empty() {
         true => Ok(c),
         false => Err(c.errors.join("; ")),
@@ -811,7 +822,13 @@ pub fn checked(ctx: &Ctx, id: &str) -> Result<Checked> {
 }
 
 pub fn run(ctx: &mut Ctx, opts: &Options) -> Result<Vec<(Checked, Outcome)>> {
-    let (all, tl) = listed(ctx)?;
+    if opts.export.is_none() && !ctx.dir.join(LIST).exists() {
+        read_json::<Suggestions>(&ctx.dir.join(LIST))?; // says that it is missing
+    }
+    let (mut all, tl) = listed(ctx)?;
+    if opts.export.is_none() && !ctx.derived("chunks.json").exists() {
+        all.retain(|c| c.item.kind != Kind::Full); // only there to be asked for by name
+    }
     if let Some(id) = (opts.ids.iter()).find(|id| !all.iter().any(|c| &c.item.id == *id)) {
         return Err(format!("no item {id} in ai/suggestions.json"));
     }
@@ -846,13 +863,38 @@ pub fn place_of(ctx: &Ctx, id: &str) -> PathBuf {
 }
 
 /// The seconds of the recording the videos `ids` (empty: all) are cut from.
-pub fn cuts(ctx: &mut Ctx, ids: &[String]) -> Result<Vec<(f64, f64)>> {
-    Ok(listed(ctx)?
-        .0
+pub fn cuts(ctx: &mut Ctx, ids: &[String], plan: Option<&export::Plan>) -> Result<Vec<(f64, f64)>> {
+    let all = listed(ctx)?.0;
+    // Only the part an export is of.
+    let part = |c: Checked| match plan {
+        Some(p) => p.within(&c).unwrap_or(c),
+        None => c,
+    };
+    Ok(all
         .into_iter()
         .filter(|c| c.errors.is_empty() && (ids.is_empty() || ids.contains(&c.item.id)))
+        .map(part)
         .flat_map(|c| c.cuts.into_iter().map(|k| (k.start, k.end)))
         .collect())
+}
+
+/// What was exported of a video last, from its folder and those of the presets in it: what was
+/// written beside it, and the file. `whole`: not a part of it, a picture or its tracks.
+pub fn exported(dir: &Path, whole: bool) -> Option<(Meta, PathBuf)> {
+    let under = fs::read_dir(dir).into_iter().flatten().flatten();
+    let under = under.map(|e| e.path()).filter(|p| p.is_dir());
+    let of = |dir: PathBuf| {
+        let path = dir.join("meta.json");
+        let meta: Meta = read_json(&path).ok()?;
+        let file = dir.join(meta.outputs.first()?);
+        let part = (meta.export.as_ref())
+            .is_some_and(|e| e.from.is_some() || e.to.is_some() || e.tracks || e.frame);
+        let when = fs::metadata(path).and_then(|m| m.modified()).ok();
+        (file.exists() && !(whole && part)).then_some((when, meta, file))
+    };
+    let all = std::iter::once(dir.to_owned()).chain(under).filter_map(of);
+    let (_, meta, file) = all.max_by_key(|x| x.0)?;
+    Some((meta, file))
 }
 
 /// `out/<kind>s/<id>_<slug>/` of an item.

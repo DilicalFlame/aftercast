@@ -238,7 +238,7 @@ fn default_file_parses() {
     assert!(c.capture.secret_patterns[1].is_match(&format!("ghp_{}", "a".repeat(36))));
     assert_eq!(c.post.transcriber, Transcriber::Groq);
     assert_eq!(c.post.groq_text_model, "openai/gpt-oss-120b");
-    assert_eq!(c.render.encoder, Encoder::H264Nvenc);
+    assert_eq!(c.render.encoder, Encoder::Auto);
     assert_eq!(c.youtube.bot_profile, None);
 }
 

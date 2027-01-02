@@ -1,0 +1,5 @@
+name = "FLAC"
+for = "The sound as it was mixed, in half the space"
+file = "flac"
+sound = "flac"
+more = true

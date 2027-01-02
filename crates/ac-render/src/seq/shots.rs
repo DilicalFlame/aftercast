@@ -186,18 +186,21 @@ pub struct Look {
     pub draft: bool,
     /// Filters over the finished picture, at the times of the video; none: empty.
     pub burn: String,
+    /// How the picture is packed; none: by the settings.
+    pub codec: Option<Vec<String>>,
 }
 
 impl Look {
-    pub fn of(seq: &Sequence, draft: bool) -> Self {
-        let [w, h] = seq.size;
+    pub fn of(asked: &ac_core::config::Asked, seq: &Sequence, draft: bool) -> Self {
+        let [w, h] = asked.size.filter(|_| !draft).unwrap_or(seq.size);
         if !draft {
             return Self {
                 w,
                 h,
-                fps: seq.fps,
+                fps: asked.fps.unwrap_or(seq.fps),
                 draft,
                 burn: String::new(),
+                codec: None,
             };
         }
         // 360 lines high, in the frame's shape.
@@ -208,6 +211,7 @@ impl Look {
             fps: seq.fps.min(30.0),
             draft,
             burn: String::new(),
+            codec: None,
         }
     }
 
@@ -217,18 +221,13 @@ impl Look {
         if self.draft { 4 } else { 2 }
     }
 
-    /// On `render.encoder`, the GPU unless it says otherwise; a draft smaller and rougher.
+    /// By the settings, unless an export has its own; a draft smaller and rougher.
     pub(super) fn codec(&self, ctx: &Ctx) -> Vec<String> {
-        if !self.draft {
-            return crate::video_codec(ctx);
+        use crate::export::{Codec, encoders};
+        match &self.codec {
+            _ if self.draft => encoders::args(ctx, Codec::H264, 31, None, true),
+            Some(own) => own.clone(),
+            None => crate::video_codec(ctx),
         }
-        let args: &[&str] = match ctx.config.render.encoder {
-            Encoder::H264Nvenc => &["-c:v", "h264_nvenc", "-preset", "p1", "-cq", "32"],
-            Encoder::Libx264 => &["-c:v", "libx264", "-preset", "veryfast", "-crf", "30"],
-        };
-        args.iter()
-            .chain(&["-pix_fmt", "yuv420p"])
-            .map(|a| (*a).to_owned())
-            .collect()
     }
 }

@@ -50,7 +50,11 @@ fn project_of(tmp: &Path, recording: &Path) -> (PathBuf, PathBuf) {
     let config = root.join("aftercast.toml");
     let toml = fs::read_to_string(&config).unwrap();
     let toml = toml.replace("\nclean = true", "\nclean = false");
-    fs::write(&config, toml.replace("\"h264_nvenc\" ", "\"libx264\" ")).unwrap();
+    fs::write(
+        &config,
+        toml.replace("encoder = \"auto\"", "encoder = \"processor\""),
+    )
+    .unwrap();
     let recording = recording.to_str().unwrap();
     aftercast(&root, &["project", "new", "--title", "Cut", recording]);
     let words = tmp.join("words.json");
@@ -74,10 +78,8 @@ fn aftercast(root: &Path, args: &[&str]) -> String {
 }
 
 fn video(dir: &Path) -> PathBuf {
-    let out = fs::read_dir(dir.join("out")).unwrap();
-    let mut files = out.map(|e| e.unwrap().path());
-    let found = files.find(|p| p.extension().is_some_and(|x| x == "mp4"));
-    found.unwrap()
+    let full = fs::read_dir(dir.join("out/fulls")).unwrap().next().unwrap();
+    full.unwrap().path().join("clip.mp4")
 }
 
 /// A "word" of 0.3 s in every second of the recording, and a video put in at 3.7 s, for which
@@ -552,9 +554,11 @@ fn a_short_is_the_same_with_a_timeline_of_its_own() {
         }
         let (a, b) = (heard(&before, tmp.path()), heard(&out("001"), tmp.path()));
         let loud = |v: &[f64]| (v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64).sqrt();
+        // A tenth of a second at a time. What is sped up (`atempo`) may begin a window of it,
+        // some 20 ms, earlier or later: that is as loud as this where a tone begins.
         for (x, y) in a.chunks(1600).zip(b.chunks(1600)) {
             assert!(
-                (loud(x) - loud(y)).abs() < 0.02,
+                (loud(x) - loud(y)).abs() < 0.035,
                 "{filmed}: {} {}",
                 loud(x),
                 loud(y)
@@ -1005,4 +1009,108 @@ fn clicks_go() {
     };
     let (out, before) = (high(&out), high(&tmp.path().join("voice.wav")));
     assert!(before > -20.0 && out < before - 15.0, "{before}, {out}");
+}
+
+fn probed(file: &Path, what: &str) -> String {
+    let mut c = Command::new("ffprobe");
+    c.args([
+        "-v",
+        "error",
+        "-show_entries",
+        what,
+        "-of",
+        "default=nw=1:nk=1",
+    ]);
+    ok(c.arg(file))
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn every_preset_makes_the_file_it_says_and_no_other() {
+    let tmp = tempfile::tempdir().unwrap();
+    let film = tmp.path().join("film.mp4");
+    let film = film.to_str().unwrap();
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=640x360:r=30:d=3",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=440:d=3",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        film,
+    ]);
+    let (root, dir) = project_of(tmp.path(), Path::new(film));
+    let export = |args: &[&str]| {
+        let said = aftercast(&root, &[&["edit", "render"], args].concat());
+        PathBuf::from(said.lines().last().unwrap())
+    };
+    for (preset, file, picture, sound) in [
+        ("youtube", "clip.mp4", "h264", "aac"),
+        ("podcast", "clip.m4a", "", "aac"),
+        ("send", "clip.mp4", "h264", "aac"),
+        ("h265", "clip.mp4", "hevc", "aac"),
+        ("webm", "clip.webm", "vp9", "opus"),
+        ("mkv", "clip.mkv", "h264", "flac"),
+        ("prores", "clip.mov", "prores", "pcm_s24le"),
+        ("dnxhr", "clip.mov", "dnxhd", "pcm_s24le"),
+        ("gif", "clip.gif", "gif", ""),
+        ("pictures", "00001.png", "png", ""),
+        ("wav", "clip.wav", "", "pcm_s24le"),
+        ("flac", "clip.flac", "", "flac"),
+        ("mp3", "clip.mp3", "", "mp3"),
+    ] {
+        let out = export(&["--preset", preset, "--title", "समुद्र"]);
+        assert_eq!(out.file_name().unwrap(), file, "{preset}");
+        let codecs = [picture, sound].map(str::to_owned);
+        let codecs = codecs.into_iter().filter(|c| !c.is_empty());
+        let codecs: Vec<String> = codecs.collect();
+        assert_eq!(
+            probed(&out, "stream=codec_name"),
+            codecs.join(" "),
+            "{preset}"
+        );
+        if !["gif", "pictures"].contains(&preset) {
+            let title = probed(&out, "format_tags=title");
+            let title = if title.is_empty() {
+                probed(&out, "stream_tags=title")
+            } else {
+                title
+            };
+            assert_eq!(title, "समुद्र", "{preset}");
+        }
+        if preset == "send" {
+            assert_eq!(probed(&out, "stream=width,height"), "640 360");
+        }
+        // The one file, and nothing that was made on the way.
+        let here = fs::read_dir(out.parent().unwrap()).unwrap();
+        let clips = here.map(|e| e.unwrap().file_name().into_string().unwrap());
+        let clips: Vec<String> = clips
+            .filter(|n| n.starts_with("clip.") || n.starts_with("film."))
+            .collect();
+        assert_eq!(
+            clips.len(),
+            usize::from(preset != "pictures"),
+            "{preset}: {clips:?}"
+        );
+    }
+    // A part begins with the frame it begins at, and one picture is that frame.
+    let whole = video(&dir);
+    let part = export(&["--from", "1.5", "--to", "2.5"]);
+    let long: f64 = probed(&part, "format=duration").parse().unwrap();
+    assert!((long - 1.0).abs() < 0.05, "{long}");
+    let want = frame(&whole, 1.5, tmp.path().join("want.png"));
+    let first = frame(&part, 0.0, tmp.path().join("first.png"));
+    assert!(alike(&want, &first) > 30.0, "{}", alike(&want, &first));
+    let one = export(&["--from", "1.5", "--frame"]);
+    assert!(alike(&want, &one) > 30.0, "{}", alike(&want, &one));
 }

@@ -1,0 +1,6 @@
+name = "Podcast"
+for = "Sound alone, as loud as podcasts are"
+file = "m4a"
+sound = "aac"
+sound_rate = 128
+loudness = -16.0

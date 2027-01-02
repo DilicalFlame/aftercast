@@ -715,6 +715,7 @@ fn render(mut o: Open, args: &Value) -> R<Value> {
         // ponytail: no library here, so the timeline's pictures and sounds are left out and
         // named in the warnings; give the server the catalog if it renders such a project.
         made: Default::default(),
+        export: None,
     };
     // ponytail: no progress notifications; the call returns when every item is done.
     let report = ac_render::run(&mut o.ctx, &opts)?;

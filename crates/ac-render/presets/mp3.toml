@@ -1,0 +1,6 @@
+name = "MP3"
+for = "Sound that plays everywhere"
+file = "mp3"
+sound = "mp3"
+sound_rate = 192
+more = true

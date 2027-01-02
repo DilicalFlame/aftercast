@@ -3,6 +3,7 @@
 use super::*;
 use std::collections::HashMap;
 
+mod apart;
 mod chain;
 mod duck;
 mod loud;
@@ -10,6 +11,7 @@ mod needs;
 mod places;
 mod repairs;
 mod room;
+pub use apart::tracks_apart;
 pub(crate) use chain::STEREO;
 pub use chain::{BANDS, Even, STEPS, Step, factor, step, tone};
 pub use duck::Ducking;
@@ -212,11 +214,20 @@ pub(super) fn sound(
             };
             let _ = writeln!(
                 g,
-                "amovie={}{}{}{},atrim=start={:.3}:duration={:.3},asetpts=PTS-STARTPTS,aresample=48000,{STEREO}{}{}{first}{}{}{last},adelay={ms}:all=1[s{n}];",
+                "amovie={}{}{}{}{},atrim=start={:.3}:duration={:.3},asetpts=PTS-STARTPTS,aresample=48000,{STEREO}{}{}{first}{}{}{last},adelay={ms}:all=1[s{n}];",
                 quoted(&m.path),
                 if c.repeat { ":loop=0" } else { "" },
                 (m.read.sound).map_or(String::new(), |n| format!(":s=a\\\\:{n}")),
                 if c.repeat { ROUND } else { "" },
+                // An MP3 begins a little late by its own count: what its coder put before it.
+                match m
+                    .path
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("mp3"))
+                {
+                    true => ",asetpts=PTS-STARTPTS",
+                    false => "",
+                },
                 m.from,
                 dur * rate,
                 Repairs::of(&c.chain).within(m.from),
@@ -291,7 +302,7 @@ pub(super) fn sound(
     );
     let end = match measured {
         true => format!("volume={:.5}", chain::factor(-loud::ROOM)),
-        false => "alimiter=limit=0.95:level=0".to_owned(),
+        false => "alimiter=limit=0.95:level=0:latency=1".to_owned(),
     };
     let _ = write!(
         g,
@@ -319,7 +330,7 @@ pub fn mix(
     voice: Option<(PathBuf, Option<f64>)>,
     resolve: &dyn Fn(&Clip) -> Option<Media>,
 ) -> Result<Vec<String>> {
-    let mut seq = load(&ctx.place)?.sounded();
+    let mut seq = part::for_plan(ctx, plan)?;
     let audio: Vec<String> = on(&seq)
         .filter(|(_, k)| *k == TrackKind::Audio)
         .map(|(c, _)| c.id.clone())
@@ -331,7 +342,8 @@ pub fn mix(
     let (media, missing) = prepare(ctx, &seq, seq.size[0], resolve)?;
     let length = edit::length(plan);
     // Beside the video it is for: several export at once.
-    let audio = file.with_extension("mix.m4a");
+    let (packed, ext) = sound_codec(ctx);
+    let audio = file.with_extension(format!("mix.{ext}"));
     let (from, loudness) = match &voice {
         Some((v, l)) => (v.as_path(), *l),
         None => (file, None),
@@ -339,11 +351,11 @@ pub fn mix(
     ctx.begin_task("export", ctx.derived("logs/seq.log"));
     let of = (&seq, plan, length);
     let r = (ctx.part(0.0, 0.9, |ctx| {
-        mixed(ctx, of, &media, from, loudness, "192k", &audio)
+        mixed(ctx, of, &media, from, loudness, packed, &audio)
     }))
     .and_then(|()| ctx.part(0.9, 1.0, |ctx| mux(ctx, file, &audio, length, file)));
     ctx.end();
-    for gone in ["m4a", "key", "filter"] {
+    for gone in [ext, "key", "filter"] {
         let _ = fs::remove_file(audio.with_extension(gone));
     }
     r?;
@@ -358,7 +370,7 @@ pub(super) fn mixed(
     media: &[Option<(Media, Fit, Move)>],
     voice: &Path,
     loudness: Option<f64>,
-    bitrate: &str,
+    packed: &[&str],
     out: &Path,
 ) -> Result<()> {
     let mut graph = String::new();
@@ -367,7 +379,7 @@ pub(super) fn mixed(
     // Mixed already, of the same sounds: a short exported after the whole video.
     let plays: Vec<String> = media.iter().flatten().map(|m| stamp(&m.0.path)).collect();
     let key = hash(&format!(
-        "{graph} {bitrate} {loudness:?} {} {plays:?}",
+        "{graph} {packed:?} {loudness:?} {} {plays:?}",
         stamp(voice)
     ));
     let known = out.with_extension("key");
@@ -376,7 +388,7 @@ pub(super) fn mixed(
     }
     let _ = fs::remove_file(&known);
     match loudness {
-        None => blend(ctx, of, media, voice, false, &["aac", "-b:a", bitrate], out)?,
+        None => blend(ctx, of, media, voice, false, packed, out)?,
         Some(target) => {
             let raw = out.with_extension("flac");
             let made = (ctx.part(0.0, 0.4, |ctx| {
@@ -384,7 +396,7 @@ pub(super) fn mixed(
             }))
             .and_then(|()| {
                 ctx.part(0.4, 1.0, |ctx| {
-                    loud::bring(ctx, (&raw, loud::ROOM), target, out, (of.2, bitrate))
+                    loud::bring(ctx, (&raw, loud::ROOM), target, out, (of.2, packed))
                 })
             });
             let _ = fs::remove_file(&raw);

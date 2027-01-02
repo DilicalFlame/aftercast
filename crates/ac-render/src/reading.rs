@@ -73,7 +73,7 @@ fn read(all: &[subs::Caption], cuts: &[Cut], limits: [f64; 2]) -> Vec<Read> {
 }
 
 /// A second of the video as one of the recording.
-fn recorded(cuts: &[Cut], t: f64) -> f64 {
+pub(crate) fn recorded(cuts: &[Cut], t: f64) -> f64 {
     let mut off = 0.0;
     for c in cuts {
         if t < off + c.out_len() {

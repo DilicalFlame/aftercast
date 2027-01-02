@@ -1,0 +1,5 @@
+name = "WAV"
+for = "The sound as it was mixed, for any program"
+file = "wav"
+sound = "pcm"
+more = true

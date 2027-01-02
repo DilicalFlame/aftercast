@@ -90,8 +90,13 @@ fn own_captions(ctx: &Ctx) -> std::collections::HashMap<String, Vec<subs::Own>> 
 impl Timeline {
     pub fn load(ctx: &Ctx) -> Result<Self> {
         let master = ctx.master()?;
-        let segments: Segments = read_json(&ctx.derived("segments.json"))
-            .map_err(|e| format!("{e} (run aftercast post first)"))?;
+        let path = ctx.derived("segments.json");
+        // A project with its lines may have none: nothing was found in it to leave out.
+        let none = !path.exists() && ctx.derived("chunks.json").exists();
+        let segments: Segments = match none {
+            true => serde_json::from_str(r#"{"totals":{},"segments":[]}"#).expect("a list"),
+            false => read_json(&path).map_err(|e| format!("{e} (run aftercast post first)"))?,
+        };
         let of = |kind| {
             segments
                 .segments

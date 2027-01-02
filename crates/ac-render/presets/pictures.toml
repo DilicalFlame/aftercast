@@ -1,0 +1,7 @@
+name = "Pictures in a row"
+for = "A PNG of every frame, in a folder"
+file = "png"
+picture = "pictures"
+sound = "none"
+more = true
+plays = false

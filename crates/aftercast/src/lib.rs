@@ -9,6 +9,7 @@ mod doctor;
 mod edit_cmd;
 pub mod editor;
 pub mod error;
+mod export;
 mod favorites;
 mod fetch;
 pub mod links;
@@ -142,6 +143,7 @@ fn run(cli: Cli) -> Result<u8> {
             let config = Config::load(&config_path)?;
             let opts = ac_render::Options {
                 made: Default::default(),
+                export: None,
                 ids,
                 dry_run,
                 force,

@@ -1,0 +1,7 @@
+name = "MKV"
+for = "The same picture as MP4, with the sound as it was mixed"
+file = "mkv"
+picture = "h264"
+sound = "flac"
+more = true
+plays = false

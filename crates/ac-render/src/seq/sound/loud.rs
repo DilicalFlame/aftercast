@@ -54,7 +54,7 @@ pub(crate) fn bring(
     (file, room): (&Path, f64),
     target: f64,
     out: &Path,
-    (length, bitrate): (f64, &str),
+    (length, packed): (f64, &[&str]),
 ) -> Result<(Loud, Loud)> {
     let was = ctx.part(0.0, 0.3, |ctx| measure(ctx, file, "", length))?;
     // Silence stays silence.
@@ -69,7 +69,7 @@ pub(crate) fn bring(
     };
     let limited = |gain: f64| {
         format!(
-            "volume={gain:.2}dB,aresample=192000,alimiter=limit={:.4}:level=0:attack=5:release=60,aresample=48000,",
+            "volume={gain:.2}dB,aresample=192000,alimiter=limit={:.4}:level=0:latency=1:attack=5:release=60,aresample=48000,",
             factor(TOP)
         )
     };
@@ -86,7 +86,7 @@ pub(crate) fn bring(
             filter = limited(gain);
         }
     }
-    let args: [OsString; 15] = [
+    let args: [OsString; 11] = [
         "-i".into(),
         file.into(),
         "-map".into(),
@@ -98,12 +98,9 @@ pub(crate) fn bring(
         "-af".into(),
         filter.trim_end_matches(',').into(),
         "-c:a".into(),
-        "aac".into(),
-        "-b:a".into(),
-        bitrate.into(),
-        "-movflags".into(),
     ];
-    let rest: [OsString; 2] = ["+faststart".into(), out.into()];
+    let rest = packed.iter().chain(&["-movflags", "+faststart"]);
+    let rest = rest.map(OsString::from).chain([out.into()]);
     ctx.part(0.6, 1.0, |ctx| {
         tool::ffmpeg(ctx, args.into_iter().chain(rest), length)
     })?;

@@ -2,19 +2,37 @@
 
 use super::*;
 
+/// As [`render`], and once more by the processor when the graphics card's encoder gave up.
 pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<Outcome> {
+    // Those of this video alone.
+    let others = std::mem::take(&mut ctx.notes);
+    let done = export::encoders::with_another(ctx, |ctx| once(ctx, c, tl, opts));
+    ctx.notes.splice(0..0, others);
+    done
+}
+
+fn once(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) -> Result<Outcome> {
+    let began = std::time::Instant::now();
+    let plan = opts.export.as_ref();
+    let only = plan.map(|p| p.within(c));
+    let only = only.transpose()?;
+    let c = only.as_ref().unwrap_or(c);
     let item = &c.item;
-    let dir = out_dir(&ctx.dir, item);
+    let whole_dir = out_dir(&ctx.dir, item);
     let made = opts.made.get(ctx.film().unwrap_or_default());
     let slices = made.and_then(|m| m.slices.as_ref());
     let recorded = ctx.master()?;
-    if slices.is_none() && (ctx.shown_draft() || (ctx.film().is_some() && recorded.width == 0)) {
+    let sound_only = plan.is_some_and(export::Plan::sound_only);
+    if sound_only {
+    } else if slices.is_none()
+        && (ctx.shown_draft() || (ctx.film().is_some() && recorded.width == 0))
+    {
         return Err(
             "the video is only made small so far: export this one in the app or with `aftercast render`"
                 .into(),
         );
     }
-    if slices.is_none() && seq::made_stale(ctx) {
+    if !sound_only && slices.is_none() && seq::made_stale(ctx) {
         return Err(
             "the timeline changed since the video was made: export this one in the app or with `aftercast render`"
                 .into(),
@@ -29,9 +47,24 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
         }
         None => ctx.shown_video()?,
     };
+    let master = match sound_only {
+        true => ctx.master_video()?,
+        false => master,
+    };
     let master = std::path::absolute(master).map_err(|e| e.to_string())?;
-    let audio_only = m.width == 0;
-    let clip = if audio_only { AUDIO } else { VIDEO };
+    if let Some(fps) = plan.and_then(|p| p.preset.fps) {
+        m.fps = fps;
+    }
+    let audio_only = m.width == 0 || sound_only;
+    // What an export makes on the way holds any codec; the last step makes the file of it.
+    let clip = match (plan, audio_only) {
+        (Some(_), _) => FILM,
+        (None, true) => AUDIO,
+        (None, false) => VIDEO,
+    };
+    if plan.is_some_and(|p| !p.sound_only()) && audio_only {
+        return Err("there is no picture to export: choose a kind of sound".into());
+    }
     let keys_mode = if item.keys_overlay && !audio_only {
         opts.keys
     } else {
@@ -45,7 +78,18 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
     } else {
         Captions::None
     };
-    let timeline = slices.map(|s| s.of.clone()).or_else(|| seq::added(ctx));
+    let timeline = match slices {
+        Some(s) => Some(s.of.clone()),
+        None if audio_only && recorded.width == 0 => Some(seq::made_of(&ctx.place)),
+        None => seq::added(ctx),
+    };
+    // The sound the edit is cut from: the voice as it was cleaned and mended.
+    let voice = match slices.is_none() && plan.is_some() {
+        true => edit::source(ctx).ok().filter(|v| *v != master),
+        false => None,
+    };
+    let voice = voice.map(|v| std::path::absolute(v).map_err(|e| e.to_string()));
+    let voice = voice.transpose()?;
     let cfg = &ctx.config.render;
     let theme = &ctx.config.overlay;
     let hash = {
@@ -72,6 +116,8 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
             "item": seen,
             "cuts": c.cuts,
             "encoder": format!("{:?}", cfg.encoder),
+            "export": plan,
+            "voice": voice.as_ref().map(|v| format!("{v:?} {:?}", stamp(v))),
             "cq": cfg.cq,
             "keys": format!("{keys_mode:?}"),
             "captions": format!("{captions_mode:?}"),
@@ -95,8 +141,8 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
             .collect::<String>()
     };
     // A new title gives the folder a new name: the one it was exported to follows.
-    if !dir.exists()
-        && let Some(was) = dir
+    if !whole_dir.exists()
+        && let Some(was) = whole_dir
             .parent()
             .and_then(|p| fs::read_dir(p).ok())
             .and_then(|d| {
@@ -108,13 +154,14 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
                 })
             })
     {
-        let _ = fs::rename(was, &dir);
+        let _ = fs::rename(was, &whole_dir);
     }
+    let dir = plan.map_or_else(|| whole_dir.clone(), |p| p.folder(&whole_dir));
     let meta_path = dir.join("meta.json");
     if !opts.force
-        && dir.join(clip).exists()
         && let Ok(mut meta) = read_json::<Meta>(&meta_path)
         && meta.input_hash == hash
+        && (meta.outputs.first()).is_some_and(|o| dir.join(o).exists())
     {
         // The same picture and sound; its words may be new.
         write(&dir.join(UPLOAD), &upload_text(item))?;
@@ -129,6 +176,7 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
     for name in OUTPUTS {
         let _ = fs::remove_file(dir.join(name));
     }
+    export::clear(&dir);
     for (code, _, _) in languages::LANGUAGES {
         let _ = fs::remove_file(dir.join(format!("captions.{code}.srt")));
     }
@@ -138,8 +186,10 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
         Some(_) if !audio_only => UPRIGHT,
         _ => (m.width, m.height),
     };
+    let frame = plan.map_or(frame, |p| p.frame(frame));
     let mut outputs = vec![clip.to_owned(), UPLOAD.to_owned()];
     let mut warnings = c.warnings.clone();
+    warnings.extend(ctx.notes.iter().cloned());
     write(&dir.join(UPLOAD), &upload_text(item))?;
 
     let srt = (captions_mode != Captions::None)
@@ -215,20 +265,27 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
     );
     let mut commands = Vec::new();
     // The one bar, shared by the encodes there are: this one, the timeline over it and the
-    // format it is wanted in too.
-    let whole = if audio_only { 1.0 } else { seq::main_part(ctx) };
-    let over = slices.is_none() && timeline.is_some() && !audio_only;
+    // last step of an export, which is quick where the picture is ready.
+    let whole = match plan {
+        None => 1.0,
+        Some(p) if p.sound_only() || p.direct().is_some() => 0.96,
+        Some(_) => 0.5,
+    };
+    let apart = plan.is_some_and(|p| p.ask.tracks);
+    let sounds = audio_only && plan.is_some() && (apart || seq::mixes(ctx));
+    let over = slices.is_none() && (sounds || (timeline.is_some() && !audio_only));
     let first = match over {
-        true if seq::pictured(ctx) => 0.5,
+        true if !audio_only && seq::pictured(ctx) => 0.5,
         true => 0.95,
         false => 1.0,
     };
     let cuts = edit::load(&ctx.place)?;
     let muted = edit::muted(&cuts);
     // Of a made video the sound is as loud as it is wanted already.
-    let loudness = (cuts.loudness).filter(|_| recorded.width > 0 && slices.is_none());
+    let loudness = (edit::wanted(ctx, &cuts))
+        .filter(|_| (recorded.width > 0 || plan.is_some()) && slices.is_none());
     // Words lie over the timeline's pictures: where those come after, so do they.
-    let after = over && seq::pictured(ctx);
+    let after = over && !audio_only && seq::pictured(ctx);
     let burn = match after {
         true => burning(
             ctx,
@@ -237,6 +294,29 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
             captions_mode,
         ),
         false => Vec::new(),
+    };
+    let burnt = match after {
+        true => Vec::new(),
+        false => burning(
+            ctx,
+            &dir,
+            keys_mode == KeysOverlay::Burn && ass.is_some(),
+            captions_mode,
+        ),
+    };
+    // The last picture made is the one in the file, in its codec and its size.
+    let last = plan.filter(|p| p.direct().is_some()).map(|p| p.codec(ctx));
+    let way = Way {
+        codec: match &last {
+            Some(codec) if !after => codec.clone(),
+            _ => video_codec(ctx),
+        },
+        sound: seq::sound_codec(ctx).0,
+        seen: !audio_only,
+        scale: plan.filter(|p| p.preset.size.is_some()).map(|_| frame),
+        burn: &burnt,
+        voice: voice.as_deref(),
+        out: clip,
     };
     let result = ctx.part(0.0, first * whole, |ctx| {
         encode(
@@ -248,9 +328,7 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
             &m,
             total,
             (recorded.duration_s, &muted),
-            if after { KeysOverlay::None } else { keys_mode },
-            if after { Captions::None } else { captions_mode },
-            ass.is_some(),
+            &way,
             &mut commands,
         )
     });
@@ -270,8 +348,20 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
             .collect();
         // ponytail: a second encode where there are pictures; one graph for both if that matters.
         let found = |k: &seq::Clip| made?.media.get(&k.id).cloned();
-        let missing = ctx.part(first * whole, whole, |ctx| {
-            seq::over(ctx, &dir.join(clip), &plan, frame, m.fps, &burn, &found)
+        if apart {
+            outputs = seq::tracks_apart(ctx, &dir.join(clip), &plan, &found, &dir)?;
+        }
+        let missing = ctx.part(first * whole, whole, |ctx| match audio_only {
+            true => seq::mix(ctx, &dir.join(clip), &plan, None, &found),
+            false => {
+                let look = seq::Over {
+                    frame,
+                    fps: m.fps,
+                    burn: &burn,
+                    codec: last.clone(),
+                };
+                seq::over(ctx, &dir.join(clip), &plan, &look, &found)
+            }
         })?;
         if !missing.is_empty() {
             warnings.push(format!("left out, not found: {}", missing.join(", ")));
@@ -281,7 +371,7 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
     if let Some(l) = loudness {
         let to = dir.join(format!("loud-{clip}"));
         ctx.begin_task("export", dir.join("render.log"));
-        let of = (total, "192k");
+        let of = (total, seq::sound_codec(ctx).0);
         let r = ctx.part(whole, whole, |ctx| {
             seq::bring(ctx, (&dir.join(clip), 0.0), l, &to, of)
         });
@@ -319,25 +409,40 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
         outputs.push("keys.mov".into());
     }
 
+    if let Some(p) = plan {
+        ctx.begin_task(&format!("file {}", item.id), dir.join("render.log"));
+        // Each track on its own is there already.
+        let made = match apart {
+            true => Ok(Vec::new()),
+            false => ctx.part(whole, 1.0, |ctx| {
+                export::finish(ctx, &dir, clip, p, &c.cuts, &mut commands)
+            }),
+        };
+        ctx.end();
+        let made = made?;
+        if !made.is_empty() {
+            outputs.splice(0..1, made);
+        }
+    }
+
     let thumb = subs::thumb_time(&tl.words, &c.cuts, total);
     let args: Vec<String> = vec![
         "-ss".into(),
         format!("{thumb:.3}"),
         "-i".into(),
-        VIDEO.into(),
+        clip.into(),
         "-frames:v".into(),
         "1".into(),
         "-q:v".into(),
         "2".into(),
         "thumb.jpg".into(),
     ];
-    if !audio_only {
+    if !audio_only && !plan.is_some_and(|p| p.ask.frame) {
         ctx.begin_task(&format!("thumb {}", item.id), dir.join("render.log"));
         let result = ffmpeg(ctx, &dir, &args, 0.0, &mut commands);
         ctx.end();
         result?;
         outputs.push("thumb.jpg".into());
-        ctx.part(whole, 1.0, |ctx| seq::also_as(ctx, &dir.join(clip), total))?;
     }
 
     let probe = tool::probe(ctx, &dir.join(clip))?;
@@ -348,9 +453,28 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
     if (duration_s - total).abs() > 1.5 / tl.fps.max(1.0) {
         warnings.push(format!("rendered {duration_s:.3} s, expected {total:.3} s"));
     }
+    let mut encoder = String::new();
+    if let Some(p) = plan {
+        let _ = fs::remove_file(dir.join(FILM));
+        let bytes = |o: &String| fs::metadata(dir.join(o)).map_or(0, |m| m.len());
+        let took = (total, bytes(&outputs[0]), began.elapsed().as_secs_f64());
+        let (size, fps) = if audio_only {
+            ((1, 1), 1.0)
+        } else {
+            (frame, m.fps)
+        };
+        if p.ask.from.is_none() && !p.ask.tracks && !p.ask.frame {
+            export::note(ctx, p, size, fps, took);
+        }
+        if let Some(codec) = p.preset.picture {
+            encoder = export::encoders::encoder(ctx, codec);
+        }
+    }
     write_json(
         &meta_path,
         &Meta {
+            export: plan.map(|p| p.ask.clone()),
+            encoder,
             item: item.clone(),
             ranges: c.cuts.clone(),
             outputs,
@@ -367,6 +491,20 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
     Ok(Outcome::Rendered { duration_s })
 }
 
+/// How the main encode is made.
+pub(super) struct Way<'a> {
+    codec: Vec<String>,
+    sound: &'a [&'a str],
+    /// Whether it has a picture.
+    seen: bool,
+    /// The frame it is brought to.
+    scale: Option<(u32, u32)>,
+    burn: &'a [String],
+    /// What is heard in place of the recording's own sound.
+    voice: Option<&'a Path>,
+    out: &'a str,
+}
+
 /// The main encode: every cut from the master, speed-adjusted, concatenated, with burned-in
 /// overlays when asked.
 #[allow(clippy::too_many_arguments)]
@@ -380,9 +518,7 @@ pub(super) fn encode(
     total: f64,
     // Where the recording ends, and what of it is silenced.
     (recorded, muted): (f64, &[[f64; 2]]),
-    keys: KeysOverlay,
-    captions: Captions,
-    has_ass: bool,
+    way: &Way<'_>,
     commands: &mut Vec<String>,
 ) -> Result<()> {
     // Of a made video: read from the edit's scenes and sound, put back where it was recorded.
@@ -394,6 +530,7 @@ pub(super) fn encode(
         }
     };
     let has_audio = slices.is_none()
+        && way.voice.is_none()
         && tool::probe(ctx, master)?["streams"]
             .as_array()
             .is_some_and(|s| s.iter().any(|s| s["codec_type"] == "audio"));
@@ -444,6 +581,10 @@ pub(super) fn encode(
     }
     if !has_audio && slices.is_none() {
         for cut in &c.cuts {
+            if let Some(voice) = way.voice.filter(|_| cut.start < recorded - 0.011) {
+                input(&mut args, voice, cut.start, cut.end - cut.start);
+                continue;
+            }
             args.extend([
                 "-f".into(),
                 "lavfi".into(),
@@ -454,7 +595,7 @@ pub(super) fn encode(
             ]);
         }
     }
-    let audio_only = m.width == 0;
+    let audio_only = !way.seen;
     let mut graph = Vec::new();
     for (i, cut) in c.cuts.iter().enumerate() {
         let s = cut.speed;
@@ -513,32 +654,36 @@ pub(super) fn encode(
         if s > MUTE_ABOVE {
             chain.push("volume=0".into());
         }
+        // Too short to hear, and no click where two stretches meet that did not in the recording.
+        let (from, to) = (i.checked_sub(1).map(|i| &c.cuts[i]), c.cuts.get(i + 1));
+        // (Of a made video each was faded with the voice.)
+        let len = if slices.is_some() { 0.0 } else { cut.out_len() };
+        if len > 0.1 && from.is_some_and(|p| (p.end - cut.start).abs() > 0.002) {
+            chain.push("afade=t=in:d=0.01".into());
+        }
+        if len > 0.1 && to.is_some_and(|n| (n.start - cut.end).abs() > 0.002) {
+            chain.push(format!("afade=t=out:st={:.3}:d=0.01", len - 0.01));
+        }
         graph.push(format!("[{a}:a]{}[a{i}]", chain.join(",")));
     }
     if audio_only {
         let inputs: String = (0..n).map(|i| format!("[a{i}]")).collect();
         graph.push(format!("{inputs}concat=n={n}:v=0:a=1[ca]"));
         args.extend(
-            [
-                "-filter_complex",
-                &graph.join(";"),
-                "-map",
-                "[ca]",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "192k",
-                "-movflags",
-                "+faststart",
-                AUDIO,
-            ]
-            .map(String::from),
+            ["-filter_complex", &graph.join(";"), "-map", "[ca]", "-c:a"].map(String::from),
         );
+        args.extend(way.sound.iter().map(|a| (*a).to_owned()));
+        args.extend(["-movflags", "+faststart", way.out].map(String::from));
         return ffmpeg(ctx, dir, &args, total, commands);
     }
     let inputs: String = (0..n).map(|i| format!("[v{i}][a{i}]")).collect();
     graph.push(format!("{inputs}concat=n={n}:v=1:a=1[cv][ca]"));
-    let mut burn = burning(ctx, dir, keys == KeysOverlay::Burn && has_ass, captions);
+    let scale = way.scale.map(|(w, h)| {
+        format!(
+            "scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},setsar=1"
+        )
+    });
+    let mut burn: Vec<String> = scale.into_iter().chain(way.burn.iter().cloned()).collect();
     if burn.is_empty() {
         burn.push("null".into());
     }
@@ -551,44 +696,21 @@ pub(super) fn encode(
         "-map".into(),
         "[ca]".into(),
     ]);
-    args.extend(video_codec(ctx));
-    args.extend(
-        [
-            "-c:a",
-            "aac",
-            "-b:a",
-            "192k",
-            "-movflags",
-            "+faststart",
-            VIDEO,
-        ]
-        .map(String::from),
-    );
+    args.extend(way.codec.iter().cloned());
+    args.push("-c:a".into());
+    args.extend(way.sound.iter().map(|a| (*a).to_owned()));
+    args.extend(["-movflags", "+faststart", way.out].map(String::from));
     ffmpeg(ctx, dir, &args, total, commands)
 }
 
-/// How a picture is encoded (`render.encoder`, `render.cq`).
+/// How a picture is encoded that is not an export's own (`render.encoder`, `render.cq`): as
+/// good as whole where it is packed once more.
 pub(crate) fn video_codec(ctx: &Ctx) -> Vec<String> {
-    let cq = ctx.config.render.cq.to_string();
-    let args: &[&str] = match ctx.config.render.encoder {
-        Encoder::H264Nvenc => &[
-            "-c:v",
-            "h264_nvenc",
-            "-preset",
-            "p5",
-            "-rc",
-            "vbr",
-            "-cq",
-            &cq,
-            "-b:v",
-            "0",
-        ],
-        Encoder::Libx264 => &["-c:v", "libx264", "-preset", "medium", "-crf", "20"],
+    let quality = match ctx.config.render.asked.fine {
+        true => 14,
+        false => ctx.config.render.cq,
     };
-    args.iter()
-        .chain(&["-pix_fmt", "yuv420p"])
-        .map(|a| (*a).to_owned())
-        .collect()
+    export::encoders::args(ctx, export::Codec::H264, quality, None, false)
 }
 
 /// The filters that draw the keys and the captions of a video into its picture.

@@ -1,0 +1,5 @@
+name = "MOV"
+for = "The same picture as MP4, for programs by Apple"
+file = "mov"
+picture = "h264"
+more = true

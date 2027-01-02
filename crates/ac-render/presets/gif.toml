@@ -1,0 +1,8 @@
+name = "GIF"
+for = "Moving and silent, for a few seconds"
+file = "gif"
+picture = "gif"
+size = 360
+fps = 15.0
+sound = "none"
+more = true

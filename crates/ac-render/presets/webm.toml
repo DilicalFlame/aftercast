@@ -1,0 +1,7 @@
+name = "WebM"
+for = "For a page on the web"
+file = "webm"
+picture = "vp9"
+sound = "opus"
+sound_rate = 160
+more = true

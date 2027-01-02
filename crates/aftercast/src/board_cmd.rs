@@ -205,9 +205,20 @@ pub fn run(home: &Home, config_path: &Path, session: Option<&str>, action: A) ->
             reverse(home, &ctx, &plan, &id).map_err(usage)?;
             println!("turned {id}");
         }
-        A::Render { draft } => {
+        A::Render { draft: false } => {
             let mut ctx = Ctx::open(home.clone(), config, &dir).map_err(usage)?;
-            let (out, missing) = render(home, &mut ctx, draft).map_err(usage)?;
+            let ask = crate::export::wanted(&ctx);
+            let (c, _) =
+                crate::export::run(home, &mut ctx, ac_render::FULL, ask, false).map_err(usage)?;
+            let out = ac_render::exported(&ac_render::out_dir(&ctx.dir, &c.item), false);
+            println!(
+                "{}",
+                out.map_or_else(String::new, |o| o.1.display().to_string())
+            );
+        }
+        A::Render { draft: true } => {
+            let mut ctx = Ctx::open(home.clone(), config, &dir).map_err(usage)?;
+            let (out, missing) = preview(home, &mut ctx).map_err(usage)?;
             for m in missing {
                 println!("not found, left out: {m}");
             }
@@ -292,6 +303,7 @@ pub fn made_for(
     home: &Home,
     ctx: &mut Ctx,
     ids: &[String],
+    plan: Option<&ac_render::export::Plan>,
 ) -> std::result::Result<HashMap<String, ac_render::Made>, String> {
     let wanted = |id: &String| ids.is_empty() || ids.contains(id);
     let films: Vec<String> = seq::films::ids(&ctx.dir)
@@ -316,7 +328,7 @@ pub fn made_for(
             id => seq::films::place(&ctx.dir, id),
         };
         let made = ctx.part(i as f64 / n, (i + 1) as f64 / n, |ctx| {
-            ctx.at(place, |ctx| made_here(home, ctx, &ids))
+            ctx.at(place, |ctx| made_here(home, ctx, &ids, plan))
         })?;
         out.insert(film, made);
     }
@@ -328,12 +340,15 @@ fn made_here(
     home: &Home,
     ctx: &mut Ctx,
     ids: &[String],
+    plan: Option<&ac_render::export::Plan>,
 ) -> std::result::Result<ac_render::Made, String> {
     let media = media(home, &ctx.dir, &seq::load(&ctx.place)?);
-    let own = ctx.film().is_some() || ctx.shown_draft();
+    // An export by a plan is made from the timeline itself, whatever was made before.
+    let own = ctx.film().is_some() || ctx.shown_draft() || plan.is_some();
     let mut slices = None;
-    if seq::made_stale(ctx) || (ctx.master()?.width == 0 && own) {
-        let want = ac_render::cuts(ctx, ids)?;
+    let seen = plan.is_none_or(|p| !p.sound_only());
+    if seen && (seq::made_stale(ctx) || (ctx.master()?.width == 0 && own)) {
+        let want = ac_render::cuts(ctx, ids, plan)?;
         slices = Some(seq::slices(ctx, &want, &|c: &Clip| {
             media.get(&c.id).cloned()
         })?);
@@ -341,15 +356,11 @@ fn made_here(
     Ok(ac_render::Made { media, slices })
 }
 
-/// Renders the timeline: low resolution with `draft`, else full size.
-pub fn render(
-    home: &Home,
-    ctx: &mut Ctx,
-    draft: bool,
-) -> std::result::Result<(PathBuf, Vec<String>), String> {
+/// The timeline in low resolution, to look at.
+pub fn preview(home: &Home, ctx: &mut Ctx) -> std::result::Result<(PathBuf, Vec<String>), String> {
     let s = seq::load(&ctx.place)?;
     let found = media(home, &ctx.dir, &s);
-    seq::render(ctx, draft, &|c: &Clip| found.get(&c.id).cloned())
+    seq::preview(ctx, &|c: &Clip| found.get(&c.id).cloned())
 }
 
 #[cfg(test)]

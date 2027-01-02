@@ -223,18 +223,39 @@ pub enum Transcriber {
 pub struct Render {
     pub encoder: Encoder,
     pub cq: u32,
+    /// Who made it and under which licence, written into every export.
+    pub maker: String,
+    pub licence: String,
     pub pad_start_ms: u32,
     pub pad_end_ms: u32,
     pub short_max_s: u32,
     pub keys_overlay: KeysOverlay,
     pub captions: Captions,
+    /// What the export at hand asks beside these settings.
+    #[serde(skip)]
+    pub asked: Asked,
+}
+
+/// What one export asks of whatever is made on the way to it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Asked {
+    /// It is packed once more at the end: nothing is to be lost before that.
+    pub fine: bool,
+    /// How loud it is wanted where the project does not say.
+    pub loudness: Option<f64>,
+    /// The frame and the frames a second of a timeline's own picture.
+    pub size: Option<[u32; 2]>,
+    pub fps: Option<f64>,
 }
 
 impl Default for Render {
     fn default() -> Self {
         Self {
-            encoder: Encoder::H264Nvenc,
+            encoder: Encoder::Auto,
             cq: 21,
+            maker: String::new(),
+            licence: String::new(),
+            asked: Asked::default(),
             pad_start_ms: 250,
             pad_end_ms: 400,
             short_max_s: 60,
@@ -245,10 +266,14 @@ impl Default for Render {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "lowercase")]
 pub enum Encoder {
-    H264Nvenc,
-    Libx264,
+    /// The graphics card where its encoder works, else the processor.
+    Auto,
+    #[serde(alias = "h264_nvenc")]
+    Card,
+    #[serde(alias = "libx264")]
+    Processor,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]

@@ -1,0 +1,7 @@
+name = "ProRes 422"
+for = "To go on in another editor. Very large"
+file = "mov"
+picture = "prores"
+sound = "pcm"
+more = true
+plays = false
