@@ -231,6 +231,9 @@ ocr_parallel = 4
 # chapter titles before it listens, so it writes "Rust", not "rest". Words only: in tests,
 # sentences ("about the Rust language", "English and Hindi") made it worse.
 vocabulary = []                 # e.g. ["Rust", "cargo", "crates", "borrow checker", "tokio"]
+# Letters a second of a caption (syllables, in Hindi) from which on it is quick to read; at a
+# third more it is too quick. A series has its own in templates/<slug>/post.toml.
+reading = 15.0
 # Each stream also gets its own terms (typed code, shell, commits, README, chapters, chat):
 # see derived/vocab.json. With correct = true, a small local model (installed by aftercast
 # setup, about 3 GB) looks at words that sound like one of those terms ("rest" / "Rust") and

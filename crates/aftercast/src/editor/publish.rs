@@ -374,7 +374,11 @@ pub(super) struct ReadmeReq {
 
 pub(super) async fn set_readme(State(app): State<Arc<App>>, Json(req): Json<ReadmeReq>) -> Api {
     let ctx = app.ctx().map_err(refuse)?;
+    let before = app.before();
     ac_core::write_atomic(&ctx.session.readme(), &req.text).map_err(refuse)?;
+    if let Some(b) = before {
+        app.changed(b);
+    }
     publish(State(app)).await
 }
 

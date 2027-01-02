@@ -6,7 +6,9 @@
 //! can be taken back, and a skipped word is not shown again in this project.
 //!
 //! A finding is tied to its word by the word's start in the source, so it holds while
-//! lines are split or joined and goes when the stretch is heard again.
+//! lines are split or joined and goes when the stretch is heard again. Titles, captions in
+//! words of their own and the names of videos are read too: put right once, a word is right
+//! in every one of them.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
@@ -17,6 +19,7 @@ use serde_json::{Value, json};
 
 use crate::Result;
 use crate::edit::{Chunk, Chunks};
+use crate::find::{self, Text, Where};
 
 const FILE: &str = "derived/spelling.json";
 const LINES: &str = "derived/chunks.json";
@@ -32,6 +35,9 @@ struct Spelling {
     /// The words that were checked, as [`mark`] sums them up.
     words: String,
     found: Vec<Found>,
+    /// Words written wrong in titles, captions and names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    titles: Vec<Written>,
     /// Words the owner said are right as they are.
     #[serde(default)]
     skipped: Vec<String>,
@@ -48,6 +54,19 @@ struct Found {
     /// The correction it was given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     to: Option<String>,
+}
+
+/// A word written wrong in what the owner wrote, wherever it stands.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Written {
+    word: String,
+    kind: String,
+    fixes: Vec<String>,
+    /// The correction it was given, and where: what was right before stays when it is put back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    to: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    at: Vec<String>,
 }
 
 impl Found {
@@ -120,7 +139,8 @@ pub(crate) fn term_fixes(dir: &Path, fixed: &[(f64, String, String)]) -> Result<
 /// corrected, and skipped words stay skipped.
 pub fn check(ctx: &mut Ctx) -> Result<()> {
     let lines: Chunks = read_json(&ctx.dir.join(LINES))?;
-    let asked: Vec<Value> = lines
+    let own: Vec<String> = written(ctx)?.into_iter().map(|t| t.text).collect();
+    let mut asked: Vec<Value> = lines
         .chunks
         .iter()
         .enumerate()
@@ -130,6 +150,9 @@ pub fn check(ctx: &mut Ctx) -> Result<()> {
             json!({ "s": n + 1, "text": text.join(" ") })
         })
         .collect();
+    // After the lines, by numbers past theirs.
+    let more = (lines.chunks.len() + 1..).zip(&own);
+    asked.extend(more.map(|(s, text)| json!({ "s": s, "text": text.replace('\n', " ") })));
     ctx.begin_task("spelling", ctx.derived("logs/edit.log"));
     let tasks = json!({
         "context": ac_post::context(ctx),
@@ -145,14 +168,106 @@ pub fn check(ctx: &mut Ctx) -> Result<()> {
         .into_iter()
         .filter(|f| f.to.is_some() && place(&lines.chunks, f.s, f.now()).is_some())
         .collect();
+    let mut titles: Vec<Written> = old.titles.into_iter().filter(|t| t.to.is_some()).collect();
+    take_titles(&mut titles, &own, lines.chunks.len(), &answers.answers);
     take(&mut found, &lines.chunks, answers.answers);
     let spelling = Spelling {
         model: ac_post::text_model(ctx).1,
         words: mark(&lines.chunks),
         found,
+        titles,
         skipped: old.skipped,
     };
     write_json(&ctx.dir.join(FILE), &spelling)
+}
+
+/// What of the project the owner wrote: titles, captions in words of their own, and names.
+fn written(ctx: &Ctx) -> Result<Vec<Text>> {
+    let mut all = find::texts(ctx)?;
+    all.retain(|t| matches!(t.at, Where::Caption | Where::Title | Where::Name));
+    Ok(all)
+}
+
+/// Adds the answers about the texts `own`, which are numbered from after `lines` on.
+fn take_titles(titles: &mut Vec<Written>, own: &[String], lines: usize, answers: &[Answer]) {
+    for a in answers {
+        let (word, text) = (bare(&a.word), a.s.checked_sub(lines + 1));
+        let Some(text) = text.and_then(|n| own.get(n)) else {
+            continue;
+        };
+        let fixes = fixes(a, word);
+        if find::places(text, word, true).is_empty()
+            || fixes.is_empty()
+            || !KINDS.contains(&a.kind.as_str())
+            || titles.iter().any(|t| t.word == word)
+        {
+            continue;
+        }
+        titles.push(Written {
+            word: word.to_owned(),
+            kind: a.kind.clone(),
+            fixes,
+            to: None,
+            at: Vec::new(),
+        });
+    }
+}
+
+/// Where a word stands in what the owner wrote, in the letters it is written in.
+fn places(ctx: &Ctx, word: &str) -> Result<Vec<find::Found>> {
+    let mut all = find::find(ctx, word, true)?;
+    all.retain(|f| f.found == word && matches!(f.at, Where::Caption | Where::Title | Where::Name));
+    Ok(all)
+}
+
+/// The words written wrong in titles, captions and names, and where each stands.
+pub fn titles(ctx: &Ctx) -> Value {
+    let sp = load(&ctx.dir);
+    let all = sp
+        .titles
+        .iter()
+        .filter(|t| t.to.is_some() || !sp.skipped.contains(&t.word));
+    let all = all.filter_map(|t| {
+        let mut at = places(ctx, t.to.as_deref().unwrap_or(&t.word)).ok()?;
+        at.retain(|f| t.to.is_none() || t.at.contains(&f.key));
+        (!at.is_empty()).then(
+            || json!({ "word": t.word, "kind": t.kind, "fixes": t.fixes, "to": t.to, "at": at }),
+        )
+    });
+    json!(all.collect::<Vec<_>>())
+}
+
+/// Writes `to` for a word in every title, caption and name that has it; `None` puts it back.
+pub fn fix_title(ctx: &mut Ctx, word: &str, to: Option<&str>) -> Result<()> {
+    let mut sp = load(&ctx.dir);
+    let t = sp.titles.iter_mut().find(|t| t.word == word);
+    let t = t.ok_or("no such word")?;
+    let (from, new) = match to {
+        Some(to) => (
+            t.to.clone().unwrap_or_else(|| t.word.clone()),
+            clean(to).ok_or("a correction is a word or a few")?,
+        ),
+        None => (t.to.take().ok_or("It is as it was")?, t.word.clone()),
+    };
+    let mut keys: Vec<String> = places(ctx, &from)?.into_iter().map(|f| f.key).collect();
+    if !t.at.is_empty() {
+        keys.retain(|k| t.at.contains(k));
+    }
+    find::replace(ctx, &from, &new, true, Some(&keys))?;
+    t.to = (new != t.word).then_some(new);
+    t.at = if t.to.is_some() { keys } else { Vec::new() };
+    write_json(&ctx.dir.join(FILE), &sp)
+}
+
+/// The corrections of an answer that may be offered for `word`.
+fn fixes(a: &Answer, word: &str) -> Vec<String> {
+    let mut fixes: Vec<String> = Vec::new();
+    for fix in a.fixes.iter().filter_map(|f| clean(f)) {
+        if fix != word && !fixes.contains(&fix) && fixes.len() < FIXES {
+            fixes.push(fix);
+        }
+    }
+    fixes
 }
 
 /// Adds the model's answers that name a word of their line and a correction for it.
@@ -170,12 +285,7 @@ fn take(found: &mut Vec<Found>, chunks: &[Chunk], answers: Vec<Answer>) {
         else {
             continue;
         };
-        let mut fixes: Vec<String> = Vec::new();
-        for fix in a.fixes.iter().filter_map(|f| clean(f)) {
-            if fix != word && !fixes.contains(&fix) && fixes.len() < FIXES {
-                fixes.push(fix);
-            }
-        }
+        let fixes = fixes(&a, word);
         if word.is_empty() || fixes.is_empty() || !KINDS.contains(&a.kind.as_str()) {
             continue;
         }
@@ -321,6 +431,27 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn a_word_in_a_title_is_taken_once_for_all_of_them() {
+        let own = ["Aftrcast is out".to_owned(), "Why Aftrcast".to_owned()];
+        let answer = |s| Answer {
+            s,
+            word: "Aftrcast".into(),
+            kind: "spelling".into(),
+            fixes: vec!["Aftercast".into()],
+        };
+        let mut titles = Vec::new();
+        // The first is about a line, the last about nothing.
+        take_titles(
+            &mut titles,
+            &own,
+            3,
+            &[answer(3), answer(4), answer(5), answer(6)],
+        );
+        assert_eq!(titles.len(), 1);
+        assert_eq!(titles[0].fixes, ["Aftercast"]);
     }
 
     #[test]

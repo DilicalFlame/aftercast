@@ -53,6 +53,7 @@ use tower::ServiceExt;
 mod chat;
 mod cuts;
 mod files;
+mod find;
 mod options;
 mod prepare;
 mod projects;
@@ -782,6 +783,7 @@ fn state(app: &App, whole: bool) -> std::result::Result<Value, String> {
             },
             "lines_stale": edit::chunks_stale(&ctx),
             "spelling": spell::view(&ctx.dir, c),
+            "titles": spell::titles(&ctx),
             "reader": ctx.config.post.groq_text_model,
             "lines_before": ctx.dir.join(LINES_BEFORE).exists(),
         })

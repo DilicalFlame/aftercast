@@ -4,9 +4,11 @@
 
 pub mod draw;
 pub mod edit;
+pub mod find;
 pub mod font;
 pub mod listen;
 pub mod media;
+pub mod reading;
 pub mod seq;
 pub mod spell;
 mod subs;
@@ -127,6 +129,9 @@ pub struct Item {
     /// The most words a burned-in caption shows at once; as many as fit when none is named.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caption_words: Option<u8>,
+    /// Words of them that are larger than the rest, wherever they are said.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub caption_strong: Vec<String>,
     /// Where burned-in captions were put by hand, their size and typeface.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caption_tune: Option<subs::Tune>,
@@ -198,6 +203,18 @@ pub enum Skin {
     Yellow,
     /// As big with the word being said in yellow: the old name of big with a highlight.
     Words,
+    /// One word at a time, very large, in the middle.
+    One,
+}
+
+impl Skin {
+    /// Where captions of this look sit when nobody said where.
+    pub fn place(self) -> Place {
+        match self {
+            Self::One => Place::Middle,
+            _ => Place::Bottom,
+        }
+    }
 }
 
 /// How the word being said stands out in a caption.
@@ -211,6 +228,12 @@ pub enum Highlight {
     /// Larger than the rest.
     Pop,
     Underline,
+    /// It jumps as it is said.
+    Bounce,
+    /// It fills from left to right, and stays so.
+    Sweep,
+    /// On a bright box that goes along with the voice.
+    Slide,
 }
 
 /// Where captions sit in the frame.
@@ -257,16 +280,20 @@ pub enum Corner {
 pub struct Burned {
     /// `[start, end, text]` of every caption.
     pub captions: Vec<(f64, f64, String)>,
-    /// `[start, text]` of every word, for the look that lights up the word being said.
-    pub words: Vec<(f64, String)>,
+    /// `[start, text, end]` of every word, for the looks that light up the word being said.
+    pub words: Vec<(f64, String, f64)>,
     pub keys: Vec<subs::Line>,
+    /// The typeface of captions nobody gave another one.
+    pub font: String,
 }
 
 /// The captions and keys of a checked video, as an export would burn them in.
 pub fn burned(ctx: &Ctx, c: &Checked, tl: &Timeline) -> Burned {
-    let captions = subs::captions(&tl.words, &c.cuts, c.item.caption_words)
-        .into_iter()
-        .map(|q| (q.start, q.end, q.text))
+    let all = tl.captions(c, c.item.at_once());
+    let words = all.iter().flat_map(|q| &q.words);
+    let words = words.map(|w| (w.0, w.2.clone(), w.1)).collect();
+    let captions = (all.iter())
+        .map(|q| (q.start, q.end, q.text.clone()))
         .collect();
     let mut keys: Vec<(f64, ac_capture::keys::KeyRecord)> = ac_post::keys(ctx)
         .into_iter()
@@ -275,17 +302,26 @@ pub fn burned(ctx: &Ctx, c: &Checked, tl: &Timeline) -> Burned {
     keys.sort_by(|a, b| a.0.total_cmp(&b.0));
     Burned {
         captions,
-        words: subs::said(&tl.words, &c.cuts),
+        words,
         keys: subs::keys_lines(&keys, &c.cuts),
+        font: ctx.config.overlay.font_sans.clone(),
     }
 }
 
-/// The captions file an export of these cuts would write.
-pub fn captions_srt(tl: &Timeline, cuts: &[Cut]) -> String {
-    subs::srt(&subs::captions(&tl.words, cuts, None))
+/// The captions file an export of this video would write.
+pub fn captions_srt(tl: &Timeline, c: &Checked) -> String {
+    subs::captions_srt(&tl.captions(c, None))
 }
 
 impl Item {
+    /// The most words a burned-in caption has.
+    pub fn at_once(&self) -> Option<u8> {
+        match self.caption_skin {
+            Some(Skin::One) => Some(1),
+            _ => self.caption_words,
+        }
+    }
+
     /// How it is framed upright, when it is.
     pub fn upright(&self) -> Option<&Vertical> {
         self.vertical.as_ref().filter(|v| !v.off)
@@ -700,8 +736,15 @@ fn ranges(plan: &[edit::Seg], old: &[Range]) -> Vec<Range> {
 /// The videos as `ai/suggestions.json` has them, the full one and those with a timeline of their
 /// own brought up to date, each checked.
 fn listed(ctx: &Ctx) -> Result<(Vec<Checked>, Timeline)> {
-    let path = ctx.dir.join("ai/suggestions.json");
-    let mut list: Suggestions = read_json(&path)?;
+    let list: Suggestions = read_json(&ctx.dir.join(LIST))?;
+    these(ctx, list)
+}
+
+/// Where the videos are listed.
+pub(crate) const LIST: &str = "ai/suggestions.json";
+
+fn these(ctx: &Ctx, mut list: Suggestions) -> Result<(Vec<Checked>, Timeline)> {
+    let path = ctx.dir.join(LIST);
     with_full(ctx, &mut list);
     one_framing(&mut list);
     if list.schema_version != 1 {
@@ -718,7 +761,21 @@ fn listed(ctx: &Ctx) -> Result<(Vec<Checked>, Timeline)> {
 
 /// Video `id`, checked; refused with what is wrong with it.
 pub fn checked(ctx: &Ctx, id: &str) -> Result<Checked> {
-    let all = listed(ctx)?.0;
+    // Where no video was ever listed there is the full one all the same.
+    let all = match ctx.dir.join(LIST).exists() {
+        true => listed(ctx)?,
+        false => these(
+            ctx,
+            Suggestions {
+                schema_version: 1,
+                session: ctx.session.name(),
+                generated_by: None,
+                generated_at: None,
+                items: Vec::new(),
+            },
+        )?,
+    };
+    let all = all.0;
     let c = all.into_iter().find(|c| c.item.id == id);
     let c = c.ok_or_else(|| format!("There is no video {id}"))?;
     match c.errors.is_empty() {

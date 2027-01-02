@@ -178,12 +178,14 @@ pub(super) fn moving(m: Move, w0: f64, span: f64, fps: f64, w: u32, h: u32) -> S
 }
 
 /// How a render is made: its size and how hard it is encoded.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Look {
     pub w: u32,
     pub h: u32,
     pub fps: f64,
     pub draft: bool,
+    /// Filters over the finished picture, at the times of the video; none: empty.
+    pub burn: String,
 }
 
 impl Look {
@@ -195,6 +197,7 @@ impl Look {
                 h,
                 fps: seq.fps,
                 draft,
+                burn: String::new(),
             };
         }
         // 360 lines high, in the frame's shape.
@@ -204,6 +207,7 @@ impl Look {
             h: 360,
             fps: seq.fps.min(30.0),
             draft,
+            burn: String::new(),
         }
     }
 

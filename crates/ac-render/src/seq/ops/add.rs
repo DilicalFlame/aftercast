@@ -36,6 +36,19 @@ pub(super) fn add(
             Some(t) => t.to_owned(),
             None => overlays(s, "Titles"),
         };
+        if s.tracks
+            .iter()
+            .any(|x| x.id == t && x.kind == TrackKind::Words)
+        {
+            // A caption: until the next one comes, and not longer than it takes to read.
+            let next = s.clips.iter().filter(|c| c.track == t).map(|c| b.start(c));
+            let next = next.filter(|x| *x > at).fold(total, f64::min);
+            let mut c = Clip::new(fresh(s, "c"), t, 0.0, 0.0);
+            b.lay(&mut c, at, (at + 2.0).min(next).max(at + 0.1));
+            c.text.clone_from(&n.text);
+            s.clips.push(c);
+            return Ok(());
+        }
         let mut c = Clip::new(fresh(s, "t"), t, 0.0, 0.0);
         b.lay(&mut c, at, (at + 4.0).min(total).max(at + 0.1));
         (c.text, c.label) = (n.text.clone(), n.text.lines().next().unwrap_or("").into());

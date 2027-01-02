@@ -89,7 +89,7 @@ pub(super) fn shift(s: &mut Sequence, b: &Bench, at: f64, by: f64, least: f64, n
     let locked: Vec<String> = s
         .tracks
         .iter()
-        .filter(|t| t.lock || t.free)
+        .filter(|t| t.lock || t.free || t.kind == TrackKind::Words)
         .map(|t| t.id.clone())
         .collect();
     for c in &mut s.clips {
@@ -163,6 +163,11 @@ pub(super) fn trim(
     to: f64,
     (how, alone): (How, bool),
 ) -> Result<()> {
+    // A caption stays with what is said: nothing is pushed, and nothing comes along.
+    let (how, alone) = match how {
+        How::Ripple if captions::on(s, find(s, id)?) => (How::Trim, true),
+        _ => (how, alone),
+    };
     let others = match how {
         _ if alone => Vec::new(),
         How::Slip | How::Slide => halves(s, b, id)?,
@@ -339,6 +344,12 @@ pub(super) fn to_playhead(
     for (id, _) in &here {
         edge(s, b, id, side, at)?;
     }
+    if here
+        .iter()
+        .all(|(id, _)| find(s, id).is_ok_and(|c| captions::on(s, c)))
+    {
+        return Ok(());
+    }
     // Those trimmed at their start come along too; what began in the piece that is gone
     // begins where the cut is now.
     let later = if side == Side::Start { a } else { z };
@@ -349,6 +360,7 @@ pub(super) fn to_playhead(
 /// Each of these clips so much sooner, and its other half with it: all that moved.
 pub(super) fn sooner(s: &mut Sequence, b: &Bench, moves: &[(String, f64)]) -> Result<Vec<String>> {
     let mut all = moves.to_vec();
+    all.retain(|m| !find(s, &m.0).is_ok_and(|c| captions::on(s, c)));
     for (id, by) in moves {
         for h in halves(s, b, id)? {
             if !all.iter().any(|m| m.0 == h) {

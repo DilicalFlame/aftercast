@@ -121,7 +121,11 @@ pub(super) fn scenes(
         );
         // Every file in one format: they are joined as they are, and a reader that meets
         // another range or colour part way through starts its filters over, times and all.
-        let _ = write!(graph, ";[{last}]{ONE_FORMAT}[out]");
+        let burn = match look.burn.as_str() {
+            "" => String::new(),
+            b => format!("setpts=PTS+{from:.4}/TB,{b},setpts=PTS-{from:.4}/TB,"),
+        };
+        let _ = write!(graph, ";[{last}]{burn}{ONE_FORMAT}[out]");
         let last = "[out]".to_owned();
         let key = format!(
             "{w}x{h}@{fps} {frames} {codec:?} {graph} {over} {}",

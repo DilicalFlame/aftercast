@@ -9,6 +9,7 @@ use ac_post::fillers::Fillers;
 use ac_post::{Ctx, Words, read_json};
 use ac_render::edit;
 
+mod find;
 mod repair;
 
 use crate::cli::EditAction;
@@ -298,6 +299,14 @@ pub fn run(
             Ok(0)
         }
         EditAction::Repair(args) => repair::run(home, &mut ctx, &args).map_err(usage),
+        EditAction::Find { what, part } => find::list(&ctx, &what, !part).map_err(usage),
+        EditAction::Replace {
+            what,
+            to,
+            part,
+            only,
+            dry,
+        } => find::replace(&mut ctx, (&what, &to), !part, &only, dry).map_err(usage),
         EditAction::Render => {
             let out = crate::board_cmd::sound(home, &mut ctx).map_err(usage)?;
             println!("rendered {}", out.display());

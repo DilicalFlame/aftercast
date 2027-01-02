@@ -159,9 +159,16 @@ pub struct Marker {
 }
 
 impl Sequence {
-    /// It without what is only for whoever edits: marks and markers.
+    /// It without what is only for whoever edits, marks and markers, and without captions,
+    /// which are burned in over what is made of it.
     pub fn plain(&self) -> Self {
+        let words =
+            |id: &str| (self.tracks.iter()).any(|t| t.id == id && t.kind == TrackKind::Words);
+        let clips = self.clips.iter().filter(|c| !words(&c.track));
+        let tracks = self.tracks.iter().filter(|t| t.kind != TrackKind::Words);
         Self {
+            clips: clips.cloned().collect(),
+            tracks: tracks.cloned().collect(),
             marks: Marks::default(),
             markers: Vec::new(),
             marked: false,
@@ -248,10 +255,37 @@ impl Track {
     }
 }
 
+impl Sequence {
+    /// The captions that are clips, in order; none without a track for them. Of several tracks
+    /// it is the first that is on.
+    pub fn captions(&self) -> Option<Vec<crate::subs::Own>> {
+        let tracks = self.tracks.iter().filter(|t| t.kind == TrackKind::Words);
+        let mut tracks = tracks.peekable();
+        tracks.peek()?;
+        let on = tracks.find(|t| !t.off);
+        let on = self
+            .clips
+            .iter()
+            .filter(|c| on.is_some_and(|t| t.id == c.track));
+        let mut all: Vec<_> = on
+            .map(|c| crate::subs::Own {
+                id: c.id.clone(),
+                start: c.start,
+                end: c.end,
+                line: c.line,
+                text: c.text.clone(),
+            })
+            .collect();
+        all.sort_by(|a, b| a.start.total_cmp(&b.start));
+        Some(all)
+    }
+}
+
 impl Track {
     /// Music plays on under what is lifted and taken out, until its light is put on.
     pub fn aimed(&self) -> bool {
-        !self.lock && self.aim.unwrap_or(self.id != "a3")
+        // Captions go with the words, whatever is done beside them.
+        !self.lock && self.kind != TrackKind::Words && self.aim.unwrap_or(self.id != "a3")
     }
 }
 
@@ -288,6 +322,8 @@ impl Cross {
 pub enum TrackKind {
     Video,
     Audio,
+    /// Captions: each clip has its words, or without them those that are said there.
+    Words,
     /// Nothing lies on it: the sound tracks that name it with [`Track::to`] go through it.
     Bus,
 }
@@ -456,6 +492,10 @@ pub struct Clip {
     /// A title: words drawn on the frame, in place of an asset or a file.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
+    /// A caption: the stretch of the recording whose words it says while it has no text of its
+    /// own. It stays where they are when the caption is moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<[f64; 2]>,
     /// What kind of sound it is, where somebody said so or it was heard clearly. A voice has the
     /// music go down as the recording's own does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -702,6 +742,19 @@ pub(super) fn even(part: f64, of: u32) -> u32 {
 }
 
 impl Clip {
+    /// Gives a title or a caption other words. What the page drew of them is the old ones:
+    /// `style.old` has it drawn again.
+    pub fn write(&mut self, text: &str) {
+        let first = |t: &str| t.lines().next().unwrap_or_default().to_owned();
+        if self.label == first(&self.text) {
+            self.label = first(text).chars().take(80).collect();
+        }
+        text.clone_into(&mut self.text);
+        if let Some(style) = self.style.as_mut().and_then(|s| s.as_object_mut()) {
+            style.insert("old".into(), true.into());
+        }
+    }
+
     /// Its speed, within what is played.
     pub fn rate(&self) -> f64 {
         self.speed.clamp(0.1, 10.0)
@@ -759,6 +812,7 @@ impl Clip {
             keys: Points::default(),
             ducking: Ducking::default(),
             sound: None,
+            line: None,
             style: None,
             scene: None,
             label: String::new(),

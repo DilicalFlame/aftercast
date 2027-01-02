@@ -68,6 +68,19 @@ pub struct Timeline {
     pub dead: Vec<(f64, f64)>,
     /// Where each video with a timeline of its own can end at the latest.
     pub ends: std::collections::HashMap<String, f64>,
+    /// The captions that are clips, by the video whose timeline they are on, `full` for the
+    /// project's own. A video is not in it where they are made from the words.
+    pub own: std::collections::HashMap<String, Vec<subs::Own>>,
+}
+
+/// What the tracks for words hold, of every timeline that has one: of several the first that is
+/// on, and nothing where none is.
+fn own_captions(ctx: &Ctx) -> std::collections::HashMap<String, Vec<subs::Own>> {
+    let all = seq::films::ids(&ctx.dir).into_iter();
+    let all = all.map(|id| (seq::films::place(&ctx.dir, &id), id));
+    let all = std::iter::once((ctx.dir.clone(), FULL.to_owned())).chain(all);
+    all.filter_map(|(place, id)| Some((id, seq::load(&place).ok()?.captions()?)))
+        .collect()
 }
 
 impl Timeline {
@@ -94,7 +107,15 @@ impl Timeline {
             redacted: of(SegmentKind::Redacted),
             dead: of(SegmentKind::Dead),
             ends: ends(ctx, master.duration_s),
+            own: own_captions(ctx),
         })
+    }
+
+    /// The captions of a video, at most `at_once` words in each: its own clips, or those of the
+    /// whole video, else made from the words.
+    pub fn captions(&self, c: &Checked, at_once: Option<u8>) -> Vec<subs::Caption> {
+        let own = self.own.get(&c.item.id).or_else(|| self.own.get(FULL));
+        subs::captions(&self.words, &c.cuts, at_once, own.map(Vec::as_slice))
     }
 
     /// Snaps `r` to the nearest word edges within [`SNAP_S`], then pads it. Padding stops

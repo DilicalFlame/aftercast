@@ -89,6 +89,8 @@ pub(super) struct SettingsReq {
     pub(super) online: Option<bool>,
     pub(super) model: Option<String>,
     pub(super) language: Option<String>,
+    /// From how many letters a second on a caption is quick to read.
+    pub(super) reading: Option<f64>,
     /// The Groq model that reads the transcript; empty: the local one.
     pub(super) text_model: Option<String>,
 }
@@ -112,6 +114,9 @@ pub(super) async fn set_settings(State(app): State<Arc<App>>, Json(req): Json<Se
     if let Some(online) = req.online {
         let name = if online { "groq" } else { "faster-whisper" };
         values.push(("transcriber", Some(Text(name.into()))));
+    }
+    if let Some(n) = req.reading {
+        values.push(("reading", Some(config::Value::Float(n))));
     }
     if let Some(model) = req.text_model {
         if !model.is_empty() && !TEXT_MODELS.contains(&model.as_str()) {

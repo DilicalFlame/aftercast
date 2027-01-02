@@ -84,7 +84,7 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
             // The captions as they come out, not only the file they are made from: the
             // editor calls a video changed when these differ from the ones it was exported
             // with, and what it calls changed must export again.
-            "said": (captions_mode != Captions::None).then(|| captions_srt(tl, &c.cuts)),
+            "said": (captions_mode != Captions::None).then(|| captions_srt(tl, c)),
             "timeline": timeline,
             "keys_file": format!("{:?}", stamp(&ctx.dir.join("keys.jsonl.zst"))),
         });
@@ -139,7 +139,7 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
     write(&dir.join(UPLOAD), &upload_text(item))?;
 
     let srt = (captions_mode != Captions::None)
-        .then(|| subs::srt(&subs::captions(&tl.words, &c.cuts, None)))
+        .then(|| captions_srt(tl, c))
         .filter(|s| !s.is_empty());
     if let Some(srt) = &srt {
         write(&dir.join("captions.srt"), srt)?;
@@ -148,16 +148,15 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
     // What is burned in: an .ass with the look the video names.
     if captions_mode == Captions::Burn
         && let Some(ass) = subs::captions_ass(
-            &tl.words,
-            &c.cuts,
+            &tl.captions(c, item.at_once()),
             &theme.font_sans,
             item.upright().is_some(),
-            item.caption_words,
             (
                 item.caption_skin.unwrap_or(Skin::Plain),
                 item.caption_highlight,
-                item.caption_place.unwrap_or_default(),
+                item.caption_place,
             ),
+            &item.caption_strong,
         )
     {
         let ass = match &item.caption_tune {
@@ -217,6 +216,17 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
     let muted = edit::muted(&cuts);
     // Of a made video the sound is as loud as it is wanted already.
     let loudness = (cuts.loudness).filter(|_| recorded.width > 0 && slices.is_none());
+    // Words lie over the timeline's pictures: where those come after, so do they.
+    let after = over && seq::pictured(ctx);
+    let burn = match after {
+        true => burning(
+            ctx,
+            &dir,
+            keys_mode == KeysOverlay::Burn && ass.is_some(),
+            captions_mode,
+        ),
+        false => Vec::new(),
+    };
     let result = ctx.part(0.0, first * whole, |ctx| {
         encode(
             ctx,
@@ -227,8 +237,8 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
             &m,
             total,
             (recorded.duration_s, &muted),
-            keys_mode,
-            captions_mode,
+            if after { KeysOverlay::None } else { keys_mode },
+            if after { Captions::None } else { captions_mode },
             ass.is_some(),
             &mut commands,
         )
@@ -247,11 +257,10 @@ pub(super) fn render(ctx: &mut Ctx, c: &Checked, tl: &Timeline, opts: &Options) 
                 speed: k.speed,
             })
             .collect();
-        // ponytail: a second encode where there are pictures, and they lie over the burned
-        // captions and keys; one graph for both if either matters.
+        // ponytail: a second encode where there are pictures; one graph for both if that matters.
         let found = |k: &seq::Clip| made?.media.get(&k.id).cloned();
         let missing = ctx.part(first * whole, whole, |ctx| {
-            seq::over(ctx, &dir.join(clip), &plan, frame, m.fps, &found)
+            seq::over(ctx, &dir.join(clip), &plan, frame, m.fps, &burn, &found)
         })?;
         if !missing.is_empty() {
             warnings.push(format!("left out, not found: {}", missing.join(", ")));
@@ -518,19 +527,7 @@ pub(super) fn encode(
     }
     let inputs: String = (0..n).map(|i| format!("[v{i}][a{i}]")).collect();
     graph.push(format!("{inputs}concat=n={n}:v=1:a=1[cv][ca]"));
-    let mut burn = Vec::new();
-    if keys == KeysOverlay::Burn && has_ass {
-        burn.push(format!(
-            "ass=keys.ass{}",
-            fontsdir(ctx.home.root(), &dir.join("keys.ass"))
-        ));
-    }
-    if captions == Captions::Burn && dir.join("captions.ass").exists() {
-        burn.push(format!(
-            "ass=captions.ass{}",
-            fontsdir(ctx.home.root(), &dir.join("captions.ass"))
-        ));
-    }
+    let mut burn = burning(ctx, dir, keys == KeysOverlay::Burn && has_ass, captions);
     if burn.is_empty() {
         burn.push("null".into());
     }
@@ -581,6 +578,22 @@ pub(crate) fn video_codec(ctx: &Ctx) -> Vec<String> {
         .chain(&["-pix_fmt", "yuv420p"])
         .map(|a| (*a).to_owned())
         .collect()
+}
+
+/// The filters that draw the keys and the captions of a video into its picture.
+fn burning(ctx: &Ctx, dir: &Path, keys: bool, captions: Captions) -> Vec<String> {
+    let has = |name: &str| dir.join(name).exists();
+    let captions = captions == Captions::Burn && has("captions.ass");
+    let all = [("keys.ass", keys), ("captions.ass", captions)];
+    let all = all.iter().filter(|x| x.1).map(|(name, _)| {
+        let file = dir.join(name);
+        let path = file
+            .to_string_lossy()
+            .replace('\\', "/")
+            .replace(':', "\\:");
+        format!("ass='{path}'{}", fontsdir(ctx.home.root(), &file))
+    });
+    all.collect()
 }
 
 /// `:fontsdir=...` for the libass filter of `ass`: the aftercast folder's fonts when it

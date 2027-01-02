@@ -3,7 +3,7 @@
 
 use super::*;
 
-fn kind(s: &Sequence, c: &Clip) -> Option<TrackKind> {
+pub(super) fn kind(s: &Sequence, c: &Clip) -> Option<TrackKind> {
     s.tracks.iter().find(|t| t.id == c.track).map(|t| t.kind)
 }
 

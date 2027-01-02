@@ -84,8 +84,8 @@ fn state(app: &App) -> Result<Value, String> {
             (
                 c.id.clone(),
                 json!({
-                    "found": m.is_some() || !c.text.trim().is_empty(),
-                    "kind": if c.text.trim().is_empty() { kind } else { Some("text".into()) },
+                    "found": m.is_some() || !c.text.trim().is_empty() || c.line.is_some(),
+                    "kind": if c.text.trim().is_empty() && c.line.is_none() { kind } else { Some("text".into()) },
                     "from": m.map_or(0.0, |m| m.from),
                     "read": m.map(|m| &m.read),
                     "squeeze": e.and_then(|e| Some(e.read.pixel? / e.facts.pixel.unwrap_or(1.0))),
@@ -131,6 +131,9 @@ struct SaveReq {
     /// What was done, in plain words.
     #[serde(default)]
     name: Option<String>,
+    /// What the change before it left to be drawn: no step of its own.
+    #[serde(default)]
+    drawn: bool,
 }
 
 /// The timeline as the page has it now: one step of undo.
@@ -138,7 +141,9 @@ async fn save(State(app): State<Arc<App>>, Json(req): Json<SaveReq>) -> Api {
     app.edit_dir()?;
     let before = app.before();
     seq::save(&app.edit_place()?, &req.seq).map_err(refuse)?;
-    if let Some(b) = before {
+    if req.drawn {
+        app.settle();
+    } else if let Some(b) = before {
         app.changed_as(b, req.name);
     }
     load(State(app)).await

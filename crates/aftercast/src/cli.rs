@@ -729,6 +729,27 @@ pub enum EditAction {
     Undo { id: Option<u32> },
     /// The edits so far, and the lengths before and after
     Log,
+    /// Find words in the lines, captions, titles, markers, names and descriptions
+    Find {
+        what: String,
+        /// Inside other words too
+        #[arg(long)]
+        part: bool,
+    },
+    /// Write something else for them, everywhere at once. Words beside them keep their times
+    Replace {
+        what: String,
+        to: String,
+        /// Inside other words too
+        #[arg(long)]
+        part: bool,
+        /// Only these: line, caption, title, marker, name, description
+        #[arg(long, value_delimiter = ',')]
+        only: Vec<String>,
+        /// Only say what would change
+        #[arg(long)]
+        dry: bool,
+    },
     /// Render out/ again from the source and the edits
     Render,
 }
@@ -1654,6 +1675,37 @@ pub enum ClipAction {
         /// Your voice waits while it stands
         #[arg(long)]
         voice: bool,
+    },
+    /// The captions and how quick each is to read. They are made from the words until they are
+    /// clips, which can be moved, split and written anew
+    Captions {
+        /// Make clips of them
+        #[arg(long)]
+        from_words: bool,
+        /// One more track of them, with the words written out, for another language
+        #[arg(long, conflicts_with = "from_words")]
+        another: bool,
+        /// Take the clips away: the words make them again
+        #[arg(long, conflicts_with_all = ["from_words", "another"])]
+        off: bool,
+    },
+    /// Make one caption of some beside each other, or of one and the next
+    Join {
+        #[arg(required = true)]
+        ids: Vec<String>,
+    },
+    /// Keep captions on longer, as far as the next one leaves room
+    Hold {
+        #[arg(required = true)]
+        ids: Vec<String>,
+        /// Seconds
+        #[arg(long = "for")]
+        len: f64,
+    },
+    /// Have captions say what is said again, when it is said
+    ToLine {
+        #[arg(required = true)]
+        ids: Vec<String>,
     },
     /// Join cuts again where one file goes on through them: before these clips, or all
     Rejoin { ids: Vec<String> },

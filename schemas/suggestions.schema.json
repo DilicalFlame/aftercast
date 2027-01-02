@@ -177,15 +177,15 @@
             "default": true
           },
           "caption_skin": {
-            "description": "How burned-in captions look. plain: white with a thin outline, small, at the bottom. box: on a dark box. big: large and bold, higher up, for shorts. yellow: as big, in yellow. words: the old name of big with caption_highlight colour.",
-            "enum": ["plain", "box", "big", "yellow", "words"]
+            "description": "How burned-in captions look. plain: white with a thin outline, small, at the bottom. box: on a dark box. big: large and bold, higher up, for shorts. yellow: as big, in yellow. one: one word at a time, very large, in the middle. words: the old name of big with caption_highlight colour.",
+            "enum": ["plain", "box", "big", "yellow", "one", "words"]
           },
           "caption_highlight": {
-            "description": "How the word being said stands out in burned-in captions; not at all when absent. colour: in another colour. box: dark on a bright box. pop: larger. underline.",
-            "enum": ["colour", "box", "pop", "underline"]
+            "description": "How the word being said stands out in burned-in captions; not at all when absent. colour: in another colour. box: dark on a bright box. pop: larger. underline. bounce: it jumps as it is said. sweep: it fills from left to right and stays so. slide: on a bright box that goes along with the voice.",
+            "enum": ["colour", "box", "pop", "underline", "bounce", "sweep", "slide"]
           },
           "caption_place": {
-            "description": "Where burned-in captions sit; bottom when absent.",
+            "description": "Where burned-in captions sit; when absent at the bottom, and one word at a time in the middle.",
             "enum": ["top", "middle", "bottom"]
           },
           "caption_words": {
@@ -193,6 +193,11 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 20
+          },
+          "caption_strong": {
+            "description": "Words of the captions that are larger than the rest, wherever they are said.",
+            "type": "array",
+            "items": { "type": "string" }
           },
           "caption_tune": {
             "description": "Burned-in captions moved, sized or set in another typeface by hand.",

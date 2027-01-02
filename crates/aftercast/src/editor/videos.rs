@@ -77,7 +77,7 @@ pub(super) async fn videos(State(app): State<Arc<App>>) -> Api {
             let said = |m: &ac_render::Meta| {
                 !m.outputs.iter().any(|o| o == "captions.srt")
                     || fs::read_to_string(dir.join("captions.srt"))
-                        .is_ok_and(|was| was == ac_render::captions_srt(&tl, &c.cuts))
+                        .is_ok_and(|was| was == ac_render::captions_srt(&tl, &c))
             };
             let state = match &done {
                 Some((m, _))

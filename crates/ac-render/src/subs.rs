@@ -21,7 +21,7 @@ const TYPED: usize = 24;
 mod captions;
 pub use ac_post::subtitles::{Cue, srt};
 use captions::out_words;
-pub use captions::{captions, captions_ass, said};
+pub use captions::{Caption, Own, captions, captions_ass, captions_srt, letters, pace};
 
 /// Thumbnail time: the most confidently heard word in the first 3 s, else 1 s in.
 // ponytail: word confidence stands in for loudness; measure audio energy if thumbs pick
@@ -438,26 +438,34 @@ mod tests {
             cut(20.0, 22.0, 2.0),
             cut(30.0, 40.0, 8.0),
         ];
-        let cues = captions(&words, &cuts, None);
+        let cues = captions(&words, &cuts, None, None);
         let texts: Vec<&str> = cues.iter().map(|c| c.text.as_str()).collect();
         // Word by word: a line for each word of a caption, that word lit.
-        let look = (Skin::Big, Some(Highlight::Colour), Place::Top);
-        let ass = captions_ass(&words, &cuts, "Inter", false, None, look).unwrap();
+        let all = captions(&words, &cuts, None, None);
+        let look = (Skin::Big, Some(Highlight::Colour), Some(Place::Top));
+        let ass = captions_ass(&all, "Inter", false, look, &[]).unwrap();
         assert!(ass.contains(",1,1.68,0,8,16,16,28,1\n"), "{ass}");
         // Boxed: one box behind the whole caption, not one for each line and colour.
-        let boxed = (Skin::Box, Some(Highlight::Colour), Place::Bottom);
-        let boxed = captions_ass(&words, &cuts, "Inter", false, None, boxed).unwrap();
+        let boxed = (Skin::Box, Some(Highlight::Colour), None);
+        let boxed = captions_ass(&all, "Inter", false, boxed, &[]).unwrap();
         assert!(boxed.contains(",4,0.00,3,2,16,16,10,1\n"), "{boxed}");
+        // The box goes on with the voice: it goes off the word before as it comes on the next.
+        let slide = (Skin::Big, Some(Highlight::Slide), None);
+        let slide = captions_ass(&all, "Inter", false, slide, &[]).unwrap();
+        assert!(
+            slide.lines().any(|l| l.contains("\\bord1)}one{\\r} {")),
+            "{slide}"
+        );
+        // Filled as it is said: one line for the caption, each word as long as it lasts.
+        let sweep = (Skin::Big, Some(Highlight::Sweep), None);
+        let sweep = captions_ass(&all, "Inter", false, sweep, &["two".into()]).unwrap();
+        assert_eq!(sweep.matches("Dialogue").count(), 3);
+        assert!(
+            sweep.contains("{\\k0\\kf30\\fscx100\\fscy100}one {\\k20\\kf30\\fscx130"),
+            "{sweep}"
+        );
         // No word stands out: a line for each caption.
-        let plain = captions_ass(
-            &words,
-            &cuts,
-            "Inter",
-            false,
-            None,
-            (Skin::Plain, None, Place::Bottom),
-        )
-        .unwrap();
+        let plain = captions_ass(&all, "Inter", false, (Skin::Plain, None, None), &[]).unwrap();
         assert_eq!(plain.matches("Dialogue").count(), 3);
         let lit: Vec<&str> = ass.lines().filter(|l| l.starts_with("Dialogue")).collect();
         assert_eq!(lit.len(), 4);
@@ -468,14 +476,14 @@ mod tests {
         );
         // A 2.2 s gap splits; the 8x cut is muted, so no captions.
         assert_eq!(texts, ["one two", "three", "four"]);
-        let single = captions(&words, &cuts, Some(1));
+        let single = captions(&words, &cuts, Some(1), None);
         assert_eq!(single.len(), 4, "a word at a time: {single:?}");
         // A short caption stays up 1 s.
         assert_eq!((cues[0].start, cues[0].end), (1.0, 2.0));
         // 21.0 is 1 s into a 2x cut that starts at output 6.0.
         assert_eq!(cues[2].start, 6.5);
         assert_eq!(
-            srt(&cues[..1]),
+            captions_srt(&cues[..1]),
             "1\n00:00:01,000 --> 00:00:02,000\none two\n\n"
         );
     }
@@ -484,11 +492,11 @@ mod tests {
     fn a_word_an_edge_falls_in_is_in_the_cut_its_middle_is_in() {
         // "one" is said 10.0 to 10.3 by the transcript; the stretch was trimmed to end at 10.2.
         let words = [word("second", 9.5), word("one", 10.0), word("ran", 10.5)];
-        let said = said(&words, &[cut(9.0, 10.2, 1.0), cut(20.0, 21.0, 1.0)]);
+        let said = out_words(&words, &[cut(9.0, 10.2, 1.0), cut(20.0, 21.0, 1.0)]);
         assert_eq!(said.len(), 2, "{said:?}");
-        assert_eq!(said[1].1, "one");
+        assert_eq!(said[1].3.w, "one");
         // The word after it has its middle in what was cut: it is in no stretch.
-        let both = super::said(&words, &[cut(9.0, 10.2, 1.0), cut(10.2, 11.0, 1.0)]);
+        let both = out_words(&words, &[cut(9.0, 10.2, 1.0), cut(10.2, 11.0, 1.0)]);
         assert_eq!(both.len(), 3, "each word once: {both:?}");
     }
 

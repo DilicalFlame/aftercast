@@ -219,20 +219,27 @@ pub fn save_lines(ctx: &mut Ctx, all: &Chunks) -> Result<()> {
 /// them (see [`transcript`]). Words that stay keep their times; a word written over another
 /// takes its time, and a word written in takes the room between its neighbours.
 pub fn rewrite_line(ctx: &mut Ctx, n: usize, text: &str) -> Result<()> {
+    rewrite_lines(ctx, &[(n, text.to_owned())])
+}
+
+/// The same for several at once.
+pub fn rewrite_lines(ctx: &mut Ctx, all: &[(usize, String)]) -> Result<()> {
     let path = ctx.derived(CHUNKS);
     let mut lines: Chunks = read_json(&path)?;
-    let chunk = n
-        .checked_sub(1)
-        .and_then(|i| lines.chunks.get_mut(i))
-        .ok_or("no such line")?;
-    let tokens: Vec<&str> = text.split_whitespace().collect();
-    // No words left: nothing was said there. The line stays in its place, as noise.
-    chunk.words = if tokens.is_empty() {
-        Vec::new()
-    } else {
-        retime(chunk, &tokens)
-    };
-    chunk.text = tokens.join(" ");
+    for (n, text) in all {
+        let chunk = n
+            .checked_sub(1)
+            .and_then(|i| lines.chunks.get_mut(i))
+            .ok_or("no such line")?;
+        let tokens: Vec<&str> = text.split_whitespace().collect();
+        // No words left: nothing was said there. The line stays in its place, as noise.
+        chunk.words = if tokens.is_empty() {
+            Vec::new()
+        } else {
+            retime(chunk, &tokens)
+        };
+        chunk.text = tokens.join(" ");
+    }
     write_json(&path, &lines)?;
     transcript(ctx).map(drop)
 }

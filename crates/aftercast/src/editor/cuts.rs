@@ -382,6 +382,8 @@ pub(super) struct SpellReq {
     /// none put back the word as heard.
     pub(super) s: Option<f64>,
     pub(super) to: Option<String>,
+    /// A word of titles, captions and names, which is written in all that have it.
+    pub(super) title: Option<String>,
     /// A word that is right as it is: not shown again in this project.
     pub(super) skip: Option<String>,
     /// Show every skipped word again.
@@ -397,6 +399,9 @@ pub(super) async fn spell_word(State(app): State<Arc<App>>, Json(req): Json<Spel
     if let Some(s) = req.s {
         let mut ctx = app.ctx().map_err(refuse)?;
         spell::fix(&mut ctx, s, req.to.as_deref()).map_err(refuse)?;
+    } else if let Some(word) = &req.title {
+        let mut ctx = app.ctx().map_err(refuse)?;
+        spell::fix_title(&mut ctx, word, req.to.as_deref()).map_err(refuse)?;
     } else if req.unskip || req.skip.is_some() {
         spell::skip(&dir, req.skip.as_deref()).map_err(refuse)?;
     }

@@ -58,6 +58,12 @@ pub fn change(home: &Home, ctx: &mut Ctx, what: &Do, original: bool) -> Words<Do
         source: &|_| None,
     };
     music::listened(home, ctx, &before, &bench, &mut what)?;
+    if let Do::Captions {
+        lines, off: false, ..
+    } = &mut what
+    {
+        *lines = ac_render::reading::said(ctx)?;
+    }
     let cuts = edit::load(&ctx.place)?; // put back when it does not come to a change
     if !original && let Some((at, len)) = waits(home, ctx, &before, &plan, recorded, &what)? {
         // The voice first: what the change is worked out with is the edit that waits.
@@ -526,6 +532,34 @@ pub fn run(
             file: None,
             voice,
         },
+        A::Captions {
+            from_words,
+            another,
+            off,
+        } => {
+            if !(from_words || another || off) {
+                for c in ac_render::reading::captions(&ctx).map_err(usage)? {
+                    let quick = ["", " quick", " too quick"][usize::from(c.level)];
+                    println!(
+                        "{:<10} {:>9.3} {:>5.1} s {:>5.1} letters/s{quick}  {}",
+                        c.id.as_deref().unwrap_or("-"),
+                        c.at,
+                        c.seconds,
+                        c.pace,
+                        c.text
+                    );
+                }
+                return Ok(ac_core::exit::OK);
+            }
+            Do::Captions {
+                lines: Vec::new(),
+                off,
+                another,
+            }
+        }
+        A::Join { ids } => Do::Join { ids },
+        A::Hold { ids, len } => Do::Hold { ids, len },
+        A::ToLine { ids } => Do::ToLine { ids },
         A::Rejoin { ids } => Do::Rejoin { ids },
         A::PasteSome {
             from,

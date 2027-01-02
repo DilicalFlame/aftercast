@@ -7,7 +7,7 @@ use ac_render::seq::films;
 
 /// The files the edit lives in: cuts and pause rules, marks, the lines, the spelling
 /// findings. The transcript files are written from the lines, so they follow.
-pub(super) const EDIT_FILES: [&str; 8] = [
+pub(super) const EDIT_FILES: [&str; 9] = [
     ".trash/cuts.json",
     MARKS,
     "derived/chunks.json",
@@ -16,7 +16,11 @@ pub(super) const EDIT_FILES: [&str; 8] = [
     ac_render::seq::FILE,
     crate::board_cmd::BOARD,
     TIMELINES,
+    README,
 ];
+
+/// The description, as it is written for YouTube.
+const README: &str = "README.md";
 
 /// Not a file but a folder: the timelines videos have of their own, kept as one file that holds
 /// them all by name.
@@ -26,7 +30,7 @@ const TIMELINES: &str = "ai/timelines";
 pub(super) const HISTORY_STEPS: usize = 100;
 
 /// [`EDIT_FILES`] as they stand; none: no such file.
-pub(super) type Snap = [Option<Arc<Vec<u8>>>; 8];
+pub(super) type Snap = [Option<Arc<Vec<u8>>>; 9];
 
 /// Who made a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -138,6 +142,8 @@ pub(super) fn told(from: &Snap, to: &Snap) -> String {
                         "Changed the shorts",
                         "Changed the timeline",
                         "Changed the storyboard",
+                        "",
+                        "Wrote the description",
                     ][i]
                         .into(),
                 );
@@ -204,6 +210,8 @@ pub(super) fn restore(dir: &Path, snap: &Snap) -> std::io::Result<()> {
         let path = dir.join(file);
         match bytes {
             Some(bytes) => fs::write(&path, bytes.as_slice())?,
+            // A version from before descriptions were kept says nothing of one.
+            None if *file == README => {}
             None if path.exists() => fs::remove_file(&path)?,
             None => {}
         }

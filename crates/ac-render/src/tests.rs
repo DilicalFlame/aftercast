@@ -145,6 +145,7 @@ fn an_upright_frame_is_a_window_or_layers() {
 
 fn timeline() -> Timeline {
     Timeline {
+        own: Default::default(),
         duration: 600.0,
         fps: 30.0,
         words: vec![word("hello", 10.1, 10.5), word("there", 10.6, 19.8)],
@@ -248,6 +249,7 @@ fn names(item: &Item, i: usize) -> Vec<String> {
 
 fn item(id: &str, kind: Kind, ranges: &[(f64, f64, f64)]) -> Item {
     Item {
+        caption_strong: Vec::new(),
         id: id.into(),
         kind,
         title: "t".into(),

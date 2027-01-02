@@ -7,6 +7,7 @@ use std::collections::HashMap;
 
 mod add;
 mod bus;
+mod captions;
 mod carry;
 mod fit;
 mod marks;
@@ -27,7 +28,7 @@ pub use pair::adrift;
 pub use range::make_way;
 pub use some::SOME;
 pub use trim::{How, Side};
-pub use what::{Do, Every, Laid, New};
+pub use what::{Do, Every, Laid, New, Said};
 pub use words::named;
 use words::short;
 
@@ -276,6 +277,14 @@ pub fn apply(seq: &Sequence, b: &Bench, what: &Do) -> Result<Sequence> {
             let file = file.as_ref().ok_or("The still is not made yet")?;
             pace::freeze(&mut s, b, id, (*at, *len), file)?;
         }
+        Do::Captions {
+            lines,
+            off,
+            another,
+        } => captions::make(&mut s, lines, *off, *another)?,
+        Do::Join { ids } => captions::join(&mut s, b, ids)?,
+        Do::ToLine { ids } => captions::to_line(&mut s, ids)?,
+        Do::Hold { ids, len } => captions::hold(&mut s, b, ids, *len)?,
         Do::Rejoin { ids } => pace::rejoin(&mut s, b, ids)?,
         Do::PasteSome { ids, like, what } => some::paste(&mut s, b, ids, like, what)?,
         Do::Set { id, set } => {
@@ -481,8 +490,14 @@ fn split(s: &mut Sequence, b: &Bench, ids: &[String], at: f64) -> Result<()> {
             let new = links.entry(l.clone()).or_insert_with(|| fresh(s, "l"));
             d.link = Some(new.clone());
         }
+        let caption = (pair::kind(s, &c) == Some(TrackKind::Words))
+            .then(|| captions::halves(&c, t, gone / (b.end(&c) - b.start(&c))));
         let c = find_mut(s, id)?;
         (c.end, c.out) = (t, None);
+        if let Some((first, second)) = caption {
+            (c.line, c.text) = first;
+            (d.line, d.text) = second;
+        }
         s.clips.push(d);
         done += 1;
     }
@@ -547,6 +562,7 @@ fn lit(s: &Sequence, kind: TrackKind) -> Result<String> {
     let what = match kind {
         TrackKind::Video => "a picture track",
         TrackKind::Audio | TrackKind::Bus => "a sound track",
+        TrackKind::Words => "a track of captions",
     };
     let found = s.tracks.iter().find(on).map(|t| t.id.clone());
     found.ok_or_else(|| format!("Put the light of {what} on first: it says where this goes"))
@@ -586,6 +602,9 @@ fn add_track(s: &mut Sequence, kind: TrackKind) {
         }
         TrackKind::Bus => {
             bus::new(s);
+        }
+        TrackKind::Words => {
+            captions::track(s);
         }
     }
 }

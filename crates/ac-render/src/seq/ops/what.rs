@@ -94,6 +94,32 @@ pub enum Do {
         #[serde(default)]
         voice: bool,
     },
+    /// The captions become clips on a track of their own, made from what is said. `off`: that
+    /// goes again, and with it what was changed by hand. `another`: one more track of them,
+    /// with the words written out, for another language.
+    Captions {
+        /// Where each comes on and goes off, and the stretch whose words it says, in seconds
+        /// of the recording. Found by whoever has the project.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        lines: Vec<Said>,
+        #[serde(default)]
+        off: bool,
+        #[serde(default)]
+        another: bool,
+    },
+    /// Captions beside each other become one.
+    Join {
+        ids: Vec<String>,
+    },
+    /// Captions say what is said again, when it is said.
+    ToLine {
+        ids: Vec<String>,
+    },
+    /// Captions stay `len` seconds, or as long as they can before the next one comes.
+    Hold {
+        ids: Vec<String>,
+        len: f64,
+    },
     /// Cuts through which one file goes on, joined again: those before these clips, or all.
     Rejoin {
         #[serde(default)]
@@ -353,4 +379,14 @@ pub struct New {
     /// Where it is put, though a sound on the track for your voice comes after the recording:
     /// it was spoken to what plays there.
     pub here: bool,
+}
+
+/// A caption as it is made from the words.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Said {
+    pub start: f64,
+    pub end: f64,
+    pub line: [f64; 2],
+    /// What is said there.
+    pub text: String,
 }

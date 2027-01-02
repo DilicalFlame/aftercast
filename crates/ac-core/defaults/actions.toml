@@ -482,10 +482,11 @@ find = "history undo"
 
 [[action]]
 id = "find-words"
-words = "Find in the words"
+words = "Find and replace"
 group = "Going to"
 in = ["video"]
-find = "search transcript"
+keys = ["ctrl+f"]
+find = "search transcript words captions titles markers"
 
 [[action]]
 id = "open-prepare"

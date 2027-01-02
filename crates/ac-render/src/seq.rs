@@ -201,7 +201,13 @@ fn prepare(
     let mut titles = std::collections::HashMap::new();
     // A title the page drew itself has its picture already.
     let undrawn = |c: &&Clip| !c.text.trim().is_empty() && c.file.is_none();
-    for c in seq.clips.iter().filter(undrawn) {
+    let words = |id: &str| (seq.tracks.iter()).any(|t| t.id == id && t.kind == TrackKind::Words);
+    for c in seq
+        .clips
+        .iter()
+        .filter(undrawn)
+        .filter(|c| !words(&c.track))
+    {
         titles.insert(c.id.clone(), title(ctx, &c.text, width)?);
     }
     let mut missing = Vec::new();
@@ -213,7 +219,7 @@ fn prepare(
                 .tracks
                 .iter()
                 .find(|t| t.id == c.track)
-                .is_none_or(|t| t.off);
+                .is_none_or(|t| t.off || t.kind == TrackKind::Words);
             if off {
                 return None;
             }
@@ -242,11 +248,11 @@ fn prepare(
     Ok((media, missing))
 }
 
-/// The clips heard or seen: those on a track that is on.
+/// The clips heard or seen: those on a track that is on. Captions are burned in by [`crate::burned`].
 fn on(seq: &Sequence) -> impl Iterator<Item = (&Clip, TrackKind)> {
     seq.clips.iter().filter_map(|c| {
         let t = seq.tracks.iter().find(|t| t.id == c.track)?;
-        (!t.off).then_some((c, t.kind))
+        (!t.off && t.kind != TrackKind::Words).then_some((c, t.kind))
     })
 }
 
@@ -262,7 +268,8 @@ pub fn added(ctx: &Ctx) -> Option<String> {
     {
         return None;
     }
-    let tracks: Vec<&Track> = seq.tracks.iter().filter(|t| !t.off).collect();
+    let tracks = (seq.tracks.iter()).filter(|t| !t.off && t.kind != TrackKind::Words);
+    let tracks: Vec<&Track> = tracks.collect();
     let clips: Vec<&Clip> = on(&seq).map(|(c, _)| c).collect();
     let voice = (
         seq.voice_off,
@@ -321,6 +328,8 @@ pub fn over(
     plan: &[Seg],
     frame: (u32, u32),
     fps: f64,
+    // Filters that go over all of it: words burned in.
+    burn: &[String],
     resolve: &dyn Fn(&Clip) -> Option<Media>,
 ) -> Result<Vec<String>> {
     let seq = load(&ctx.place)?.sounded();
@@ -334,6 +343,7 @@ pub fn over(
         h: frame.1,
         fps,
         draft: false,
+        burn: burn.join(","),
     };
     let scenes_track = seq
         .tracks
