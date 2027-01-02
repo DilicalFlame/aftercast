@@ -76,6 +76,6 @@ can("video", {
   snap: magnet, mixer: () => (ui.mixer = !ui.mixer), closer: () => zoom(0.5), further: () => zoom(2), "see-all": () => view(0, Infinity),
   undo: () => stepBack(false), redo: () => stepBack(true),
   "check-next": [() => look(1), () => app.P.items.length], "check-back": [() => look(-1), () => app.P.items.length], "check-cut": [() => found("cut"), () => app.P.items.length], "check-keep": [() => found("keep"), () => app.P.items.length], "check-play": [() => found("play"), () => app.P.items.length],
-  steps: () => openPanel("history"), "find-words": () => { openPanel("words"); ui.finding = true; },
+  steps: () => openPanel("history"), "find-words": () => (ui.finding = true),
   ...parts,
 });

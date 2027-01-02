@@ -14,6 +14,8 @@
   import Choose from "../ui/Choose.svelte";
   import Num from "./Num.svelte";
   import Sound from "./clip/Sound.svelte";
+  import { saysOf } from "./captions.svelte.js";
+  import Caption from "./clip/Caption.svelte";
   import Way from "./Way.svelte";
   import Whole from "./Whole.svelte";
   import Recorder from "./audio/Recorder.svelte";
@@ -25,7 +27,7 @@
   let video = $derived(t?.kind === "video"), scene = $derived(t?.id === scenesTrack()), made = $derived(!!c?.text || !!c?.style);
   let n = $derived(picked().length), len = $derived(c ? toEdit(c.end) - toEdit(c.start) : 0);
   let nth = $derived(c ? app.Q.seq.clips.filter(x => x.track === c.track).sort((a, b) => a.start - b.start).findIndex(x => x.id === c.id) + 1 : 0);
-  let what = $derived(!c ? "" : n > 1 ? `${n} chosen` : c.text ? `Title, ${len.toFixed(1)} seconds` : c.style ? `${c.style.kind === "overlay" ? "Over the picture" : "Shape"}, ${len.toFixed(1)} seconds`
+  let what = $derived(!c ? "" : n > 1 ? `${n} chosen` : t.kind === "words" ? `Caption, ${len.toFixed(1)} seconds` : c.text ? `Title, ${len.toFixed(1)} seconds` : c.style ? `${c.style.kind === "overlay" ? "Over the picture" : "Shape"}, ${len.toFixed(1)} seconds`
     : !video ? `${t.name}, ${len > 90 ? "for the whole video" : len.toFixed(1) + " seconds"}` : `${m?.kind === "video" ? "Video" : "Picture"} ${nth}, ${len.toFixed(1)} seconds`);
   let face = $derived(!c || made || !video ? "" : c.asset && m?.thumb ? `asset/thumb/${c.asset}` : m?.kind === "image" ? clipUrl(c) : "");
   const set = (k, v, how) => change(c.id, x => { if (v === undefined || v === null || v === "") delete x[k]; else x[k] = v; }, how);
@@ -76,9 +78,9 @@
 {:else if !c}<Whole />
 {:else}
   <header>
-    <span class="face" style:background-image={face ? `url(${JSON.stringify(face)})` : null}>{#if !face}<Icon name={c.text ? "text" : c.style ? "shape" : video ? "film" : /music/i.test(t.name) ? "music" : "vol"} size={20} />{/if}</span>
+    <span class="face" style:background-image={face ? `url(${JSON.stringify(face)})` : null}>{#if !face}<Icon name={c.text || t.kind === "words" ? "text" : c.style ? "shape" : video ? "film" : /music/i.test(t.name) ? "music" : "vol"} size={20} />{/if}</span>
     <div class="grow">
-      {#if c.text}<b class="say">{nameOf(c)}</b>{:else}<input class="name say" aria-label="Its name" value={nameOf(c)} onchange={e => set("label", e.target.value.trim() || null)} onkeydown={e => { if (e.key === "Enter") e.target.blur(); }}>{/if}
+      {#if c.text || t.kind === "words"}<b class="say">{saysOf(c)}</b>{:else}<input class="name say" aria-label="Its name" value={nameOf(c)} onchange={e => set("label", e.target.value.trim() || null)} onkeydown={e => { if (e.key === "Enter") e.target.blur(); }}>{/if}
       <small>{what}</small>
     </div>
     {#if ui.moving}<button class="tool" title="Done" aria-label="Done moving" onclick={() => (ui.moving = false)}><Icon name="check" size={18} /></button>{/if}
@@ -116,6 +118,7 @@
         {#if open.points}<div class="row"><button class="btn small raised bare" title="It moves from one point to the next{hint("clip-key")}" onclick={() => toggleKey(c)}>{onKey ? "Take this point away" : "A point here"}</button>{#if moves(c)}<button class="quiet" onclick={() => change(c.id, standStill)}>Clear all {c.keys.x?.length ?? ""}</button>{/if}</div>{/if}
       {/if}
       {#if c.place || c.rotate || moves(c) || c.crop || c.tilt}<button class="quiet" onclick={() => change(c.id, x => { for (const y of ["place", "rotate", "crop", "tilt", "flip_x", "flip_y"]) delete x[y]; standStill(x); })}><Icon name="undo" size={16} />As it was at first</button>{/if}
+    {:else if t?.kind === "words"}<Caption clip={c} />
     {:else}
       {#if c.text}
         {@const s = c.style ?? { font: "", size: 96, weight: 700, color: "#ffffff", back: "", outline: "", shadow: true }}

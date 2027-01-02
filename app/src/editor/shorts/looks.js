@@ -10,8 +10,7 @@ export const columnOf = x => (x.state === "exported" ? "out" : x.item.stage ?? (
 export const SIZES = [["1920x1080", "1920 by 1080"], ["1280x720", "1280 by 720"], ["3840x2160", "3840 by 2160"], ["1080x1920", "1080 by 1920"], ["1080x1080", "1080 by 1080"], ["1080x1350", "1080 by 1350"]];
 
 // How captions look: a skin, how the word being said stands out, and where they sit.
-export const SKINS = ["plain", "box", "big", "yellow"];
-export const LIGHTS = [["", "Like the rest"], ["colour", "Coloured"], ["box", "In a box"], ["pop", "Larger"], ["underline", "Underlined"]];
+export const LIGHTS = [["", "Like the rest"], ["colour", "Coloured"], ["box", "In a box"], ["pop", "Larger"], ["underline", "Underlined"], ["bounce", "Bounces"], ["sweep", "Filled as it is said"], ["slide", "A box that goes along"]];
 export const FACES = ["Segoe UI", "Arial", "Arial Black", "Bahnschrift", "Calibri", "Comic Sans MS", "Consolas", "Georgia", "Impact", "Nirmala UI", "Trebuchet MS", "Verdana"];
 export const skinOf = it => (it.caption_skin === "words" ? "big" : it.caption_skin ?? "plain"); // "words" is the old name of big with a highlight
 export const lightOf = it => it.caption_highlight ?? (it.caption_skin === "words" ? "colour" : "");

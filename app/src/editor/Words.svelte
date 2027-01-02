@@ -10,9 +10,10 @@
   $effect(() => { if (app.P?.ready && !app.V) untrack(loadVideos); });
   let inVideos = $derived((app.V?.items ?? []).flatMap(x => x.cuts));
   import Gap from "./Gap.svelte";
+  import { byLine, caps, SPEED } from "./captions.svelte.js";
 
   let P = $derived(app.P);
-  let rows = $derived(scriptRows(P));
+  let rows = $derived(scriptRows(P)), quick = $derived(byLine(P.chunks, caps.all)); // lines with a caption that is hard to read in its time
   let squiggles = $derived(panelShown("spelling")); // they come and go with the Spelling panel
   $effect(() => { rows; squiggles; untrack(resetMarks); });
 
@@ -55,7 +56,6 @@
     if (r) reveal(r.c?.n ?? P.chunks.findLast(c => c.cut && !c.noise && c.s <= t && c.n <= r.last).n, true);
   }
   function look() { looking = !looking; sought = ""; if (looking) tick().then(() => box?.focus()); }
-  $effect(() => { if (ui.finding) untrack(() => { ui.finding = false; if (!looking) look(); else box?.focus(); }); });
   const letterMenu = e => menu(e, [...FONTS.map(([name]) => [name, () => setLetters({ font: name }), null, letters.font === name]), "-",
     ["Larger", () => setLetters({ size: Math.min(28, letters.size + 1) })], ["Smaller", () => setLetters({ size: Math.max(13, letters.size - 1) })]], { under: e.currentTarget });
   let alone = $derived(!P.picture && !app.Q?.seq.clips.length); // sound alone: there is room for more beside the line
@@ -114,6 +114,7 @@
           </div>
         {/if}
         </div>
+        {#if !c.cut && quick.has(c.n)}{@const k = quick.get(c.n)}<i class="pace l{k.level}" title="{SPEED[k.level]}: {k.pace} letters a second"></i>{/if}
         <span class="side">
           {#each P.tags.get(c.n) || [] as k}<i class="tag" title={KIND[k][2]}></i>{/each}
           {#if !c.cut && after && (after.quiet >= 0.5 || after.own)}<Gap x={after} />{/if}
@@ -127,6 +128,7 @@
   #script { outline: none; position: relative; }
   .find { position: relative; padding: 4px 14px 4px; } .find small { position: absolute; right: 28px; top: 15px; color: var(--dim); }
   .line { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 16px; padding: 5px 10px 5px 8px; border-radius: 14px; }
+  .line { position: relative; } .pace { position: absolute; left: 0; top: 7px; bottom: 7px; width: 4px; border-radius: 2px; background: var(--marigold); } .pace.l2 { background: var(--red); }
   .line:hover { background: color-mix(in srgb, var(--raised) 45%, transparent); }
   .sel { background: var(--raised) !important; padding-top: 6px; } .sel .text { font-weight: 600; }
   .t { cursor: pointer; line-height: calc(var(--script-size) * var(--script-gap)); padding-top: 1px; }

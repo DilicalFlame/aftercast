@@ -62,6 +62,11 @@ export function saveSeq(seq, name) {
   saving = saving.then(() => mine(of)).then(() => (one ? api("api/seq/do", { change: one }) : api("api/seq", { seq, name }))).then(got => { if (me === saves) { app.Q = got; kept = got.seq; syncVoice(); } if (first()) return asked("api/project"); }).catch(fail);
   return saving;
 }
+// What a change before it left to be drawn: kept, and no step of its own.
+export function saveDrawn(seq) {
+  app.Q = { ...app.Q, seq }; const me = ++saves, of = about; kept = seq;
+  return (saving = saving.then(() => mine(of)).then(() => api("api/seq", { seq, drawn: true })).then(got => { if (me === saves) { app.Q = got; kept = got.seq; } }).catch(fail));
+}
 const mine = of => { if (of !== about) throw new Error("Another video was opened meanwhile: that change was not kept."); };
 // Changes that are to the voice and the marks too, which the project has.
 // A video's first change gives it a timeline of its own, which the project tells.

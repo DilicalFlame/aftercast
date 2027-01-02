@@ -50,7 +50,7 @@ export function grabber(place) {
       let a = a0 + dt; const da = snap(a, ev) - a, db = snap(b0 + dt, ev) - (b0 + dt);
       a = Math.max(top, a + (da && (!db || Math.abs(da) <= Math.abs(db)) ? da : db));
       // Held together, one clip alone goes in front of the one whose middle it is before.
-      if (tlx.tight && !group.length && !ev.altKey && row_(s0, c0)) {
+      if (tlx.tight && kind !== "words" && !group.length && !ev.altKey && row_(s0, c0)) {
         const mid = a + (b0 - a0) / 2, next = row_(s0, c0).find(o => o.id !== c.id && (ax(o.start) + ax(o.end)) / 2 > mid);
         return say({ do: "move", id: c.id, before: next?.id });
       }

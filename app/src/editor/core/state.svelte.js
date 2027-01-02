@@ -75,7 +75,7 @@ export const ui = $state({
   pic: "", // the picture to look at: "" not asked yet, ok, making (its copy), none (sound only)
   moving: false, // the picture in hand is moved about on the canvas
   cut: "", // the clip after the cut that is opened, large
-  finding: false, // the words are to be searched
+  finding: false, // the box that finds words in all of the project
   recording: false, // your voice is to be recorded to the video
   strip: "", // the strip of the mixer whose sound is shown at the right
   mixer: false, // the mixer, in the timeline's place

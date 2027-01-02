@@ -4,10 +4,14 @@
   import { hint } from "../ui/actions.svelte.js";
   import { cutFillers, app, ui, skipped, KIND, clock, toEdit, kept, change, load, reviewDo } from "./core.svelte.js";
   import Icon from "../ui/Icon.svelte";
+  import Fast from "./captions/Fast.svelte";
+  import { caps } from "./captions.svelte.js";
+  import { filmOf } from "./core.svelte.js";
 
   let P = $derived(app.P);
   let groups = $derived(Object.keys(KIND).map(kind => [kind, P.items.map((it, i) => [it, i]).filter(([it]) => it.kind === kind)]).filter(g => g[1].length).sort((a, b) => a[1][0][1] - b[1][0][1]));
   let all = $derived(P.items.length + skipped.size);
+  let quick = $derived(filmOf(ui.film)?.item.captions !== false && (caps.limits[0] !== 15 || caps.all.some(c => c.level)));
   const act = (e, i, what) => { e.stopPropagation(); ui.review = i; ui.compare = true; reviewDo(what, P.items[i]); };
   const cutAll = kind => change("api/cut", { chunks: P.items.filter(it => it.kind === kind).map(it => [it.first, it.last]), why: KIND[kind][2] });
   function unskip() { skipped.clear(); localStorage.removeItem("skipped:" + P.folder); load(); }
@@ -29,8 +33,9 @@
       </div>
     {/each}
   {:else}
-    <div class="none"><b>Nothing left to check.</b></div>
+    {#if !quick}<div class="none"><b>Nothing left to check.</b></div>{/if}
   {/each}
+  {#if quick}<Fast />{/if}
   {#if skipped.size}<button class="quiet" onclick={unskip}><Icon name="eye" size={16} />Show {skipped.size} you kept</button>{/if}
 </div>
 

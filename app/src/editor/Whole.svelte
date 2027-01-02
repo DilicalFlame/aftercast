@@ -3,6 +3,7 @@
   import { app, esc, saveSeq, clock, doSeq, change, keepVideo, openPanel, toast, audio, filmOf, ui } from "./core.svelte.js";
   import { copy, choose, pick, addClip, setTail, dB, nameOf, setStrip, stepOf, withStep } from "./seq.svelte.js";
   import { onlySide } from "./audio/sides.svelte.js";
+  import Look from "./captions/Look.svelte";
   import Takes from "./audio/Takes.svelte";
   import Icon from "../ui/Icon.svelte";
   import Slide from "../ui/Slide.svelte";
@@ -14,7 +15,6 @@
   let P = $derived(app.P), Q = $derived(app.Q), full = $derived(filmOf(ui.film)), mine = $derived(ui.film !== "full"); // mine: a video of its own, not the whole
   let it = $derived(full?.item), picture = $derived(P.picture || !!Q?.seq.clips.some(c => Q.seq.tracks.find(t => t.id === c.track)?.kind === "video"));
   const cap = patch => keepVideo({ ...it, ...patch });
-  let skin = $derived(it?.caption_skin === "words" ? "big" : it?.caption_skin ?? "plain"), lit = $derived(it?.caption_highlight ?? (it?.caption_skin === "words" ? "colour" : ""));
   let punch = $derived(Q?.seq.punch);
   let music = $derived(Q?.seq.clips.find(c => /music/i.test(Q.seq.tracks.find(t => t.id === c.track)?.name ?? "")));
   const addMusic = () => pick(true, a => { const T = Q.seq.tracks.filter(t => t.kind === "audio" && t.id !== "a1"), t = T.find(t => /music/i.test(t.name)) ?? T.at(-1); if (t) addClip(t.id, 0, a); }, { first: "music", at: 0 });
@@ -30,11 +30,7 @@
 <div class="box">
   {#if mine && it}<Short {it} recorded={!!P.picture} /><h3>Words on it</h3>{/if}
   {#if it && picture}
-    <Switch label="Captions" on={!!it.captions} set={v => cap({ captions: v })} />
-    {#if it.captions}
-      <div class="set"><span>Style</span><Choose value={skin} label="Style" options={[["plain", "Plain"], ["box", "In a box"], ["big", "Big"], ["yellow", "Yellow"]]} pick={v => cap({ caption_skin: v === "plain" ? undefined : v, caption_highlight: lit || undefined })} /></div>
-      <div class="set"><span>The word said</span><Choose value={lit} label="The word said" options={[["", "Like the rest"], ["colour", "Coloured"], ["box", "In a box"], ["pop", "Larger"], ["underline", "Underlined"]]} pick={v => cap({ caption_highlight: v || undefined, caption_skin: skin === "plain" ? undefined : skin })} /></div>
-    {/if}
+    <Look {it} save={cap} />
   {/if}
   {#if P.picture}
     <Switch label="Closer at each cut" on={!!punch} title="Your picture is a little larger from every other cut on, so a cut looks meant" set={v => doSeq({ do: "closer", size: v ? 1.12 : null })} />

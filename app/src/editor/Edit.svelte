@@ -35,6 +35,9 @@
   import Missing from "./files/Missing.svelte";
   import { loadFiles, lostOnes } from "./files.svelte.js";
   import Clock from "./Clock.svelte";
+  import Find from "./captions/Find.svelte";
+  import { loadCaptions } from "./captions.svelte.js";
+  import { redrawOld } from "./elements.svelte.js";
   import Pace from "./clip/Pace.svelte";
   import Some from "./clip/Some.svelte";
   import Transport from "./Transport.svelte";
@@ -81,6 +84,8 @@
     for (let i = 1; i < plan.length && plan[i].start <= audio.currentTime + 0.001; i++) if (Math.abs(plan[i].start - plan[i - 1].end) > 0.02) n++;
     const want = `transform:scale(${p.sizes[n % 2]});transform-origin:${p.about[0] * 100}% ${p.about[1] * 100}%`; if (want !== closer) closer = want;
   }
+  // How quick the captions are to read, and titles whose words were changed elsewhere.
+  $effect(() => { if (!P?.ready || !Q || tlx.held) return; P.chunks; const wait = setTimeout(() => { loadCaptions(); redrawOld(); }, 120); return () => clearTimeout(wait); });
   let checking = $derived(ui.compare && panelShown("review") && !!P.items[ui.review]);
   $effect(() => { P?.removed; untrack(() => { if (P?.ready && ui.view === "edit") loadVideos(); }); }); // a cut here moves what the videos show
 
@@ -133,7 +138,7 @@
     {#if ui.swap}{#key ui.swap}<Swap />{/key}{/if}
   </div>
   <div class="below"><Timeline bind:detail /></div>
-  {#if ui.pace}<Pace />{/if}{#if ui.some}<Some />{/if}
+  {#if ui.finding}<Find />{/if}{#if ui.pace}<Pace />{/if}{#if ui.some}<Some />{/if}
   {#if ui.viewer && ui.fitting}<Fit />{/if}{#if ui.reading}<ReadAs />{/if}{#if ui.scenes}{#key ui.scenes}<Cuts />{/key}{/if}{#if ui.missing}<Missing />{/if}
 </section>
 

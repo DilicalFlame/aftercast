@@ -19,7 +19,7 @@ export function unpoint() {
   change(c.id, x => { x.keys = withLine(x.keys, "gain", line); if (!x.keys) delete x.keys; }); return true;
 }
 // A title over the frame, at `at` on an overlay track (one is made when there is none).
-export const addTitle = async (at = audio.currentTime, track) => { const made = await act({ do: "add", what: { text: "Title" }, at: ax(at), track }); if (made) showClip(made[0]); };
+export const addTitle = async (at = audio.currentTime, track, text = "Title") => { const made = await act({ do: "add", what: { text }, at: ax(at), track }); if (made) showClip(made[0]); };
 // What is before the playhead goes, or what is after it: of the clips in hand, or with none
 // of the line that is said there.
 export const trimHere = start => (picked().length ? act({ do: "to-playhead", ids: picked(), side: start ? "start" : "end", at: ax(audio.currentTime) }) : recut("api/cut/to", { at: audio.currentTime, start, words: tlx.snap }));
@@ -139,7 +139,12 @@ export const group = on => doSeq({ do: "group", ids: picked(), on }); // the cli
 // A boxed one keeps what stays where it was.
 export const setCrop = (id, sides, how = saveSeq) => (how === saveSeq ? doSeq : tryDo)({ do: "crop", id, ...sides });
 // Cut in two at the playhead: what follows plays on from where it was.
-export const split = (id = tlx.clip) => id && act({ do: "split", ids: [id], at: ax(audio.currentTime) });
+// A caption the playhead is not in is split in the middle.
+export const split = (id = tlx.clip) => {
+  const c = id && clipById(id); if (!c) return;
+  const now = ax(audio.currentTime), a = ax(c.start), b = ax(c.end), away = trackOf(c)?.kind === "words" && (now < a + 0.05 || now > b - 0.05);
+  return act({ do: "split", ids: [id], at: away ? (a + b) / 2 : now });
+};
 // A new clip from an asset, at `at` (seconds of the recording) on a track.
 const asNew = a => ({ asset: a.id, label: a.caption || a.title || "", kind: a.kind, len: a.len ?? undefined, w: a.w ?? undefined, h: a.h ?? undefined });
 export const addClip = (track, at, a) => act({ do: "add", what: asNew(a), at: ax(at), track });

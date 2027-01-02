@@ -1,7 +1,7 @@
 // What the canvas puts on a video: text, shapes and overlays, drawn by the page into a
 // picture the render lays on as it is, so the export looks as the canvas does. `style` on
 // the clip says how it was drawn, to draw it again.
-import { app, ui, api, audio, ax, un, toEdit, saveSeq, fail, toast, start, load, seekTo } from "./core.svelte.js";
+import { app, ui, api, audio, ax, un, toEdit, saveSeq, saveDrawn, fail, toast, start, load, seekTo } from "./core.svelte.js";
 import { tlx, copy, scenesTrack, change, clipById, picked } from "./seq.svelte.js";
 
 export const fonts = $state({ files: [], families: [], want: 0, burnable: [], fetched: 0 });
@@ -230,7 +230,7 @@ export async function addFile(file, where = {}) {
 }
 // Draws a clip's picture again, as `patch` changes it: it keeps its middle and how far it
 // was sized from how it was drawn.
-export async function restyle(id, patch, text) {
+export async function restyle(id, patch, text, how) {
   try {
     const c = clipById(id); if (!c) return;
     const style = { kind: "text", font: fonts.families.includes("Inter") ? "Inter" : "sans-serif", weight: 700, size: 96, color: "#ffffff", back: "", outline: "", shadow: true, ...c.style, ...patch };
@@ -243,8 +243,18 @@ export async function restyle(id, patch, text) {
         x.place = middle([cx, cy], p.w * k, p.h * k);
         x.style = { ...style, w: p.w }; x.text = words; x.label = words.split("\n")[0].slice(0, 80);
       } else x.style = style;
-    });
+    }, how);
   } catch (e) { fail(e); }
+}
+
+// Titles that were given other words elsewhere (`Clip::write` in ac-render) get their picture:
+// part of the change that did it, no step of its own.
+let drawing = false;
+export async function redrawOld() {
+  const old = () => app.Q?.seq.clips.filter(c => c.style?.old) ?? []; if (drawing || !old().length) return;
+  drawing = true;
+  try { await loadFonts(); for (const c of old()) await restyle(c.id, { old: undefined }, c.text, seq => saveDrawn(seq)); } catch (e) { fail(e); }
+  drawing = false;
 }
 
 /* ---- drawings: shapes merged, and outlines drawn with the pen (see `aftercast shape format`) ---- */

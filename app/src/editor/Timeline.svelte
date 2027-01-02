@@ -22,8 +22,10 @@
   import Cross from "./timeline/Cross.svelte";
   import Beats from "./timeline/Beats.svelte";
   import Fit from "./timeline/Fit.svelte";
+  import { saysOf, wordTracks } from "./captions.svelte.js";
   import { bus, busOf } from "./seq/music.svelte.js";
   import Band from "./timeline/Band.svelte";
+  import Said from "./timeline/Said.svelte";
   import Mixer from "./audio/Mixer.svelte";
   import Signs from "./timeline/Signs.svelte";
   import { aimed, CURSOR, grabber, said } from "./timeline/Drag.js";
@@ -35,7 +37,7 @@
   let parts = $derived((app.Pub?.own ?? []).filter(c => c.vod_t != null).map(c => ({ ...c, at: c.vod_t + (app.Pub.zero ?? 0) })).sort((a, b) => a.at - b.at));
   const addPart = async () => { await publish("chapter", { title: "New chapter", vod_t: Math.max(0, audio.currentTime - (app.Pub?.zero ?? 0)) }); openPanel("chapters"); };
   // The rows: the pictures tall, words over them low, sounds lower still; the voice has what is left.
-  const GAP = 8, TALL = { scenes: 72, video: 36, audio: 34 };
+  const GAP = 8, TALL = { scenes: 72, video: 36, audio: 34, words: 34 };
   let W = $state(0), body = $state();
   // The axis as the waveform has it, followed every frame (it scrolls and zooms by itself).
   let axis = $state({ start: 0, span: 30, rev: 0, orig: false }), now = $state(0);
@@ -47,14 +49,14 @@
 
   let tracks = $derived(app.Q?.seq.tracks ?? []);
   let sound = $derived(soundOnly());
-  let vids = $derived(sound ? [] : tracks.filter(t => t.kind === "video")), auds = $derived(tracks.filter(t => t.kind === "audio"));
+  let vids = $derived(sound ? [] : tracks.filter(t => t.kind === "video")), auds = $derived(tracks.filter(t => t.kind === "audio")), said_ = $derived(wordTracks());
   let pictures = $derived(tracks.findLast(t => t.kind === "video")?.id); // the row of pictures, hidden or not
   // Each track's lanes: as many as its clips overlap, one when none do.
-  const MORE = { video: 34, audio: 30 }; // a lane after the first
+  const MORE = { video: 34, audio: 30, words: 30 }; // a lane after the first
   let lay = $derived(Object.fromEntries(tracks.map(t => [t.id, lanes(t.id)])));
   const count = t => Math.max(1, ...lay[t.id].map(x => x.lane + 1));
   const tall = t => TALL[t.id === pictures ? "scenes" : t.kind] + (count(t) - 1) * MORE[t.kind];
-  let fixed = $derived(RULER + (sound ? 40 : 0) + [...vids, ...auds].reduce((s, t) => s + tall(t), 0));
+  let fixed = $derived(RULER + (sound ? 40 : 0) + [...vids, ...said_, ...auds].reduce((s, t) => s + tall(t), 0));
   // As high as its rows need until it is dragged; lower than that, it scrolls. The player keeps 290.
   const high = sized("timeline", () => Math.max(304, fixed + 52), 120, () => (innerHeight.current ?? 778) - 290);
   let H = $derived(Math.max(high.now, fixed + 52));
@@ -63,7 +65,7 @@
     let y = RULER; const out = [];
     const add = t => { const h = tall(t), n = count(t); out.push({ t, top: y, h, n, clips: lay[t.id] }); y += h; };
     if (sound) { out.push({ parts: true, top: y, h: 40 }); y += 40; }
-    for (const t of vids) add(t);
+    for (const t of [...vids, ...said_]) add(t); // captions right over the voice
     out.push({ voice: true, top: y, h: voice }); y += voice;
     for (const t of auds) add(t);
     return out;
@@ -144,11 +146,11 @@
   /* ---- the joins between scenes: their transitions, chosen there ---- */
   let joins = $derived.by(() => { axis; const id = scenesTrack(); if (!id) return []; const l = laid(id); return l.slice(1).map((x, i) => (x.a - l[i].b < 0.05 ? x.c : null)).filter(Boolean); });
   let head = $derived.by(() => { axis; return X(now); });
-  const icon = t => (t.kind === "video" ? (t.id === pictures ? "pic" : "text") : t.id === "a1" ? "plus" : /music/i.test(t.name) ? "music" : "spark");
+  const icon = t => (t.kind === "words" ? "text" : t.kind === "video" ? (t.id === pictures ? "pic" : "text") : t.id === "a1" ? "plus" : /music/i.test(t.name) ? "music" : "spark");
   const mk = c => media(c);
   // The ways in, as long as they are, when the timeline is near enough to see them.
   let bands = $derived.by(() => { axis; const l = laid(pictures); return l.map((x, i) => { const o = wayIn(l, i); return o && { ...o, c: x.c }; }).filter(Boolean); });
-  const tip = c => `${nameOf(c)}\n${clock(toEdit(c.start))} to ${clock(toEdit(c.end))}${c.into ? "\nComes in: " + wayOf(c.into) : ""}${c.move ? "\n" + MOVED[c.move] : ""}`;
+  const tip = c => `${saysOf(c) || nameOf(c)}\n${clock(toEdit(c.start))} to ${clock(toEdit(c.end))}${c.into ? "\nComes in: " + wayOf(c.into) : ""}${c.move ? "\n" + MOVED[c.move] : ""}`;
   // Where no picture lies over a recording of sound alone: a place for one.
   let holes = $derived.by(() => {
     axis; const id = scenesTrack(); if (!id || app.P.picture || !clipsOn(id).length || ui.original) return [];
@@ -182,13 +184,13 @@
       {:else}
         <div class="head" class:off={r.t.off} class:quiet_={!r.clips.length} class:onto={carry && carry !== r.t.id && ontoHead === r.t.id} class:bused={!!busOf(r.t)} title={busOf(r.t) ? `In ${busOf(r.t).name}` : null} style:height="{r.h}px" oncontextmenu={e => headCtx(e, r.t)}
           ondragover={e => { if (carry && r.t.kind === "audio") { e.preventDefault(); ontoHead = r.t.id; } }} ondrop={e => { e.preventDefault(); if (carry && carry !== r.t.id) bus(carry, r.t.id); carry = ""; }}>
-          {@render light(r.t.id, lit(r.t), name(r.t))}
-          <button class="kind" title={r.t.id === "a1" ? "Record your voice here" : r.t.kind === "audio" ? "Add a sound here" : r.t.id === pictures ? "Add a picture here" : "Add words here"} aria-label="Add to {name(r.t)}"
-            onclick={() => r.t.id === "a1" ? (ui.recording = true) : (r.t.kind === "video" && r.t.id !== pictures ? addTitle(audio.currentTime, r.t.id) : pick(r.t.kind === "audio", a => addClip(r.t.id, audio.currentTime, a)))}><i class="own"><Icon name={icon(r.t)} size={17} /></i><i class="plus"><Icon name="plus" size={17} /></i></button>
+          {#if r.t.kind !== "words"}{@render light(r.t.id, lit(r.t), name(r.t))}{/if}
+          <button class="kind" title={r.t.kind === "words" ? "Write a caption here" : r.t.id === "a1" ? "Record your voice here" : r.t.kind === "audio" ? "Add a sound here" : r.t.id === pictures ? "Add a picture here" : "Add words here"} aria-label="Add to {name(r.t)}"
+            onclick={() => r.t.kind === "words" ? addTitle(audio.currentTime, r.t.id, "Caption") : r.t.id === "a1" ? (ui.recording = true) : (r.t.kind === "video" && r.t.id !== pictures ? addTitle(audio.currentTime, r.t.id) : pick(r.t.kind === "audio", a => addClip(r.t.id, audio.currentTime, a)))}><i class="own"><Icon name={icon(r.t)} size={17} /></i><i class="plus"><Icon name="plus" size={17} /></i></button>
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <span draggable={r.t.kind === "audio"} ondragstart={e => { carry = r.t.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", r.t.id); }} ondragend={() => (carry = ontoHead = "")} title={r.t.id === "a1" ? "Sound here goes on as your voice after the recording: its words join the lines" : name(r.t)}>{name(r.t)}</span>
           <button class="ic" class:held={r.t.off} title={r.t.kind === "audio" ? (r.t.off ? "Sound back on" : "Silence it") : r.t.off ? "Show it" : "Hide it"} aria-label={r.t.off ? "Back on" : "Off"} onclick={() => setTrack(r.t.id, { off: !r.t.off })}><Icon name={r.t.kind === "audio" ? (r.t.off ? "mute" : "vol") : r.t.off ? "eyeoff" : "eye"} size={16} /></button>
-          <button class="ic" class:held={r.t.free} title={r.t.free ? "It stays when others are pushed. Press to let it go along" : "It goes along when others are pushed. Press to keep it where it is"} aria-label={r.t.free ? "Go along with the others" : "Stay where it is"} onclick={() => setTrack(r.t.id, { free: r.t.free ? undefined : true })}><Icon name="link" size={16} /></button>
+          {#if r.t.kind !== "words"}<button class="ic" class:held={r.t.free} title={r.t.free ? "It stays when others are pushed. Press to let it go along" : "It goes along when others are pushed. Press to keep it where it is"} aria-label={r.t.free ? "Go along with the others" : "Stay where it is"} onclick={() => setTrack(r.t.id, { free: r.t.free ? undefined : true })}><Icon name="link" size={16} /></button>{/if}
           {#if r.t.lock}<button class="ic lock held" title="Unlock it" aria-label="Unlock" onclick={() => setTrack(r.t.id, { lock: false })}><Icon name="lock" size={16} /></button>{/if}
           {#if r.t.kind === "audio"}<Num value={dB(r.t.gain ?? 1)} min={-40} max={12} step={0.5} unit=" dB" title="How loud all of it is, over each sound's own. Drag or type" {...live((d, how) => setTrack(r.t.id, { gain: gainOf(d) === 1 ? undefined : gainOf(d) }, how))} plain />{/if}
         </div>
@@ -209,17 +211,18 @@
       {@const t = r.t}
       {@const scenes = t.id === pictures}
       <div class="lane" class:off={t.off} data-track={t.id} style:top="{r.top}px" style:height="{r.h}px"
-        onpointerdown={e => lane(e, t)} ondragover={e => over(e, r)} ondragleave={() => (ghost = null)} ondrop={e => drop(e, t)} oncontextmenu={e => laneCtx(e, t)} ondblclick={e => { if (e.target === e.currentTarget) { const s = at(e); pick(t.kind === "audio", a => addClip(t.id, s, a), { at: s }); } }}>
+        onpointerdown={e => lane(e, t)} ondragover={e => over(e, r)} ondragleave={() => (ghost = null)} ondrop={e => drop(e, t)} oncontextmenu={e => laneCtx(e, t)} ondblclick={e => { if (e.target === e.currentTarget) { const s = at(e); if (t.kind === "words") addTitle(s, t.id, "Caption"); else pick(t.kind === "audio", a => addClip(t.id, s, a), { at: s }); } }}>
         {#if scenes}{#each holes as h (h.a)}<button class="hole" style:left="{h.x + 3}px" style:width="{h.w - 6}px" style:height="{r.n > 1 ? null : r.h - GAP + "px"}" title="Add a picture here" onpointerdown={e => e.stopPropagation()} onclick={() => pick(false, a => addClip(t.id, un(h.a), a), { at: un(h.a) })}><Icon name="plus" size={18} />{#if h.w > 92}Picture{/if}</button>{/each}{/if}
         {#each r.clips as { c, lane: at_ } (c.id)}
           {@const x = X(c.start)}
           {@const w = X(c.end) - x}
           {#if x + w > -40 && x < W + 40 && w > 0}
             {@const m = mk(c)}
-            <div class="clip" data-id={c.id} class:on={picked().includes(c.id)} class:held={held?.id === c.id} class:lost={m && !m.found} class:sound={t.kind === "audio"} class:scene={scenes}
+            <div class="clip" data-id={c.id} class:on={picked().includes(c.id)} class:held={held?.id === c.id} class:lost={m && !m.found} class:sound={t.kind === "audio"} class:scene={scenes} class:words={t.kind === "words"}
               style="{spot(r, at_)}" style:left="{x + 1}px" style:width="{Math.max(3, w - 3)}px" title={tip(c)}
               onpointerdown={e => grab(e, c)} onpointermove={e => point(e, c)} oncontextmenu={e => clipCtx(e, c)} ondblclick={e => twice(e, c)}>
-              <Tile clip={c} {m} {x} {w} full={W} per={axis.span / W} sound={t.kind === "audio"} />
+              {#if t.kind === "words"}<Said clip={c} />
+              {:else}<Tile clip={c} {m} {x} {w} full={W} per={axis.span / W} sound={t.kind === "audio"} />{/if}
               {#if t.kind === "audio"}<Beats clip={c} {x} {W} start={axis.start} per={axis.span / W} />{/if}
               <Signs clip={c} {X} {W} per={axis.span / W} {x} {w} goes={same.has(c.id)} />
             </div>
@@ -269,6 +272,7 @@
   #detail { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
   .lane { position: absolute; left: 0; right: 0; } .lane.off { opacity: .35; }
   .clip { position: absolute; top: 0; bottom: 8px; border-radius: 9px; background: var(--raised); overflow: hidden; cursor: grab; touch-action: none; }
+  .words { border-radius: 7px; }
   .scene { border-radius: 13px; } .sound { background: var(--panel); }
   .clip.held { cursor: grabbing; } .said { position: fixed; z-index: 20; padding: 4px 11px; border-radius: 9px; background: var(--text); color: var(--page); font-size: 13.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: pre; pointer-events: none; } .clip.lost { outline: 2px dashed var(--red); outline-offset: -2px; }
   .clip.on::after { content: ""; position: absolute; inset: 0; border: 2.5px solid var(--text); border-radius: inherit; pointer-events: none; }

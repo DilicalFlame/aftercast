@@ -13,6 +13,13 @@ import { toggleKey } from "./overlay.js";
 export function clipMenu(e, c) {
   if (!picked().includes(c.id)) choose(c.id);
   const n = picked().length;
+  if (trackOf(c)?.kind === "words") return [
+    ["Play from its start", () => { audio.currentTime = c.start; audio.play(); }], "-",
+    ["Split here", () => split(c.id), keyOf("clip-split")],
+    n > 1 ? ["Make one of them", () => doSeq({ do: "join", ids: picked() })] : ["Join with the next", () => doSeq({ do: "join", ids: [c.id] })],
+    c.line && ["Back to the line", () => doSeq({ do: "to-line", ids: picked() })], "-",
+    [n > 1 ? `Remove all ${n}` : "Remove", () => removeClip(), keyOf("clip-remove")],
+  ];
   const k = trackOf(c)?.kind, scene = trackOf(c)?.id === scenesTrack(), set = f => () => change(c.id, f);
   
   return [
@@ -68,6 +75,11 @@ const groupsFor = t => app.Q.seq.tracks.filter(b => b.kind === "bus" || (b.kind 
 export function laneMenu(e, track, at) {
   const t = app.Q.seq.tracks.find(x => x.id === track), l = laid(track), here = ax(at);
   const gap = l.some(x => x.a > here) && !l.some(x => x.a <= here && x.b > here) ? here : null, spaced = !t.lock && l.some((x, i) => x.a - (l[i - 1]?.b ?? 0) > 0.01);
+  if (t.kind === "words") return [
+    ["Write a caption here", () => addTitle(at, track, "Caption")], "-",
+    [t.off ? "Show it" : "Hide it", () => setTrack(track, { off: !t.off })], [t.lock ? "Unlock it" : "Lock it", () => setTrack(track, { lock: !t.lock })], "-",
+    ["One more language", () => doSeq({ do: "captions", another: true })], ["From the words again", () => doSeq({ do: "captions", off: true })],
+  ];
   return [
     [t.kind === "audio" ? "Add a sound here" : "Add a picture here", () => pick(t.kind === "audio", a => addClip(track, at, a), { at })],
     t.kind === "video" && ["Add a title here", () => addTitle(at, t.id === scenesTrack() ? undefined : track)],
