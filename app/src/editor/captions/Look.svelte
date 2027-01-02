@@ -3,17 +3,19 @@
   // clips on the timeline.
   import { api, app, doSeq } from "../core.svelte.js";
   import { asClips, wordTracks } from "../captions.svelte.js";
+  import { langs } from "../languages.svelte.js";
   import { menu } from "../pop.js";
   import { LIGHTS, lightOf, skinOf } from "../shorts/looks.js";
   import Choose from "../../ui/Choose.svelte";
   import Icon from "../../ui/Icon.svelte";
   import Switch from "../../ui/Switch.svelte";
+  import Speech from "./Speech.svelte";
   import Styles from "./Styles.svelte";
   let { it, save } = $props();
   let burn = $state.raw(null), skin = $derived(skinOf(it)), light = $derived(lightOf(it)), clips = $derived(wordTracks().length);
   $effect(() => { app.P.chunks; const id = it.id; api("api/videos/burned?id=" + encodeURIComponent(id)).then(b => (burn = b), () => {}); });
   const more = e => menu(e, [
-    ["One more language", () => asClips({ another: true })],
+    ["One more language", langs.made.length ? [...langs.made.map(l => [l.name, () => asClips({ another: true, lang: l.code })]), "-", ["To write by hand", () => asClips({ another: true })]] : () => asClips({ another: true })],
     ["From the words again", () => doSeq({ do: "captions", off: true })],
   ], { under: e.currentTarget });
 </script>
@@ -24,6 +26,7 @@
     {:else}<button class="opens" title="Each caption becomes a clip to move, split and write anew" disabled={!burn?.captions.length} onclick={() => asClips()}>Make them clips<Icon name="right" size={16} /></button>{/if}</div>
   <Styles {it} {burn} {save} />
   <div class="set"><span>The word said</span><Choose value={light} label="The word said" options={LIGHTS} pick={v => save({ caption_highlight: v || undefined, caption_skin: skin === "plain" ? undefined : skin })} /></div>
+  <Speech {it} {save} />
 {/if}
 
 <style>

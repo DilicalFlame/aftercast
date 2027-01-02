@@ -11,6 +11,8 @@ export const SIZES = [["1920x1080", "1920 by 1080"], ["1280x720", "1280 by 720"]
 
 // How captions look: a skin, how the word being said stands out, and where they sit.
 export const LIGHTS = [["", "Like the rest"], ["colour", "Coloured"], ["box", "In a box"], ["pop", "Larger"], ["underline", "Underlined"], ["bounce", "Bounces"], ["sweep", "Filled as it is said"], ["slide", "A box that goes along"]];
+// How captions say who speaks.
+export const WHO = [["", "Not shown"], ["names", "By name"], ["colours", "By colour"]];
 export const FACES = ["Segoe UI", "Arial", "Arial Black", "Bahnschrift", "Calibri", "Comic Sans MS", "Consolas", "Georgia", "Impact", "Nirmala UI", "Trebuchet MS", "Verdana"];
 export const skinOf = it => (it.caption_skin === "words" ? "big" : it.caption_skin ?? "plain"); // "words" is the old name of big with a highlight
 export const lightOf = it => it.caption_highlight ?? (it.caption_skin === "words" ? "colour" : "");

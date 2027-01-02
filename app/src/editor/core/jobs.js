@@ -98,13 +98,14 @@ const STEPS = {
   vocab: "Gathering terms", transcribe: "Writing the words", correct: "Fixing terms", emotion: "Reading emotion", voice: "Reading tone of voice", silence: "Finding silences",
   git: "Reading commits", frames: "Saving frames", ocr: "Reading the screen", activity: "Reading activity", segments: "Finding chapters", secrets: "Checking for secrets",
   dry: "Taking out the echo", studio: "Taking out noise and room", fetching: "Fetching what it needs",
+  voices: "Telling voices apart", translating: "Translating", listening: "Listening for sounds",
   index: "Indexing", library: "Adding to the library", pauses: "Finding pauses", chunks: "Finding lines", assistant: "Claude is editing",
   downloading: "Downloading", probe: "Reading files", scenes: "Finding scenes", thumbs: "Making thumbnails", caption: "Describing files", embed: "Making files findable",
   "finding pictures": "Finding pictures", "finding sounds": "Finding sounds", Storyboard: "Drawing the storyboard", Draft: "Rendering a draft", Rendering: "Rendering",
 };
 const KINDS = {
   prepare: "Preparing", export: "Exporting", videos: "Exporting", video: "Making the video", preview: "Making the preview", picture: "Getting the picture ready",
-  fill: "Finding pictures and sounds", hear: "Hearing again", split: "Splitting the line", calibrate: "Measuring the delay", motion: "Animating", loud: "Measuring the loudness", take: "Working on your voice",
+  fill: "Finding pictures and sounds", hear: "Hearing again", split: "Splitting the line", calibrate: "Measuring the delay", motion: "Animating", loud: "Measuring the loudness", take: "Working on your voice", who: "Telling voices apart", translate: "Translating", sounds: "Listening for sounds",
   assets: "Updating the library", assistant: "Claude is working",
 };
 export function doing(job) {

@@ -29,6 +29,7 @@
 .burn .cap.at-top { bottom: auto; top: calc(var(--mv) / 288 * 100cqh); }
 .burn .cap.at-middle { bottom: auto; top: 50%; translate: 0 -50%; }
 .burn .cap i { font-style: normal; }
+.burn .cap:is(.who-2, .who-3, .who-4, .who-5, .who-6) { color: var(--own); } .cap.who-2 { --own: #ffb0bb; } .cap.who-3 { --own: #9ce0aa; } .cap.who-4 { --own: #c3a6ff; } .cap.who-5 { --own: #ffb15e; } .cap.who-6 { --own: #6fd8cf; }
 .burn .cap.hl-colour i.on { color: #ffe600; } .burn .cap.yellow.hl-colour i.on { color: #fff; }
 .burn .cap.hl-box i.on { --lit: #ffe600; color: #000; text-shadow: 0 0 .1em var(--lit), .1em .1em 0 var(--lit), -.1em -.1em 0 var(--lit), .1em -.1em 0 var(--lit), -.1em .1em 0 var(--lit), .14em 0 0 var(--lit), -.14em 0 0 var(--lit), 0 .14em 0 var(--lit), 0 -.14em 0 var(--lit); }
 .burn .cap.box.hl-box i.on { text-shadow: none; background: var(--lit); box-shadow: 0 0 0 .1em var(--lit); }
@@ -38,7 +39,7 @@
 /* The word as `moved` of captions/rules.js has it: --on is how far it is, 0 to 1. */
 .burn .cap.hl-bounce i, .burn .cap i.strong { display: inline-block; }
 .burn .cap i.strong { font-size: 1.3em; font-weight: 700; line-height: 1; }
-.burn .cap.hl-slide i[style*="--on"] { --p: calc(var(--on) * 100%); --w: calc(.06em + var(--on) * .08em); --lit: color-mix(in srgb, #ffe600 var(--p), #000); color: color-mix(in srgb, #000 var(--p), #fff); text-shadow: 0 0 .1em var(--lit), var(--w) var(--w) 0 var(--lit), calc(-1 * var(--w)) calc(-1 * var(--w)) 0 var(--lit), var(--w) calc(-1 * var(--w)) 0 var(--lit), calc(-1 * var(--w)) var(--w) 0 var(--lit), calc(1.3 * var(--w)) 0 0 var(--lit), calc(-1.3 * var(--w)) 0 0 var(--lit); }
+.burn .cap.hl-slide i[style*="--on"] { --p: calc(var(--on) * 100%); --w: calc(.06em + var(--on) * .08em); --lit: color-mix(in srgb, #ffe600 var(--p), #000); color: color-mix(in srgb, #000 var(--p), var(--own, #fff)); text-shadow: 0 0 .1em var(--lit), var(--w) var(--w) 0 var(--lit), calc(-1 * var(--w)) calc(-1 * var(--w)) 0 var(--lit), var(--w) calc(-1 * var(--w)) 0 var(--lit), calc(-1 * var(--w)) var(--w) 0 var(--lit), calc(1.3 * var(--w)) 0 0 var(--lit), calc(-1.3 * var(--w)) 0 0 var(--lit); }
 .burn .cap.hl-sweep i { position: relative; display: inline-block; } .burn .cap.hl-sweep i::after { content: attr(data-w); position: absolute; left: 0; top: 0; width: calc(var(--on, 0) * 100%); overflow: hidden; white-space: nowrap; color: #ffe600; text-shadow: none; }
 .burn .cap.one { --fs: 44; --mv: 28; font-weight: 700; } .burn.up .cap.one { --fs: 26; --mv: 66; }
 .burn .key { --kz: 1; bottom: calc(4cqh + var(--slot) * 7.65cqh * var(--kz)); font-size: calc(4.5cqh * var(--kz)); }

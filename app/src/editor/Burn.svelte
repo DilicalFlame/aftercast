@@ -11,7 +11,7 @@
   let { video, save, at, upright = false } = $props();
   let it = $derived(video.item), burn = $state.raw(null), now = $state(0);
   $effect(() => {
-    const id = it.id; JSON.stringify(video.cuts); it.caption_words; it.caption_skin; app.P.chunks; if (!tlx.held) app.Q?.seq;
+    const id = it.id; JSON.stringify(video.cuts); it.caption_words; it.caption_skin; it.caption_who; it.caption_lang; app.P.chunks; if (!tlx.held) app.Q?.seq;
     let live = true;
     api("api/videos/burned?id=" + encodeURIComponent(id)).then(b => { if (live) burn = b; }, () => {});
     return () => { live = false; };
@@ -58,7 +58,7 @@
     {/if}
     {#if it.captions && cap}
       {@const t = tune("caption_tune")}
-      <Drawn {it} {words} text={cap[2]} t={pos} tuned={!!t.at} style={look(t, burn.font)} title="Drag to move; the wheel sizes it" onpointerdown={e => drag(e, "caption_tune")} {@attach size("caption_tune")} />
+      <Drawn {it} who={cap[3]} {words} text={cap[2]} t={pos} tuned={!!t.at} style={look(t, burn.font)} title="Drag to move; the wheel sizes it" onpointerdown={e => drag(e, "caption_tune")} {@attach size("caption_tune")} />
     {/if}
   </div>
 {/if}

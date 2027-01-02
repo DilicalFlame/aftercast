@@ -4,6 +4,7 @@
   import Choose from "../../ui/Choose.svelte";
   import Switch from "../../ui/Switch.svelte";
   import Slide from "../../ui/Slide.svelte";
+  import Speech from "../captions/Speech.svelte";
   import Styles from "../captions/Styles.svelte";
   import { LIGHTS, FACES, skinOf, lightOf } from "./looks.js";
   // burn: the words and the keys said and pressed in it.
@@ -22,6 +23,7 @@
 {#if it.captions}{@const t = it.caption_tune ?? {}}{@const high = t.at ? Math.round((1 - t.at[1]) * 100) : 100 - (it.caption_place === "top" ? 12 : it.caption_place === "middle" ? 50 : ["big", "yellow"].includes(skinOf(it)) && frame.up ? 77 : 92)}
   <Styles {it} {burn} save={short.save} />
   <div class="set"><span>The word said</span><Choose label="The word said" value={lightOf(it)} options={LIGHTS} pick={v => capLook({ light: v })} /></div>
+  <Speech {it} save={short.save} />
   <div class="set"><span>Letters</span><Choose label="Letters" value={t.font ?? ""} options={[["", "The theme's"], ...[...new Set([...fonts.burnable, ...FACES])].map(f => [f, f])]} pick={v => setTune("caption_tune", { font: v })} /></div>
   <div class="set"><span>Words at once</span><Choose label="Words at once" value={it.caption_words ?? 0} options={[[0, "As many as fit"], ...[1, 2, 3, 4, 5, 6].map(n => [n, String(n)])]} pick={v => short.save({ caption_words: v || undefined })} /></div>
   <Slide label="Size" value={Math.round((t.scale ?? 1) * 100)} min={40} max={300} step={5} say={v => v + "%"} onchange={v => setTune("caption_tune", { scale: v / 100 })} />

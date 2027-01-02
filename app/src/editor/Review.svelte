@@ -5,6 +5,7 @@
   import { cutFillers, app, ui, skipped, KIND, clock, toEdit, kept, change, load, reviewDo } from "./core.svelte.js";
   import Icon from "../ui/Icon.svelte";
   import Fast from "./captions/Fast.svelte";
+  import Sounds from "./captions/Sounds.svelte";
   import { caps } from "./captions.svelte.js";
   import { filmOf } from "./core.svelte.js";
 
@@ -36,6 +37,7 @@
     {#if !quick}<div class="none"><b>Nothing left to check.</b></div>{/if}
   {/each}
   {#if quick}<Fast />{/if}
+  <Sounds />
   {#if skipped.size}<button class="quiet" onclick={unskip}><Icon name="eye" size={16} />Show {skipped.size} you kept</button>{/if}
 </div>
 

@@ -10,6 +10,10 @@
   $effect(() => { if (app.P?.ready && !app.V) untrack(loadVideos); });
   let inVideos = $derived((app.V?.items ?? []).flatMap(x => x.cuts));
   import Gap from "./Gap.svelte";
+  import People from "./words/People.svelte";
+  import Languages from "./words/Languages.svelte";
+  import Other from "./words/Other.svelte";
+  import { beside, langs, loadLanguages } from "./languages.svelte.js";
   import { byLine, caps, SPEED } from "./captions.svelte.js";
 
   let P = $derived(app.P);
@@ -17,6 +21,12 @@
   let squiggles = $derived(panelShown("spelling")); // they come and go with the Spelling panel
   $effect(() => { rows; squiggles; untrack(resetMarks); });
 
+  /* ---- who says a line, and what it is in the language beside ---- */
+  let side = $state(""), lang = $derived(beside()); // the strip that is open: people or languages
+  $effect(() => { P.chunks; untrack(loadLanguages); });
+  let named = $derived(new Map((P.people ?? []).map(p => [p.n, p.name || "Person " + p.n]))), several = $derived(named.size > 1);
+  let turns = $derived.by(() => { let was = 0; const out = new Set(); for (const { c } of rows) if (several && c && !c.cut && !c.sound && c.who) { if (c.who !== was) out.add(c.n); was = c.who; } return out; }); // the lines at which somebody else begins
+  const whose = (e, c) => { e.stopPropagation(); const to = n => change("api/who/lines", { lines: [c.n], n }); menu(e, [...P.people.map(p => [named.get(p.n), () => to(p.n), null, p.n === c.who]), "-", ["Somebody new", () => to(P.people.length + 1)]], { under: e.currentTarget }); };
   function click(e) {
     const act = e.target.closest("[data-act]"), line = e.target.closest(".line"), run = e.target.closest(".run"), gap = e.target.closest("[data-gap]");
     if (gap) return pausePop(gap);
@@ -44,7 +54,7 @@
   }
   /* ---- looking for words ---- */
   let looking = $state(false), sought = $state(""), box = $state();
-  let hits = $derived(sought.trim() ? P.chunks.filter(c => c.t.toLowerCase().includes(sought.trim().toLowerCase())).map(c => c.n) : []);
+  let hits = $derived(sought.trim() ? P.chunks.filter(c => (c.t + " " + (named.get(c.who) ?? "")).toLowerCase().includes(sought.trim().toLowerCase())).map(c => c.n) : []);
   function next(d) {
     if (!hits.length) return;
     const i = hits.indexOf(ui.sel), n = hits[i < 0 ? 0 : (i + d + hits.length) % hits.length];
@@ -66,6 +76,8 @@
   <div class="phead"><h2>Words</h2>
     <button class="tool" title="Go to the current time" aria-label="Go to the current time" onclick={here}><Icon name="clock" size={18} /></button>
     <button class="tool" aria-pressed={looking} title="Find words" aria-label="Find words" onclick={look}><Icon name="search" size={18} /></button>
+    <button class="tool" aria-pressed={side === "people"} title="Who speaks" aria-label="Who speaks" onclick={() => (side = side === "people" ? "" : "people")}><Icon name="user" size={18} /></button>
+    <button class="tool" aria-pressed={side === "languages"} title="Other languages" aria-label="Other languages" onclick={() => (side = side === "languages" ? "" : "languages")}><Icon name="globe" size={18} /></button>
     <button class="tool" title="Letters" aria-label="Letters" onclick={letterMenu}><Icon name="text" size={18} /></button>
   </div>
   {#if looking}
@@ -73,6 +85,7 @@
       onkeydown={e => { if (e.key === "Enter") { e.preventDefault(); next(e.shiftKey ? -1 : 1); } else if (e.key === "Escape") look(); }}>
       {#if sought.trim()}<small>{hits.length}</small>{/if}</div>
   {/if}
+  {#if side === "people"}<People />{:else if side === "languages" && langs.all.length}<Languages />{/if}
 {/if}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
@@ -86,9 +99,10 @@
       {@const c = r.c}
       {@const after = P.gapOf.get(c.e.toFixed(2))}
       {@const held = ui.sel === c.n}
-      <div class="line" class:cut={c.cut} class:sel={held} class:hit={hits.includes(c.n)} data-n={c.n}>
+      <div class="line" class:cut={c.cut} class:sound={c.sound} class:sel={held} class:hit={hits.includes(c.n)} data-n={c.n}>
         <time class="t" data-s={c.s}>{clock(c.cut ? c.s : toEdit(c.s), 0)}</time>
         <div class="mid">
+        {#if turns.has(c.n)}<button class="who say" style:--who="var(--who-{((c.who - 1) % 6) + 1})" title="Somebody else says it?" onclick={e => whose(e, c)}><i></i>{named.get(c.who)}</button>{/if}
         {#if ui.rewrite === c.n}
           <textarea id="rewrite" class="text" rows="1" aria-label="The line, to write again" value={c.t} onkeydown={e => typing(e, c)} onblur={e => keep(c, e.target)}></textarea>
         {:else}
@@ -101,15 +115,18 @@
           {/each}
         </p>
         {/if}
+        {#if lang && !c.cut}<Other {lang} n={c.n} />{/if}
         {#if held && ui.rewrite !== c.n}
           <div class="do">
             {#if c.cut}<button class="quiet" data-act="restore">Put back</button>
             {:else}
               <button class="quiet" title="F2" onclick={e => { e.stopPropagation(); ui.rewrite = c.n; }}>Write again</button>
+              {#if c.sound}<button class="quiet" title="It is no line any more" onclick={e => { e.stopPropagation(); change("api/line", { n: c.n, text: "" }); }}>Take out</button>{:else}
+              {#if several && !turns.has(c.n)}<button class="quiet" title="Who says it" onclick={e => whose(e, c)}><Icon name="user" size={16} />{named.get(c.who) ?? "Nobody"}</button>{/if}
               <button class="quiet" title="X" data-act="cut"><Icon name="cut" size={16} />Cut</button>
               {#if alone}<button class="quiet" title="No sound, the same time" onclick={e => { e.stopPropagation(); setPick(c.s, c.e); pickDo("mute"); }}><Icon name="mute" size={16} />Silence</button>{/if}
               <button class="quiet" title="Written anew from its sound" onclick={e => { e.stopPropagation(); menu(e, hearItems([c.s, c.e]), { under: e.currentTarget }); }}><Icon name="vol" size={16} />Hear again</button>
-              {#if alone && app.A?.claude}<button class="quiet" onclick={e => { e.stopPropagation(); askAbout(c.s, c.e); }}><Icon name="spark" size={16} />Ask Claude</button>{/if}
+              {#if alone && app.A?.claude}<button class="quiet" onclick={e => { e.stopPropagation(); askAbout(c.s, c.e); }}><Icon name="spark" size={16} />Ask Claude</button>{/if}{/if}
             {/if}
           </div>
         {/if}
@@ -136,6 +153,8 @@
   .text { font-size: var(--script-size); line-height: var(--script-gap); margin: 0; }
   textarea.text { width: 100%; resize: none; border: 0; border-radius: 8px; background: var(--page); outline: 2px solid var(--marigold); padding: 2px 8px; margin: 0 -8px; field-sizing: content; font-weight: 500 !important; }
   .do { display: flex; margin: 4px 0 2px -10px; flex-wrap: wrap; }
+  .who { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; color: var(--who); margin: 4px 0 1px; max-width: 100%; } .who i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; } .who:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .sound .text { color: var(--dim); font-style: italic; }
   .cut .text { color: var(--faint); text-decoration: line-through; }
   .hit .text { text-decoration: underline 2px var(--marigold); text-underline-offset: 5px; }
   .side { display: flex; align-items: center; gap: 8px; height: calc(var(--script-size) * var(--script-gap)); }
