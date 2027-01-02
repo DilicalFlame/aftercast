@@ -6,6 +6,7 @@
   import Icon from "../ui/Icon.svelte";
   import Fast from "./captions/Fast.svelte";
   import Sounds from "./captions/Sounds.svelte";
+  import Faults from "./check/Faults.svelte";
   import { caps } from "./captions.svelte.js";
   import { filmOf } from "./core.svelte.js";
 
@@ -21,6 +22,7 @@
 <div class="phead"><h2>Check</h2><small>{P.items.length ? P.items.length + " left" : ""}</small></div>
 {#if P.items.length && all <= 40}<div class="bar" aria-hidden="true">{#each { length: all } as _, i}<i class:done={i < skipped.size} class:at={i === skipped.size + ui.review}></i>{/each}</div>{/if}
 <div class="pbox">
+  <Faults />
   {#each groups as [kind, list] (kind)}
     <div class="ghead">{KIND[kind][0]}<small>{list.length}</small>
       {#if ["false_start", "cue"].includes(kind) && list.length > 1}<button class="quiet strong" onclick={() => cutAll(kind)}>Cut {list.length === 2 ? "both" : "all"}</button>{/if}
@@ -34,7 +36,7 @@
       </div>
     {/each}
   {:else}
-    {#if !quick}<div class="none"><b>Nothing left to check.</b></div>{/if}
+    {#if !quick}<div class="ghead">What was said</div><p class="fine">Nothing left to check</p>{/if}
   {/each}
   {#if quick}<Fast />{/if}
   <Sounds />
@@ -45,5 +47,6 @@
   .bar { display: flex; gap: 4px; padding: 6px 18px 2px; } .bar i { flex: 1; height: 5px; border-radius: 3px; background: var(--hover); } .bar .done { background: var(--moss); } .bar .at { background: var(--marigold); }
   .prow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; } .prow.at span { font-weight: 600; }
   .prow b { font-weight: 600; color: var(--dim); } .prow .sure { color: var(--marigold-text); }
+  .fine { margin: 0 12px 10px; color: var(--dim); font-size: 15px; }
   .go { color: var(--dim); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; } .go:hover { background: var(--hover); color: var(--text); }
 </style>

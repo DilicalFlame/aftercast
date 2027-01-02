@@ -2,7 +2,7 @@
   // Exporting the video that is open: where it goes and which part of it, how far it is, and what
   // was made. A panel, so that the player keeps its place while the settings are looked at.
   import { onMount } from "svelte";
-  import { api, app, audio, fail, ui, start, stop, clock, show, loadVideos, filmOf } from "./core.svelte.js";
+  import { api, app, audio, fail, openPanel, ui, start, stop, clock, show, loadVideos, filmOf } from "./core.svelte.js";
   import { soundOnly } from "./seq.svelte.js";
   import Choose from "../ui/Choose.svelte";
   import Switch from "../ui/Switch.svelte";
@@ -14,10 +14,13 @@
   import Guess from "./export/Guess.svelte";
   import Finer from "./export/Finer.svelte";
   import Made from "./export/Made.svelte";
+  import { lookFaults, serious } from "./check/faults.svelte.js";
 
   let P = $derived(app.P), job = $derived(app.job), picture = $derived(!soundOnly()), p = $derived(preset());
   let mine = $derived(ui.film === "full" ? null : filmOf(ui.film)), up = $derived(!!mine?.item.vertical && !mine.item.vertical.off); // a video of its own, not the whole
   let shorts = $derived(mine ? [] : app.V?.items.filter(x => x.item.kind !== "full" && !x.errors.length) ?? []), finer = $state(false);
+  let wrong = $derived(serious()), known = $state(false); // known: it is exported with what is wrong
+  onMount(lookFaults);
   onMount(() => look(!picture ? "podcast" : up ? "short" : "youtube"));
 
   let now = $state(audio.currentTime); everyFrame(() => { if (want.part === "frame" && !running && audio.paused) now = audio.currentTime; });
@@ -38,6 +41,8 @@
     const more = ((1 - f) * s) / (f - first); left = more < 50 ? "Less than a minute left" : `About ${Math.round(more / 60) || 1} ${Math.round(more / 60) > 1 ? "minutes" : "minute"} left`;
   });
   function go() {
+    if (wrong.length && !known) { known = true; return; }
+    known = false;
     const body = { ids: [ui.film], ask, with: want.shorts ? shorts.map(x => x.item.id) : [] };
     ui.exported = ""; start("api/videos/export", body);
   }
@@ -69,10 +74,11 @@
 <footer>
   {#if running || waits}<button class="btn raised big" onclick={stop}>Stop</button>
   {:else if done}<button class="btn next big" onclick={() => api("api/out", { what: ui.film, open: "folder" }).catch(fail)}><Icon name="folder" />Show the file</button>
-  {:else}{#if size.line && !one}<p class={["size", { old: size.old }]} title={size.by}>{size.line}</p>{/if}{#if mine?.errors.length}<p>{mine.errors[0]}</p>{/if}<button class="btn next big" title="Saved in the project's out folder" disabled={!p || !!mine?.errors.length} onclick={go}><Icon name="up" />Export</button>{/if}
+  {:else}{#if size.line && !one}<p class={["size", { old: size.old }]} title={size.by}>{size.line}</p>{/if}{#if mine?.errors.length}<p>{mine.errors[0]}</p>{/if}{#if known && wrong.length}<p class="wrong" title={wrong.map(f => f.words).join("\n")}><Icon name="warn" size={17} /><span>{wrong[0].words}{wrong.length > 1 ? `, and ${wrong.length - 1} more` : ""}</span><button class="quiet strong" onclick={() => { known = false; openPanel("review"); }}>See {wrong.length > 1 ? "them" : "it"}</button></p>{/if}<button class="btn next big" title="Saved in the project's out folder" disabled={!p || !!mine?.errors.length} onclick={go}><Icon name="up" />{known && wrong.length ? "Export anyway" : "Export"}</button>{/if}
 </footer>
 
 <style>
+  .wrong { display: flex; align-items: center; gap: 8px; color: var(--text); } .wrong span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wrong :global(svg) { color: var(--red); flex: none; }
   .in { padding: 0 8px; } p { margin: 0 2px 10px; color: var(--dim); } .gap { height: 10px; }
   .huge { display: block; font: 800 64px/1 var(--head); font-variant-numeric: tabular-nums; } .bar { height: 10px; border-radius: 5px; background: var(--hover); overflow: hidden; margin: 14px 0; } .bar i { display: block; height: 100%; background: var(--marigold); border-radius: 5px; transition: width .4s; }
   .fold { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 38px; padding: 0 2px; font-weight: 700; }

@@ -789,6 +789,21 @@ pub enum EditAction {
     /// Render out/ again from the source and the edits; with a preset or a part, export the video
     /// as the app does
     Render(ExportArgs),
+    /// What may be wrong before it is exported: black, silence, missing files, titles over the
+    /// edge, keys on the screen and more
+    Check {
+        #[arg(long)]
+        json: bool,
+        /// Only what is known without looking through the video
+        #[arg(long)]
+        quick: bool,
+        /// Another video of the project that has a timeline of its own
+        #[arg(long)]
+        video: Option<String>,
+        /// This one is meant, by its key in --json: not said again
+        #[arg(long, value_name = "KEY")]
+        meant: Option<String>,
+    },
     /// What an export can be: the presets, and your own (<home>/presets/*.toml)
     Presets,
 }

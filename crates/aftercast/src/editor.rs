@@ -51,6 +51,7 @@ use tokio::io::AsyncWriteExt;
 use tower::ServiceExt;
 
 mod chat;
+mod check;
 mod cuts;
 mod export;
 mod files;
@@ -280,6 +281,7 @@ fn busy(kind: &str) -> &'static str {
         "translate" => "Lines are still being translated",
         "sounds" => "Sounds are still being looked for",
         "take" => "Your voice is still being worked on",
+        "check" => "The video is still being looked through",
         "model" => "A model is still being fetched",
         _ => "Another task is still running",
     }

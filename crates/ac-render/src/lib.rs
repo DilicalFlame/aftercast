@@ -2,6 +2,7 @@
 //! ranges to word edges and pads them, and cuts each item from the master with ffmpeg,
 //! with captions and a keystroke overlay.
 
+pub mod check;
 pub mod draw;
 pub mod edit;
 pub mod find;

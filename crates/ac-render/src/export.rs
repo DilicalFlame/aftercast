@@ -217,9 +217,14 @@ impl Plan {
             "" => "youtube",
             id => id,
         };
-        let mut preset = (presets(home).into_iter())
-            .find(|p| p.id == id)
-            .ok_or_else(|| format!("There is no preset {id}"))?;
+        let mut preset = match id {
+            // Made to be looked through, and taken away again.
+            "check" => read_preset(id, crate::check::SMALL)?,
+            "check-sound" => read_preset(id, crate::check::HEARD)?,
+            _ => (presets(home).into_iter())
+                .find(|p| p.id == id)
+                .ok_or_else(|| format!("There is no preset {id}"))?,
+        };
         if ask.tracks {
             (preset.picture, preset.sound) = (None, Sound::Pcm);
             preset.file = "wav".into();
@@ -292,6 +297,11 @@ impl Plan {
     /// Its folder in that of a video: each preset and each part has one of its own, so that one
     /// export leaves another alone. What goes to YouTube stays where it always was.
     pub fn folder(&self, dir: &Path) -> PathBuf {
+        if self.preset.id.starts_with("check") {
+            // `out/<kind>/<video>` of a project: nothing of it is the owner's.
+            let root = dir.ancestors().nth(3).unwrap_or(dir);
+            return root.join("derived/check");
+        }
         let mut name = match MAIN.contains(&self.preset.id.as_str()) {
             true => String::new(),
             false => self.preset.id.clone(),

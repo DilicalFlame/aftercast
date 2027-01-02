@@ -322,6 +322,34 @@ pub fn run(
         EditAction::Sounds { take, leave, again } => {
             who::sounds(&mut ctx, &take, &leave, again).map_err(usage)
         }
+        EditAction::Check {
+            json,
+            quick,
+            video,
+            meant,
+        } => {
+            if let Some(id) = video {
+                ctx.place = ac_render::place_of(&ctx, &id);
+            }
+            if let Some(key) = meant {
+                ac_render::check::mean(&ctx, &key).map_err(usage)?;
+            }
+            let (mut all, mut watched) = crate::check::faults(home, &mut ctx).map_err(usage)?;
+            if !watched && !quick {
+                crate::check::watch(home, &mut ctx).map_err(usage)?;
+                (all, watched) = crate::check::faults(home, &mut ctx).map_err(usage)?;
+            }
+            if json {
+                let out = serde_json::json!({ "faults": all, "watched": watched });
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&out).expect("plain values")
+                );
+            } else {
+                print!("{}", crate::check::told(&all, watched));
+            }
+            Ok(0)
+        }
         EditAction::Presets => {
             let all = ac_render::export::presets(home);
             print!("{}", crate::export::list(&all));

@@ -1153,3 +1153,117 @@ fn a_job_that_fails_leaves_the_rest_running() {
     let out = fs::read_dir(dir.join("out/fulls")).unwrap().next().unwrap();
     assert!(out.unwrap().path().join("flac/clip.flac").is_file());
 }
+
+#[test]
+fn a_film_with_each_fault_once_gives_each_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let film = tmp.path().join("film.mp4");
+    let film = film.to_str().unwrap();
+    // Seconds 6 to 9 black, 12 to 14 flashing, 18 to 30 still; silent 32 to 37, loud 40 to 43.
+    let picture = "testsrc2=s=640x360:r=30:d=46,\
+        drawbox=c=black:t=fill:enable='between(t,6,9)',\
+        geq=lum='if(between(T,12,14),if(mod(floor(T*12),2),235,16),lum(X,Y))':\
+        cb='if(between(T,12,14),128,cb(X,Y))':cr='if(between(T,12,14),128,cr(X,Y))',\
+        loop=loop=360:size=1:start=540,trim=duration=46,setpts=N/30/TB";
+    let sound =
+        "aevalsrc='if(between(t,32,37),0,if(between(t,40,43),0.7,0.05))*sin(440*2*PI*t)':d=46";
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        picture,
+        "-f",
+        "lavfi",
+        "-i",
+        sound,
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-shortest",
+        film,
+    ]);
+    let (root, dir) = project_of(tmp.path(), Path::new(film));
+    let run = |args: &[&str]| aftercast(&root, args);
+    // One picture that goes, and a title over the edge.
+    let gone = dir.join("imports/gone.png");
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "color=red:s=64x64",
+        "-frames:v",
+        "1",
+        gone.to_str().unwrap(),
+    ]);
+    run(&[
+        "clip",
+        "put",
+        "imports/gone.png",
+        "--from",
+        "1",
+        "--to",
+        "2",
+        "--track",
+        "v1",
+    ]);
+    fs::remove_file(&gone).unwrap();
+    let place = dir.join("ai/timeline.json");
+    let mut seq: serde_json::Value = serde_json::from_slice(&fs::read(&place).unwrap()).unwrap();
+    let more = serde_json::json!([
+        { "id": "t1", "track": "v2", "start": 3.0, "end": 4.0, "text": "Over", "place": [0.8, 0.1, 0.5, 0.0] },
+        { "id": "w1", "track": "w9", "start": 10.0, "end": 11.0 },
+        { "id": "w2", "track": "w9", "start": 15.0, "end": 15.6,
+          "text": "far too many words to be read in so little time by anybody" },
+    ]);
+    let clips = seq["clips"].as_array_mut().unwrap();
+    clips.extend(more.as_array().unwrap().iter().cloned());
+    let tracks = seq["tracks"].as_array_mut().unwrap();
+    tracks.push(serde_json::json!({ "id": "w9", "kind": "words", "name": "Captions" }));
+    fs::write(&place, seq.to_string()).unwrap();
+    let hit = r#"[{"t":24.0,"source":"ocr","pattern_name":"key"}]"#;
+    fs::write(dir.join("derived/secrets.json"), hit).unwrap();
+
+    let look = |args: &[&str]| -> serde_json::Value {
+        let said = run(&[&["edit", "check", "--json"], args].concat());
+        serde_json::from_str(&said).unwrap()
+    };
+    let got = look(&[]);
+    let of = |v: &serde_json::Value| -> Vec<(String, f64)> {
+        let all = v["faults"].as_array().unwrap().iter();
+        all.map(|f| {
+            (
+                f["kind"].as_str().unwrap().to_owned(),
+                f["at"].as_f64().unwrap(),
+            )
+        })
+        .collect()
+    };
+    let want = [
+        ("missing", 1.0),
+        ("edge", 3.0),
+        ("black", 6.0),
+        ("empty", 10.0),
+        ("flash", 12.0),
+        ("fast", 15.0),
+        ("still", 18.0),
+        ("secret", 24.0),
+        ("silent", 32.0),
+        ("loud", 40.0),
+    ];
+    let found = of(&got);
+    assert_eq!(found.len(), want.len(), "{got}");
+    for (f, w) in found.iter().zip(want) {
+        assert!(f.0 == w.0 && (f.1 - w.1).abs() < 1.1, "{f:?} {w:?}");
+    }
+    assert_eq!(got["watched"], true);
+    // It is meant: said no more.
+    let key = got["faults"][2]["key"].as_str().unwrap();
+    assert_eq!(
+        of(&look(&["--quick", "--meant", key])).len(),
+        want.len() - 1
+    );
+    assert!(!dir.join("derived/check").exists() && !dir.join("out").exists());
+}
