@@ -139,6 +139,7 @@ Dependencies go one way: `ac-core` knows none of the others, and nothing but the
 | the mixer | `app/src/editor/audio/Mixer.svelte`, its values `strips.js` beside it, from the terminal `aftercast/src/clip_cmd/sounds.rs` |
 | a sound higher or lower | `paced_sound` in `ac-render/src/seq/sound.rs`, in the page `app/src/editor/seq/pitch.js` |
 | a key, or what Ctrl K finds | `ac-core/defaults/actions.toml` (`ac-core/src/action.rs` reads it), then who does it: `can` of `app/src/ui/actions.svelte.js`, for the editor in `app/src/editor/does.js` |
+| what an export is: presets, parts, the file at its end | `ac-render/src/export.rs`, with the encoders, chapters, the guess and what the file says about itself in `export/`; what the app and `aftercast edit render` ask for in `aftercast/src/export.rs`; the panel in `app/src/editor/export/` |
 | how a video is made | `ac-render/src/make.rs`, the timeline in `ac-render/src/seq/` |
 | a pane or a key in the terminal | `ac-tui/src/panes.rs`, `keys.rs`, `modals.rs` |
 | a page of the app | `app/src/<page>/` |

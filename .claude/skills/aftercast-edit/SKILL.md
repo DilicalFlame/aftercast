@@ -42,6 +42,8 @@ chunks; edits are kept (they are stored as times) and `retakes` may then find mo
 | `aftercast edit cut <range>... --why <reason>` | One edit of one or more ranges: `C12`, `C12-C15`, or times `7:18.2-7:30.9`. |
 | `aftercast edit undo [ID]` | Removes the last edit, or edit ID. |
 | `aftercast edit render` | Renders `out/` again (after an interrupted command, or after cuts made in the editor). |
+| `aftercast edit render --preset send` | Exports the video as the app does, into `out/fulls/`. `aftercast edit presets` lists them: YouTube, podcast, GIF, ProRes, WAV and others. `--guess` only says how large and how long. |
+| `aftercast edit render --from 62 --to 95` | Only that part, in seconds of the video; `--from 62 --frame` is one PNG, `--tracks` each track as a WAV. |
 | `aftercast edit repair [--hum] [--clicks] [--crackle] [--ess] [--echo 0.5] [--studio] [--clean 1]` | With nothing: says what the recording seems to need. Else puts it right, each with an amount 0 to 1 (0 off). `--echo` and `--studio` take about as long as a render the first time and may need `--fetch` (ask the owner first: it downloads a model). |
 | `aftercast edit find "words"` | Where they stand: lines, captions, titles, markers, names and descriptions. `--part` inside other words too. |
 | `aftercast edit replace "after cast" Aftercast [--dry] [--only line,title]` | Writes the other in all of them at once. Look with `--dry` first. Words beside them keep their times. |
