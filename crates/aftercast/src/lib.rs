@@ -12,6 +12,7 @@ pub mod error;
 mod export;
 mod favorites;
 mod fetch;
+mod jobs;
 pub mod links;
 mod live;
 mod media_cmd;
@@ -194,6 +195,10 @@ fn run(cli: Cli) -> Result<u8> {
         }
         Some(Command::Edit { session, action }) => {
             edit_cmd::run(&home, &config_path, session.as_deref(), action)
+        }
+        Some(Command::Jobs { action }) => {
+            jobs::run(&home, &config_path, action).map_err(error::AppError::Usage)?;
+            Ok(exit::OK)
         }
         Some(Command::Editor { session }) => {
             let place = match session.as_deref() {

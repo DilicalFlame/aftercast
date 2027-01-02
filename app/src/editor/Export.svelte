@@ -8,7 +8,6 @@
   import Switch from "../ui/Switch.svelte";
   import Icon from "../ui/Icon.svelte";
   import { everyFrame } from "./frames.js";
-  import { remaking } from "./shorts/exports.js";
   import { askOf } from "./export/ask.js";
   import { have, look, places, preset, want } from "./export/want.svelte.js";
   import Places from "./export/Places.svelte";
@@ -29,8 +28,8 @@
   let long = $derived(ask.frame ? null : ask.from != null ? ask.to - ask.from : P.length), one = $derived(!!ask.frame);
   const SIZES = [[0, "As it is"], [2160, "4K"], [1440, "1440p"], [1080, "1080p"], [720, "720p"], [480, "480p"], [360, "360p"]];
 
-  let running = $derived(!!job?.running && job.kind === "videos"), other = $derived(!!job?.running && !running && !remaking()), waits = $derived(!!ui.next);
-  let done = $derived(ui.exported && !running);
+  let running = $derived(!!job?.running && job.kind === "videos"), waits = $derived(running ? "" : job?.waits ?? "");
+  let done = $derived(ui.exported && !running && !waits);
   let began = $state(0), first = 0, left = $state("");
   $effect(() => { // how long is left, from how fast it has gone
     const f = job?.fraction ?? 0; if (!running) { began = 0; left = ""; return; }
@@ -40,7 +39,7 @@
   });
   function go() {
     const body = { ids: [ui.film], ask, with: want.shorts ? shorts.map(x => x.item.id) : [] };
-    ui.exported = ""; if (remaking()) ui.next = body; else start("api/videos/export", body);
+    ui.exported = ""; start("api/videos/export", body);
   }
   let size = $state.raw({}); // how large and how long, in words
 </script>
@@ -50,7 +49,7 @@
   <div class="in">
     {#if running || waits}
       <b class="huge">{running ? Math.round((job.fraction || 0) * 100) : 0}%</b><div class="bar"><i style:width="{running ? (job.fraction || 0) * 100 : 0}%"></i></div>
-      <p>{waits ? "It starts when the preview is ready" : left || "Starting"}{#if job.batch?.length > 1}. {job.batch.filter(e => e.state === "done").length} of {job.batch.length} done{/if}</p>
+      <p>{waits || left || "Starting"}{#if job.batch?.length > 1}. {job.batch.filter(e => e.state === "done").length} of {job.batch.length} done{/if}</p>
     {:else if done}
       <Made id={ui.film} again={() => (ui.exported = "")} shorts={picture && !mine ? () => { ui.exported = ""; show("videos"); loadVideos(); } : null} />
     {:else if have.presets.length}
@@ -68,9 +67,9 @@
   </div>
 </div>
 <footer>
-  {#if running}<button class="btn raised big" onclick={stop}>Stop</button>
+  {#if running || waits}<button class="btn raised big" onclick={stop}>Stop</button>
   {:else if done}<button class="btn next big" onclick={() => api("api/out", { what: ui.film, open: "folder" }).catch(fail)}><Icon name="folder" />Show the file</button>
-  {:else}{#if size.line && !one}<p class={["size", { old: size.old }]} title={size.by}>{size.line}</p>{/if}{#if other}<p>Something else is running. It can start after that.</p>{:else if mine?.errors.length}<p>{mine.errors[0]}</p>{/if}<button class="btn next big" title="Saved in the project's out folder" disabled={other || waits || !p || !!mine?.errors.length} onclick={go}><Icon name="up" />Export</button>{/if}
+  {:else}{#if size.line && !one}<p class={["size", { old: size.old }]} title={size.by}>{size.line}</p>{/if}{#if mine?.errors.length}<p>{mine.errors[0]}</p>{/if}<button class="btn next big" title="Saved in the project's out folder" disabled={!p || !!mine?.errors.length} onclick={go}><Icon name="up" />Export</button>{/if}
 </footer>
 
 <style>

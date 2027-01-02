@@ -21,6 +21,8 @@
   import Library from "../library/Library.svelte";
   import Editor from "./Editor.svelte";
   import Opener from "./Opener.svelte";
+  import Jobs from "./Jobs.svelte";
+  import ExportMany from "../home/ExportMany.svelte";
   import Search from "./Search.svelte";
   import Settings from "../settings/Settings.svelte";
   import { shell, go, close, closeOthers, seen, step, say, fail } from "./shell.svelte.js";
@@ -28,7 +30,7 @@
   import { U, follow as newer } from "./update.svelte.js";
 
   const PAGES = { home: Home, welcome: Welcome, sessions: Sessions, session: Session, series: Series, editor: Editor, live: Air, record: Air, rehearse: Air, player: Player, overlays: Overlays, library: Library, settings: Settings, addons: Settings, update: Settings };
-  const OVER = { new: NewProject, series: NewSeries, delete: DeleteProject, search: Search };
+  const OVER = { new: NewProject, series: NewSeries, delete: DeleteProject, search: Search, export: ExportMany };
 
   async function asked(place) { // a link was followed: from the command line, the browser, another app
     place ??= (await api("/app/asked")).place;
@@ -86,6 +88,7 @@
   </div>
   {#if U.v?.ready && shell.at !== "settings"}<button class="new" title="Aftercast {U.v.next} is ready" onclick={() => go("update")}><Icon name="down2" size={15} />Update</button>{/if}
   {#if obs.window.installed}<button class="obs" class:on={obs.window.shown} class:there={obs.window.open} aria-pressed={!!obs.window.shown} disabled={obs.opening} title={obs.window.shown ? "Hide the window of OBS. It goes on running" : obs.window.open ? "OBS runs unseen. Show its window" : obs.opening ? "OBS is opening" : "OBS is closed. Open it"} onclick={() => showObs()} oncontextmenu={obsMenu}><i></i>OBS</button>{/if}
+  <Jobs />
   <button class="tool" title="Search anything{hint("search")}" aria-label="Search anything" onclick={() => go("search")}><Icon name="search" /></button>
   <button class="tool" title="Settings{hint("settings")}" aria-label="Settings" onclick={() => go("settings")}><Icon name="gear" /></button>
   <span class="gap" data-tauri-drag-region></span>

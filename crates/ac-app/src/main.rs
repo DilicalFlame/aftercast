@@ -143,6 +143,7 @@ fn main() {
             if !first && std::env::var_os(engine::MOCK_ENV).is_none() {
                 desk.start_obs();
             }
+            desk.work();
             app.manage(desk);
             app.manage(Engine::new(&home, &config));
             let handle = app.handle().clone();

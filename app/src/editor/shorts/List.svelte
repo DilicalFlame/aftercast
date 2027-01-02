@@ -6,7 +6,7 @@
   import Icon from "../../ui/Icon.svelte";
   import { KINDS, STATE } from "./looks.js";
   import { drawFaces, exported, faceOf } from "./faces.svelte.js";
-  import { inBatch, progress, remaking, exportThese } from "./exports.js";
+  import { inBatch, progress, exportThese } from "./exports.js";
   // src: the picture they are cut from. onfind: Claude looks for more. onfresh: one is begun by hand.
   let { items, src, onfind, onfresh } = $props();
   let V = $derived(app.V);
@@ -36,7 +36,7 @@
     {:else}<p class="none">{items.length ? "None of this kind." : "No shorts yet."}</p>{/each}
   </div>
   <footer>{#if canAsk()}<button class="btn bare" disabled={askBusy() || !V?.ready} title="Claude looks through the recording for good ones" onclick={onfind}><Icon name="spark" size={18} />{items.length ? "Find more" : "Find some"}</button>{/if}
-    {#if exporting()}<button class="btn raised bare" onclick={stop}>Stop</button>{:else if todo.length}<button class="btn next bare" disabled={(!!app.job?.running && !remaking()) || !!ui.next} onclick={() => exportThese(todo.map(x => x.item.id))}>Export {todo.length}</button>{/if}</footer>
+    {#if exporting()}<button class="btn raised bare" onclick={stop}>Stop</button>{:else if todo.length}<button class="btn next bare" onclick={() => exportThese(todo.map(x => x.item.id))}>Export {todo.length}</button>{/if}</footer>
 </div>
 
 <style>

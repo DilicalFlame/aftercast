@@ -37,7 +37,9 @@ export async function poll() {
       const over = [];
       for (const [who, work] of [["job", job], ["claude", claude]]) {
         if (work.running) saw[who] = work.id;
-        else if (saw[who] && work.id >= saw[who]) { saw[who] = 0; over.push(work); }
+        else if (work.waits) saw[who] = work.id + 1; // an export that is on the list: the next one
+        else if (saw[who] > work.id) saw[who] = 0; // taken off the list again
+        else if (saw[who]) { saw[who] = 0; over.push(work); }
       }
       for (const work of over) await ended(work);
       if (!job.running && !claude.running && !saw.job && !saw.claude) break;
@@ -51,7 +53,7 @@ async function ended(job) { // what comes after it: said, shown, or the next thi
     if (job.stopped) toast(`${job.kind === "videos" ? "Export stopped. The last file is kept." : claude ? "Stopped. The cuts so far are kept." : `Stopped while ${esc(doing(job).replace(/^./, x => x.toLowerCase()))}. What was done is kept.`}${again && !claude ? '<button class="tx go" data-again="1">Continue</button>' : ""}`, false, 12000);
     else if (job.error && job.kind === "prepare" && ui.view === "prepare") {} // the page says it itself
     else if (job.error) toast(esc(job.error.split("\n")[0]), true);
-    else if (job.kind === "videos" && !ui.next) {
+    else if (job.kind === "videos") {
       ui.exported = job.kind;
       if (ui.view !== "edit" || !panelShown("export")) toast(`Exported.${ui.view === "edit" ? '<button class="tx" data-out="1">See it</button>' : ""}`, false, 9000);
     }
@@ -70,10 +72,6 @@ async function ended(job) { // what comes after it: said, shown, or the next thi
     }
     // The storyboard found its pictures: the preview to watch is made next.
     if (job.kind === "fill" && !job.error && !job.stopped && app.Q?.seq.clips.length) return start("api/seq/render");
-    if (ui.next && !claude) { // an export asked for while the preview was being made
-      const body = ui.next; ui.next = null;
-      if (!job.error && !job.stopped) return start("api/videos/export", body);
-    }
     if (claude && app.V) await loadVideos();
     if (first && app.P.ready) { // prepared for the first time: on to the edit, by Claude first if asked
       show("edit");
@@ -84,7 +82,7 @@ async function ended(job) { // what comes after it: said, shown, or the next thi
 export const stop = () => api("api/stop", {}).catch(fail);
 export const stopClaude = () => api("api/stop", { claude: true }).catch(fail);
 // Whether the running job is an export: it is shown and stopped by the Export buttons.
-export const exporting = () => !!app.job?.running && app.job.kind === "videos";
+export const exporting = () => !!app.job?.running && app.job.kind === "videos" || !!app.job?.waits;
 export async function setting(body) { try { app.S = await api("api/settings", body); } catch (e) { fail(e); } }
 /* ---- what the running job is at, in words: the server names its steps for itself ---- */
 const STEPS = {

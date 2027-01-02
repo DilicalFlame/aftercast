@@ -11,7 +11,7 @@
   import Layers from "./Layers.svelte";
   import Captions from "./Captions.svelte";
   import { SIZES, KSKINS, CORNERS } from "./looks.js";
-  import { batching, remaking, inBatch, progress, exportThese } from "./exports.js";
+  import { inBatch, progress, exportThese } from "./exports.js";
   // side: the open part.
   let { short, play, frame, side = $bindable() } = $props();
   const SIDES = [["layers", "layers", "Layers"], ["captions", "cc", "Captions"], ["keys", "keys", "Keys pressed"], ["about", "note", "Title and details"], ["export", "up", "Size and export"], ["chat", "spark", "Claude"]].map(([id, icon, label]) => ({ id, icon, label }));
@@ -71,7 +71,7 @@
       {/if}
     </div>{/if}
   {/snippet}
-  {#snippet foot(id)}{#if id !== "chat"}<footer class="foot"><button class="btn raised bare" title="Edit it with all that Video has: the timeline, pictures, sounds, titles" onclick={() => openFilm(sel.item.id)}>Timeline</button><button class="btn next bare" disabled={(!!app.job?.running && !remaking() && !batching()) || !!mineOut || !!sel.errors.length || !!ui.next} title={sel.errors[0] ?? null} onclick={() => exportThese([sel.item.id])}>{mineOut ? progress(mineOut) : "Export"}</button></footer>{/if}{/snippet}
+  {#snippet foot(id)}{#if id !== "chat"}<footer class="foot"><button class="btn raised bare" title="Edit it with all that Video has: the timeline, pictures, sounds, titles" onclick={() => openFilm(sel.item.id)}>Timeline</button><button class="btn next bare" disabled={!!mineOut || !!sel.errors.length} title={sel.errors[0] ?? null} onclick={() => exportThese([sel.item.id])}>{mineOut ? progress(mineOut) : "Export"}</button></footer>{/if}{/snippet}
 </Side>
 
 <style>

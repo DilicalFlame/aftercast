@@ -269,6 +269,11 @@ pub enum Command {
         #[command(subcommand)]
         action: EditAction,
     },
+    /// The exports that wait, of every project: the app makes them, or `jobs run`
+    Jobs {
+        #[command(subcommand)]
+        action: Option<JobsAction>,
+    },
     /// Open a project in the app's editor: every line, pause and detection, cut by hand and
     /// heard at once
     Editor {
@@ -786,6 +791,39 @@ pub enum EditAction {
     Render(ExportArgs),
     /// What an export can be: the presets, and your own (<home>/presets/*.toml)
     Presets,
+}
+
+#[derive(Debug, Clone, Subcommand)]
+pub enum JobsAction {
+    /// Put projects on the list
+    Add {
+        /// Each by its folder, its episode or `latest`
+        #[arg(required = true)]
+        projects: Vec<String>,
+        /// One of `aftercast edit presets`; several times for several files
+        #[arg(long, default_value = "youtube")]
+        preset: Vec<String>,
+        /// Another video of the project than the whole one, by its number
+        #[arg(long)]
+        video: Option<String>,
+    },
+    /// Make them here, one after the other
+    Run,
+    /// Begin nothing new, or hold one back, by its number
+    Pause { id: Option<u64> },
+    /// Go on, with one or with all
+    Go { id: Option<u64> },
+    /// Stop one, or all
+    Stop { id: Option<u64> },
+    /// Put one in front of another; without another, last
+    Move { id: u64, before: Option<u64> },
+    /// Take what ended off the list
+    Clear,
+    /// Switch the computer off when the last one ends; `--no` takes it back
+    Off {
+        #[arg(long)]
+        no: bool,
+    },
 }
 
 /// An export: what is not said is as the preset has it.

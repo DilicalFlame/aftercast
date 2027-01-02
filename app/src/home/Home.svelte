@@ -43,7 +43,7 @@
     if (title) await api("/api/projects/rename", { name: p.name, title }).then(changed, fail);
   }
   const menuOf = (e, p, rename = true) => projectMenu(e, p, series, rename && { rename: () => (naming = p.name) });
-  const begin = e => menu(e, [["New project", () => go("new"), { icon: "plus" }], ["New series", () => (shell.over = { kind: "series" }), { icon: "folderplus" }], null, ["Go live", () => go("live"), { icon: "live" }], ["Record", () => go("record"), { icon: "rec" }], ["Rehearse", () => go("rehearse"), { icon: "play" }], null, ["Past sessions", () => go("sessions"), { icon: "folder" }], ["Library", () => go("library"), { icon: "pic" }]]);
+  const begin = e => menu(e, [["New project", () => go("new"), { icon: "plus" }], ["New series", () => (shell.over = { kind: "series" }), { icon: "folderplus" }], null, ["Go live", () => go("live"), { icon: "live" }], ["Record", () => go("record"), { icon: "rec" }], ["Rehearse", () => go("rehearse"), { icon: "play" }], null, ["Past sessions", () => go("sessions"), { icon: "folder" }], ["Library", () => go("library"), { icon: "pic" }], null, ["Export several projects", () => (shell.over = { kind: "export" }), { icon: "up" }]]);
   function keys(e, p) {
     if (e.key === "F2") naming = p.name;
     else if (e.key === "Enter" && e.ctrlKey) open(p, true);

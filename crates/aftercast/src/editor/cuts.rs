@@ -319,6 +319,7 @@ pub(super) async fn pause(State(app): State<Arc<App>>, Json(req): Json<PauseReq>
 pub(super) async fn job(State(app): State<Arc<App>>) -> Json<Value> {
     let mut job = json!(*app.job());
     job["claude"] = json!(*app.asked());
+    job["waits"] = json!(queue::waits(&app));
     Json(job)
 }
 

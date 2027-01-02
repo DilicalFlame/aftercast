@@ -69,6 +69,9 @@ pub(super) fn router(app: Arc<App>) -> Router {
         .route("/api/publish/readme", post(set_readme))
         .route("/api/publish/push", post(push_description))
         .route("/api/videos/export", post(export_videos))
+        .route("/api/jobs", get(jobs).post(change_jobs))
+        .route("/api/jobs/add", post(add_jobs))
+        .route("/api/jobs/presets", get(kinds))
         .route("/api/videos/burned", get(video_burned))
         .route("/media/video", get(video))
         .route("/media/scrub", get(scrub))
@@ -178,22 +181,31 @@ impl Desk {
         &self,
         name: &str,
     ) -> std::result::Result<Arc<App>, (StatusCode, String)> {
-        let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(app) = open.get(name) {
-            return Ok(Arc::clone(app));
-        }
-        let dir = find_project(&self.home, &self.config_path, name)?;
+        let shelf = (
+            &self.home,
+            self.config_path.as_path(),
+            &self.claude,
+            &self.open,
+        );
+        App::of(shelf, name)
+    }
+
+    /// Goes on with the exports that wait, those asked for before the app was closed and from a
+    /// terminal too, for as long as the app runs.
+    pub fn work(&self) {
         let app = App::new(
             &self.home,
             &self.config_path,
-            Some(dir),
+            None,
             self.claude.clone(),
             Arc::clone(&self.open),
         );
-        seed_edit(&app);
-        follow_lines(&app);
-        open.insert(name.to_owned(), Arc::clone(&app));
-        Ok(app)
+        std::thread::spawn(move || {
+            loop {
+                queue::wake(&app);
+                std::thread::sleep(std::time::Duration::from_secs(3));
+            }
+        });
     }
 
     #[cfg(test)]

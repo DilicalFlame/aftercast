@@ -19,9 +19,9 @@ async fn main() {
     let home = Home::resolve(None).expect("a home");
     let config = std::env::var_os("AFTERCAST_CONFIG").map_or(home.config_file(), PathBuf::from);
     println!("{} at http://127.0.0.1:{port}", home.root().display());
-    let app = Router::new()
-        .fallback(answer)
-        .with_state(Arc::new(Desk::new(&home, &config)));
+    let desk = Desk::new(&home, &config);
+    desk.work();
+    let app = Router::new().fallback(answer).with_state(Arc::new(desk));
     let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{port}")).await;
     axum::serve(listener.expect("a free port"), app)
         .await

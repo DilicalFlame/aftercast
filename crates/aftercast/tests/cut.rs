@@ -1136,3 +1136,20 @@ fn every_preset_makes_the_file_it_says_and_no_other() {
     let one = export(&["--from", "1.5", "--frame"]);
     assert!(alike(&want, &one) > 30.0, "{}", alike(&want, &one));
 }
+
+#[test]
+fn a_job_that_fails_leaves_the_rest_running() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (root, dir) = project(tmp.path(), "sine=440:d=3");
+    aftercast(&root, &["jobs", "add", "latest", "--preset", "mp3"]);
+    aftercast(&root, &["jobs", "add", "latest", "--video", "999"]);
+    aftercast(&root, &["jobs", "add", "latest", "--preset", "flac"]);
+    aftercast(&root, &["jobs", "run"]);
+    let list = aftercast(&root, &["jobs"]);
+    let states = list.lines().filter(|l| !l.starts_with(' '));
+    let states: Vec<&str> = states.filter_map(|l| l.split_whitespace().nth(1)).collect();
+    assert_eq!(states, ["done", "failed", "done"], "{list}");
+    assert!(list.contains("no item 999"), "{list}");
+    let out = fs::read_dir(dir.join("out/fulls")).unwrap().next().unwrap();
+    assert!(out.unwrap().path().join("flac/clip.flac").is_file());
+}

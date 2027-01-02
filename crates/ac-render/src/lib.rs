@@ -878,6 +878,13 @@ pub fn cuts(ctx: &mut Ctx, ids: &[String], plan: Option<&export::Plan>) -> Resul
         .collect())
 }
 
+/// What is in a folder of an export: what was written beside it, and the file.
+pub fn exported_in(dir: &Path) -> Option<(Meta, PathBuf)> {
+    let meta: Meta = read_json(&dir.join("meta.json")).ok()?;
+    let file = dir.join(meta.outputs.first()?);
+    file.exists().then_some((meta, file))
+}
+
 /// What was exported of a video last, from its folder and those of the presets in it: what was
 /// written beside it, and the file. `whole`: not a part of it, a picture or its tracks.
 pub fn exported(dir: &Path, whole: bool) -> Option<(Meta, PathBuf)> {

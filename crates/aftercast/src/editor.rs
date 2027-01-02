@@ -72,6 +72,7 @@ use options::*;
 use prepare::*;
 use projects::*;
 pub use publish::*;
+pub(crate) use queue::run_all;
 use queue::*;
 pub(crate) use videos::*;
 
@@ -221,13 +222,13 @@ struct Job {
     stopped: bool,
     /// The videos of an export, in the order they were asked for.
     batch: Vec<Entry>,
-    /// The export has taken its last video: another one asked for now is a new job.
-    #[serde(skip)]
-    closed: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
 struct Entry {
+    /// Its number in the list of exports (`jobs`).
+    n: u64,
+    /// The video.
     id: String,
     /// `waiting`, `preparing`, `making`, `done`, `failed` or `stopped`.
     state: &'static str,
@@ -236,13 +237,21 @@ struct Entry {
     /// As what it is exported.
     #[serde(skip)]
     ask: ac_render::export::Ask,
+    /// Asks it alone to stop.
+    #[serde(skip)]
+    stop: Arc<AtomicBool>,
+    #[serde(skip)]
+    file: Option<PathBuf>,
 }
 
 impl Entry {
-    fn new(id: &str, ask: ac_render::export::Ask) -> Self {
+    fn new(job: &crate::jobs::Job) -> Self {
         Self {
-            id: id.to_owned(),
-            ask,
+            n: job.id,
+            id: job.video.clone(),
+            ask: job.ask.clone(),
+            stop: Arc::default(),
+            file: None,
             state: "waiting",
             fraction: 0.0,
             error: None,
@@ -302,6 +311,29 @@ impl App {
             turn_before: Mutex::new(None),
             open,
         })
+    }
+
+    /// The state of project `name`, made when first asked for.
+    fn of(
+        (home, config_path, claude, open): (&Home, &Path, &Claude, &Open),
+        name: &str,
+    ) -> std::result::Result<Arc<Self>, (StatusCode, String)> {
+        let mut all = open.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(app) = all.get(name) {
+            return Ok(Arc::clone(app));
+        }
+        let dir = find_project(home, config_path, name)?;
+        let app = Self::new(
+            home,
+            config_path,
+            Some(dir),
+            claude.clone(),
+            Arc::clone(open),
+        );
+        seed_edit(&app);
+        follow_lines(&app);
+        all.insert(name.to_owned(), Arc::clone(&app));
+        Ok(app)
     }
 
     fn claude(&self) -> Option<&str> {
@@ -837,6 +869,9 @@ fn stretches(ctx: &Ctx, item: &ac_render::Item, duration: f64) -> (Vec<[f64; 2]>
 /// Ends the running job where it is. Stages and tasks it finished stay finished, and the
 /// lines heard so far are kept for the next run.
 async fn stop(State(app): State<Arc<App>>, Json(req): Json<StopReq>) -> Json<Value> {
+    if !req.claude && !app.job().running {
+        queue::stop_waiting(&app);
+    }
     {
         let (work, stop) = app.work(if req.claude { "assistant" } else { "" });
         if work.running {

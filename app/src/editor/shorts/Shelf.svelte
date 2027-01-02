@@ -7,7 +7,7 @@
   import Icon from "../../ui/Icon.svelte";
   import Card from "./Card.svelte";
   import { COLUMNS, LIGHTS, STAGES, columnOf } from "./looks.js";
-  import { exportThese, inBatch, remaking } from "./exports.js";
+  import { exportThese, inBatch } from "./exports.js";
   import { drawFaces } from "./faces.svelte.js";
   import { untrack } from "svelte";
   let { short, src, onfind, onfresh } = $props();
@@ -52,7 +52,7 @@
   <div class="top">
     {#if canAsk()}<button class="btn" disabled={askBusy() || !app.V?.ready} title="Claude looks through the recording for good ones" onclick={onfind}><Icon name="spark" size={18} />Find more</button>{/if}
     <button class="btn" title="From where you are in the recording" onclick={onfresh}><Icon name="plus" size={18} />New</button>
-    {#if exporting()}<button class="btn raised bare" onclick={stop}>Stop the export</button>{:else}<button class="btn next bare" disabled={!todo.length || (!!app.job?.running && !remaking()) || !!ui.next} title="Every one that is ready" onclick={() => exportThese(todo.map(x => x.item.id))}>Export {todo.length || ""} ready</button>{/if}
+    {#if exporting()}<button class="btn raised bare" onclick={stop}>Stop the export</button>{:else}<button class="btn next bare" disabled={!todo.length} title="Every one that is ready" onclick={() => exportThese(todo.map(x => x.item.id))}>Export {todo.length || ""} ready</button>{/if}
   </div>
   <div class="cols">
     {#each sorted as c (c.id)}
@@ -73,7 +73,7 @@
       <b>{picks.length} picked</b>
       <button class="btn" onclick={captions}><Icon name="cc" size={18} />Captions</button><button class="btn" disabled={!app.V?.picture} onclick={tints}><Icon name="sun" size={18} />Colours</button><button class="btn" onclick={sounds}><Icon name="vol" size={18} />Sound</button><button class="btn" onclick={frames}><Icon name="phone" size={18} />Frame</button><button class="btn" onclick={stages}><Icon name="check" size={18} />Move to</button>
       <button class="btn" onclick={() => { const ids = picks; short.chosen = []; away(ids); }}><Icon name="trash" size={18} />Take away</button>
-      <button class="btn next bare" disabled={(!!app.job?.running && !remaking()) || !!ui.next} onclick={() => exportThese($state.snapshot(picks))}>Export</button>
+      <button class="btn next bare" onclick={() => exportThese($state.snapshot(picks))}>Export</button>
       <button class="tool" title="Let go of them{hint("let-go")}" aria-label="Let go of them" onclick={() => (short.chosen = [])}><Icon name="close" size={18} /></button>
     </div>
   {/if}
